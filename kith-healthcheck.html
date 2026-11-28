@@ -384,8 +384,55 @@ function jobHead(extra) {
   const j = JOB;
   return '<div class="jobhead"><div class="row"><span class="reg">' + esc(j.reg || '—') + '</span><b style="flex:1">' + esc([j.make, j.model].filter(Boolean).join(' ') || 'Vehicle') + '</b>' +
     (HC ? '<span class="chip gold">' + HC.level + '-point</span>' : '') + '</div>' +
-    '<div class="hint" style="margin:.35rem 0 0">' + esc([j.name, STAGE_LABEL[j.stage] || j.stage, j.tmJob ? 'TM ' + j.tmJob : ''].filter(Boolean).join(' · ')) + '</div>' + (extra || '') + '</div>';
+    '<div class="hint" style="margin:.35rem 0 0">' + esc([j.name, STAGE_LABEL[j.stage] || j.stage, j.tmJob ? 'TM ' + j.tmJob : ''].filter(Boolean).join(' · ')) + '</div>' + (extra || '') + '</div>' +
+    workToDoH(j);
 }
+/* ---- 28 Nov 2026 (Logan): the work on this car, on the mechanic's phone ----
+   What the customer approved: the labour operations and the parts to fit,
+   no prices. Tick each one off as it's done — the CRM sees it straight away. */
+function workItems(j) {
+  const out = [];
+  (Array.isArray(j.srtLines) ? j.srtLines : []).forEach((l, i) => {
+    const h = parseFloat(l.charged) || parseFloat(l.book) || 0;
+    if (l && l.op) out.push({ k: 'L' + i + '|' + String(l.op).slice(0, 40), t: l.op, sub: (parseFloat(l.book) || h) ? ((parseFloat(l.book) || h).toFixed(1).replace(/\.0$/, '') + 'h book time') : '' });
+  });
+  (Array.isArray(j.parts) ? j.parts : []).forEach((p, i) => {
+    if (p && p.name && !p.unavailable) out.push({ k: 'P' + i + '|' + String(p.name).slice(0, 40), t: 'Fit: ' + p.name, sub: [((parseFloat(p.qty) || 1) !== 1 ? '× ' + p.qty : ''), p.brand || '', p.oilGrade || ''].filter(Boolean).join(' · ') });
+  });
+  return out;
+}
+function workToDoH(j) {
+  const items = workItems(j), done = j.workDone || {};
+  const nDone = items.filter(x => done[x.k]).length;
+  const notes = (Array.isArray(j.teamNotes) ? j.teamNotes : []).slice(-3);
+  return '<div class="jobhead" style="border-color:var(--gold,#c9a84c)"><div class="row"><b style="flex:1">🔧 Work to do on this car</b>' +
+    (items.length ? '<span class="chip ' + (nDone === items.length ? 'go' : 'gold') + '">' + nDone + '/' + items.length + ' done</span>' : '') + '</div>' +
+    (j.work ? '<div class="hint" style="margin:.4rem 0">Customer asked for: <b>' + esc(String(j.work).slice(0, 300)) + '</b></div>' : '') +
+    (items.length ? items.map(x => '<label style="display:flex;gap:.6rem;align-items:flex-start;padding:.45rem 0;border-top:1px solid var(--line)">' +
+      '<input type="checkbox" data-wk="' + esc(x.k) + '"' + (done[x.k] ? ' checked' : '') + ' style="width:22px;height:22px;margin-top:2px">' +
+      '<span style="flex:1' + (done[x.k] ? ';text-decoration:line-through;opacity:.6' : '') + '"><b>' + esc(x.t) + '</b>' + (x.sub ? '<div class="hint" style="margin:0">' + esc(x.sub) + '</div>' : '') +
+      (done[x.k] ? '<div class="hint" style="margin:0">✓ ' + esc(done[x.k].by || '') + ' · ' + esc(done[x.k].at || '') + '</div>' : '') + '</span></label>').join('')
+      : '<div class="hint">No labour lines or parts on the job yet — ask the service adviser.</div>') +
+    (notes.length ? '<div class="hint" style="margin:.5rem 0 0">💬 ' + notes.map(n => esc((n.by ? n.by + ': ' : '') + String(n.text || '').slice(0, 140))).join('<br>💬 ') + '</div>' : '') +
+    '</div>';
+}
+async function toggleWork(key, on) {
+  if (!JOB) return;
+  const jobId = JOB.id, who = (ME && (ME.name || ME)) || 'Mechanic', at = H.ts();
+  try {
+    const r = await H.updateRow({ url: CFG.url, key: CFG.key, rowId: jobId, mutate: d => {
+      d.workDone = d.workDone || {};
+      if (on) d.workDone[key] = { by: who, at }; else delete d.workDone[key];
+      d.log = d.log || []; d.log.push({ t: at, s: (on ? '🔧 Done: ' : '↩ Not done: ') + key.split('|')[1] + ' [' + who + ']' });
+      return d;
+    } });
+    const i = JOBS.findIndex(x => x.id === jobId);
+    if (i > -1) JOBS[i] = Object.assign({}, r.data, { id: jobId });
+    if (JOB && JOB.id === jobId) { JOB = JOBS[i] || JOB; render(); }
+    toast(on ? '✓ Ticked off' : 'Un-ticked');
+  } catch (e) { toast('Could not save — ' + e.message, 4000); render(); }
+}
+document.addEventListener('change', e => { const k = e.target && e.target.dataset && e.target.dataset.wk; if (k) toggleWork(k, e.target.checked); });
 
 /* ---- start: choose 20 / 40 / 60 ---- */
 let PICK_LEVEL = 20;
