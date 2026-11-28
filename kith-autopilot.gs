@@ -84,7 +84,7 @@ var AP_STAFF_BY_ROLE = {
   adviser:  [{ name: 'Ali', wa: '2348126024190' }, { name: 'Elvis', wa: '' }],
   parts:    [{ name: 'Sudha', wa: '447514422991' }, { name: 'Giles', wa: '447496673248' }, { name: 'Harith', wa: '' }, { name: 'Paul', wa: '' }],
   accounts: [{ name: 'Sudha', wa: '447514422991' }, { name: 'Logan', wa: '' }],
-  director: [{ name: 'Logan', wa: '' }],
+  director: [{ name: 'Logan', wa: '' }, { name: 'Sudha', wa: '447514422991' }],
   estimator: [{ name: 'Joel', wa: '' }, { name: 'Elvis', wa: '' }, { name: 'Paul', wa: '' }]
 };
 // A role with no WhatsApp numbers yet hands over to the adviser instead
