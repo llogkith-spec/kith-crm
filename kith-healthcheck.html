@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>KITH Health Check</title>
+<title>KITH Workshop</title>
 <link rel="manifest" href="manifest-healthcheck.json">
 <meta name="theme-color" content="#14161A">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -250,7 +250,7 @@ const LEVEL_TEXT = {
 };
 
 /* ---------------- state ---------------- */
-let ME = null, MY_ROLE = '', JOBS = [], TAB = 'todo', JOB = null, HC = null, OPEN = {}, DIRTY = false, SAVING = false, SHOW_WHY = false, VIEW = 'check';
+let TAB_SET = false, ME = null, MY_ROLE = '', JOBS = [], TAB = 'todo', JOB = null, HC = null, OPEN = {}, DIRTY = false, SAVING = false, SHOW_WHY = false, VIEW = 'check';
 const UPLOADS = {}; // key -> {itemId, dataUrl, state:'up'|'fail', err}
 const canDecide = () => /advis|director|manager|workshop/i.test(MY_ROLE) || /^(logkith|logan)$/i.test(ME || '');
 
@@ -345,19 +345,23 @@ function renderList() {
   const match = j => !q || [j.reg, j.make, j.model, j.name, j.tmJob].some(v => String(v || '').toLowerCase().replace(/\s+/g, '').includes(q));
   const todo = JOBS.filter(j => hcStatus(j) !== 'sent' && j.stage !== 'done');
   const sent = JOBS.filter(j => hcStatus(j) === 'sent');
-  const counts = { todo: todo.length, sent: sent.length };
-  $('tabs').innerHTML = [['todo', 'To check'], ['sent', 'Results']].map(([k, n]) => '<button data-t="' + k + '" class="' + (TAB === k ? 'on' : '') + '">' + n + '<span class="c">' + counts[k] + '</span></button>').join('');
+  // 28 Nov 2026 (Logan): every mechanic gets their own list — the cars assigned to them
+  const meN = String(ME || '').trim().toLowerCase();
+  const mine = JOBS.filter(j => j.stage !== 'done' && String(j.mechanic || '').trim().toLowerCase() === meN);
+  const counts = { mine: mine.length, todo: todo.length, sent: sent.length };
+  if (!TAB_SET) { TAB = mine.length ? 'mine' : 'todo'; TAB_SET = true; }
+  $('tabs').innerHTML = [['mine', 'My jobs'], ['todo', 'To check'], ['sent', 'Results']].map(([k, n]) => '<button data-t="' + k + '" class="' + (TAB === k ? 'on' : '') + '">' + n + '<span class="c">' + counts[k] + '</span></button>').join('');
   $('tabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { TAB = b.dataset.t; renderList(); });
-  let rows = (TAB === 'todo' ? todo : sent).filter(match);
+  let rows = (TAB === 'mine' ? mine : TAB === 'todo' ? todo : sent).filter(match);
   // Cars physically in first, then drafts, then the rest
   const pri = j => (j.stage === 'checkin' || j.stage === 'inprog' ? 0 : 2) - (hcStatus(j) === 'draft' ? 1 : 0);
-  if (TAB === 'todo') rows.sort((a, b) => pri(a) - pri(b));
+  if (TAB === 'todo' || TAB === 'mine') rows.sort((a, b) => pri(a) - pri(b) || String(a.bookedFor || '').localeCompare(String(b.bookedFor || '')));
   // Searching also finds a job on the other tab
   if (q && !rows.length) rows = JOBS.filter(match);
   $('list').innerHTML = rows.length ? rows.map(j => '<button class="job" data-id="' + esc(j.id) + '"><span class="reg">' + esc(j.reg || '—') + '</span><span class="mid"><div class="sub">' +
     esc([[j.make, j.model].filter(Boolean).join(' '), j.name].filter(Boolean).join(' · ') || 'No vehicle details') + '</div><div class="stg">' + esc(STAGE_LABEL[j.stage] || j.stage || '') +
     (j.bookedFor ? ' · ' + esc(String(j.bookedFor).slice(0, 10)) : '') + '</div></span>' + statusChip(j) + '</button>').join('')
-    : '<div class="empty">' + (q ? 'No job matches “' + esc(q) + '”.' : TAB === 'todo' ? 'No cars waiting for a health check.' : 'No finished checks yet.') + '</div>';
+    : '<div class="empty">' + (q ? 'No job matches “' + esc(q) + '”.' : TAB === 'mine' ? 'No cars assigned to you yet — check “To check”, or ask the office to set you as the mechanic.' : TAB === 'todo' ? 'No cars waiting for a health check.' : 'No finished checks yet.') + '</div>';
   $('list').querySelectorAll('[data-id]').forEach(b => b.onclick = () => openJob(b.dataset.id));
 }
 $('search').addEventListener('input', renderList);
@@ -413,6 +417,9 @@ function workToDoH(j) {
       '<span style="flex:1' + (done[x.k] ? ';text-decoration:line-through;opacity:.6' : '') + '"><b>' + esc(x.t) + '</b>' + (x.sub ? '<div class="hint" style="margin:0">' + esc(x.sub) + '</div>' : '') +
       (done[x.k] ? '<div class="hint" style="margin:0">✓ ' + esc(done[x.k].by || '') + ' · ' + esc(done[x.k].at || '') + '</div>' : '') + '</span></label>').join('')
       : '<div class="hint">No labour lines or parts on the job yet — ask the service adviser.</div>') +
+    (j.stage === 'checkin' || j.stage === 'authwait' || j.stage === 'booked' ? '<button class="btn gold wide" style="margin-top:.6rem" data-wstage="inprog">▶ Start work on this car</button>' : '') +
+    (j.stage === 'inprog' ? '<button class="btn gold wide" style="margin-top:.6rem" data-wstage="done">✓ All work finished — tell the office</button>' : '') +
+    (j.stage === 'done' ? '<div class="hint" style="margin:.5rem 0 0">✓ Work finished — with the office.</div>' : '') +
     (notes.length ? '<div class="hint" style="margin:.5rem 0 0">💬 ' + notes.map(n => esc((n.by ? n.by + ': ' : '') + String(n.text || '').slice(0, 140))).join('<br>💬 ') + '</div>' : '') +
     '</div>';
 }
@@ -433,6 +440,32 @@ async function toggleWork(key, on) {
   } catch (e) { toast('Could not save — ' + e.message, 4000); render(); }
 }
 document.addEventListener('change', e => { const k = e.target && e.target.dataset && e.target.dataset.wk; if (k) toggleWork(k, e.target.checked); });
+document.addEventListener('click', e => { const b = e.target && e.target.closest && e.target.closest('[data-wstage]'); if (b) workStage(b.dataset.wstage); });
+async function workStage(to) {
+  if (!JOB) return;
+  const items = workItems(JOB), done = JOB.workDone || {};
+  const left = items.filter(x => !done[x.k]);
+  if (to === 'done' && left.length && !confirm(left.length + ' item' + (left.length === 1 ? ' is' : 's are') + ' not ticked off:\n\n• ' + left.map(x => x.t).join('\n• ') + '\n\nFinish anyway?')) return;
+  const jobId = JOB.id, who = (ME && (ME.name || ME)) || 'Mechanic', at = H.ts();
+  try {
+    const r = await H.updateRow({ url: CFG.url, key: CFG.key, rowId: jobId, mutate: d => {
+      const from = d.stage;
+      if (to === 'inprog' && !['checkin', 'authwait', 'booked'].includes(from)) return d;
+      if (to === 'done' && from !== 'inprog') return d;
+      d.stage = to; d.stageAt = Date.now();
+      d.stageHistory = d.stageHistory || []; const _l = d.stageHistory[d.stageHistory.length - 1]; if (_l && !_l.left) _l.left = Date.now(); d.stageHistory.push({ stage: to, at: Date.now(), by: who });
+      if (to === 'inprog') { d.workStartedAt = at; d.workStartedBy = who; if (!d.mechanic) d.mechanic = who; }
+      if (to === 'done') { d.workFinishedAt = at; d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); }
+      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' : '✓ Work finished on the phone') + ' [' + who + ']' });
+      return d;
+    } });
+    const i = JOBS.findIndex(x => x.id === jobId);
+    if (i > -1) JOBS[i] = Object.assign({}, r.data, { id: jobId });
+    JOB = JOBS[i] || JOB; render();
+    if (to === 'done') { try { await notify('adviser', '✓ ' + (JOB.reg || 'Car') + ' — work finished', who + ' has finished the work. Check it over and let the customer know.', { jobId }); } catch (e) {} }
+    toast(to === 'inprog' ? '▶ Started — the office can see it' : '✓ Finished — the office has been told');
+  } catch (e) { toast('Could not save — ' + e.message, 4000); }
+}
 
 /* ---- start: choose 20 / 40 / 60 ---- */
 let PICK_LEVEL = 20;
