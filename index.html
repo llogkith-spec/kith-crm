@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.1 \u00b7 25 Nov';
+const BUILD='v24.2 \u00b7 28 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -6735,6 +6735,13 @@ window.printTechmanHandoff = function(jobId){
 };
 
 function estH(j){
+  // 28 Nov 2026 (Logan): from Accounts on it is an INVOICE, not an estimate
+  if(['accounts','receivable','review','followup'].includes(j.stage)&&(parseFloat(j.quote)>0)){
+    const d=(typeof invDocData==='function')?invDocData(j):null;
+    return '<div><div class="stitle">Invoice'+(j.invoiceNo?' '+escHtml(j.invoiceNo):'')+'</div><div style="display:flex;gap:10px;flex-wrap:wrap">'+
+      '<div class="ebox" style="flex:1;border-color:var(--gold-dim)"><div class="eamt fin">\u00a3'+(d?d.total:+j.quote).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})+'</div><div class="elbl">Invoice total inc VAT'+(invMileage(j)?' \u00b7 '+invMileage(j)+' miles':'')+'</div></div>'+
+    '</div></div>';
+  }
   if(!j.est&&!j.finalEst)return'';
   return'<div><div class="stitle">Estimates</div><div style="display:flex;gap:10px;flex-wrap:wrap">'+
     (j.est?'<div class="ebox" style="flex:1"><div class="eamt">£'+(+j.est).toLocaleString()+'</div><div class="elbl">Estimate</div></div>':'')+
@@ -7996,7 +8003,7 @@ function estDocHTML(j,opt){
           '<span style="background:#1d4fbf;color:#fff;font-size:8px;padding:12px 4px 2px">GB</span>'+
           '<span style="background:#f7c600;font-family:Arial Black,Arial,sans-serif;font-weight:900;font-size:18px;padding:4px 26px;letter-spacing:1px">'+escHtml(String(j.reg||'').toUpperCase())+'</span></div>'+
         '<table style="border-collapse:collapse;font-size:12px">'+row('Make/Model:',[v.make||j.make,v.model||j.model].filter(Boolean).join(' ').toUpperCase())+
-          row('Engine Size:',eng)+row('Fuel Type:',String(v.fuelType||j.fuel||'').toUpperCase())+row('Manufacture:',v.yearOfManufacture||j.year)+row('Mileage:',j.mileage)+'</table></div>'+
+          row('Engine Size:',eng)+row('Fuel Type:',String(v.fuelType||j.fuel||'').toUpperCase())+row('Manufacture:',v.yearOfManufacture||j.year)+row('Mileage:',invMileage(j))+'</table></div>'+
     '</div>'+
     '<div style="border-top:1px solid #ccc;margin:16px 0 10px"></div>'+
     (d.labour.length?'<div style="font-size:16px;margin-bottom:6px">Labour</div>'+
@@ -17677,7 +17684,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-25-1910';
+const CRM_BUILD='2026-11-28-1400';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
