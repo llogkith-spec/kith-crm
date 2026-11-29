@@ -587,6 +587,8 @@ function apStepTriage(out, now) {
 function apTriageActions(l, t, newMsgs, added) {
   if (apIsStopReply(l)) { t.optedOut = t.optedOut || new Date().toISOString(); return; }
   if (apAgentOwns(l)) return;                               // the AI adviser is talking to them
+  var ag = l.agent || {};
+  if ((ag.lastReplyAt || ag.handedOverAt) && !ag.fallback) return;   // Sarah spoke, then staff took it — no second voice
   if (t.is_ambiguous) return;                               // Logan's queue
   if (t.is_rapid_fire && !t.rapidFireSentAt) {
     apRapidFire(l, t, newMsgs, added);
@@ -770,6 +772,9 @@ function apRangeWhyNot(j, leads, now) {
   });
   if (lead.some(function (l) { var t = l.triage || {}; return t.rapidFireSentAt || (t.is_rapid_fire && !t.rapidFireSkippedReason); }))
     return 'the inbox is handling the range';
+  // Sarah is talking to this customer on WhatsApp — one voice only
+  if (/AI adviser|Sarah/i.test(String(j.by || '')) || lead.some(function (l) { var a = l.agent || {}; return a.hash || a.lastReplyAt || a.handedOverAt; }))
+    return 'Sarah is handling this chat';
   return '';
 }
 
