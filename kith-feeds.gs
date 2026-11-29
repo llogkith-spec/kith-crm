@@ -1,5 +1,5 @@
 /* =============================================================================
-   KITH FEEDS v2.0 — every channel in, and every campaign out
+   KITH FEEDS v2.1 — every channel in, and every campaign out
    =============================================================================
    Google Apps Script. Every enquiry it hears about goes in through the
    inbox's single front door — the inbox-ingest Edge Function — so it lands
@@ -9,6 +9,8 @@
      Website form   → POST {action:'webform', name, phone, email, reg, message}
      Instagram / FB → Meta webhook (Messenger Platform) to this script's /exec
      Email          → pollGmail() every 5 minutes reads the Gmail inbox
+     Meta emails    → lead-form and message emails from Facebook/Instagram are
+                      read for the customer's name, phone, email and reg (v2.1)
      Texts          → Twilio webhook to /exec?k=FEEDS_SECRET
      Replies out    → POST {action:'send_meta' | 'send_email' | 'send_sms', secret, ...}
      Campaigns out  → runSales() every 10 minutes: sends what's due (email,
@@ -73,7 +75,7 @@ function doPost(e) {
     if (body.action === 'send_email') return json(sendEmail(body));
     if (body.action === 'send_sms') return json(sendSms(body.to, body.text));
     if (body.action === 'run_sales') return json(runSales(true));
-    if (body.action === 'ping') return json({ ok: true, meta: !!prop('META_PAGE_TOKEN'), gmail: true, sms: !!prop('TWILIO_SID'), sales: !!KS(), version: '2.0' });
+    if (body.action === 'ping') return json({ ok: true, meta: !!prop('META_PAGE_TOKEN'), gmail: true, metaEmail: true, sms: !!prop('TWILIO_SID'), sales: !!KS(), version: '2.1' });
     return json({ ok: false, error: 'Unknown action' });
   } catch (err) {
     console.error(err);
@@ -164,13 +166,25 @@ function pollGmail() {
   try {
     const own = [SHOP_EMAIL, Session.getEffectiveUser().getEmail()].concat(prop('OWN_EMAILS').split(',')).map(s => s.trim().toLowerCase()).filter(Boolean);
     const seen = JSON.parse(prop('GMAIL_SEEN') || '[]');
-    const threads = GmailApp.search('in:inbox newer_than:2d -category:promotions -category:social -category:updates', 0, 40);
+    const threads = GmailApp.search('in:inbox newer_than:2d -category:promotions -category:social -category:updates', 0, 40)
+      // Meta's lead and message emails land in Social/Updates, so they get their own search
+      .concat(GmailApp.search('newer_than:2d from:(facebookmail.com OR facebook.com OR meta.com OR instagram.com)', 0, 40));
+    const webhookLive = !!prop('META_PAGE_TOKEN');
     threads.forEach(th => th.getMessages().forEach(m => {
       const id = m.getId();
       if (seen.indexOf(id) > -1) return;
       seen.push(id);
       const from = parseFrom(m.getFrom());
       if (!from.email || own.indexOf(from.email) > -1) return;
+      if (isMetaSender(from.email)) {
+        const ml = parseMetaMail(m.getSubject(), m.getPlainBody(), from.email);
+        if (!ml) return;                                    // security, billing, ad reports: not leads
+        if (ml.kind === 'message' && webhookLive) return;   // the Meta webhook already brought this one in
+        addToLead({ source: ml.platform, name: ml.name, phone: ml.phone, email: ml.email, reg: ml.reg,
+          handle: ml.phone || ml.email ? '' : 'meta_' + id, text: ml.text,
+          msgId: 'gm_' + id, ts: m.getDate().getTime(), subject: m.getSubject(), meta: { threadId: th.getId(), via: 'meta-email' } });
+        return;
+      }
       if (/no-?reply|mailer-daemon|notifications?@|newsletter|unsubscribe@/i.test(from.email)) return;
       const bmg = /bookmygarage/i.test(from.email + ' ' + m.getSubject());
       const body = cleanBody(m.getPlainBody());
@@ -182,6 +196,63 @@ function pollGmail() {
     }));
     P().setProperty('GMAIL_SEEN', JSON.stringify(seen.slice(-800)));
   } finally { lock.releaseLock(); }
+}
+/* ------------------------------------------- Meta emails into leads ---- */
+// Facebook and Instagram email you when a lead form is filled in or someone
+// messages the Page. These come from Meta's robot address, so the customer's
+// details are read out of the email itself rather than the From line.
+function isMetaSender(email) {
+  return /@([a-z0-9-]+\.)*(facebookmail\.com|facebook\.com|meta\.com|instagram\.com)$/i.test(String(email || ''));
+}
+const META_SKIP = /password|log ?in|security|verify|confirm your|code|invoice|receipt|payment|billing|budget|ad account|ad (was|has been)|rejected|approved|performance|report|insights|reached|boost|policy|terms|privacy|tagged|comment|liked|reacted|followers?|birthday|event|memor/i;
+function parseMetaMail(subject, body, fromEmail) {
+  subject = String(subject || ''); body = String(body || '').replace(/\r/g, '');
+  const platform = /instagram/i.test(fromEmail + ' ' + subject) ? 'instagram' : 'facebook';
+  const lines = body.split('\n').map(l => l.trim()).filter(Boolean);
+  const isLead = /\blead\b|form (submission|response)|new response|instant form/i.test(subject);
+  const msgSubj = subject.match(/^(.+?) (?:sent you a message|sent a message to|messaged you|sent .+? a message|replied to your message|wants to chat)/i)
+    || subject.match(/new message from (.+?)(?: on (?:facebook|instagram|messenger))?$/i)
+    || subject.match(/^(.+?) (?:sent|messaged) .*?(?:page|account)/i);
+  if (!isLead && !msgSubj) return null;
+  if (!isLead && META_SKIP.test(subject)) return null;
+  // "Label: answer" or "Label" on one line and the answer on the next
+  const field = re => {
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      const c = l.indexOf(':');
+      if (c > 0 && c < 40 && re.test(l.slice(0, c))) { const v = l.slice(c + 1).trim(); if (v) return v.slice(0, 120); }
+      if (re.test(l) && l.length < 40 && !/:/.test(l) && lines[i + 1] && lines[i + 1].length < 120) return lines[i + 1];
+    }
+    return '';
+  };
+  const phoneRx = /(?:\+44\s?7\d{3}|\(?07\d{3}\)?)\s?\d{3}\s?\d{3}|(?:\+44\s?|0)(?:20|1\d{2,3}|3\d{2})\s?\d{3,4}\s?\d{3,4}/;
+  const regRx = /\b([A-Z]{2}\d{2}\s?[A-Z]{3}|[A-Z]\d{1,3}\s?[A-Z]{3}|[A-Z]{3}\s?\d{1,3}[A-Z])\b/;
+  let name = field(/^(full ?name|name|first name)$/i);
+  const last = field(/^(last name|surname)$/i);
+  if (name && last && name.indexOf(last) < 0) name += ' ' + last;
+  if (!name && msgSubj) name = msgSubj[1].replace(/^(re|fw):\s*/i, '').trim();
+  let phone = field(/phone|mobile|tel|whats ?app|contact number/i);
+  if (!phoneRx.test(phone)) { const pm = body.match(phoneRx); phone = pm ? pm[0] : ''; }
+  let email = field(/e-?mail/i);
+  if (!/@/.test(email) || isMetaSender(email)) {
+    const em = (body.match(/[\w.+-]+@[\w-]+\.[\w.]+/g) || []).find(e => !isMetaSender(e) && !/kithcars/i.test(e));
+    email = em || '';
+  }
+  let reg = field(/reg(istration)?|number plate|plate/i).toUpperCase();
+  if (!regRx.test(reg)) { const rm = body.toUpperCase().match(regRx); reg = rm ? rm[1] : ''; } else reg = reg.match(regRx)[1];
+  // Everything else they answered, plus any message they wrote
+  const skipLabel = /^(full ?name|name|first name|last name|surname|phone|mobile|e-?mail|reg|date|time|form|page|ad|campaign|lead id|platform)/i;
+  const answers = lines.filter(l => { const c = l.indexOf(':'); return c > 0 && c < 60 && !skipLabel.test(l) && !/https?:/.test(l); });
+  let said = '';
+  if (msgSubj) {
+    const i = lines.findIndex(l => /sent you a message|sent a message|new message|messaged/i.test(l));
+    said = lines.slice(i + 1, i + 6).filter(l => !/reply|view|open|messenger|manage|unsubscribe|https?:|facebook|instagram|meta platforms/i.test(l)).join(' ').slice(0, 600);
+  }
+  const head = isLead ? 'New ' + (platform === 'instagram' ? 'Instagram' : 'Facebook') + ' lead form' : 'Message on ' + (platform === 'instagram' ? 'Instagram' : 'Facebook');
+  const text = [head + ' (from Meta email: ' + subject.slice(0, 120) + ')', answers.join('\n'), said]
+    .filter(Boolean).join('\n').slice(0, 3000);
+  if (!name && !phone && !email && !answers.length && !said) return null;   // nothing usable in it
+  return { kind: isLead ? 'lead' : 'message', platform, name, phone, email, reg, text };
 }
 function parseFrom(f) {
   const m = String(f || '').match(/^\s*"?([^"<]*)"?\s*<([^>]+)>/);
