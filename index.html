@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.3 \u00b7 29 Nov';
+const BUILD='v24.4 \u00b7 29 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -7194,9 +7194,9 @@ async function testRelay(){
       if(el){
         if(!ap)el.innerHTML='<div style="color:var(--red)">\u2715 The autopilot has never run \u2014 run autopilotSetup in the Apps Script project</div>';
         else{
-          const mins=Math.round((Date.now()-((typeof parseLogTime==='function'&&parseLogTime(ap.at))||0))/60000);
+          const _t=Date.parse(ap.at)||((typeof parseLogTime==='function'&&parseLogTime(ap.at))||0);const mins=Math.round((Date.now()-_t)/60000);
           const fresh=ap.at&&mins<10;const last=ap.last||{};
-          el.innerHTML=line(fresh,'Autopilot ran '+(ap.at?escHtml(String(ap.at)):'never')+(fresh?'':' \u2014 NOT running (trigger stopped?)'))+
+          el.innerHTML=line(fresh,'Autopilot ran '+(_t?(mins<1?'just now':mins+' min ago')+' ('+new Date(_t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+')':'never')+(fresh?'':' \u2014 NOT running (trigger stopped?)'))+
             line(ap.mode==='on','Autopilot mode: '+escHtml(ap.mode||'?')+(ap.mode==='on'?' \u2014 sends for real':' \u2014 nothing goes to customers (set AUTOPILOT = on)'))+
             line(!!lv.whatsapp,'WhatsApp sends by itself')+line(!!lv.sms,'Texts send by themselves')+
             line(!(last.error),'Last run: Sarah '+(last.agent||0)+' \u00b7 sent '+(last.sent||0)+' \u00b7 failed '+(last.failed||0)+(last.wouldSend?' \u00b7 held '+last.wouldSend:'')+(last.error?' \u2014 '+escHtml(last.error):''));
@@ -17758,7 +17758,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-29-2230';
+const CRM_BUILD='2026-11-29-2245';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
