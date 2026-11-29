@@ -4,7 +4,7 @@
 
 1. **Triages new inbox messages.** Retail mechanical enquiries get their instant price range. Everyone else gets a short "we've got your enquiry" reply, and the right person gets a WhatsApp ping. Anything ambiguous waits for Logan.
 2. **Sends the instant range** for retail jobs typed in on the intake form.
-3. **Sends everything waiting in the outbox.** That includes the quote you approve at sign-off, which goes with the TechMan PDF attached.
+3. **Sends everything waiting in the outbox.** That includes the quote you approve at sign-off, which goes with the KITH estimate PDF attached (never the TechMan one — that comes after booking).
 
 **What it never does:**
 - Send a range to trade, AA, warranty, insurance, fleet, comebacks, walk-ins, BMG, MOT-only, tyre-fit-only or recovery jobs.
