@@ -74,6 +74,7 @@ function apMode() {
   return m === 'on' || m === 'off' ? m : 'test';
 }
 function apOn(k) { return String(apProp(k, 'on')).toLowerCase().trim() !== 'off'; }
+function apSafe(fn, dflt) { try { return fn(); } catch (e) { return dflt; } }
 function apMaxAgeMs() { return (parseFloat(apProp('AP_MAX_AGE_HOURS', '24')) || 24) * 3600e3; }
 
 // Per-run limits keep one run well inside Apps Script's 6-minute limit
@@ -106,6 +107,10 @@ var AP_TEMPLATES = {
     return ['kith_enquiry_received', [apFirst(ctx.lead ? ctx.lead.name : '')]];
   },
   agent_reply: function () { return null; },   // only ever sent inside the 24-hour window
+  booking_reminder: function (m, ctx) {
+    var j = ctx.job || {};
+    return ['kith_booking_reminder', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'during opening hours']];
+  },
   staff_ping: function (m) {
     return ['kith_staff_alert', [apOneLine(m.text, 200)]];
   },
@@ -148,6 +153,7 @@ function autopilotRun() {
     if (out.mode === 'off') { apHeartbeat(out); return out; }
     if (out.mode === 'on' && !apWhatsAppReady()) out.notes.push('AUTOPILOT is on but META_TOKEN / PHONE_ID are missing — working in test mode until they are set');
     var now = Date.now();
+    _apCal = null;
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
@@ -250,7 +256,8 @@ function apStepAgent(out, now) {
         now: apTs(),
         lead: { name: apGreetName(l), reg: l.reg || '', vehicle: [l.year, l.make, l.model].filter(Boolean).join(' '),
                 what: l.what || '', returning: !!l.returningJobId, range_sent: a.rangeSent || '',
-                handed_over: !!a.handedOverAt, handover_reason: (a.handover && a.handover.reason) || '' },
+                handed_over: !!a.handedOverAt, handover_reason: (a.handover && a.handover.reason) || '',
+                free_days: apSafe(function () { return apFreeDays('mechanical', 6, now, l.jobId); }, []) },
         messages: (l.messages || []).slice(-20).map(function (m) { return { dir: m.dir, text: m.text }; })
       });
       if (!r.ok) {
@@ -288,6 +295,17 @@ function apStepAgent(out, now) {
         }
         plan.agent.intent = d.intent || '';
         plan.agent.lastReplyAt = new Date().toISOString();
+        if (!test && d.booking && d.booking.date && !d.handover) {
+          var free = apSafe(function () { return apFreeDays('mechanical', 14, now, l.jobId); }, []);
+          var okDay = free.some(function (f) { return f.date === d.booking.date; });
+          var regKnown = l.reg || (plan.fields && plan.fields.reg);
+          if (okDay && regKnown) plan.booking = { date: d.booking.date, time: String(d.booking.time || ''), job: String(d.booking.job || ''), fixed_price: !!d.booking.fixed_price };
+          else if (!regKnown && plan.thread.length) { plan.thread[plan.thread.length - 1].text = 'Lovely — what\'s the car\'s reg so I can book it in?'; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = 'Lovely — what\'s the car\'s reg so I can book it in?'; }); }
+          else if (plan.thread.length) {
+            var alt = 'Sorry, that day has just filled up — I can do ' + free.slice(0, 3).map(function (f) { return f.label; }).join(', ') + '. Which suits?';
+            plan.thread[plan.thread.length - 1].text = alt; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = alt; });
+          }
+        }
         if (d.handover && !plan.agent.handedOverAt) apAgentHandover(l, plan, d.handover, a);
       }
     }
@@ -323,6 +341,7 @@ function apStepAgent(out, now) {
     };
     patches[l.id].msgs = plan.msgs;
     patches[l.id].crm = plan.crm || null;
+    patches[l.id].booking = plan.booking || null;
     patches[l.id].lead = l; patches[l.id].fields = plan.fields || {}; patches[l.id].agent = plan.agent;
   });
 
@@ -340,7 +359,36 @@ function apStepAgent(out, now) {
   });
   Object.keys(applied).forEach(function (id) { newMsgs = newMsgs.concat(patches[id].msgs || []); });
   Object.keys(applied).forEach(function (id) {
-    var p = patches[id]; if (!p.crm) return;
+    var p = patches[id], bk = p.booking; if (!bk) return;
+    try {
+      var job = apAgentBook(p.lead, bk, p.fields, p.agent);
+      if (!job || job === 'busy') { out.notes.push('booking skipped for ' + id + ' (job already in the workshop)'); return; }
+      out.booked = (out.booked || 0) + 1;
+      apCasRow('__leads__', function (data) {
+        data.leads = (data.leads || []).map(function (x) { if (x && x.id === id && !x.jobId) { x = JSON.parse(JSON.stringify(x)); x.jobId = job.id; x.state = 'job'; x.jobAt = apTs(); x.jobBy = 'Sarah (AI)'; } return x; });
+        return data;
+      });
+      var when = apLondon(new Date(bk.date + 'T12:00:00Z'), 'EEE d MMM') + (bk.time ? ' at ' + apNiceTime(bk.time) : '');
+      var extra = [];
+      (AP_STAFF_BY_ROLE.adviser || []).filter(function (s) { return s.wa; }).forEach(function (s, i) {
+        extra.push(apMsg({ kind: 'staff_ping', leadId: id, jobId: job.id, phone: s.wa, route: ['whatsapp'], idSuffix: '-bk' + i,
+          text: '📅 Sarah booked ' + (job.name || 'a customer') + ' · ' + (job.reg || '') + ' · ' + when + '\n' + apOneLine(bk.job || job.work, 120) +
+            (bk.fixed_price ? '' : '\nExact price still to confirm') + '\nDeposit, if due, still to take.' }));
+      });
+      // Reminder the evening before (6pm) — WhatsApp template kith_booking_reminder outside the 24h window
+      var rem = new Date(new Date(bk.date + 'T18:00:00Z').getTime() - 864e5);
+      if (rem.getTime() > Date.now()) {
+        var rm = apMsg({ kind: 'booking_reminder', leadId: id, jobId: job.id, phone: p.lead.phone, route: ['whatsapp', 'sms'], idSuffix: '-rem',
+          text: 'Hi' + (apGreetName(p.lead) ? ' ' + apFirst(apGreetName(p.lead)) : '') + ', just a reminder you\'re booked in at KITH Cars tomorrow' +
+            (bk.time ? ' at ' + apNiceTime(bk.time) : '') + ' — Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN. Reply here if anything changes. — Sarah' });
+        rm.notBefore = rem.getTime(); rm.t = rem.getTime(); rm.bookedFor = bk.date; rm.bookedTime = bk.time || '';
+        extra.push(rm);
+      }
+      if (extra.length) apQueue(extra);
+    } catch (e) { out.notes.push('booking failed for ' + id + ': ' + e.message); }
+  });
+  Object.keys(applied).forEach(function (id) {
+    var p = patches[id]; if (!p.crm || p.booking) return;
     try { apAgentToCrm(p.lead, p.crm, p.fields, p.agent); out.crm = (out.crm || 0) + 1; }
     catch (e) { out.notes.push('CRM update failed for ' + id + ': ' + e.message); }
   });
@@ -370,6 +418,78 @@ function apAgentToCrm(l, crm, fields, agent) {
     if (agent && agent.brain && agent.brain.lo) { j.rangeLow = agent.brain.lo; j.rangeHigh = agent.brain.hi; j.rangeBasis = 'AI adviser (Brain)'; }
     return j;
   });
+}
+
+/* ------------------------------------------------ Sarah books (calendar) */
+// Same rules as the CRM calendar (index.html): SCHED_DAYS, __schedcap__ cars a
+// day per side, a job counts on every day from bookedFor to bookedUntil while
+// it isn't finished/lost. Today only if it's before 3pm.
+var AP_SCHED_DAYS = { mechanical: [1, 2, 3, 4, 5, 6], bodywork: [1, 2, 3, 4, 5] };   // 0=Sun
+var AP_DONE_STAGES = ['lost', 'done', 'accounts', 'receivable', 'review', 'followup'];
+var AP_BODY_RE = /bodywork|body work|paint|respray|bumper|scratch|scuff|dent|panel|wing|door|accident|bonnet|alloy|starlight/i;
+function apLondon(d, f) { return Utilities.formatDate(d, 'Europe/London', f); }
+function apSideOf(j) {
+  if (j && (j.bookSide === 'mechanical' || j.bookSide === 'bodywork')) return j.bookSide;
+  if (j && (j.calSide === 'mechanical' || j.calSide === 'bodywork')) return j.calSide;
+  return AP_BODY_RE.test(String((j && j.work) || '')) ? 'bodywork' : 'mechanical';
+}
+var _apCal = null;
+function apCalendar(now) {
+  if (_apCal) return _apCal;
+  var from = apLondon(new Date(now - 30 * 864e5), 'yyyy-MM-dd');
+  var r = apSb('jobs?select=id,stage:data->>stage,bookedFor:data->>bookedFor,bookedUntil:data->>bookedUntil,bookSide:data->>bookSide,' +
+    'calSide:data->>calSide,work:data->>work,mergedInto:data->>mergedInto&data->>bookedFor=gte.' + from + '&limit=2000');
+  var capRow = apGetRow('__schedcap__').data || {};
+  _apCal = { jobs: Array.isArray(r.data) ? r.data : [], cap: (capRow.cap && capRow.cap.mechanical) ? capRow.cap : { mechanical: 3, bodywork: 2 } };
+  return _apCal;
+}
+function apBookedOn(cal, side, ds, exceptId) {
+  return cal.jobs.filter(function (j) {
+    return j && j.id !== exceptId && j.bookedFor && AP_DONE_STAGES.indexOf(j.stage) < 0 && !j.mergedInto &&
+      apSideOf(j) === side && j.bookedFor <= ds && (j.bookedUntil || j.bookedFor) >= ds;
+  }).length;
+}
+// The next n days with space: [{ date: 'yyyy-MM-dd', label: 'Tue 1 Dec', today: bool }]
+function apFreeDays(side, n, now, exceptId) {
+  var cal = apCalendar(now), cap = cal.cap[side] || 99, out = [];
+  var days = AP_SCHED_DAYS[side] || [1, 2, 3, 4, 5, 6];
+  for (var i = 0; i < 21 && out.length < n; i++) {
+    var d = new Date(now + i * 864e5), ds = apLondon(d, 'yyyy-MM-dd');
+    var wd = parseInt(apLondon(d, 'u'), 10) % 7;                       // u: 1=Mon..7=Sun
+    if (days.indexOf(wd) < 0) continue;
+    if (i === 0 && parseInt(apLondon(d, 'H'), 10) >= 15) continue;      // too late for today
+    if (apBookedOn(cal, side, ds, exceptId) >= cap) continue;
+    out.push({ date: ds, label: (i === 0 ? 'today, ' : i === 1 ? 'tomorrow, ' : '') + apLondon(d, 'EEE d MMM'), today: i === 0 });
+  }
+  return out;
+}
+function apNiceTime(t) {
+  var m = String(t || '').match(/^(\d{1,2}):(\d{2})$/); if (!m) return '';
+  var h = +m[1], mm = m[2]; return (h % 12 || 12) + (mm === '00' ? '' : ':' + mm) + (h < 12 ? 'am' : 'pm');
+}
+// Put the booking on the CRM calendar (new job, or the customer's open job)
+function apAgentBook(l, bk, fields, agent) {
+  var now = new Date(), jobId = l.jobId || 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '');
+  var reg = String(l.reg || fields.reg || '').toUpperCase().replace(/\s+/g, '');
+  var note = '📅 Sarah (AI) booked this in on WhatsApp for ' + apLondon(new Date(bk.date + 'T12:00:00Z'), 'EEE d MMM') +
+    (bk.time ? ' at ' + apNiceTime(bk.time) : '') + ' · ' + apOneLine(bk.job || fields.what || l.what || '', 120) +
+    (bk.fixed_price ? '' : ' · exact price still to confirm') + ' · deposit, if due, still to take';
+  var done = null;
+  apCasRow(jobId, function (job) {
+    if (job && AP_DONE_STAGES.concat(['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog']).indexOf(job.stage) >= 0 && job.stage !== 'booked') { done = 'busy'; return null; }
+    var j = job || { id: jobId, reg: reg, name: String(l.name || fields.name || ''), phone: String(l.phone || ''), email: String(l.email || ''),
+      make: String(l.make || ''), model: String(l.model || ''), work: String(bk.job || fields.what || l.what || ''), source: 'WhatsApp', leadId: l.id,
+      enquiredAt: l.at || '', wa: true, by: 'Sarah (AI)', parts: [], payments: [], createdAt: now.toISOString(),
+      log: (l.messages || []).filter(function (m) { return m.dir === 'in'; }).slice(-6).map(function (m) { return { t: m.at || apTs(now), s: '💬 WhatsApp: ' + apOneLine(m.text, 200) }; }) };
+    if (!j.reg && reg) j.reg = reg;
+    if (agent && agent.brain && agent.brain.lo && !j.rangeLow) { j.rangeLow = agent.brain.lo; j.rangeHigh = agent.brain.hi; j.rangeBasis = 'Sarah (Brain)'; }
+    j.stage = 'booked'; j.stageAt = now.getTime(); j.bookSide = 'mechanical';
+    j.bookedFor = bk.date; j.bookedUntil = bk.date; j.bookedTime = bk.time || ''; j.bookUnit = 'hours'; j.bookLen = j.bookLen || '';
+    j.bookedBy = 'Sarah (AI)'; j.updatedAt = now.toISOString();
+    j.log = (j.log || []).concat([{ t: apTs(now), s: note }]);
+    done = j; return j;
+  });
+  return done;
 }
 
 // Hand the chat to a person: WhatsApp ping with the AI's summary, then quiet.
@@ -656,7 +776,7 @@ function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
   var due = box.filter(function (m) {
     return m && m.status === 'queued' && ((m.route || []).indexOf('whatsapp') >= 0 || (m.route || []).indexOf('sms') >= 0) && m.to &&
-      (m.t || 0) >= now - apMaxAgeMs();
+      !(m.notBefore && m.notBefore > now) && (m.t || 0) >= now - apMaxAgeMs();
   }).slice(0, AP_LIMIT.send);
   if (!due.length) return;
   if (apMode() !== 'on') { out.wouldSend += due.length; return; }
@@ -670,7 +790,8 @@ function apStepSend(out, now) {
     if (m.jobId) { if (!(m.jobId in jobsById)) jobsById[m.jobId] = (apGetRow(m.jobId).data || null); ctx.job = jobsById[m.jobId]; }
     // A quote is only sent if the CRM still says it hasn't gone — someone may
     // have sent it by hand, or the customer may already have said no.
-    var why = m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) : '';
+    var why = m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
+      m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || ['booked', 'po', 'raised', 'so', 'soraised'].indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
     if (why) { results[m.id] = { ok: false, cancel: why }; out.notes.push(m.id + ' cancelled: ' + why); return; }
     var tpl = AP_TEMPLATES[m.kind] ? AP_TEMPLATES[m.kind](m, ctx) : null;
     var doc = m.kind === 'quote' && ctx.job ? apEstDoc(ctx.job) : null;   // the quote goes WITH the PDF

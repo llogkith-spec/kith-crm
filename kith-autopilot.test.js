@@ -44,6 +44,10 @@ function world(opts) {
     if (method === 'get') {
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id];
         return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
+      if (q.get('data->>bookedFor')) { const from = q.get('data->>bookedFor').replace(/^gte\./, '');
+        return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.bookedFor >= from)
+          .map(id => { const d = rows[id].data; return { id, stage: d.stage, bookedFor: d.bookedFor, bookedUntil: d.bookedUntil || null,
+            bookSide: d.bookSide || null, calSide: d.calSide || null, work: d.work || null, mergedInto: d.mergedInto || null }; })); }
       const st = (q.get('data->>stage') || '').replace(/^in\.\(|\)$/g, '').split(',');
       return resp(200, Object.keys(rows).filter(id => rows[id].data && st.includes(rows[id].data.stage))
         .map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at })));
@@ -64,7 +68,13 @@ function world(opts) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null) }) },
     UrlFetchApp,
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
-    Utilities: { sleep() {}, formatDate: (d) => d.toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) },
+    Utilities: { sleep() {}, formatDate: (d, tz, f) => {
+      const p = k => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Europe/London' }, k)).format(d);
+      if (f === 'yyyy-MM-dd') return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(d);
+      if (f === 'u') return String(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p({ weekday: 'short' })) + 1);
+      if (f === 'H') return String(parseInt(p({ hour: '2-digit', hour12: false }), 10) % 24);
+      if (f === 'EEE d MMM') return p({ weekday: 'short' }) + ' ' + parseInt(p({ day: 'numeric' }), 10) + ' ' + p({ month: 'short' });
+      return d.toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); } },
     CacheService: { getScriptCache: () => cache },
     ScriptApp: { getProjectTriggers: () => [], deleteTrigger() {}, newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() {} }) }) }) },
     ContentService: { createTextOutput: t => ({ setMimeType: () => t }), MimeType: { JSON: 'json' } }
@@ -479,5 +489,70 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   w3.run();
   ok(!w3.get('JLLN') && !w3.get('__leads__').leads[0].jobId, 'no reg: stays in the inbox only');
 }
+console.log('10. Sarah books into the CRM calendar');
+{
+  const day = n => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(NOW + n * 864e5));
+  const wd = n => new Date(NOW + n * 864e5).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
+  // pick a working day 2–8 days out (not Sunday), and one that's full
+  let d1 = 2; while (wd(d1) === 'Sun') d1++;
+  let d2 = d1 + 1; while (wd(d2) === 'Sun') d2++;
+  const mk = (adviser) => {
+    const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'], adviser });
+    w.put('__leads__', { leads: [waLead({ reg: 'AB12CDE', what: 'full service' })] }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+    w.put('__schedcap__', { cap: { mechanical: 2, bodywork: 2 } });
+    ['B1', 'B2'].forEach(id => w.put(id, { id, stage: 'booked', bookedFor: day(d2), bookSide: 'mechanical', work: 'MOT' }));   // d2 full
+    w.put('B3', { id: 'B3', stage: 'done', bookedFor: day(d1), work: 'MOT' });                                                     // done doesn't count
+    return w;
+  };
+  {
+    const w = mk(b => ({ reply: 'You’re booked in for that day at 9am — see you then.', wants_range: false, fields: { name: 'Tharsan', reg: 'AB12CDE', what: 'full service' },
+      handover: null, intent: 'booking', booking: { date: b.lead.free_days[0].date, time: '09:00', job: 'Full service', fixed_price: false } }));
+    w.run();
+    const fd = w.calls.adviser[0].lead.free_days.map(f => f.date);
+    ok(fd.length >= 3 && !fd.includes(day(d2)), 'free days skip the full day');
+    ok(fd.every(ds => new Date(ds + 'T12:00:00Z').getUTCDay() !== 0), 'no Sundays offered');
+    const l = w.get('__leads__').leads[0], j = w.get('JLW1');
+    ok(j && j.stage === 'booked' && j.bookedFor === fd[0] && j.bookedTime === '09:00' && j.bookSide === 'mechanical', 'job on the calendar');
+    ok(j && j.reg === 'AB12CDE' && j.log.some(x => /Sarah \(AI\) booked/.test(x.s)), 'job has reg + booking note');
+    ok(l.jobId === 'JLW1' && l.state === 'job', 'lead linked to the job');
+    const box = w.get('__outbox__').msgs;
+    ok(box.some(m => m.kind === 'staff_ping' && /Sarah booked/.test(m.text) && /Exact price still to confirm/.test(m.text)), 'adviser told about the booking');
+    const rem = box.find(m => m.kind === 'booking_reminder');
+    ok(!rem || (rem.status === 'queued' && rem.notBefore > Date.now()), 'reminder held until the evening before');
+  }
+  {
+    // a day that's full is refused and Sarah offers others
+    const w = mk(() => ({ reply: 'You’re booked in.', wants_range: false, fields: { reg: 'AB12CDE' }, handover: null, intent: 'booking',
+      booking: { date: day(d2), time: '10:00', job: 'Full service' } }));
+    w.run();
+    ok(!w.get('JLW1'), 'no job for a full day');
+    const sent = w.calls.meta.find(m => m.to === '447706941991');
+    ok(sent && /just filled up/.test(sent.text.body), 'customer offered other days');
+  }
+  {
+    // no reg → never books
+    const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'], adviser: b => ({ reply: 'Booked!', wants_range: false, fields: {}, handover: null,
+      intent: 'booking', booking: { date: b.lead.free_days[0].date, time: '09:00', job: 'MOT' } }) });
+    w.put('__leads__', { leads: [waLead()] }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+    w.run();
+    ok(!w.get('JLW1'), 'no booking without a reg');
+    const sent = w.calls.meta.find(m => m.to === '447706941991');
+    ok(sent && /reg/.test(sent.text.body), 'asks for the reg instead');
+  }
+  {
+    // reminder waits, then is cancelled if the booking moved
+    const w = world({ props: { AUTOPILOT: 'on' } });
+    w.put('J9', { id: 'J9', stage: 'booked', bookedFor: '2026-12-02', phone: '07700 900123', name: 'Sam' });
+    w.put('__leads__', { leads: [] }); w.put('__msgcfg__', {});
+    w.put('__outbox__', { msgs: [
+      { id: 'R1', kind: 'booking_reminder', jobId: 'J9', to: '447700900123', route: ['whatsapp'], text: 'reminder', status: 'queued', t: Date.now() + 864e5, notBefore: Date.now() + 864e5, bookedFor: '2026-12-02' },
+      { id: 'R2', kind: 'booking_reminder', jobId: 'J9', to: '447700900123', route: ['whatsapp'], text: 'reminder', status: 'queued', t: Date.now() - 1000, notBefore: Date.now() - 1000, bookedFor: '2026-12-01' }] });
+    w.run();
+    const box = w.get('__outbox__').msgs;
+    ok(box.find(m => m.id === 'R1').status === 'queued', 'future reminder not sent yet');
+    ok(box.find(m => m.id === 'R2').status !== 'sent', 'reminder for a moved booking not sent');
+  }
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
