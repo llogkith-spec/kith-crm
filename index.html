@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.4 \u00b7 29 Nov';
+const BUILD='v24.5 \u00b7 29 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -12673,7 +12673,8 @@ function brainPairRule(j){
 }
 function motPrice(j){
   let T=null;try{T=KITH_SOP&&KITH_SOP.mot;}catch(e){}
-  T=T||{4:50,5:58,7:58};
+  T=T||{4:50,5:58,7:55};
+  if(+T[7]===58)T=Object.assign({},T,{7:55});   // Class 7 is £55 (29 Nov 2026)
   // the class asked at intake, or written on the job ("MOT class 7")
   const said=(String(j.work||'')+' '+String(j.labourDesc||'')+' '+String(j.judgement&&j.judgement.customer_words||'')).match(/class\s*([457])\b/i);
   const cls=(said&&said[1])||String((j.judgement&&j.judgement.mot_class)||'4').replace(/\D/g,'')||'4';
@@ -17758,7 +17759,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-29-2245';
+const CRM_BUILD='2026-11-29-2310';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
