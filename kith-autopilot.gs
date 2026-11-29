@@ -208,13 +208,12 @@ function apAgentWhyNot(l, now) {
   if (!apAgentOwns(l)) return 'not the agent’s';
   var a = l.agent || {};
   if (a.optedOut || (l.triage && l.triage.optedOut)) return 'opted out';
-  if (l.jobId) return 'already a job';
   var msgs = l.messages || [], last = msgs[msgs.length - 1];
   if (!last || last.dir !== 'in') return 'nothing to answer';
   if (!(last.t >= now - apMaxAgeMs())) return 'too old';
   if (now - last.t < AP_AGENT_WAIT_MS) return 'waiting for them to finish typing';
   if (a.hash === apTriageHash(l)) return 'already answered';
-  var staffOn = !!a.handedOverAt || msgs.some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
+  var staffOn = !!a.handedOverAt || !!l.jobId || msgs.some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
   // A person has the chat (handed over, or staff replied). The customer still
   // never goes unanswered: if they've waited AP_AGENT_STAFF_WAIT_MS with no
   // reply from staff, the AI steps back in.
@@ -316,12 +315,15 @@ function apStepAgent(out, now) {
       Object.keys(plan.agent).forEach(function (k) { na[k] = plan.agent[k]; });
       if (plan.failed && plan.agent.hashErr) { na.hash = plan.agent.hashErr; delete na.hashErr; }
       if (na.fallback && fresh.triage) delete fresh.triage.text_hash;   // let the normal triage reply happen
+      if (plan.crm && plan.crm.isNew && !fresh.jobId) { fresh.jobId = plan.crm.jobId; fresh.state = 'job'; fresh.jobAt = apTs(); fresh.jobBy = 'AI adviser'; }
       fresh.agent = na;
       var have = {}; (fresh.messages || []).forEach(function (x) { if (x && x.msgId) have[x.msgId] = 1; });
       fresh.messages = (fresh.messages || []).concat(plan.thread.filter(function (x) { return !have[x.msgId]; })).slice(-100);
       return fresh;
     };
     patches[l.id].msgs = plan.msgs;
+    patches[l.id].crm = plan.crm || null;
+    patches[l.id].lead = l; patches[l.id].fields = plan.fields || {}; patches[l.id].agent = plan.agent;
   });
 
   var applied = {};
@@ -337,7 +339,37 @@ function apStepAgent(out, now) {
     return data;
   });
   Object.keys(applied).forEach(function (id) { newMsgs = newMsgs.concat(patches[id].msgs || []); });
+  Object.keys(applied).forEach(function (id) {
+    var p = patches[id]; if (!p.crm) return;
+    try { apAgentToCrm(p.lead, p.crm, p.fields, p.agent); out.crm = (out.crm || 0) + 1; }
+    catch (e) { out.notes.push('CRM update failed for ' + id + ': ' + e.message); }
+  });
   if (newMsgs.length) apQueue(newMsgs);
+}
+
+// Put the handover on the CRM card. A new job is shaped like kith-bot.js leadToJob()
+function apAgentToCrm(l, crm, fields, agent) {
+  var now = new Date();
+  apCasRow(crm.jobId, function (job) {
+    if (job) {                                             // existing job: just add the note
+      job.log = (job.log || []).concat([{ t: apTs(now), s: crm.note }]);
+      job.aiHandover = { at: now.toISOString(), note: crm.note };
+      job.updatedAt = now.toISOString();
+      return job;
+    }
+    var log = [{ t: apTs(now), s: 'Taken in from WhatsApp by the AI adviser' }];
+    (l.messages || []).filter(function (m) { return m.dir === 'in'; }).slice(-6).forEach(function (m) {
+      log.push({ t: m.at || apTs(now), s: '💬 WhatsApp: ' + apOneLine(m.text, 200) });
+    });
+    if (agent && agent.rangeSent) log.push({ t: apTs(now), s: '📤 Range ' + agent.rangeSent + ' sent to the customer by the AI adviser' });
+    log.push({ t: apTs(now), s: crm.note });
+    var j = { id: crm.jobId, reg: crm.reg, name: String(l.name || fields.name || ''), phone: String(l.phone || ''), email: String(l.email || ''),
+      make: String(l.make || ''), model: String(l.model || ''), work: String(fields.what || l.what || ''), stage: 'intake', stageAt: now.getTime(),
+      source: 'WhatsApp', leadId: l.id, enquiredAt: l.at || '', wa: true, by: 'AI adviser', parts: [], payments: [], log: log,
+      aiHandover: { at: now.toISOString(), note: crm.note }, createdAt: now.toISOString(), updatedAt: now.toISOString() };
+    if (agent && agent.brain && agent.brain.lo) { j.rangeLow = agent.brain.lo; j.rangeHigh = agent.brain.hi; j.rangeBasis = 'AI adviser (Brain)'; }
+    return j;
+  });
 }
 
 // Hand the chat to a person: WhatsApp ping with the AI's summary, then quiet.
@@ -360,6 +392,13 @@ function apAgentHandover(l, plan, h, prev) {
   plan.agent.handedOverAt = (prev && prev.handedOverAt) || new Date().toISOString();
   plan.agent.lastPingMs = Date.now();
   plan.agent.handover = { to: h.to || role, pinged: targets.map(function (p) { return p.name; }), reason: h.reason || '', summary: h.summary || '', priority: h.priority || 'normal' };
+  // …and put it on the CRM: an existing job gets the note; a sales handover with
+  // a reg becomes a new job at 1 · Intake (same id every time, so never twice)
+  var reg = String(l.reg || (plan.fields && plan.fields.reg) || '').toUpperCase().replace(/\s+/g, '');
+  var jobId = l.jobId || ((h.to === 'adviser' || h.to === 'estimator') && reg ? 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '') : '');
+  if (jobId) plan.crm = { jobId: jobId, isNew: !l.jobId, reg: reg, note: '🤖 AI (WhatsApp) handed over to ' + (h.to || role) +
+    (targets.length ? ' — pinged ' + targets.map(function (p) { return p.name; }).join(', ') : '') + ' · ' + apOneLine(h.reason || 'needs a person', 120) +
+    (h.summary ? ' · ' + apOneLine(h.summary, 300) : '') };
 }
 
 /* ================================================================ 1 TRIAGE */

@@ -452,5 +452,32 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   w2.run();
   ok(w2.calls.adviser.length === 0, 'under 10 min: still waiting for staff');
 }
+{
+  // a sales handover with a reg goes on the CRM as a job at 1 · Intake; an existing job gets the note
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991', '2348126024190'],
+    adviser: () => ({ reply: 'Brilliant — one of the team will confirm shortly.', fields: { name: 'Saan', reg: 'MA20XNK', what: 'front and back pads and discs' },
+      handover: { to: 'adviser', reason: 'said yes', summary: 'Saan MA20XNK wants pads and discs all round' }, intent: 'go_ahead' }) });
+  w.put('__leads__', { leads: [waLead({ id: 'LS', name: 'Saan', messages: [{ dir: 'in', text: 'yes go ahead', t: NOW - 60e3, at: 'x' }] })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  const l = w.get('__leads__').leads[0], j = w.get('JLLS');
+  ok(j && j.stage === 'intake' && j.reg === 'MA20XNK' && j.leadId === 'LS', 'handover created the CRM job at Intake');
+  ok(j && j.log.some(e => /AI \(WhatsApp\) handed over to adviser/.test(e.s)) && j.log.some(e => /yes go ahead/.test(e.s)), 'job log has the handover note and the chat');
+  ok(l.jobId === 'JLLS' && l.state === 'job', 'lead linked to the job');
+  // existing job: note appended, no second job
+  const w2 = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991', '2348126024190'],
+    adviser: () => ({ reply: 'I\'ll get the team to check.', fields: {}, handover: { to: 'adviser', reason: 'asking if ready' } }) });
+  w2.put('J9', job({ id: 'J9', stage: 'inprog', log: [] }));
+  w2.put('__leads__', { leads: [waLead({ id: 'LE', jobId: 'J9', messages: [{ dir: 'in', text: 'is it ready', t: NOW - 11 * 60e3 }] })] });
+  w2.put('__outbox__', { msgs: [] }); w2.put('__msgcfg__', {});
+  w2.run();
+  ok(w2.calls.adviser.length === 1, 'chat with a job still gets an answer after 10 min');
+  ok(/handed over to adviser/.test(w2.get('J9').log.slice(-1)[0].s) && w2.get('J9').stage === 'inprog', 'existing job gets the note, stage untouched');
+  // no reg: inbox only, no job
+  const w3 = world({ adviser: () => ({ reply: 'ok', fields: {}, handover: { to: 'adviser', reason: 'call me' } }) });
+  w3.put('__leads__', { leads: [waLead({ id: 'LN' })] }); w3.put('__outbox__', { msgs: [] });
+  w3.run();
+  ok(!w3.get('JLLN') && !w3.get('__leads__').leads[0].jobId, 'no reg: stays in the inbox only');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
