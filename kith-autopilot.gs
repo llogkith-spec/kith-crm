@@ -196,7 +196,7 @@ function apIsStaff(phone) {
 }
 function apAgentOwns(l) {
   if (!l || !apOn('AP_AGENT') || l.deleted || l.junk) return false;
-  if (l.channel !== 'whatsapp' || !apIntl(l.phone)) return false;
+  if ((l.channel !== 'whatsapp' && l.channel !== 'sms') || !apIntl(l.phone)) return false;
   if (apIsStaff(l.phone)) return false;
   var a = l.agent || {};
   if (a.paused) return false;                               // staff pressed "Take over"
@@ -230,7 +230,7 @@ function apStepAgent(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   var todo = leads.filter(function (l) { return !apAgentWhyNot(l, now); }).slice(0, AP_LIMIT.agent);
   if (!todo.length) return;
-  var test = apMode() !== 'on' || !apWhatsAppReady();
+  var test = apMode() !== 'on' || (!apWhatsAppReady() && !apSmsReady());
   var newMsgs = [], patches = {};
 
   todo.forEach(function (l) {
@@ -280,7 +280,7 @@ function apStepAgent(out, now) {
         }
         reply = reply.replace(/\{\{RANGE\}\}/g, 'a price we’ll confirm');
         if (reply) {
-          var m = apMsg({ kind: 'agent_reply', leadId: l.id, phone: l.phone, text: reply, route: ['whatsapp'], idSuffix: '-ai' + (a.replies || 0) });
+          var m = apMsg({ kind: 'agent_reply', leadId: l.id, phone: l.phone, text: reply, route: l.channel === 'sms' ? ['sms'] : ['whatsapp', 'sms'], idSuffix: '-ai' + (a.replies || 0) });
           var tm = apThreadMsg(m); tm.by = 'ai';
           if (test) { tm.status = 'draft'; } else plan.msgs.push(m);
           plan.thread.push(tm);
@@ -655,12 +655,12 @@ function apRangeWhyNot(j, leads, now) {
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
   var due = box.filter(function (m) {
-    return m && m.status === 'queued' && (m.route || []).indexOf('whatsapp') >= 0 && m.to &&
+    return m && m.status === 'queued' && ((m.route || []).indexOf('whatsapp') >= 0 || (m.route || []).indexOf('sms') >= 0) && m.to &&
       (m.t || 0) >= now - apMaxAgeMs();
   }).slice(0, AP_LIMIT.send);
   if (!due.length) return;
   if (apMode() !== 'on') { out.wouldSend += due.length; return; }
-  if (!apWhatsAppReady()) { out.wouldSend += due.length; out.notes.push('META_TOKEN / PHONE_ID not set — nothing sent'); return; }
+  if (!apWhatsAppReady() && !apSmsReady()) { out.wouldSend += due.length; out.notes.push('META_TOKEN / PHONE_ID (and Twilio) not set — nothing sent'); return; }
 
   var leads = null, jobsById = {};
   var results = {};   // msg id → {ok, id, via, error}
@@ -674,7 +674,20 @@ function apStepSend(out, now) {
     if (why) { results[m.id] = { ok: false, cancel: why }; out.notes.push(m.id + ' cancelled: ' + why); return; }
     var tpl = AP_TEMPLATES[m.kind] ? AP_TEMPLATES[m.kind](m, ctx) : null;
     var doc = m.kind === 'quote' && ctx.job ? apEstDoc(ctx.job) : null;   // the quote goes WITH the PDF
-    var r = apSendWA(m.to, m.text, tpl, doc);
+    // 29 Nov 2026: WhatsApp first; a customer without WhatsApp (or a text-only
+    // message) goes as a text through Twilio, the PDF as a link.
+    var route = m.route || [], r;
+    if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady()) {
+      r = apSendWA(m.to, m.text, tpl, doc);
+      if (!r.ok && route.indexOf('sms') >= 0 && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
+        var rs = apSendSms(m.to, m.smsText || m.text, doc);
+        if (rs.ok) r = rs; else r.error = r.error + ' · text: ' + rs.error;
+      }
+    } else if (route.indexOf('sms') >= 0 && apSmsReady()) {
+      r = apSendSms(m.to, m.smsText || m.text, doc);
+    } else {
+      r = { ok: false, error: route.indexOf('whatsapp') >= 0 ? 'WhatsApp not set up' : 'text messages not set up' };
+    }
     results[m.id] = r;
     if (r.ok) out.sent++; else out.failed++;
   });
@@ -687,7 +700,7 @@ function apStepSend(out, now) {
       var x = JSON.parse(JSON.stringify(m));
       if (r.cancel) { x.status = 'cancelled'; x.error = r.cancel; x.cancelledAt = apTs(); return x; }
       x.tries = (x.tries || 0) + 1;
-      if (r.ok) { x.status = 'sent'; x.sentVia = 'whatsapp' + (r.viaTemplate ? ' (template)' : '') + ' · autopilot'; x.sentAt = apTs(); x.waId = r.id || ''; }
+      if (r.ok) { x.status = 'sent'; x.sentVia = (r.via === 'sms' ? 'text' : 'whatsapp' + (r.viaTemplate ? ' (template)' : '')) + ' · autopilot'; x.sentAt = apTs(); x.waId = r.id || ''; }
       else { x.error = r.error; x.lastTry = apTs(); if (x.tries >= 5 || r.permanent) x.status = 'stuck'; }
       return x;
     });
@@ -720,15 +733,15 @@ function apStepSend(out, now) {
       x.msgOutbox = (x.msgOutbox || []).map(function (q) {
         if (!q || q.id !== m.id || q.status !== 'queued') return q;
         q.tries = (q.tries || 0) + 1;
-        if (r.ok) { q.status = 'sent'; q.sentVia = 'whatsapp · autopilot'; q.sentAt = apTs(); } else q.error = r.error;
+        if (r.ok) { q.status = 'sent'; q.sentVia = (r.via === 'sms' ? 'text' : 'whatsapp') + ' · autopilot'; q.sentAt = apTs(); } else q.error = r.error;
         return q;
       });
       if (r.ok) {
         if (m.kind === 'quote') {
           x.waMsgs = (x.waMsgs || []).concat([{ id: r.id || '', kind: 'estimate', ms: Date.now(), at: apTs(), manual: false, auto: true }]).slice(-20);
-          x.estimateSentMs = Date.now(); x.estimateSentAt = apTs(); x.estimateSentVia = 'whatsapp · autopilot';
+          x.estimateSentMs = Date.now(); x.estimateSentAt = apTs(); x.estimateSentVia = (r.via === 'sms' ? 'text' : 'whatsapp') + ' · autopilot';
         }
-        x.log = (x.log || []).concat([{ t: apTs(), s: '💬 ' + (m.kind === 'quote' ? 'Quote' : 'Message') + ' sent on WhatsApp by the Autopilot' + (r.viaTemplate ? ' (template)' : '') }]);
+        x.log = (x.log || []).concat([{ t: apTs(), s: '💬 ' + (m.kind === 'quote' ? 'Quote' : 'Message') + ' sent ' + (r.via === 'sms' ? 'by text (no WhatsApp)' : 'on WhatsApp') + ' by the Autopilot' + (r.viaTemplate ? ' (template)' : '') }]);
       } else if ((m.tries || 0) + 1 >= 5 || r.permanent) {
         x.log = (x.log || []).concat([{ t: apTs(), s: '⚠ Autopilot could not send the ' + (m.kind || 'message') + ' on WhatsApp — ' + r.error + '. Send it by hand from the Inbox.' }]);
       }
@@ -779,6 +792,7 @@ function apHeartbeat(out) {
     // The inbox reads live.whatsapp to say whether WhatsApp goes by itself
     data.live = data.live || {};
     data.live.whatsapp = out.mode === 'on' && apWhatsAppReady();
+    data.live.sms = out.mode === 'on' && apSmsReady();
     data.autopilot = { at: out.at, mode: out.mode, version: AP_VERSION, last: { agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges,
       sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '' }, history: hist };
     return data;
@@ -787,6 +801,12 @@ function apHeartbeat(out) {
 
 /* ================================================================ helpers */
 function apWhatsAppReady() { return !!(apProp('META_TOKEN') && apProp('PHONE_ID')); }
+function apSmsReady() { return !!(apProp('TWILIO_SID') && apProp('TWILIO_TOKEN') && apProp('TWILIO_FROM')); }
+function apSendSms(to, text, doc) {
+  if (typeof sendSms !== 'function') return { ok: false, error: 'kith-relay.gs v4 is not in this project', permanent: true };
+  var r = sendSms(doc ? { to: to, text: text, document: doc } : { to: to, text: text });
+  return r.ok ? { ok: true, id: r.id, via: 'sms' } : { ok: false, error: r.error, permanent: r.permanent };
+}
 function apFn(name) { return apProp('SB_URL').replace(/\/$/, '') + '/functions/v1/' + name; }
 function apHeaders() { var k = apProp('SB_KEY'); return { apikey: k, Authorization: 'Bearer ' + k }; }
 function apSb(path, opt) {

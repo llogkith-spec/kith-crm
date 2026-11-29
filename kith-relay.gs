@@ -1,5 +1,5 @@
 /* =============================================================================
-   KITH WHATSAPP + EMAIL RELAY  ·  kith-relay.gs  ·  v3 (16 Nov 2026)
+   KITH WHATSAPP + TEXT + EMAIL RELAY  ·  kith-relay.gs  ·  v4 (29 Nov 2026)
    =============================================================================
    Paste this whole file into a Google Apps Script project, set the Script
    Properties below, and Deploy → New deployment → Web app:
@@ -31,6 +31,13 @@
      SHARED_SECRET   any long random phrase — typed again in the CRM Settings
      SB_URL          https://mxyrxyhvjndgjqupgstu.supabase.co
      SB_KEY          the Supabase anon key (same one the CRM uses)
+     TWILIO_SID      Twilio Account SID (AC…)            ┐ text messages for
+     TWILIO_TOKEN    Twilio Auth Token                    │ customers without
+     TWILIO_FROM     the Twilio number (+44…) or a        │ WhatsApp (v4,
+                     Messaging Service SID (MG…)          ┘ 29 Nov 2026)
+
+   Twilio (console.twilio.com → Phone Numbers → your number → Messaging)
+     A message comes in → Webhook → this script's /exec address, HTTP POST
 
    Meta webhook (developers.facebook.com → your app → WhatsApp → Configuration)
      Callback URL:   this script's /exec address
@@ -56,6 +63,17 @@ function doGet(e) {
 
 /* --------------------------------------------------------------- POST ----- */
 function doPost(e) {
+  // Twilio: a customer texted the KITH number (form post, not JSON)
+  var tp = (e && e.parameter) || {};
+  if (tp.MessageSid && tp.From && tp.AccountSid) {
+    if (P('TWILIO_SID') && tp.AccountSid === P('TWILIO_SID')) {
+      try {
+        saveIncoming({ id: tp.MessageSid, from: String(tp.From).replace(/\D/g, ''), timestamp: String(Math.floor(Date.now() / 1000)),
+          type: 'text', text: { body: String(tp.Body || '') } }, '', 'sms');
+      } catch (err) { console.error(err); }
+    }
+    return ContentService.createTextOutput('<Response></Response>').setMimeType(ContentService.MimeType.XML);
+  }
   var body = {};
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return json({ ok: false, error: 'bad json' }); }
 
@@ -69,13 +87,36 @@ function doPost(e) {
   if (!P('SHARED_SECRET') || body.secret !== P('SHARED_SECRET')) return json({ ok: false, error: 'wrong secret' });
 
   if (body.action === 'ping') {
-    return json({ ok: true, version: 3, email: true,
-      ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN') },
+    return json({ ok: true, version: 4, email: true, sms: smsReady(),
+      ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
       sentThisHour: countThisHour(false) });
   }
   if (body.action === 'send') return json(sendMessage(body));
   if (body.action === 'email') return json(sendEmail(body));
+  if (body.action === 'sms') return json(sendSms(body));
   return json({ ok: false, error: 'unknown action' });
+}
+
+/* ------------------------------------------------------------ TWILIO ----- */
+// Text message for customers who aren't on WhatsApp. The estimate PDF goes as
+// a link in the text (texts can't carry a PDF).
+function smsReady() { return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && P('TWILIO_FROM')); }
+function sendSms(b) {
+  if (!smsReady()) return { ok: false, error: 'Text messages not set up — TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM missing', permanent: true };
+  var to = toIntl(b.to);
+  if (!to) return { ok: false, error: 'No number', permanent: true };
+  var text = String(b.text || '').trim();
+  if (b.document && b.document.link) text += '\n\nYour estimate (PDF): ' + b.document.link;
+  var form = { To: '+' + to, Body: text.slice(0, 1550) };
+  if (/^MG/.test(P('TWILIO_FROM'))) form.MessagingServiceSid = P('TWILIO_FROM'); else form.From = P('TWILIO_FROM');
+  var res = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + P('TWILIO_SID') + '/Messages.json', {
+    method: 'post', muteHttpExceptions: true, payload: form,
+    headers: { Authorization: 'Basic ' + Utilities.base64Encode(P('TWILIO_SID') + ':' + P('TWILIO_TOKEN')) } });
+  var out = {};
+  try { out = JSON.parse(res.getContentText()); } catch (err) {}
+  if (res.getResponseCode() < 300 && out.sid) { countThisHour(true); return { ok: true, id: out.sid, via: 'sms' }; }
+  // 21211 invalid number, 21610 the customer texted STOP, 21614 not a mobile
+  return { ok: false, error: 'Twilio: ' + (out.message || res.getResponseCode()), permanent: /^(21211|21610|21614|21408)$/.test(String(out.code || '')) };
 }
 
 /* --------------------------------------------------------------- SEND ----- */
@@ -194,7 +235,8 @@ function saveStatus(id, status, at, to, err) {
 //     message is added to that lead's thread
 //   - otherwise a NEW lead is started, so a returning customer whose old lead
 //     is already a job still shows up in the inbox (returningJobId links the job)
-function saveIncoming(m, name) {
+function saveIncoming(m, name, channel) {
+  channel = channel || 'whatsapp';
   var seen = CacheService.getScriptCache(), key = 'in-' + m.id;
   if (m.id && seen.get(key)) return;            // Meta sometimes sends the same message twice
   var text = msgText(m);
@@ -204,7 +246,7 @@ function saveIncoming(m, name) {
     var r = leadsCas(function (data) {
       data = data || {}; var leads = Array.isArray(data.leads) ? data.leads : [];
       if (leads.some(function (l) { return l && (l.messages || []).some(function (x) { return x && x.waId === m.id; }); })) return null;
-      var msg = { dir: 'in', channel: 'whatsapp', at: 'just now', t: ms, text: text, waId: m.id };
+      var msg = { dir: 'in', channel: channel, at: 'just now', t: ms, text: text, waId: m.id };
       var samePhone = function (l) { return l && digits(l.phone) && digits(l.phone) === digits(phone); };
       var open = leads.filter(function (l) {
         return samePhone(l) && !l.jobId && l.state !== 'junk' && !l.deleted && (ms - (l.t || 0)) < 7 * 864e5;
@@ -217,16 +259,16 @@ function saveIncoming(m, name) {
         if (open.triage) delete open.triage.text_hash;   // the autopilot triages the new message
       } else {
         var old = leads.filter(function (l) { return samePhone(l) && l.jobId; })[0];
-        leads.unshift({ id: 'LD' + ms + Math.random().toString(36).slice(2, 5), channel: 'whatsapp', source: 'whatsapp',
+        leads.unshift({ id: 'LD' + ms + Math.random().toString(36).slice(2, 5), channel: channel, source: channel,
           handle: phone, name: name || '', phone: phone, email: '', reg: '', year: null, make: '', model: '',
           what: text, state: 'new', jobId: '', returningJobId: old ? old.jobId : '', notes: '',
-          by: 'relay/whatsapp', at: 'just now', t: ms, messages: [msg] });
+          by: 'relay/' + channel, at: 'just now', t: ms, messages: [msg] });
       }
       data.leads = leads.slice(0, 2000);
       return data;
     });
     if (m.id) seen.put(key, '1', 21600);
-    console.log('WhatsApp from ' + phone + (r ? ' saved to the inbox' : ' already in the inbox'));
+    console.log(channel + ' from ' + phone + (r ? ' saved to the inbox' : ' already in the inbox'));
   } catch (err) {
     console.error('Could not save the WhatsApp from ' + phone + ' to the inbox: ' + err + ' — saved to kith_leads instead');
     saveIncomingTable(m, name);
