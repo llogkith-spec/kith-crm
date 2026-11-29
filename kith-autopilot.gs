@@ -297,12 +297,14 @@ function apStepAgent(out, now) {
         plan.agent.lastReplyAt = new Date().toISOString();
         if (!test && d.booking && d.booking.date && !d.handover) {
           var free = apSafe(function () { return apFreeDays('mechanical', 14, now, l.jobId); }, []);
-          var okDay = free.some(function (f) { return f.date === d.booking.date; });
+          // Calendar unreadable → any working day from today on (never leave them unbooked)
+          var okDay = free.length ? free.some(function (f) { return f.date === d.booking.date; })
+            : (d.booking.date >= apLondon(new Date(now), 'yyyy-MM-dd') && new Date(d.booking.date + 'T12:00:00Z').getUTCDay() !== 0);
           var regKnown = l.reg || (plan.fields && plan.fields.reg);
           if (okDay && regKnown) plan.booking = { date: d.booking.date, time: String(d.booking.time || ''), job: String(d.booking.job || ''), fixed_price: !!d.booking.fixed_price };
           else if (!regKnown && plan.thread.length) { plan.thread[plan.thread.length - 1].text = 'Lovely — what\'s the car\'s reg so I can book it in?'; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = 'Lovely — what\'s the car\'s reg so I can book it in?'; }); }
           else if (plan.thread.length) {
-            var alt = 'Sorry, that day has just filled up — I can do ' + free.slice(0, 3).map(function (f) { return f.label; }).join(', ') + '. Which suits?';
+            var alt = 'That day\'s just been taken — I can get you in ' + free.slice(0, 3).map(function (f) { return f.label; }).join(', ') + '. Which suits?';
             plan.thread[plan.thread.length - 1].text = alt; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = alt; });
           }
         }
