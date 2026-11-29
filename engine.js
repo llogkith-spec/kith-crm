@@ -100,7 +100,7 @@ const FLUIDS = {
 let TYRE_FIT_EACH = 20;     // ex VAT, flat, per tyre. No multiplier, no minimum.
 
 /* -------------------------------------------------------- fixed prices ----- */
-const MOT = { 4: 50, 5: 58, 7: 58 };   // OUTSIDE the scope of VAT
+const MOT = { 4: 50, 5: 58, 7: 55 };   // Class 7 £55 (Logan, 29 Nov 2026)   // OUTSIDE the scope of VAT
 const DIAGNOSTICS = {
   'Mechanical diagnostic': 60, 'Oil and coolant leak diagnostic': 90,
   'Deep diagnostic': 120,      'Electrical diagnostic': 150
@@ -452,6 +452,7 @@ function applySop(cfg) {
   if (num(cfg.tyreFitEach)) { TYRE_FIT_EACH = cfg.tyreFitEach; api.TYRE_FIT_EACH = cfg.tyreFitEach; done.push('tyreFitEach'); }
   if (cfg.inspectionMinutes && setObj(INSPECTION_MINUTES, cfg.inspectionMinutes)) done.push('inspectionMinutes');
   if (cfg.mot && setObj(MOT, cfg.mot)) done.push('mot');
+  if (+MOT[7] === 58) MOT[7] = 55;   // 29 Nov 2026: Class 7 is £55 — an old saved £58 is corrected
   if (cfg.diagnostics && setObj(DIAGNOSTICS, cfg.diagnostics)) done.push('diagnostics');
   if (cfg.inspections && setObj(INSPECTIONS, cfg.inspections)) done.push('inspections');
   if (cfg.tuning && setObj(TUNING, cfg.tuning)) done.push('tuning');
