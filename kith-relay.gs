@@ -281,10 +281,10 @@ function saveIncoming(m, name, channel) {
       var res = UrlFetchApp.fetch(P('SB_URL').replace(/\/$/, '') + '/functions/v1/inbox-ingest', {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true,
         headers: { apikey: P('SB_KEY'), Authorization: 'Bearer ' + P('SB_KEY'), 'x-caller': 'kith-relay' },
-        payload: JSON.stringify({ channel: 'whatsapp', sender_name: name || '', sender_phone: phone, message_text: text,
+        payload: JSON.stringify({ channel: channel, sender_name: name || '', sender_phone: phone, message_text: text,
           received_at: new Date(ms).toISOString(), wa_message_id: m.id || '' })
       });
-      if (res.getResponseCode() < 300) { if (m.id) seen.put(key, '1', 21600); console.log('WhatsApp from ' + phone + ' saved through inbox-ingest'); return; }
+      if (res.getResponseCode() < 300) { if (m.id) seen.put(key, '1', 21600); console.log(channel + ' from ' + phone + ' saved through inbox-ingest'); return; }
       throw new Error('inbox-ingest ' + res.getResponseCode());
     } catch (err2) {
       console.error('Could not save the WhatsApp from ' + phone + ' to the inbox: ' + err + ' / ' + err2 + ' — saved to kith_leads; the CRM moves it across');
