@@ -249,7 +249,10 @@ function saveIncoming(m, name, channel) {
       var msg = { dir: 'in', channel: channel, at: 'just now', t: ms, text: text, waId: m.id };
       var samePhone = function (l) { return l && digits(l.phone) && digits(l.phone) === digits(phone); };
       var open = leads.filter(function (l) {
-        return samePhone(l) && !l.jobId && l.state !== 'junk' && !l.deleted && (ms - (l.t || 0)) < 7 * 864e5;
+        // still open = not yet in the CRM, OR linked to a job that already existed (website quote)
+        // and not yet dealt with — the same test as kith-bot.js leadState()
+        var closed = l.jobId && (l.state === 'job' || !l.linkedJob);
+        return samePhone(l) && !closed && l.state !== 'junk' && !l.deleted && (ms - (l.t || 0)) < 7 * 864e5;
       })[0];
       if (open) {
         open.messages = (open.messages || []).concat([msg]).slice(-100);
@@ -257,6 +260,7 @@ function saveIncoming(m, name, channel) {
         if (!open.name && name) open.name = name;
         open.t = Math.max(open.t || 0, ms); open.at = 'just now';
         if (open.triage) delete open.triage.text_hash;   // the autopilot triages the new message
+        if (open.noAuto) open.noAuto = false;            // the customer wrote again: handle it normally
       } else {
         var old = leads.filter(function (l) { return samePhone(l) && l.jobId; })[0];
         leads.unshift({ id: 'LD' + ms + Math.random().toString(36).slice(2, 5), channel: channel, source: channel,
@@ -270,8 +274,22 @@ function saveIncoming(m, name, channel) {
     if (m.id) seen.put(key, '1', 21600);
     console.log(channel + ' from ' + phone + (r ? ' saved to the inbox' : ' already in the inbox'));
   } catch (err) {
-    console.error('Could not save the WhatsApp from ' + phone + ' to the inbox: ' + err + ' — saved to kith_leads instead');
-    saveIncomingTable(m, name);
+    // ONE INBOX (29 Nov 2026): second try through the inbox's front door,
+    // so the message still lands in the Lead Inbox. The old kith_leads table
+    // is the very last resort (the CRM moves anything there across).
+    try {
+      var res = UrlFetchApp.fetch(P('SB_URL').replace(/\/$/, '') + '/functions/v1/inbox-ingest', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { apikey: P('SB_KEY'), Authorization: 'Bearer ' + P('SB_KEY'), 'x-caller': 'kith-relay' },
+        payload: JSON.stringify({ channel: channel, sender_name: name || '', sender_phone: phone, message_text: text,
+          received_at: new Date(ms).toISOString(), wa_message_id: m.id || '' })
+      });
+      if (res.getResponseCode() < 300) { if (m.id) seen.put(key, '1', 21600); console.log(channel + ' from ' + phone + ' saved through inbox-ingest'); return; }
+      throw new Error('inbox-ingest ' + res.getResponseCode());
+    } catch (err2) {
+      console.error('Could not save the WhatsApp from ' + phone + ' to the inbox: ' + err + ' / ' + err2 + ' — saved to kith_leads; the CRM moves it across');
+      saveIncomingTable(m, name);
+    }
   }
 }
 function digits(p) { var d = String(p || '').replace(/\D/g, ''); if (d.indexOf('0') === 0) d = '44' + d.slice(1); return d; }
@@ -315,7 +333,7 @@ function saveIncomingTable(m, name) {
     var r = sb('kith_leads?select=id,data&order=updated_at.desc&limit=200');
     var rows = (r.data || []).filter(function (x) {
       var d = x.data || {};
-      return d.source === 'whatsapp' && d.status !== 'converted' && d.status !== 'junk' &&
+      return d.source === 'whatsapp' && d.status !== 'converted' && d.status !== 'junk' && d.status !== 'moved' &&
         ukPhone((d.from || {}).phone) === phone;
     });
     var lead;

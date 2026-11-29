@@ -195,7 +195,7 @@ function apIsStaff(phone) {
   return all.indexOf(n) >= 0;
 }
 function apAgentOwns(l) {
-  if (!l || !apOn('AP_AGENT') || l.deleted || l.junk) return false;
+  if (!l || !apOn('AP_AGENT') || l.deleted || l.junk || l.noAuto) return false;   // noAuto: staff took it in, or moved from the old inbox
   if ((l.channel !== 'whatsapp' && l.channel !== 'sms') || !apIntl(l.phone)) return false;
   if (apIsStaff(l.phone)) return false;
   var a = l.agent || {};
@@ -405,7 +405,7 @@ function apAgentHandover(l, plan, h, prev) {
 function apStepTriage(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   var todo = leads.filter(function (l) {
-    if (!l || !l.id || l.deleted) return false;
+    if (!l || !l.id || l.deleted || l.noAuto) return false;           // taken in by staff / moved from the old inbox
     var last = apLastIn(l);
     if (!last || !(last.t >= now - apMaxAgeMs())) return false;      // nothing new in the last day
     return !(l.triage && l.triage.text_hash === apTriageHash(l));     // already triaged this text

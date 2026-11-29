@@ -1582,7 +1582,45 @@ function writeQueue(q){try{localStorage.setItem('kith_queue',JSON.stringify(q));
 // already has this number. If the number is taken: either it is this same
 // job (an earlier try reached the server before the signal dropped) — done —
 // or it belongs to someone else, so take a fresh number and try again.
+// ONE INBOX (29 Nov 2026): every job typed in by staff is also logged in the
+// Lead Inbox, already filed as "In the CRM" and linked to this job, so the
+// inbox is the one list of every enquiry (and calls and walk-ins are counted).
+function inboxChannel(src){src=String(src||'');
+  return /walk/i.test(src)?'walkin':/whats/i.test(src)?'whatsapp':/phone|call/i.test(src)?'phone':/e-?mail/i.test(src)?'email':
+    /web/i.test(src)?'website':/insta/i.test(src)?'instagram':/face/i.test(src)?'facebook':/tiktok/i.test(src)?'tiktok':
+    /book ?my ?garage|bmg/i.test(src)?'bmg':/google/i.test(src)?'gbp':/text|sms/i.test(src)?'sms':'other';}
+var INGEST_OK=null;   // only log once the inbox's front door knows about jobs already taken in (version 2)
+function ingestReady(url,key){
+  if(!INGEST_OK)INGEST_OK=fetch(url+'/functions/v1/inbox-ingest',{method:'POST',
+    headers:{'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:'{"ping":true}'})
+    .then(function(r){return r.json();}).then(function(j){return !!(j&&j.version>=2);}).catch(function(){INGEST_OK=null;return false;});
+  return INGEST_OK;
+}
+function logToInbox(job,how,url,key,by){
+  try{
+    if(!job||job.inboxLogged||!job.id)return;
+    ingestReady(url,key).then(function(ok){ if(ok)sendToInbox(job,how,url,key,by); });
+  }catch(e){}
+}
+function sendToInbox(job,how,url,key,by){
+  try{
+    if(!job||job.inboxLogged||!job.id)return;
+    if(job.isInternal||/consumable|staff/i.test(String(job.jobType||job.serviceType||'')))return;   // stock and staff parts are not enquiries
+    job.inboxLogged=true;
+    var src=String(job.source||job.leadSource||'');
+    fetch(url+'/functions/v1/inbox-ingest',{method:'POST',
+      headers:{'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json','x-caller':'kith-crm'},
+      body:JSON.stringify({channel:inboxChannel(src),sender_name:job.name||'',sender_phone:job.phone||'',sender_email:job.email||'',
+        reg:job.reg||'',make:job.make||'',model:job.model||'',message_text:String(job.work||'').slice(0,3000),
+        job_id:job.id,taken_in:true,taken_by:by||job.by||'',source_detail:how+(src?' \u00b7 '+src:'')})}).catch(function(){});
+  }catch(e){}
+}
 async function pushJob(job){
+  var ok=await pushJobOnce(job);
+  if(ok)logToInbox(job,'Intake form',SB_URL,SB_KEY,job.by||job.takenBy||'');
+  return ok;
+}
+async function pushJobOnce(job){
   for(var attempt=0;attempt<5;attempt++){
     job.updatedAt=new Date().toISOString();
     var r=await fetch(SB_URL+'/rest/v1/'+JOBS_TABLE,{method:'POST',

@@ -419,6 +419,7 @@ async function fireTriageActions(l) {
   if (isStopReply(l)) { l.triage.optedOut = l.triage.optedOut || new Date().toISOString(); return; }
   const t = l.triage;
   if (t.is_ambiguous) return;                             // Logan handles ambiguous
+  if (l.noAuto) return;                                   // taken in by staff, or moved from the old inbox
   if (t.is_rapid_fire && !t.rapidFireSentAt) {
     await sendRapidFire(l);                               // range replaces the ack
   } else if (!t.rapidFireSentAt) {
@@ -643,7 +644,7 @@ function leadsInCat(st, cat){
 }
 function render() {
   // Auto-fire triage for any un-triaged lead (background, non-blocking)
-  LEADS.forEach(l => { if (B.leadState(l) !== 'junk') triageLead(l); });
+  LEADS.forEach(l => { if (B.leadState(l) !== 'junk' && !l.noAuto) triageLead(l); });
 
   const tabs = [
     { k: 'new', n: 'Needs details', c: leadsIn('new').length + ' waiting', hot: leadsIn('new').length > 0 },
@@ -739,6 +740,17 @@ function renderLeads(kind) {
   document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { CAT = b.dataset.cat; try { localStorage.setItem('kith_inbox_cat', CAT); } catch (e) {} render(); });
   wireLeadButtons();
 }
+// Already linked to a CRM job, a returning customer, booked online, urgent
+function linkBlock(l) {
+  const bits = [];
+  if (l.urgent) bits.push('<span style="font-weight:700;color:var(--stop,#E5484D)">Urgent</span>');
+  if (l.linkedJob && l.jobId) bits.push('Already in the CRM as <span style="font-weight:700">' + esc(l.jobId) + '</span>' +
+    (B.leadState(l) === 'job' ? ' · taken in' + (l.jobBy ? ' by ' + esc(l.jobBy) : '') : ' · chase it there, then press Dealt with'));
+  if (l.returningJobId) bits.push('Returning customer · last job <span style="font-weight:700">' + esc(l.returningJobId) + '</span>');
+  if (l.booked) bits.push('Booked on the website: ' + esc(l.booked));
+  if (l.sourceDetail && /reply in the/i.test(l.sourceDetail)) bits.push(esc(l.sourceDetail.replace(/^.*\(from the email alert — /, 'From an email alert — ').replace(/\)$/, '')));
+  return bits.length ? '<div class="note" style="margin:0 0 6px;font-size:12px;line-height:1.5">' + bits.join('<br>') + '</div>' : '';
+}
 function leadCard(l) {
   const miss = B.missing(l);
   const last = (l.messages || []).slice(-3);
@@ -761,11 +773,12 @@ function leadCard(l) {
   const ai = aiBlock(l);
   return '<div class="card" data-lead="' + esc(l.id) + '"><div class="hd">' +
     '<span class="tag gold">' + esc(B.channelLabel(l.channel)) + '</span>' +
+    (l.sourceDetail && l.sourceDetail !== B.channelLabel(l.channel) ? '<span class="tag" style="margin-left:4px">' + esc(String(l.sourceDetail).split(' (')[0]) + '</span>' : '') +
     '<div class="t"><b>' + esc(l.name || l.handle || 'No name yet') + '</b><span>' +
       esc([l.phone, l.reg, l.email].filter(Boolean).join(' · ') || 'nothing yet') + ' · ' + esc(l.at) + '</span></div>' +
     (q ? '<span class="tag warn">' + q + ' queued</span>' : mine.length ? '<span class="tag go">sent</span>' : '') +
     '</div><div class="bd">' +
-    ai + triageBlock +
+    ai + linkBlock(l) + triageBlock +
     (l.what ? '<div class="note" style="margin-top:0"><b>What they want</b>' + esc(l.what) + '</div>' : '') +
     '<div class="need">' + B.NEEDED.map(k => '<span class="' + (miss.includes(k) ? '' : 'got') + '">' + (k === 'reg' ? 'reg' : k) + '</span>').join('') + '</div>' +
     last.map(m => '<div class="msg ' + (m.dir === 'in' ? 'in' : 'out') + '"><span class="w">' + (m.dir === 'in' ? '← ' : '→ ') +
@@ -774,7 +787,9 @@ function leadCard(l) {
       '<button class="btn sm" data-ledit="' + esc(l.id) + '">Fill in details</button>' +
       '<button class="btn sm" data-lreply="' + esc(l.id) + '">They replied…</button>' +
       (B.hasAll(l) ? '<button class="btn sm" data-lask="' + esc(l.id) + '">Ask for more</button>' : '') +
-      (B.leadState(l) === 'ready' ? '<button class="btn sm primary" data-ljob="' + esc(l.id) + '">Send to the CRM</button>' : '') +
+      (l.linkedJob && l.jobId ? '<a class="btn sm primary" href="index.html?job=' + encodeURIComponent(l.jobId) + '" target="_blank" rel="noopener">Open in the CRM</a>' +
+        (B.leadState(l) !== 'job' ? '<button class="btn sm" data-ldone="' + esc(l.id) + '">Dealt with</button>' : '')
+        : B.leadState(l) === 'ready' ? '<button class="btn sm primary" data-ljob="' + esc(l.id) + '">Send to the CRM</button>' : '') +
       '<button class="btn sm stop" data-ljunk="' + esc(l.id) + '">Not a job</button>' +
     '</div></div></div>';
 }
@@ -819,6 +834,7 @@ function wireLeadButtons() {
   document.querySelectorAll('[data-lreply]').forEach(b => b.onclick = () => openReply(b.dataset.lreply));
   document.querySelectorAll('[data-lask]').forEach(b => b.onclick = () => askMore(b.dataset.lask));
   document.querySelectorAll('[data-ljob]').forEach(b => b.onclick = () => toCRM(b.dataset.ljob));
+  document.querySelectorAll('[data-ldone]').forEach(b => b.onclick = () => markDealt(b.dataset.ldone));
   document.querySelectorAll('[data-ljunk]').forEach(b => b.onclick = () => markJunk(b.dataset.ljunk));
   document.querySelectorAll('[data-ovride]').forEach(sel => sel.onchange = e => {
     const nc = e.target.value; if(!nc) return;
@@ -963,6 +979,12 @@ async function askMore(id) {
       LEADS = LEADS.map(x => x.id === id ? B.addMessage(x, { dir: 'out', channel: m.route[0], text: m.text, status: 'queued', msgId: m.id }) : x);
     }, '✓ Queued');
   } catch (e) { toast('⚠ ' + e.message, 5000); }
+}
+// A lead whose CRM job already exists: the adviser has chased it there
+async function markDealt(id) {
+  const l = LEADS.find(x => x.id === id); if (!l) return;
+  try { await withSave(() => { LEADS = LEADS.map(x => x.id === id ? Object.assign({}, x, { state: 'job', jobBy: ME, jobAt: B.ts() }) : x); }, '✓ Filed as dealt with in the CRM'); }
+  catch (e) { toast('⚠ ' + e.message, 5000); }
 }
 async function markJunk(id) {
   const l = leadOf(id);

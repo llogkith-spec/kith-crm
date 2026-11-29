@@ -152,3 +152,36 @@ In **test** mode replies are saved in the chat as `draft` — nothing goes to th
 `AP_AGENT = off` switches this step off (triage then works as before).
 
 Deploy: Supabase → Edge Functions → new function `adviser` → paste `adviser.ts` → Deploy (uses the existing `ANTHROPIC_API_KEY`).
+
+## One inbox — every lead in one place (29 Nov 2026)
+
+Every enquiry now ends up in the Lead Inbox (`kith-inbox.html`), whichever way it came in:
+
+| Way in | How it reaches the inbox |
+|---|---|
+| Website instant quote | inbox-ingest, linked to the CRM job the website also writes ("Already in the CRM as web-…", **Open in the CRM** / **Dealt with**) |
+| Website short form, accident claim form | inbox-ingest (claims tagged "Accident claim form", email kept) |
+| WhatsApp | the relay; if that write fails, inbox-ingest; the old `kith_leads` table only as a last resort |
+| Facebook / Instagram / TikTok / Meta lead-form **email alerts** | the email reader (`kith-feeds.gs`), see below |
+| Email, Book My Garage | the email reader |
+| Intake form, CRM "+ New Job", Google Form import | logged in the inbox already filed as "In the CRM" and linked to the job |
+| Phone calls, walk-ins | **+ New enquiry** in the inbox, or the intake form |
+| The CRM's old 📨 Inbox | closed — the tab opens the Lead Inbox; anything still open there is moved across automatically |
+
+### Switching on the email reader (Logan, once)
+
+1. In Apps Script, signed in as **kithcarsinfo@gmail.com**, paste the new `kith-feeds.gs`.
+2. Script properties: `SUPABASE_URL`, `SUPABASE_KEY` (service role), `FEEDS_SECRET`.
+3. Run `setup()` once. Gmail is then read every 5 minutes.
+
+It reads two things: people writing to the inbox, and lead alerts from Facebook, Instagram,
+Meta lead forms, TikTok, Book My Garage and Google Business Profile wherever Gmail filed them
+(Social, Updates, a label). Logins, ad bills, reach reports and the like are ignored.
+
+**If the Meta alerts go to a different address** (e.g. Logan's own Gmail): in that Gmail,
+Settings → Filters → *from:(facebookmail.com OR instagram.com OR meta.com OR tiktok.com)* →
+**Forward to kithcarsinfo@gmail.com**. Forwarded alerts are unwrapped and read as the original.
+
+Leads from an email alert can't be answered from the inbox — the card says "reply in the
+Facebook / Instagram / TikTok app". Connecting the Meta webhooks (README-sales.md §4) brings the
+messages in directly, with replies from the inbox.

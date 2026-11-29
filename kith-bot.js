@@ -37,7 +37,10 @@
     email:     { label: 'Email',     reply: true,  auto: true,  send: true },
     website:   { label: 'Website',   reply: false, auto: true,  send: false },
     phone:     { label: 'Phone call', reply: false, auto: false, send: false },
-    walkin:    { label: 'Walk-in',   reply: false, auto: false, send: false }
+    walkin:    { label: 'Walk-in',   reply: false, auto: false, send: false },
+    bmg:       { label: 'Book My Garage', reply: false, auto: false, send: false },
+    gbp:       { label: 'Google',    reply: false, auto: false, send: false },
+    other:     { label: 'Other',     reply: false, auto: false, send: false }
   };
   const channelLabel = c => (CHANNELS[c] || { label: c || 'Other' }).label;
   // Someone typed it in rather than it arriving on its own
@@ -136,7 +139,11 @@
   const missing = l => NEEDED.filter(k => k === 'reg' ? !cleanReg(l && l[k]) : !str(l && l[k]));
   function leadState(l) {
     if (!l) return 'new';
-    if (l.state === 'junk' || l.jobId) return l.jobId ? 'job' : 'junk';
+    // A lead whose CRM job already exists (the website quote writes its own
+    // job; the intake form takes it in there and then) stays in the inbox
+    // until someone marks it dealt with, unless it was taken in by staff.
+    if (l.jobId && (l.state === 'job' || !l.linkedJob)) return 'job';
+    if (l.state === 'junk') return 'junk';
     if (!hasAll(l)) return 'new';
     return str(l.what) ? 'ready' : 'bot';
   }
@@ -283,6 +290,7 @@
   // already promised.
   function leadToJob(lead, by, now) {
     now = now || new Date();
+    if (lead.linkedJob && lead.jobId) throw new Error('Already in the CRM as ' + lead.jobId + ' — open it there.');
     if (!hasAll(lead)) throw new Error('Still needs: ' + missing(lead).map(k => k === 'reg' ? 'the reg' : 'a ' + k).join(' and ') + '.');
     const id = 'J' + now.getTime() + (lead.idSuffix || '');
     const t = lead.triage || {};
@@ -303,8 +311,8 @@
 
     const job = {
       id, reg: cleanReg(lead.reg), name: str(lead.name), phone: str(lead.phone), email: str(lead.email),
-      make: '', model: '', work: str(lead.what), stage: 'intake', stageAt: now.getTime(),
-      source: channelLabel(lead.channel), leadId: lead.id, enquiredAt: lead.at,
+      make: str(lead.make), model: str(lead.model), work: str(lead.what), stage: 'intake', stageAt: now.getTime(),
+      source: lead.sourceDetail ? String(lead.sourceDetail).split(' (')[0] : channelLabel(lead.channel), leadId: lead.id, enquiredAt: lead.at,
       parts: [], payments: [], log
     };
     if (custType) job.custType = custType;
