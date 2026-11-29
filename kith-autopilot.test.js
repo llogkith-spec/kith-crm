@@ -527,7 +527,7 @@ console.log('10. Sarah books into the CRM calendar');
     w.run();
     ok(!w.get('JLW1'), 'no job for a full day');
     const sent = w.calls.meta.find(m => m.to === '447706941991');
-    ok(sent && /just filled up/.test(sent.text.body), 'customer offered other days');
+    ok(sent && /just been taken/.test(sent.text.body), 'customer offered other days');
   }
   {
     // no reg → never books
