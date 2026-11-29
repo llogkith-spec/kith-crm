@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.5 \u00b7 29 Nov';
+const BUILD='v24.6 \u00b7 29 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -3235,6 +3235,7 @@ function arH(j){
       'Hi '+firstName(j)+', just a reminder about invoice '+(j.invoiceNo||'')+' for your '+vehDesc(j)+' \u2014 \u00a3'+bal.toFixed(2)+
       ' is still outstanding. Any problems just let us know. \u2014 KITH Cars')+
       '" target="_blank" class="btn btn-ghost btn-sm btn-full" style="margin-top:7px">\ud83d\udcac Chase the payment</a>':'')+
+    (bal>0.005?payLinkBtnH(j,'balance'):'')+
   '</div>';
 }
 
@@ -7183,6 +7184,7 @@ async function testRelay(){
     if(out)out.innerHTML='<div style="font-size:11px;margin-top:4px">'+
       line(true,'Relay answered')+line(!!d.email,'Email sending (relay v3)'+(d.email?'':' \u2014 paste kith-relay.gs v3 and deploy a new version'))+
       line(r.token,'Meta token')+line(r.phoneId,'WhatsApp number')+line(r.key,'Can write to the inbox')+
+      line(!!d.stripe,'Card payment links (Stripe)'+(d.stripe?'':(d.version>=5?' \u2014 add STRIPE_KEY':' \u2014 paste kith-relay.gs v5 and deploy a new version')))+
       line(!!d.sms,'Text messages (Twilio) for customers without WhatsApp'+(d.sms?'':(d.version>=4?' \u2014 add TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM':' \u2014 paste kith-relay.gs v4 and deploy a new version')))+
       '<div id="ch-ap" style="margin-top:4px;color:var(--faint)">Checking the autopilot and Sarah\u2026</div>'+
       (d.sentThisHour!=null?'<div style="color:var(--faint)">'+d.sentThisHour+' sent in the last hour</div>':'')+'</div>';
@@ -16478,6 +16480,38 @@ function depositToggleBtn(j){
   return '<button class="btn btn-ghost btn-xs" style="margin-top:5px;margin-left:4px;'+(need?'':'color:var(--amber);border-color:var(--amber)')+'" onclick="toggleDeposit(\''+j.id+'\')">'+
     (need?'\u23fb No deposit \u2014 pays at end':'\u23fb Require a deposit')+'</button>';
 }
+// ── STRIPE CARD LINKS (29 Nov 2026, Logan) ───────────────────────────
+// One tap: the relay makes a Stripe payment link for the deposit or the
+// balance and it goes to the customer on WhatsApp (text if no WhatsApp).
+// When they pay, Stripe tells the relay and the payment lands on the job.
+function payLinkBtnH(j,kind){
+  const amt=kind==='deposit'?depositAmount(j):Math.max(0,(parseFloat(j.quote)||0)-jobPaid(j));
+  if(!(amt>=1))return '';
+  const last=(j.payLinks||[]).filter(x=>x.kind===kind).slice(-1)[0];
+  return '<button class="btn btn-sm btn-full" style="margin-top:8px;background:#635bff;color:#fff;font-weight:800" onclick="payLinkSend(\''+j.id+'\',\''+kind+'\',this)">\ud83d\udcb3 '+(last?'Send the card link again':'Send a card payment link')+' \u2014 \u00a3'+amt.toFixed(2)+(kind==='deposit'?' deposit':'')+'</button>'+
+    (last?'<div style="font-size:10px;color:var(--faint);margin-top:3px">Last link \u00a3'+(+last.amount).toFixed(2)+' sent '+escHtml(last.at||'')+' \u00b7 <a href="'+escHtml(last.url)+'" target="_blank" style="color:var(--gold)">open</a> \u00b7 marks itself paid when they pay</div>':'');
+}
+async function payLinkSend(id,kind,btn){
+  const j=jobs.find(x=>x.id===id);if(!j)return;
+  if(!relayConnected()){alert('Card links need the relay \u2014 Settings \u2192 Channels (address + pass phrase on this device).');return;}
+  const amt=kind==='deposit'?depositAmount(j):Math.max(0,(parseFloat(j.quote)||0)-jobPaid(j));
+  if(!confirm('Send '+firstName(j)+' a card payment link for \u00a3'+amt.toFixed(2)+(kind==='deposit'?' (deposit)':'')+'?'))return;
+  if(btn){btn.disabled=true;btn.textContent='Making the link\u2026';}
+  try{
+    const res=await fetch(relayUrl(),{method:'POST',headers:{'Content-Type':'text/plain'},
+      body:JSON.stringify({action:'paylink',secret:relaySecret(),jobId:j.id,kind,amount:amt,reg:j.reg||'',jobNo:jobNo(j)||''})});
+    const out=await res.json();
+    if(!out.ok)throw new Error(out.error||'the relay said no');
+    j.payLinks=(j.payLinks||[]).concat([{kind,url:out.url,id:out.id,amount:amt,at:ts(),by:currentUser?currentUser.name:''}]);
+    save(j);
+    const text=kind==='deposit'
+      ?'Hi '+firstName(j)+', to book your '+vehDesc(j)+' in, the deposit is \u00a3'+amt.toFixed(2)+'. You can pay securely by card here: '+out.url+'\n\nOnce it\u2019s paid we\u2019ll confirm your booking. \u2014 KITH Cars'
+      :'Hi '+firstName(j)+', the balance for your '+vehDesc(j)+' is \u00a3'+amt.toFixed(2)+(j.invoiceNo?' (invoice '+j.invoiceNo+')':'')+'. You can pay securely by card here: '+out.url+'\n\nThank you \u2014 KITH Cars';
+    await waSendForJob(j.id,text);
+    if(typeof toast==='function')toast('\ud83d\udcb3 Card link sent \u2014 it marks itself paid');
+  }catch(e){alert('Could not make the card link: '+(e.message||e)+(String(e.message||'').includes('unknown action')?'\n\nPaste kith-relay.gs v5 into Apps Script and deploy a new version.':''));}
+  finally{try{forceRenderDetail();}catch(e){renderDetail();}}
+}
 function depositAmount(j){return Math.round(((parseFloat(j.quote)||0)*DEPOSIT_PERCENT/100)*100)/100;}
 function markDeposit(id){
   const j=jobs.find(x=>x.id===id);if(!j)return;
@@ -16837,7 +16871,7 @@ function preBookingH(j){
     '<div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--faint);margin-bottom:4px">Before booking in</div>'+
     chip(depOK, need?'Deposit received':'No deposit needed ('+escHtml(noDepositReason(j)||'')+')',
       need?(j.depositConfirmed?'\u00a3'+jobPaid(j).toFixed(2)+' taken \u00b7 '+escHtml(j.depositAt||'')+(j.depositBy?' \u00b7 '+escHtml(j.depositBy):''):'Quote \u00a3'+(parseFloat(j.quote)||0).toFixed(2)+' \u2014 suggested '+DEPOSIT_PERCENT+'% is \u00a3'+depositAmount(j).toFixed(2)):'')+
-    (need&&!j.depositConfirmed?'<button class="btn btn-gold btn-sm btn-full" style="margin-top:8px" onclick="markDeposit(\''+j.id+'\')">\ud83d\udcb7 Customer has sent the deposit</button>':'')+
+    (need&&!j.depositConfirmed?payLinkBtnH(j,'deposit')+'<button class="btn btn-gold btn-sm btn-full" style="margin-top:8px" onclick="markDeposit(\''+j.id+'\')">\ud83d\udcb7 Customer has sent the deposit</button>':'')+
     (j.depositConfirmed?'':depositToggleBtn(j))+
     '<div style="font-size:10px;color:var(--faint);margin-top:6px">T&amp;Cs go out once the customer has agreed and you book them in.</div>'+
   '</div>';
@@ -17759,7 +17793,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-29-2310';
+const CRM_BUILD='2026-11-29-2330';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
