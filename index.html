@@ -875,7 +875,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <div class="overlay" id="ov-detail"><div class="panel" id="dp"></div></div>
 
 
-<script src="kith-core.js?v=20261125"></script>
+<script src="kith-core.js?v=20261129"></script>
 <script src="engine.js"></script>
 <script src="kith-lines.js"></script>
 <script src="kith-rules.js"></script>
@@ -19439,7 +19439,7 @@ const STAFF_TIMINGS=[
   {name:'Paul',           role:'Estimator (parts + labour)',     days:'Mon–Fri', hours:'8am–5pm'},
   {name:'Elvis',          role:'Service Adviser + Parts + Estimator',        days:'Mon–Fri', hours:'8am–5pm'},
   {name:'Sudha',          role:'Parts / Accounts',               days:'Mon–Fri', hours:'9am–5pm'},
-  {name:'Giles',          role:'Workshop Manager',               days:'Mon–Sat', hours:'8am–6pm'},
+  ...(new Date().toISOString().slice(0,10)<='2026-12-01'?[{name:'Giles',          role:'Workshop Manager',               days:'Mon–Sat', hours:'8am–6pm'}]:[]),  // leaves 1 Dec 2026
   {name:'Logkith',        role:'Director',                       days:'Mon–Sun', hours:'—'},
 ];
 

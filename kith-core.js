@@ -30,7 +30,7 @@
     { name: 'Paul',    icon: '📋', filter: 'estimator', roles: ['estimator', 'parts', 'adviser'],  pin: '3333', wa: '',              label: 'Estimator (parts + labour) + Service Adviser' },
     { name: 'Elvis',   icon: '📞', filter: 'adviser',   roles: ['adviser', 'parts', 'estimator'],  pin: '8888', wa: '',              label: 'Service Adviser + Parts + Estimator' },
     { name: 'Sudha',   icon: '🔩', filter: 'parts',     roles: ['parts', 'accounts', 'onsite'],    pin: '6666', wa: '447514422991',  label: 'Accounts / Parts' },
-    { name: 'Giles',   icon: '🔧', filter: 'parts',     roles: ['parts', 'workshop'],              pin: '4444', wa: '447496673248',  label: 'Parts / Workshop' },
+    { name: 'Giles',   until: '2026-12-01',   icon: '🔧', filter: 'parts',     roles: ['parts', 'workshop'],              pin: '4444', wa: '447496673248',  label: 'Parts / Workshop' },
     { name: 'Harith',  icon: '📋', filter: 'estimator', roles: ['estimator'],                      pin: '5555', wa: '',              label: 'Parts' },
     { name: 'Logkith', icon: '⭐', filter: 'all',       roles: ['director'],                       pin: '0000', wa: '',              label: 'Director' }
   ];
@@ -63,6 +63,8 @@
     p.label = p.label || p.role;
     p.pins = p.pins || (p.pin ? [String(p.pin)] : []);
     if (p.active === undefined) p.active = true;
+    // leaving date: from the day after, the login, alerts and WhatsApp buttons go
+    if (p.until && new Date().toISOString().slice(0, 10) > p.until) p.active = false;
     return p;
   }
 
