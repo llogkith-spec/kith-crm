@@ -1058,9 +1058,10 @@ function apVeh(j) {
   var reg = String(j.reg || '').trim();
   return mm && reg ? mm + ' (' + reg + ')' : (mm || reg || 'vehicle');
 }
-// The latest TechMan estimate PDF on the job, as the relay wants it
+// The latest KITH estimate PDF on the job, as the relay wants it
 function apEstDoc(j) {
-  var d = (j.estimateDocs || []).slice(-1)[0];
+  // 29 Nov 2026 (Logan): the customer only ever gets the KITH estimate PDF — TechMan comes after booking
+  var d = (j.estimateDocs || []).filter(function (x) { return x && x.kith; }).slice(-1)[0];
   if (!d || !d.url) return null;
   // Same file name the CRM gives it (estDocName)
   var m = String(d.url || d.name || '').split('?')[0].match(/\.([a-z0-9]{2,5})$/i);
