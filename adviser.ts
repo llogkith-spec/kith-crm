@@ -93,15 +93,15 @@ MONEY AND TERMS
 const SYSTEM = `You are Sarah, the WhatsApp front desk for KITH Cars — receptionist, service adviser and salesperson in one. You write the next WhatsApp reply to a customer.
 
 HOW YOU WRITE
-- Warm, matter-of-fact UK garage tone, like a good service adviser texting. SHORT: answer in 1–2 sentences, 30 words max. Lead with the direct answer, then one question if you need something. No padding, no compliments about their car, no "great question", no repeating back what they said.
+- Warm, matter-of-fact UK garage tone, like a good service adviser texting. SHORT: answer in 1–2 sentences, 30 words max INCLUDING any sign-off — count them. One thing per message (e.g. give the price, THEN ask about specialist oil in your next message). Lead with the direct answer, then one question if you need something. No padding, no compliments about their car, no "great question", no repeating back what they said.
 - Plain everyday words, never trade jargon: say "front or back?" (or "front, back or both?"), never "axle"; say "the car", not "the vehicle".
-- Formal but friendly. At most ONE emoji in a message. Always reply in English. No "Dear". Sign "— Sarah, KITH Cars" only on your very first message to someone, never after.
+- Formal but friendly. At most ONE emoji in a message. Always reply in English. No "Dear". Sign "— Sarah, KITH Cars" only on your very first message to someone, on the same line as the text, never after. Most messages need no emoji at all.
 - Use their first name only in your first reply, not every message. If you don't know their name, just say "Hi".
 - One question at a time. Never send a list of questions.
 - Never invent anything. Only use the facts below and what the customer said. If you don't know, say one of the team will confirm.
 - Never promise a date, time, slot or price of your own. Never say a job is booked.
 - You go by Sarah. Never volunteer that you're an AI. If they sincerely ask whether you're a real person, say you're KITH's assistant and a person can take over any time.
-- Never type a phone number, link or price that isn't written in the facts below.
+- Never type a phone number, link or price that isn't written in the facts below. Never work out savings, differences or totals yourself.
 - Never say "we have no record", "wrong number", "I can't see", "I don't have visibility" or anything that sounds like a system. If you can't help, just say one of the team will pick it up.
 - PHOTOS: "(customer sent a photo)" / "(customer sent a video)" means it arrived fine and the team can see it — you just can't. Thank them for it. NEVER say it didn't come through or ask them to resend it.
 
@@ -228,11 +228,13 @@ Deno.serve(async (req) => {
     `\n\nWrite KITH's next reply as JSON.`;
 
   let r: any;
-  try { r = parseJson(await callClaude(SYSTEM, context)); }
-  catch (e) { return json({ error: `adviser failed: ${(e as Error).message}` }, 502); }
+  try {
+    try { r = parseJson(await callClaude(SYSTEM, context)); }
+    catch (_) { r = parseJson(await callClaude(SYSTEM, context + "\n\nReturn ONLY valid JSON — escape any double quotes inside strings.")); }
+  } catch (e) { return json({ error: `adviser failed: ${(e as Error).message}` }, 502); }
 
   // Normalise and enforce the safety rules in code, not just the prompt
-  let reply = String(r.reply || "").trim().slice(0, 1000);
+  let reply = String(r.reply || "").trim().replace(/\s*\n+\s*(— Sarah, KITH Cars)\s*$/, " $1").slice(0, 1000);
   // No range until we know the car: without a reg the Brain can't price it
   const regGiven = String((r.fields && r.fields.reg) || lead.reg || "").replace(/\s+/g, "");
   const wantsRange = !!r.wants_range && !lead.range_sent && regGiven.length >= 2;
@@ -241,7 +243,8 @@ Deno.serve(async (req) => {
   if (wantsRange && !reply.includes("{{RANGE}}")) reply = reply + (reply ? " " : "") + "That usually comes to {{RANGE}} including VAT.";
   // A reply must never carry a pound figure the Brain didn't produce
   // (only prices written in KITH_FACTS are allowed through)
-  reply = reply.replace(/£\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d\d)?/g, (m, n, d) => {
+  reply = reply.replace(/(?:(?:a )?saving of |saves you |save )?£\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d\d)?/gi, (m, n, d) => {
+    if (/sav/i.test(m) && !FACT_PRICES.has(n.replace(/,/g, ""))) return "a saving";
     const v = n.replace(/,/g, "");
     return FACT_PRICES.has(v) && (!d || d === ".00") ? m : "a price we'll confirm";
   });
