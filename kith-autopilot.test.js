@@ -436,5 +436,21 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   const c = w.ctx;
   ok(c.apRealName('Tharsan') && c.apRealName('Rose-Hazel') && c.apRealName("Gaurish O'Neil") && !c.apRealName('.') && !c.apRealName('~Sudha') && !c.apRealName('ALHAMDULILAH THANKS TO ALLAH') && !c.apRealName('APPAN(447472297879'), 'name check');
 }
+{
+  // handed over, nobody replied for 10+ minutes: the AI answers again (no second ping within 30 min)
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991', '2348126024190'],
+    adviser: b => ({ reply: 'Yes, our work comes with a 6-month warranty.', fields: {}, handover: b.lead.handed_over ? { to: 'adviser', reason: 'still haggling' } : null }) });
+  w.put('__leads__', { leads: [waLead({ agent: { handedOverAt: new Date(NOW - 20 * 60e3).toISOString(), lastPingMs: NOW - 15 * 60e3, hash: 'x', replies: 2 },
+    messages: [{ dir: 'in', text: 'too much', t: NOW - 20 * 60e3 }, { dir: 'out', by: 'ai', msgId: 'M-ai1', text: 'team will call', t: NOW - 19 * 60e3 }, { dir: 'in', text: '6 months warranty?', t: NOW - 12 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  ok(w.calls.adviser.length === 1 && w.calls.adviser[0].lead.handed_over === true, 'AI steps back in after 10 min with no staff reply');
+  ok(w.calls.meta.some(m => m.to === '447706941991') && !w.calls.meta.some(m => m.to === '2348126024190'), 'customer answered, staff not pinged again within 30 min');
+  const w2 = world();
+  w2.put('__leads__', { leads: [waLead({ agent: { handedOverAt: new Date(NOW - 20 * 60e3).toISOString() }, messages: [{ dir: 'in', text: 'hello?', t: NOW - 3 * 60e3 }] })] });
+  w2.put('__outbox__', { msgs: [] });
+  w2.run();
+  ok(w2.calls.adviser.length === 0, 'under 10 min: still waiting for staff');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

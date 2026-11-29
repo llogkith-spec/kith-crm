@@ -168,6 +168,8 @@ function autopilotRun() {
 // quick messages in a row get one reply, not three.
 var AP_AGENT_WAIT_MS = 30e3;
 var AP_AGENT_MAX_REPLIES = 12;     // then a person takes over
+var AP_AGENT_STAFF_WAIT_MS = 10 * 60e3;   // staff have the chat: AI answers if the customer waits this long
+var AP_AGENT_REPING_MS = 30 * 60e3;       // don't ping staff about the same chat more often than this
 var AP_AGENT_MAX_ERRORS = 3;       // then the normal triage reply takes over
 
 // Does this look like a person's name? (WhatsApp profile names are often
@@ -205,7 +207,6 @@ function apAgentOwns(l) {
 function apAgentWhyNot(l, now) {
   if (!apAgentOwns(l)) return 'not the agent’s';
   var a = l.agent || {};
-  if (a.handedOverAt) return 'handed over';
   if (a.optedOut || (l.triage && l.triage.optedOut)) return 'opted out';
   if (l.jobId) return 'already a job';
   var msgs = l.messages || [], last = msgs[msgs.length - 1];
@@ -213,7 +214,11 @@ function apAgentWhyNot(l, now) {
   if (!(last.t >= now - apMaxAgeMs())) return 'too old';
   if (now - last.t < AP_AGENT_WAIT_MS) return 'waiting for them to finish typing';
   if (a.hash === apTriageHash(l)) return 'already answered';
-  if (msgs.some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); })) return 'a person is replying';
+  var staffOn = !!a.handedOverAt || msgs.some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
+  // A person has the chat (handed over, or staff replied). The customer still
+  // never goes unanswered: if they've waited AP_AGENT_STAFF_WAIT_MS with no
+  // reply from staff, the AI steps back in.
+  if (staffOn && now - last.t < AP_AGENT_STAFF_WAIT_MS) return 'waiting for staff to reply';
   return '';
 }
 
@@ -239,13 +244,14 @@ function apStepAgent(out, now) {
       plan.agent = { optedOut: new Date().toISOString() };
     } else if (lastIn && AP_NOISE_RE.test(String(lastIn.text || ''))) {
       // a deleted/edited message or an emoji reaction — nothing to say
-    } else if ((a.replies || 0) >= AP_AGENT_MAX_REPLIES) {
+    } else if ((a.replies || 0) >= AP_AGENT_MAX_REPLIES && !a.handedOverAt) {
       apAgentHandover(l, plan, { to: 'adviser', reason: 'long chat — over ' + AP_AGENT_MAX_REPLIES + ' AI replies', summary: apOneLine(l.what || '', 200), priority: 'normal' });
     } else {
       var r = apPost(apFn('adviser'), {
         now: apTs(),
         lead: { name: apGreetName(l), reg: l.reg || '', vehicle: [l.year, l.make, l.model].filter(Boolean).join(' '),
-                what: l.what || '', returning: !!l.returningJobId, range_sent: a.rangeSent || '' },
+                what: l.what || '', returning: !!l.returningJobId, range_sent: a.rangeSent || '',
+                handed_over: !!a.handedOverAt, handover_reason: (a.handover && a.handover.reason) || '' },
         messages: (l.messages || []).slice(-20).map(function (m) { return { dir: m.dir, text: m.text }; })
       });
       if (!r.ok) {
@@ -283,7 +289,7 @@ function apStepAgent(out, now) {
         }
         plan.agent.intent = d.intent || '';
         plan.agent.lastReplyAt = new Date().toISOString();
-        if (d.handover && !plan.agent.handedOverAt) apAgentHandover(l, plan, d.handover);
+        if (d.handover && !plan.agent.handedOverAt) apAgentHandover(l, plan, d.handover, a);
       }
     }
     if (test) { plan.msgs = plan.msgs.filter(function (m) { return m.kind !== 'agent_reply'; }); }
@@ -335,7 +341,12 @@ function apStepAgent(out, now) {
 }
 
 // Hand the chat to a person: WhatsApp ping with the AI's summary, then quiet.
-function apAgentHandover(l, plan, h) {
+function apAgentHandover(l, plan, h, prev) {
+  // Already handed over and pinged recently: don't spam staff, just note it
+  if (prev && prev.handedOverAt && prev.lastPingMs && Date.now() - prev.lastPingMs < AP_AGENT_REPING_MS) {
+    plan.agent.handedOverAt = prev.handedOverAt;
+    return;
+  }
   var role = AP_STAFF_BY_ROLE[h.to] ? h.to : AP_ROLE_FALLBACK;
   var targets = (AP_STAFF_BY_ROLE[role] || []).filter(function (p) { return p.wa; });
   if (!targets.length) { role = AP_ROLE_FALLBACK; targets = AP_STAFF_BY_ROLE[role].filter(function (p) { return p.wa; }); }
@@ -346,7 +357,8 @@ function apAgentHandover(l, plan, h) {
   targets.forEach(function (p, i) {
     plan.msgs.push(apMsg({ kind: 'staff_ping', leadId: l.id, phone: p.wa, text: text, route: ['whatsapp'], idSuffix: '-ho-' + i }));
   });
-  plan.agent.handedOverAt = new Date().toISOString();
+  plan.agent.handedOverAt = (prev && prev.handedOverAt) || new Date().toISOString();
+  plan.agent.lastPingMs = Date.now();
   plan.agent.handover = { to: h.to || role, pinged: targets.map(function (p) { return p.name; }), reason: h.reason || '', summary: h.summary || '', priority: h.priority || 'normal' };
 }
 
