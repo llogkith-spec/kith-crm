@@ -1,5 +1,5 @@
 /* =============================================================================
-   KITH WHATSAPP + TEXT + EMAIL RELAY  ·  kith-relay.gs  ·  v4 (29 Nov 2026)
+   KITH WHATSAPP + TEXT + EMAIL + STRIPE RELAY  ·  kith-relay.gs  ·  v5 (29 Nov 2026)
    =============================================================================
    Paste this whole file into a Google Apps Script project, set the Script
    Properties below, and Deploy → New deployment → Web app:
@@ -35,6 +35,14 @@
      TWILIO_TOKEN    Twilio Auth Token                    │ customers without
      TWILIO_FROM     the Twilio number (+44…) or a        │ WhatsApp (v4,
                      Messaging Service SID (MG…)          ┘ 29 Nov 2026)
+
+     STRIPE_KEY      Stripe restricted key (rk_live_…) — Payment Links,     ┐ deposit /
+                     Prices, Products: Write · Checkout Sessions,          │ balance
+                     Events: Read                                           ┘ links (v5)
+
+   Stripe (dashboard.stripe.com → Developers → Webhooks → Add endpoint)
+     Endpoint URL:   this script's /exec address
+     Events:         checkout.session.completed
 
    Twilio (console.twilio.com → Phone Numbers → your number → Messaging)
      A message comes in → Webhook → this script's /exec address, HTTP POST
@@ -83,18 +91,93 @@ function doPost(e) {
     return json({ ok: true });
   }
 
+  // Stripe webhook — a customer paid a deposit / balance link
+  if (body.object === 'event' && body.id && /^evt_/.test(body.id)) {
+    try { handleStripe(body.id); } catch (err) { console.error(err); }
+    return json({ ok: true });
+  }
+
   // Everything else comes from the CRM and must carry the secret
   if (!P('SHARED_SECRET') || body.secret !== P('SHARED_SECRET')) return json({ ok: false, error: 'wrong secret' });
 
   if (body.action === 'ping') {
-    return json({ ok: true, version: 4, email: true, sms: smsReady(),
+    return json({ ok: true, version: 5, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
       ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
       sentThisHour: countThisHour(false) });
   }
   if (body.action === 'send') return json(sendMessage(body));
   if (body.action === 'email') return json(sendEmail(body));
   if (body.action === 'sms') return json(sendSms(body));
+  if (body.action === 'paylink') return json(makePayLink(body));
   return json({ ok: false, error: 'unknown action' });
+}
+
+/* ------------------------------------------------------------ STRIPE ----- */
+// A card payment link for one job (deposit or balance). The job id rides on
+// the link as client_reference_id, so the webhook knows which job was paid.
+function stripe(path, form, method) {
+  var res = UrlFetchApp.fetch('https://api.stripe.com/v1/' + path, {
+    method: method || (form ? 'post' : 'get'), muteHttpExceptions: true, payload: form || undefined,
+    headers: { Authorization: 'Bearer ' + P('STRIPE_KEY') } });
+  var out = {}; try { out = JSON.parse(res.getContentText()); } catch (e) {}
+  if (res.getResponseCode() >= 300) throw new Error((out.error && out.error.message) || ('Stripe said ' + res.getResponseCode()));
+  return out;
+}
+function makePayLink(b) {
+  if (!P('STRIPE_KEY')) return { ok: false, error: 'Stripe not set up — STRIPE_KEY missing in the relay' };
+  var pence = Math.round((parseFloat(b.amount) || 0) * 100);
+  if (pence < 100) return { ok: false, error: 'Amount too small' };
+  var kind = b.kind === 'balance' ? 'balance' : 'deposit';
+  var name = 'KITH Cars ' + (kind === 'deposit' ? 'deposit' : 'payment') + (b.reg ? ' — ' + String(b.reg).toUpperCase() : '') + (b.jobNo ? ' (' + b.jobNo + ')' : '');
+  try {
+    var price = stripe('prices', { currency: 'gbp', unit_amount: String(pence), 'product_data[name]': name.slice(0, 250) });
+    var link = stripe('payment_links', {
+      'line_items[0][price]': price.id, 'line_items[0][quantity]': '1',
+      'metadata[job_id]': String(b.jobId || ''), 'metadata[kind]': kind,
+      'after_completion[type]': 'hosted_confirmation',
+      'after_completion[hosted_confirmation][custom_message]': 'Thank you — KITH Cars has your payment. We will be in touch to confirm.' });
+    var url = link.url + '?client_reference_id=' + encodeURIComponent(String(b.jobId || '') + '__' + kind);
+    return { ok: true, url: url, id: link.id, amount: pence / 100 };
+  } catch (e) { return { ok: false, error: String(e.message || e) }; }
+}
+// The webhook body is never trusted: the event is fetched back from Stripe.
+function handleStripe(evtId) {
+  if (!P('STRIPE_KEY')) return;
+  var seen = CacheService.getScriptCache(); if (seen.get('st-' + evtId)) return;
+  var ev = stripe('events/' + evtId);
+  if (ev.type !== 'checkout.session.completed') return;
+  var s = ev.data && ev.data.object || {};
+  if (s.payment_status !== 'paid') return;
+  var ref = String(s.client_reference_id || ''), jobId = ref.split('__')[0], kind = ref.split('__')[1] || 'deposit';
+  if (!jobId) return;
+  var amt = (s.amount_total || 0) / 100;
+  rowCas(jobId, function (d) {
+    if (!d) return null;
+    d.payments = d.payments || [];
+    if (d.payments.some(function (p) { return p && p.stripe === s.id; })) return null;   // already recorded
+    var at = Utilities.formatDate(new Date(), 'Europe/London', 'dd MMM yyyy, HH:mm');
+    d.payments.push({ amount: amt, method: 'Card (Stripe)', ref: kind === 'deposit' ? 'DEPOSIT' : 'STRIPE', stripe: s.id, at: at, ts: Date.now(), by: 'Stripe' });
+    if (kind === 'deposit') { d.depositConfirmed = true; d.depositAt = at; d.depositBy = 'Stripe'; }
+    var paid = d.payments.reduce(function (a, p) { return a + (parseFloat(p.amount) || 0); }, 0), q = parseFloat(d.quote) || 0;
+    d.payStatus = (q && paid >= q - 0.005) ? 'Paid' : (paid > 0 ? 'Part paid' : 'Unpaid');
+    d.log = (d.log || []).concat([{ t: at, s: '💳 £' + amt.toFixed(2) + ' paid by card (Stripe ' + kind + ' link)' }]);
+    d.updatedAt = new Date().toISOString();
+    return d;
+  });
+  seen.put('st-' + evtId, '1', 21600);
+}
+// Read → change → write a job row only if nobody saved in between.
+function rowCas(id, fn) {
+  for (var i = 0; i < 6; i++) {
+    var r = sb('jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at');
+    var row = Array.isArray(r.data) && r.data[0]; if (!row) return null;
+    var next = fn(JSON.parse(JSON.stringify(row.data || {}))); if (next == null) return null;
+    var cond = row.updated_at == null ? 'updated_at=is.null' : 'updated_at=eq.' + encodeURIComponent(row.updated_at);
+    var w = sb('jobs?id=eq.' + encodeURIComponent(id) + '&' + cond, { method: 'patch', prefer: 'return=representation', body: { data: next, updated_at: new Date().toISOString() } });
+    if (w.code < 300 && Array.isArray(w.data) && w.data.length) return next;
+    Utilities.sleep(150 + Math.floor(Math.random() * 300));
+  }
+  throw new Error('could not save the payment to ' + id);
 }
 
 /* ------------------------------------------------------------ TWILIO ----- */

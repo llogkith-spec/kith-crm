@@ -128,6 +128,21 @@ number land in the inbox like a WhatsApp, and Sarah answers them by text.
 7. CRM → **⚙ Settings → Channels → Test the connection**: "Text messages (Twilio)" goes green,
    and the lines underneath show whether the autopilot and Sarah are running and sending.
 
+## Card payment links (Stripe, relay v5)
+
+The CRM's **💳 Send a card payment link** button (deposit box before booking, and the
+balance box in Accounts Receivable) makes a Stripe link for that job and sends it on
+WhatsApp. When the customer pays, Stripe tells the relay and the payment appears on the
+job by itself (deposit marked received, balance updated, a line in the job log).
+
+1. **dashboard.stripe.com** → finish account activation (Kith Cars Ltd, bank account for payouts).
+2. **Developers → API keys → Create restricted key**, named *KITH relay*, with:
+   Payment Links **Write** · Prices **Write** · Products **Write** · Checkout Sessions **Read** · Events **Read**.
+3. Copy the key (`rk_live_…`) into the Apps Script property **`STRIPE_KEY`**.
+4. **Developers → Webhooks → Add endpoint**: the relay's `/exec` address, event **checkout.session.completed**.
+5. Paste `kith-relay.gs` **v5**, Save, **Deploy → Manage deployments → ✏ → New version**.
+6. CRM → Settings → Channels → **Test the connection** — "Card payment links (Stripe)" goes green.
+
 ## Still sent by a person for now
 
 - **Email.** Email-only messages stay on the Messages tab, one tap each. (Texts go by themselves once Twilio is set up — see above.)
