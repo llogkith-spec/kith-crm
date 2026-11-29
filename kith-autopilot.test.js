@@ -211,18 +211,18 @@ console.log('5. On: the outbox empties — inbox replies and your approved quote
   ok(j.estimateSentMs > 0, 'estimate marked sent so the chase clock starts');
 }
 
-console.log('5b. The quote goes with the TechMan PDF');
+console.log('5b. The quote goes with the KITH PDF');
 {
   const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900456'] });
   w.put('__msgcfg__', { live: { whatsapp: true } }); w.put('__leads__', { leads: [] });
-  w.put('J8', job({ id: 'J8', stage: 'contacted', quote: 300, estimateDocs: [{ url: 'https://files.test/est.pdf', name: 'Estimate XY34ZZZ' }] }));
+  w.put('J8', job({ id: 'J8', stage: 'contacted', quote: 300, estimateDocs: [{ url: 'https://files.test/est.pdf', name: 'Estimate XY34ZZZ', kith: true }] }));
   w.put('__outbox__', { msgs: [{ id: 'MQ', kind: 'quote', jobId: 'J8', to: '447700900456', route: ['whatsapp'], text: 'Your quote', status: 'queued', t: NOW }] });
   w.run();
   const b = w.calls.meta[0];
   ok(b.type === 'document' && b.document.link === 'https://files.test/est.pdf' && b.document.filename === 'KITH Cars estimate XY34ZZZ.pdf' && b.document.caption === 'Your quote', 'inside the window: the PDF with the quote as its caption');
   const w2 = world({ props: { AUTOPILOT: 'on' } });
   w2.put('__msgcfg__', { live: { whatsapp: true } }); w2.put('__leads__', { leads: [] });
-  w2.put('J8', job({ id: 'J8', stage: 'contacted', quote: 300, estimateDocs: [{ url: 'https://files.test/est.pdf' }] }));
+  w2.put('J8', job({ id: 'J8', stage: 'contacted', quote: 300, estimateDocs: [{ url: 'https://files.test/est.pdf', kith: true }] }));
   w2.put('__outbox__', { msgs: [{ id: 'MQ', kind: 'quote', jobId: 'J8', to: '447700900456', route: ['whatsapp'], text: 'Your quote', status: 'queued', t: NOW }] });
   w2.run();
   const t2 = w2.calls.meta[1];
