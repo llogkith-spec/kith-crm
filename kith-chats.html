@@ -138,7 +138,11 @@ let ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null,
 const DAY = 864e5, STAFF_WAIT = 10 * 60e3;
 
 /* ---------- reading a chat ---------- */
-const msgsOf = l => (l.messages || []).filter(m => m && m.text);
+const NOISE = /^\s*\[(reaction|revoke|edit|deleted)\]\s*$/i;
+const MEDIA = { image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice note', sticker: '🙂 Sticker', document: '📄 Document', unsupported: '📎 Photo or file', location: '📍 Location', contacts: '👤 Contact' };
+const showText = t => String(t).replace(/^\s*\[(\w+)\]\s*$/, (m, k) => MEDIA[k.toLowerCase()] || m);
+const CLOSER = /^\s*(thanks?( you)?|thank u|thx|ty|cheers|ok(ay)?|k|great|perfect|lovely|nice|brilliant|sound|sweet|no worries|will do|👍|🙏|👌|❤️|😊)[\s.!🙏👍]*$/i;
+const msgsOf = l => (l.messages || []).filter(m => m && m.text && !NOISE.test(m.text));
 const lastOf = l => { const m = msgsOf(l); return m[m.length - 1] || null; };
 const lastIn = l => msgsOf(l).filter(m => m.dir === 'in').slice(-1)[0] || null;
 const tOf = m => m && (m.t || Date.parse(m.at) || 0) || 0;
@@ -153,10 +157,13 @@ function status(l) {
   const a = l.agent || {}, last = lastOf(l);
   if (!last) return { k: 'wait', t: 'No messages' };
   if (a.optedOut) return { k: 'wait', t: 'Said STOP' };
-  const waiting = last.dir === 'in';
+  const old = Date.now() - tOf(last) > 3 * DAY;
+  const waiting = last.dir === 'in' && !CLOSER.test(last.text) && !old;
+  if (old) return { k: 'wait', t: 'Quiet ' + ago(tOf(last)) };
   const mins = waiting ? Math.round((Date.now() - tOf(last)) / 60e3) : 0;
   if (a.handedOverAt && waiting) return { k: 'need', t: 'Needs you · ' + ago(tOf(last)) };
-  if (a.handedOverAt) return { k: 'need', t: 'Handed to ' + ((a.handover && a.handover.to) || 'staff') };
+  if (a.handedOverAt && !(last.dir === 'out' && !isAi(last) && !isAuto(last))) return { k: 'need', t: 'Handed to ' + ((a.handover && a.handover.to) || 'staff') };
+  if (last.dir === 'in' && CLOSER.test(last.text)) return { k: 'wait', t: 'Said thanks' };
   if (a.paused && waiting) return { k: 'need', t: 'You took over · waiting ' + ago(tOf(last)) };
   if (a.paused) return { k: 'wait', t: 'You took over' };
   if (l.channel !== 'whatsapp' && waiting) return { k: 'need', t: 'Needs a reply' };
@@ -178,8 +185,22 @@ function clock(t) {
   return d.toDateString() === today.toDateString() ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
-const chats = () => LEADS.filter(l => l && !l.deleted && msgsOf(l).length)
-  .sort((a, b) => tOf(lastOf(b)) - tOf(lastOf(a)));
+// One conversation per phone number: every lead from that number, merged
+const keyOf = l => String(l.phone || '').replace(/\D/g, '').replace(/^0/, '44') || 'id:' + l.id;
+function chats() {
+  const g = {};
+  LEADS.filter(l => l && !l.deleted && msgsOf(l).length).forEach(l => { (g[keyOf(l)] = g[keyOf(l)] || []).push(l); });
+  return Object.values(g).map(ls => {
+    ls.sort((a, b) => tOf(lastOf(a)) - tOf(lastOf(b)));
+    const main = ls[ls.length - 1], seen = {};
+    const messages = [].concat(...ls.map(msgsOf)).filter(m => { const k = m.msgId || m.waId || (m.dir + tOf(m) + m.text); if (seen[k]) return false; seen[k] = 1; return true; })
+      .sort((a, b) => tOf(a) - tOf(b));
+    const pick = k => (ls.slice().reverse().find(x => x[k]) || {})[k];
+    return Object.assign({}, main, { messages: messages, reg: main.reg || pick('reg'), name: (main.name && /[a-z]/i.test(main.name)) ? main.name : (pick('name') || main.name),
+      jobId: main.jobId || pick('jobId'), what: main.what || pick('what'), _ids: ls.map(x => x.id) });
+  }).sort((a, b) => tOf(lastOf(b)) - tOf(lastOf(a)));
+}
+const chatOf = id => chats().find(c => c.id === id || (c._ids || []).includes(id));
 
 /* ---------- list ---------- */
 function renderTabs() {
@@ -199,7 +220,7 @@ function renderList() {
     const who = last.dir === 'in' ? '' : isAi(last) ? 'Sarah: ' : (last.by && !isAuto(last) ? last.by.split(' ')[0] + ': ' : 'KITH: ');
     return '<div class="row ' + (SEL === l.id ? 'on' : '') + '" data-id="' + esc(l.id) + '"><div class="av">' + esc(nm.replace(/[^A-Za-z0-9]/g, '').slice(0, 1).toUpperCase() || '#') + '</div>' +
       '<div class="m"><div class="l1"><span class="nm">' + esc(nm) + '</span><span class="tm">' + clock(tOf(last)) + '</span></div>' +
-      '<div class="pv">' + esc(who + String(last.text).replace(/\s+/g, ' ')) + '</div>' +
+      '<div class="pv">' + esc(who + showText(last.text).replace(/\s+/g, ' ')) + '</div>' +
       '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') +
       (l.jobId ? '<span class="st job">In CRM</span>' : '') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div></div></div>';
   }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : 'No chats.') + '</div>';
@@ -208,7 +229,7 @@ function renderList() {
 
 /* ---------- one chat ---------- */
 function renderChat(scroll) {
-  const l = LEADS.find(x => x.id === SEL);
+  const l = chatOf(SEL);
   if (!l) { $('main').innerHTML = '<div class="empty">Pick a chat on the left.</div>'; return; }
   const a = l.agent || {}, s = status(l), li = lastIn(l);
   const windowOpen = li && Date.now() - tOf(li) < DAY;
@@ -229,7 +250,7 @@ function renderChat(scroll) {
     const by = !out ? '' : ai ? 'Sarah (AI)' : isAuto(m) ? 'Auto-reply' : (m.by || 'KITH');
     const st = out && m.status && m.status !== 'sent' ? ' · ' + m.status : '';
     h += '<div class="b ' + (out ? 'out' : 'in') + (ai ? ' sarah' : '') + (m.status === 'draft' ? ' draft' : '') + '">' + (by ? '<span class="by">' + esc(by) + '</span>' : '') +
-      esc(m.text) + '<span class="meta">' + (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') + esc(st) + '</span></div>';
+      esc(showText(m.text)) + '<span class="meta">' + (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') + esc(st) + '</span></div>';
   });
   h += '</div><div class="compose">' +
     (l.channel === 'whatsapp' && !windowOpen ? '<div class="warn">⚠ Their last message was over 24 hours ago — WhatsApp may not deliver a free-typed reply. Call them, or wait for them to message.</div>' : '') +
@@ -263,8 +284,8 @@ async function act(fn, ok) {
   catch (e) { LEADS = lb; OUT = ob; toast('⚠ ' + e.message); }
   finally { BUSY = false; }
 }
-function send(id) {
-  const l = LEADS.find(x => x.id === id), text = $('txt').value.trim();
+function send(cid) {
+  const c = chatOf(cid), id = c && c.id, l = LEADS.find(x => x.id === id), text = $('txt').value.trim();
   if (!l || !text) return;
   const stop = $('stopAi') && $('stopAi').checked;
   act(() => {
@@ -279,7 +300,8 @@ function send(id) {
     $('txt').value = '';
   }, '✓ Sent — goes out within a minute');
 }
-function setAi(id, on) {
+function setAi(cid, on) {
+  const c = chatOf(cid), id = c && c.id;
   act(() => {
     LEADS = LEADS.map(x => {
       if (x.id !== id) return x;
