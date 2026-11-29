@@ -103,9 +103,34 @@ Meta rejects templates that start or end with a {{ }} variable, so keep the word
 
 ---
 
+## Text messages for customers without WhatsApp (Twilio, relay v4)
+
+WhatsApp is always tried first. If the customer isn't on WhatsApp (Meta says
+"not a valid WhatsApp user"), the same message goes as a **text** through Twilio.
+The estimate PDF goes as a link in the text. Customers who text the Twilio
+number land in the inbox like a WhatsApp, and Sarah answers them by text.
+
+1. Make an account at **twilio.com** (Logan), and add a payment card under **Billing**.
+2. **Phone Numbers → Buy a number**: a UK mobile number (+44 7…) with **SMS**.
+   Twilio asks for a UK address and ID document for UK numbers ("Regulatory bundle") — use the Kith Cars Ltd details.
+3. On that number: **Messaging configuration → A message comes in → Webhook**, paste the relay's `/exec` address, HTTP **POST**. Save.
+4. Copy the **Account SID** and **Auth Token** from the Twilio console home page.
+5. In the Apps Script project → Script properties, add:
+
+   | Property | Value |
+   |---|---|
+   | `TWILIO_SID` | the Account SID (starts AC) |
+   | `TWILIO_TOKEN` | the Auth Token |
+   | `TWILIO_FROM` | the Twilio number, e.g. `+447…` (or a Messaging Service SID starting MG) |
+
+6. Paste the new `kith-relay.gs` (v4) and `kith-autopilot.gs`, Save, then
+   **Deploy → Manage deployments → ✏ → Version: New version → Deploy** (same `/exec` address).
+7. CRM → **⚙ Settings → Channels → Test the connection**: "Text messages (Twilio)" goes green,
+   and the lines underneath show whether the autopilot and Sarah are running and sending.
+
 ## Still sent by a person for now
 
-- **Email and text messages.** The autopilot only sends WhatsApp. Email/SMS-only messages stay on the Messages tab, one tap each.
+- **Email.** Email-only messages stay on the Messages tab, one tap each. (Texts go by themselves once Twilio is set up — see above.)
 - **Bot questions asking a website lead for missing details** (reg, number) when the customer has never messaged us on WhatsApp. These need their own template, which comes in the next round.
 - **Booking confirmations, day-before reminders and the chase calls.** These are next on the build list, and will use this same autopilot.
 

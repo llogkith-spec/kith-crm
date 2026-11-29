@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.2 \u00b7 28 Nov';
+const BUILD='v24.3 \u00b7 29 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -7182,7 +7182,26 @@ async function testRelay(){
     if(out)out.innerHTML='<div style="font-size:11px;margin-top:4px">'+
       line(true,'Relay answered')+line(!!d.email,'Email sending (relay v3)'+(d.email?'':' \u2014 paste kith-relay.gs v3 and deploy a new version'))+
       line(r.token,'Meta token')+line(r.phoneId,'WhatsApp number')+line(r.key,'Can write to the inbox')+
+      line(!!d.sms,'Text messages (Twilio) for customers without WhatsApp'+(d.sms?'':(d.version>=4?' \u2014 add TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM':' \u2014 paste kith-relay.gs v4 and deploy a new version')))+
+      '<div id="ch-ap" style="margin-top:4px;color:var(--faint)">Checking the autopilot and Sarah\u2026</div>'+
       (d.sentThisHour!=null?'<div style="color:var(--faint)">'+d.sentThisHour+' sent in the last hour</div>':'')+'</div>';
+    // 29 Nov 2026: is the autopilot (and Sarah) actually running and sending?
+    try{
+      const rr=await fetch(SB_URL+'/rest/v1/jobs?id=eq.__msgcfg__&select=data',{headers:SB_HDR});
+      const cfg=((await rr.json())[0]||{}).data||{};const ap=cfg.autopilot||null,lv=cfg.live||{};
+      const el=document.getElementById('ch-ap');
+      if(el){
+        if(!ap)el.innerHTML='<div style="color:var(--red)">\u2715 The autopilot has never run \u2014 run autopilotSetup in the Apps Script project</div>';
+        else{
+          const mins=Math.round((Date.now()-((typeof parseLogTime==='function'&&parseLogTime(ap.at))||0))/60000);
+          const fresh=ap.at&&mins<10;const last=ap.last||{};
+          el.innerHTML=line(fresh,'Autopilot ran '+(ap.at?escHtml(String(ap.at)):'never')+(fresh?'':' \u2014 NOT running (trigger stopped?)'))+
+            line(ap.mode==='on','Autopilot mode: '+escHtml(ap.mode||'?')+(ap.mode==='on'?' \u2014 sends for real':' \u2014 nothing goes to customers (set AUTOPILOT = on)'))+
+            line(!!lv.whatsapp,'WhatsApp sends by itself')+line(!!lv.sms,'Texts send by themselves')+
+            line(!(last.error),'Last run: Sarah '+(last.agent||0)+' \u00b7 sent '+(last.sent||0)+' \u00b7 failed '+(last.failed||0)+(last.wouldSend?' \u00b7 held '+last.wouldSend:'')+(last.error?' \u2014 '+escHtml(last.error):''));
+        }
+      }
+    }catch(e){const el=document.getElementById('ch-ap');if(el)el.textContent='Could not read the autopilot status \u2014 '+(e.message||e);}
   }catch(e){
     if(out)out.innerHTML='<span style="color:var(--red)">Could not reach it \u2014 '+escHtml(e.message||'no answer')+
       '<br>Check the deployment is set to "Anyone".</span>';
@@ -17684,7 +17703,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-28-1400';
+const CRM_BUILD='2026-11-29-2230';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
