@@ -37,5 +37,8 @@ for (const [f, s, b, why] of [
 ]) ok(read(f, s, b) === null, why + ' is ignored');
 r = read('Mark Evans <fleet@riverside.example>', 'MOTs for our vans', 'We run 4 Transits. KX20 FNB. Call 020 7946 0381');
 ok(r && r.source === 'email' && r.phone === '02079460381' && r.reg === 'KX20FNB', 'ordinary email picks out phone and reg');
+// on a personal Gmail only platform alerts count
+ok(ctx.mailToLead({ from: 'Mum <mum@example.com>', subject: 'Sunday lunch', body: 'See you at 1', own, alertsOnly: true }) === null, 'personal mail ignored in alerts-only mode');
+ok(!!ctx.mailToLead({ from: 'Facebook <notification@facebookmail.com>', subject: 'Priya sent you a message', body: 'Priya sent a message:\n\nprice for pads?', own, alertsOnly: true }), 'alerts still read in alerts-only mode');
 console.log((fail ? '✗ ' : '✓ ') + pass + ' passed' + (fail ? ', ' + fail + ' failed' : ''));
 process.exit(fail ? 1 : 0);

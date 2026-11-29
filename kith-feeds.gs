@@ -176,8 +176,12 @@ function pollGmail() {
   try {
     const own = [SHOP_EMAIL, Session.getEffectiveUser().getEmail()].concat(prop('OWN_EMAILS').split(',')).map(s => s.trim().toLowerCase()).filter(Boolean);
     const seen = seenLoad();
+    // On the shop inbox it reads everything; on anyone else's Gmail (e.g. Logan's,
+    // where the Meta alerts land) ONLY the platform alerts, never personal mail.
+    // Script property READ_ALL_MAIL=yes overrides.
+    const alertsOnly = alertsOnlyMode();
     const passes = [
-      GmailApp.search('in:inbox newer_than:2d -category:promotions -category:social -category:updates', 0, 40),
+      alertsOnly ? [] : GmailApp.search('in:inbox newer_than:2d -category:promotions -category:social -category:updates', 0, 40),
       GmailApp.search(ALERT_SEARCH, 0, 40)
     ];
     passes.forEach(threads => threads.forEach(th => th.getMessages().forEach(m => {
@@ -185,7 +189,7 @@ function pollGmail() {
       if (seen.has(id)) return;
       seen.add(id);
       try {
-        const lead = mailToLead({ from: m.getFrom(), subject: m.getSubject(), body: m.getPlainBody(), own: own });
+        const lead = mailToLead({ from: m.getFrom(), subject: m.getSubject(), body: m.getPlainBody(), own: own, alertsOnly: alertsOnly });
         if (!lead) return;
         lead.msgId = 'gm_' + id; lead.ts = m.getDate().getTime();
         lead.meta = Object.assign({ threadId: th.getId() }, lead.meta || {});
@@ -227,6 +231,13 @@ function seenLoad() {
   };
 }
 
+function alertsOnlyMode() {
+  const v = prop('READ_ALL_MAIL').toLowerCase();
+  if (v === 'yes') return false;
+  if (v === 'no') return true;
+  return String(Session.getEffectiveUser().getEmail() || '').toLowerCase() !== SHOP_EMAIL;
+}
+
 /* Read one email and decide what it is. Returns the lead to add, or null to
    ignore it. Pure — no Gmail calls — so it can be tested off Google. */
 function mailToLead(mail) {
@@ -250,6 +261,7 @@ function mailToLead(mail) {
   const kind = alertKind(from.email, subject, raw);
   if (kind === 'web3forms') return null;                     // our own website form copies
   if (kind) return alertLead(kind, from, subject, raw, forwardedBy);
+  if (mail.alertsOnly) return null;                          // a personal inbox: only platform alerts become leads
   // an ordinary person writing to us
   if (own.indexOf(from.email) > -1) return null;
   if (/no-?reply|mailer-daemon|notifications?@|newsletter|unsubscribe@/i.test(from.email)) return null;
@@ -457,6 +469,7 @@ function setup() {
   if (KS()) ScriptApp.newTrigger('runSales').timeBased().everyMinutes(10).create();
   else console.log('⚠ kith-sales.gs / kith-range.gs not found — campaigns will not send until they are added above this file and setup() is run again');
   sb('kith_sales?select=id&limit=1');   // proves the key and the table work
+  console.log('Reading ' + (alertsOnlyMode() ? 'ONLY lead alerts (Facebook, Instagram, Meta lead forms, TikTok, Book My Garage, Google) — personal mail is left alone' : 'the whole inbox plus lead alerts') + ' in ' + Session.getEffectiveUser().getEmail());
   console.log('✓ Ready. Gmail is checked every 5 minutes. Meta webhook verify token set: ' + (prop('META_VERIFY_TOKEN') ? 'yes' : 'NO'));
 }
 // Run from the editor to see a lead arrive end to end
