@@ -425,5 +425,59 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   ok(M('QS').status === 'sent' && w.calls.meta.filter(x => x.to === '447700900456').length === 1, 'unsent quote goes out once');
   ok(/did not send the queued quote/.test(w.get('JH').log.slice(-1)[0].s) && w.get('JH').msgOutbox[0].status === 'cancelled', 'job log says why');
 }
+{
+  // profile names: junk is not used to greet; a typed name replaces it
+  const w = world({ adviser: () => ({ reply: 'Thanks Cam!', fields: { name: 'Cam Henry', reg: 'C2RHX' } }) });
+  w.put('__leads__', { leads: [waLead({ name: 'Boomboom 😎' })] }); w.put('__outbox__', { msgs: [] });
+  w.run();
+  const l = w.get('__leads__').leads[0];
+  ok(w.calls.adviser[0].lead.name === '', 'emoji profile name not sent to the AI');
+  ok(l.name === 'Cam Henry' && l.nameFrom === 'customer' && l.waName === 'Boomboom 😎', 'typed name replaces the profile name (kept as waName)');
+  const c = w.ctx;
+  ok(c.apRealName('Tharsan') && c.apRealName('Rose-Hazel') && c.apRealName("Gaurish O'Neil") && !c.apRealName('.') && !c.apRealName('~Sudha') && !c.apRealName('ALHAMDULILAH THANKS TO ALLAH') && !c.apRealName('APPAN(447472297879'), 'name check');
+}
+{
+  // handed over, nobody replied for 10+ minutes: the AI answers again (no second ping within 30 min)
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991', '2348126024190'],
+    adviser: b => ({ reply: 'Yes, our work comes with a 6-month warranty.', fields: {}, handover: b.lead.handed_over ? { to: 'adviser', reason: 'still haggling' } : null }) });
+  w.put('__leads__', { leads: [waLead({ agent: { handedOverAt: new Date(NOW - 20 * 60e3).toISOString(), lastPingMs: NOW - 15 * 60e3, hash: 'x', replies: 2 },
+    messages: [{ dir: 'in', text: 'too much', t: NOW - 20 * 60e3 }, { dir: 'out', by: 'ai', msgId: 'M-ai1', text: 'team will call', t: NOW - 19 * 60e3 }, { dir: 'in', text: '6 months warranty?', t: NOW - 12 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  ok(w.calls.adviser.length === 1 && w.calls.adviser[0].lead.handed_over === true, 'AI steps back in after 10 min with no staff reply');
+  ok(w.calls.meta.some(m => m.to === '447706941991') && !w.calls.meta.some(m => m.to === '2348126024190'), 'customer answered, staff not pinged again within 30 min');
+  const w2 = world();
+  w2.put('__leads__', { leads: [waLead({ agent: { handedOverAt: new Date(NOW - 20 * 60e3).toISOString() }, messages: [{ dir: 'in', text: 'hello?', t: NOW - 3 * 60e3 }] })] });
+  w2.put('__outbox__', { msgs: [] });
+  w2.run();
+  ok(w2.calls.adviser.length === 0, 'under 10 min: still waiting for staff');
+}
+{
+  // a sales handover with a reg goes on the CRM as a job at 1 · Intake; an existing job gets the note
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991', '2348126024190'],
+    adviser: () => ({ reply: 'Brilliant — one of the team will confirm shortly.', fields: { name: 'Saan', reg: 'MA20XNK', what: 'front and back pads and discs' },
+      handover: { to: 'adviser', reason: 'said yes', summary: 'Saan MA20XNK wants pads and discs all round' }, intent: 'go_ahead' }) });
+  w.put('__leads__', { leads: [waLead({ id: 'LS', name: 'Saan', messages: [{ dir: 'in', text: 'yes go ahead', t: NOW - 60e3, at: 'x' }] })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  const l = w.get('__leads__').leads[0], j = w.get('JLLS');
+  ok(j && j.stage === 'intake' && j.reg === 'MA20XNK' && j.leadId === 'LS', 'handover created the CRM job at Intake');
+  ok(j && j.log.some(e => /AI \(WhatsApp\) handed over to adviser/.test(e.s)) && j.log.some(e => /yes go ahead/.test(e.s)), 'job log has the handover note and the chat');
+  ok(l.jobId === 'JLLS' && l.state === 'job', 'lead linked to the job');
+  // existing job: note appended, no second job
+  const w2 = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991', '2348126024190'],
+    adviser: () => ({ reply: 'I\'ll get the team to check.', fields: {}, handover: { to: 'adviser', reason: 'asking if ready' } }) });
+  w2.put('J9', job({ id: 'J9', stage: 'inprog', log: [] }));
+  w2.put('__leads__', { leads: [waLead({ id: 'LE', jobId: 'J9', messages: [{ dir: 'in', text: 'is it ready', t: NOW - 11 * 60e3 }] })] });
+  w2.put('__outbox__', { msgs: [] }); w2.put('__msgcfg__', {});
+  w2.run();
+  ok(w2.calls.adviser.length === 1, 'chat with a job still gets an answer after 10 min');
+  ok(/handed over to adviser/.test(w2.get('J9').log.slice(-1)[0].s) && w2.get('J9').stage === 'inprog', 'existing job gets the note, stage untouched');
+  // no reg: inbox only, no job
+  const w3 = world({ adviser: () => ({ reply: 'ok', fields: {}, handover: { to: 'adviser', reason: 'call me' } }) });
+  w3.put('__leads__', { leads: [waLead({ id: 'LN' })] }); w3.put('__outbox__', { msgs: [] });
+  w3.run();
+  ok(!w3.get('JLLN') && !w3.get('__leads__').leads[0].jobId, 'no reg: stays in the inbox only');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
