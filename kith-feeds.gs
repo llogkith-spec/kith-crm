@@ -8,7 +8,9 @@
 
      Website form   → POST {action:'webform', name, phone, email, reg, message}
      Instagram / FB → Meta webhook (Messenger Platform) to this script's /exec
-     Email          → pollGmail() every 5 minutes reads the Gmail inbox
+     Email          → pollGmail() every 5 minutes reads the Gmail inbox, and
+                      picks up lead alerts from Facebook / Instagram / Meta
+                      lead forms, TikTok, Book My Garage and Google Business
      Texts          → Twilio webhook to /exec?k=FEEDS_SECRET
      Replies out    → POST {action:'send_meta' | 'send_email' | 'send_sms', secret, ...}
      Campaigns out  → runSales() every 10 minutes: sends what's due (email,
@@ -155,33 +157,182 @@ function sendMeta(b) {
 }
 
 /* ---------------------------------------------------------------- email -- */
-// Every 5 minutes: anything new in the inbox from the last two days.
-// Newsletters, receipts and our own mail are skipped. Each Gmail message is
-// recorded once, by its id, so nothing comes in twice.
+// Every 5 minutes, two passes over Gmail:
+//   1. people  — anything new in the inbox from the last two days. Newsletters,
+//      receipts and our own mail are skipped.
+//   2. alerts  — lead notifications from the platforms, wherever Gmail filed
+//      them (Social, Updates, a label): Facebook / Instagram / Meta Business
+//      Suite messages, comments and lead-ad leads, TikTok messages, Book My
+//      Garage bookings and Google Business Profile messages. These come from
+//      no-reply senders, so pass 1 would throw them away.
+// A Meta or TikTok alert forwarded from another address (e.g. Logan's own
+// Gmail) is unwrapped and read as the original. Copies of our own website
+// forms (Web3Forms) are skipped — those already reach the inbox directly.
+// Each Gmail message is recorded once, by its id, so nothing comes in twice.
+const ALERT_SEARCH = 'newer_than:2d (from:facebookmail.com OR from:facebook.com OR from:instagram.com OR from:mail.instagram.com OR from:meta.com OR from:business.facebook.com OR from:tiktok.com OR from:account.tiktok.com OR from:bookmygarage.com OR from:businessprofile-noreply@google.com OR from:business.google.com OR subject:"Book My Garage" OR subject:"Fwd: ")';
 function pollGmail() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;
   try {
     const own = [SHOP_EMAIL, Session.getEffectiveUser().getEmail()].concat(prop('OWN_EMAILS').split(',')).map(s => s.trim().toLowerCase()).filter(Boolean);
     const seen = JSON.parse(prop('GMAIL_SEEN') || '[]');
-    const threads = GmailApp.search('in:inbox newer_than:2d -category:promotions -category:social -category:updates', 0, 40);
-    threads.forEach(th => th.getMessages().forEach(m => {
+    const passes = [
+      GmailApp.search('in:inbox newer_than:2d -category:promotions -category:social -category:updates', 0, 40),
+      GmailApp.search(ALERT_SEARCH, 0, 40)
+    ];
+    passes.forEach(threads => threads.forEach(th => th.getMessages().forEach(m => {
       const id = m.getId();
       if (seen.indexOf(id) > -1) return;
       seen.push(id);
-      const from = parseFrom(m.getFrom());
-      if (!from.email || own.indexOf(from.email) > -1) return;
-      if (/no-?reply|mailer-daemon|notifications?@|newsletter|unsubscribe@/i.test(from.email)) return;
-      const bmg = /bookmygarage/i.test(from.email + ' ' + m.getSubject());
-      const body = cleanBody(m.getPlainBody());
-      if (!bmg && /unsubscribe/i.test(body.slice(-600)) && !/car|van|mot|service|brake|clutch|repair|quote|price/i.test(body)) return;   // marketing
-      const t = (m.getSubject() ? 'Subject: ' + m.getSubject() + '\n' : '') + body;
-      addToLead({ source: bmg ? 'bmg' : 'email', name: bmg ? '' : from.name, email: bmg ? '' : from.email, text: t.slice(0, 3000),
-        msgId: 'gm_' + id, ts: m.getDate().getTime(), subject: m.getSubject(), meta: { threadId: th.getId() },
-        reg: bmg ? bmgField(body, /reg(istration)?/i) : '', phone: bmg ? bmgField(body, /phone|mobile|tel/i) : '' });
-    }));
-    P().setProperty('GMAIL_SEEN', JSON.stringify(seen.slice(-800)));
+      try {
+        const lead = mailToLead({ from: m.getFrom(), subject: m.getSubject(), body: m.getPlainBody(), own: own });
+        if (!lead) return;
+        lead.msgId = 'gm_' + id; lead.ts = m.getDate().getTime();
+        lead.meta = Object.assign({ threadId: th.getId() }, lead.meta || {});
+        addToLead(lead);
+      } catch (err) { console.error('Gmail ' + id + ': ' + (err && err.message || err)); }
+    })));
+    P().setProperty('GMAIL_SEEN', JSON.stringify(seen.slice(-1200)));
   } finally { lock.releaseLock(); }
+}
+
+/* Read one email and decide what it is. Returns the lead to add, or null to
+   ignore it. Pure — no Gmail calls — so it can be tested off Google. */
+function mailToLead(mail) {
+  const own = (mail.own || []).map(s => String(s).toLowerCase());
+  let from = parseFrom(mail.from), subject = String(mail.subject || ''), raw = String(mail.body || '').replace(/\r/g, '');
+  let forwardedBy = '';
+  const fw = unwrapForward(raw);
+  if (fw) {                                                  // a forwarded email: read the original
+    forwardedBy = from.email;
+    from = parseFrom(fw.from); subject = fw.subject || subject.replace(/^\s*(fwd?|fw):\s*/i, ''); raw = fw.body;
+  }
+  if (!from.email) return null;
+  const kind = alertKind(from.email, subject, raw);
+  if (kind === 'web3forms') return null;                     // our own website form copies
+  if (kind) return alertLead(kind, from, subject, raw, forwardedBy);
+  // an ordinary person writing to us
+  if (own.indexOf(from.email) > -1) return null;
+  if (/no-?reply|mailer-daemon|notifications?@|newsletter|unsubscribe@/i.test(from.email)) return null;
+  const body = cleanBody(raw);
+  if (/unsubscribe/i.test(body.slice(-600)) && !/car|van|mot|service|brake|clutch|repair|quote|price/i.test(body)) return null;   // marketing
+  const t = (subject ? 'Subject: ' + subject + '\n' : '') + body;
+  return { source: 'email', name: from.name, email: from.email, text: t.slice(0, 3000), subject: subject,
+    phone: findPhone(body), reg: findReg(subject + '\n' + body), sourceDetail: forwardedBy ? 'Email (forwarded)' : 'Email' };
+}
+
+function unwrapForward(body) {
+  const m = String(body).match(/-{3,}\s*Forwarded message\s*-{3,}\s*\n([\s\S]*)$/i) || String(body).match(/\nBegin forwarded message:\s*\n([\s\S]*)$/i);
+  if (!m) return null;
+  const rest = m[1].split('\n');
+  const head = {}; let i = 0;
+  for (; i < Math.min(rest.length, 12); i++) {
+    const h = rest[i].match(/^\s*(From|Subject|Date|To|Cc|Sent):\s*(.*)$/i);
+    if (h) head[h[1].toLowerCase()] = h[2].trim();
+    else if (Object.keys(head).length && !rest[i].trim()) { i++; break; }
+  }
+  if (!head.from) return null;
+  return { from: head.from, subject: head.subject || '', body: rest.slice(i).join('\n') };
+}
+
+// Which platform sent this alert, if any
+function alertKind(email, subject, body) {
+  const e = String(email).toLowerCase(), s = String(subject);
+  if (/web3forms/.test(e)) return 'web3forms';
+  if (/bookmygarage/.test(e) || /book ?my ?garage/i.test(s)) return 'bmg';
+  if (/tiktok/.test(e)) return 'tiktok';
+  const dom = e.split('@')[1] || '';
+  if (/(^|\.)(facebookmail|facebook|instagram|meta)\.com$/.test(dom)) return 'meta';
+  if (/google\.com$/.test(e) && /business profile|google business/i.test(s + ' ' + String(body).slice(0, 400))) return 'gbp';
+  return '';
+}
+
+const NOISE = /security code|login code|confirm(ation)? code|log ?in|password|verify|two-factor|ad account|payment|receipt|invoice|billing|boost|budget|reach(ed)?\b.*people|insights|performance|weekly (summary|update)|policy|terms|new follower|started following|liked your|tagged you|mentioned you in a story|memories|birthday|review/i;
+
+// Turn a platform alert into a lead. Returns null for alerts that are not enquiries.
+function alertLead(kind, from, subject, raw, forwardedBy) {
+  const body = stripAlert(raw);
+  const all = subject + '\n' + body;
+  const fields = labelled(raw);
+  const base = { email: '', subject: subject, meta: { alert: kind, from: from.email } };
+  if (forwardedBy) base.meta.forwardedBy = forwardedBy;
+
+  if (kind === 'bmg') {
+    const name = fields.name || fields['customer name'] || fields.customer || '';
+    return Object.assign(base, { source: 'bmg', name: name, phone: fields.phone || fields.mobile || fields.telephone || fields.tel || findPhone(raw),
+      email: fields.email || '', reg: fields.registration || fields.reg || fields['vehicle registration'] || findReg(raw),
+      text: ('Subject: ' + subject + '\n' + body).slice(0, 3000), sourceDetail: 'Book My Garage booking' });
+  }
+
+  const platform = kind === 'tiktok' ? 'tiktok' : kind === 'gbp' ? 'gbp' : (/instagram/i.test(from.email + ' ' + all) ? 'instagram' : 'facebook');
+  const label = { tiktok: 'TikTok', gbp: 'Google Business Profile', instagram: 'Instagram', facebook: 'Facebook' }[platform];
+
+  // Lead-ad / instant-form leads carry the customer's answers as "Label: value" lines
+  const isFormLead = /new lead|lead form|instant form|leads? (center|centre)|you have (a )?new leads?|form submission/i.test(all);
+  if (isFormLead) {
+    const name = fields['full name'] || fields.name || [fields['first name'], fields['last name']].filter(Boolean).join(' ');
+    const phone = fields['phone number'] || fields.phone || fields.mobile || findPhone(raw);
+    const email = fields.email || fields['email address'] || '';
+    if (!name && !phone && !email) return null;
+    const skip = /^(full name|name|first name|last name|phone number|phone|mobile|email|email address|form|form name|ad|ad name|campaign|page|platform|created|date|time|lead id|id)$/;
+    const answers = Object.keys(fields).filter(k => !skip.test(k)).map(k => k + ': ' + fields[k]);
+    return Object.assign(base, { source: platform, name: name, phone: phone, email: email, reg: fields['registration'] || fields['reg'] || fields['vehicle registration'] || findReg(raw),
+      text: (answers.length ? answers.join('\n') : body).slice(0, 3000) || '(lead form, no answers)', sourceDetail: label + ' lead form' });
+  }
+
+  // Messages and comments
+  const who = senderFromSubject(subject) || senderFromSubject(body.split('\n')[0] || '');
+  const isMsg = /sent you a message|sent (a )?message|new message|messaged you|unread message|replied to (you|your)|sent you a (photo|video|voice)|wants to (chat|talk)|asked a question/i.test(all);
+  const isComment = /commented on|left a comment|new comment/i.test(all);
+  if (!isMsg && !isComment) return null;
+  if (NOISE.test(subject) && !isMsg) return null;
+  const said = body || subject;
+  return Object.assign(base, { source: platform, name: who, phone: findPhone(said), reg: findReg(said),
+    text: ((isComment && !isMsg ? 'Comment on a post: ' : '') + said).slice(0, 3000),
+    sourceDetail: label + (isComment && !isMsg ? ' comment' : ' message') + ' (from the email alert — reply in the ' + label + ' app)' });
+}
+
+function senderFromSubject(s) {
+  s = String(s || '').trim();
+  const pats = [/^(?:new message from|message from|new comment from)\s+(.+?)(?:\s+on\b.*)?$/i,
+    /^(.+?)\s+(?:sent you a message|sent a message|sent .{1,40}? a message|messaged you|sent you a (?:photo|video|voice message)|replied to (?:you|your)|commented on|left a comment|wants to chat|asked a question)/i];
+  for (const re of pats) { const m = s.match(re); if (m && m[1] && m[1].length < 60 && !/facebook|instagram|meta|tiktok|you have/i.test(m[1])) return m[1].replace(/^["']|["']$/g, '').trim(); }
+  return '';
+}
+
+// "Label: value" lines from an alert, keys lower-cased
+function labelled(raw) {
+  const out = {};
+  String(raw).split('\n').forEach(l => {
+    const m = l.match(/^\s*\*?\s*([A-Za-z][A-Za-z ()/?'-]{1,40}?)\s*\*?\s*[:：]\s*(.+?)\s*$/);
+    if (m && !/^https?$/i.test(m[1])) { const k = m[1].toLowerCase().replace(/[?*]/g, '').trim(); if (!(k in out)) out[k] = m[2].slice(0, 300); }
+  });
+  return out;
+}
+
+// What the customer actually said, without the platform's buttons, links and legal small print
+function stripAlert(raw) {
+  const keep = [];
+  for (let l of String(raw).replace(/\r/g, '').split('\n')) {
+    l = l.replace(/<https?:[^>]+>/g, '').replace(/https?:\/\/\S+/g, '').trim();
+    if (!l) { if (keep.length && keep[keep.length - 1] !== '') keep.push(''); continue; }
+    if (/^(this (message|email) was sent|to stop receiving|unsubscribe|manage (your )?notifications|meta platforms|facebook, inc|instagram from meta|tiktok pte|©|you('re| are) receiving|privacy|help cent(er|re)|download the app|get the app|view (message|conversation|comment|lead)s?|reply( now)?|see (message|conversation|all)|open (in|inbox|messenger)|go to|log in|this is an automated)/i.test(l)) {
+      if (keep.length) break; else continue;
+    }
+    if (/^(hi|hello) [^,]{1,40},?$/i.test(l) && !keep.length) continue;   // "Hi KITH Cars,"
+    keep.push(l);
+  }
+  return keep.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function findPhone(t) {
+  const c = String(t || '').match(/(?:\+44|\b0)[\d\s()-]{9,16}/g) || [];
+  for (const x of c) { const d = x.replace(/[^\d+]/g, ''); const n = d.replace(/^\+/, '').length; if (n >= 10 && n <= 12) return d; }
+  return '';
+}
+function findReg(t) {
+  const m = String(t || '').toUpperCase().match(/\b([A-Z]{2}[0-9]{2}\s?[A-Z]{3})\b/);
+  return m ? m[1].replace(/\s/g, '') : '';
 }
 function parseFrom(f) {
   const m = String(f || '').match(/^\s*"?([^"<]*)"?\s*<([^>]+)>/);
@@ -197,10 +348,6 @@ function cleanBody(b) {
     out.push(l);
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-}
-function bmgField(body, re) {
-  const l = String(body).split('\n').find(x => re.test(x.split(':')[0] || ''));
-  return l && l.indexOf(':') > -1 ? l.split(':').slice(1).join(':').trim().slice(0, 30) : '';
 }
 function sendEmail(b) {
   if (!b.to || !b.text) return { ok: false, error: 'Nothing to send' };
@@ -226,7 +373,7 @@ function sb(path, opt) {
   return t ? JSON.parse(t) : null;
 }
 const intl = p => { let d = String(p || '').replace(/[^\d+]/g, ''); if (!d) return ''; if (d[0] === '+') d = d.slice(1); else if (d.slice(0, 2) === '00') d = d.slice(2); else if (d[0] === '0') d = '44' + d.slice(1); if (d.slice(0, 3) === '440') d = '44' + d.slice(3); return d; };
-const INGEST_CH = { webform: 'website', website: 'website', whatsapp: 'whatsapp', instagram: 'instagram', facebook: 'facebook', email: 'email', sms: 'sms', bmg: 'bmg', phone: 'phone', gbp: 'gbp', tiktok: 'tiktok' };
+const INGEST_CH = { webform: 'website', walkin: 'walkin', website: 'website', whatsapp: 'whatsapp', instagram: 'instagram', facebook: 'facebook', email: 'email', sms: 'sms', bmg: 'bmg', phone: 'phone', gbp: 'gbp', tiktok: 'tiktok' };
 // Hand one incoming message to inbox-ingest. It finds the person's open lead
 // (or starts one) and the live inbox triages it within seconds.
 // A message seen before (Meta and Twilio sometimes deliver twice) is skipped.
@@ -241,7 +388,9 @@ function addToLead(o) {
       channel: INGEST_CH[o.source] || 'other',
       sender_name: o.name || '', sender_phone: o.phone || '', sender_email: o.email || '', sender_handle: o.handle || '',
       reg: o.reg || '', message_text: String(o.text || '').trim(),
-      received_at: new Date(o.ts || Date.now()).toISOString()
+      received_at: new Date(o.ts || Date.now()).toISOString(),
+      source_detail: o.sourceDetail || '', subject: o.subject || '',
+      context: o.meta || undefined
     })
   });
   let d = {}; try { d = JSON.parse(r.getContentText() || '{}'); } catch (err) {}

@@ -1064,7 +1064,7 @@ function login(name){
     loadCustTypeCol();
     loadDismissed();
     try{syncNotifs();}catch(e){}
-    try{loadLeads().then(()=>updateLeadBadge());}catch(e){}
+    try{Promise.all([loadUnifiedLeads(),loadLeads()]).then(()=>updateLeadBadge());}catch(e){}
     try{loadChannels();}catch(e){}
     try{loadBrainLessons();}catch(e){}
     try{loadJobNos();}catch(e){}
@@ -2110,6 +2110,7 @@ function createIntakeJob(raw,ts,logLine,fixedId){
   imported.add(ts);
   job.srcTs=ts;                 // so closing the job can close the row too
   try{ if(autoAssignEstimator(job)) pingEstimator(job); }catch(e){}
+  logToInbox(job,'Google Form',SB_URL,SB_KEY,job.by);
   save(job);saveImp();
   return job;
 }
@@ -13941,6 +13942,56 @@ function waTickH(m){
 // Unified Inbox leads (jobs row '__leads__'), loaded when Awaiting
 // Decision opens, so WhatsApp replies from the relay show on the job.
 var UNI_LEADS=[];
+// ONE INBOX (29 Nov 2026): every job typed in by staff is also logged in the
+// Lead Inbox, already filed as "In the CRM" and linked to this job, so the
+// inbox is the one list of every enquiry (and calls and walk-ins are counted).
+function inboxChannel(src){src=String(src||'');
+  return /walk/i.test(src)?'walkin':/whats/i.test(src)?'whatsapp':/phone|call/i.test(src)?'phone':/e-?mail/i.test(src)?'email':
+    /web/i.test(src)?'website':/insta/i.test(src)?'instagram':/face/i.test(src)?'facebook':/tiktok/i.test(src)?'tiktok':
+    /book ?my ?garage|bmg/i.test(src)?'bmg':/google/i.test(src)?'gbp':/text|sms/i.test(src)?'sms':'other';}
+var INGEST_OK=null;   // only log once the inbox's front door knows about jobs already taken in (version 2)
+function ingestReady(url,key){
+  if(!INGEST_OK)INGEST_OK=fetch(url+'/functions/v1/inbox-ingest',{method:'POST',
+    headers:{'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json'},body:'{"ping":true}'})
+    .then(function(r){return r.json();}).then(function(j){return !!(j&&j.version>=2);}).catch(function(){INGEST_OK=null;return false;});
+  return INGEST_OK;
+}
+function logToInbox(job,how,url,key,by){
+  try{
+    if(!job||job.inboxLogged||!job.id)return;
+    ingestReady(url,key).then(function(ok){ if(ok)sendToInbox(job,how,url,key,by); });
+  }catch(e){}
+}
+function sendToInbox(job,how,url,key,by){
+  try{
+    if(!job||job.inboxLogged||!job.id)return;
+    job.inboxLogged=true;
+    var src=String(job.source||job.leadSource||'');
+    fetch(url+'/functions/v1/inbox-ingest',{method:'POST',
+      headers:{'apikey':key,'Authorization':'Bearer '+key,'Content-Type':'application/json','x-caller':'kith-crm'},
+      body:JSON.stringify({channel:inboxChannel(src),sender_name:job.name||'',sender_phone:job.phone||'',sender_email:job.email||'',
+        reg:job.reg||'',make:job.make||'',model:job.model||'',message_text:String(job.work||'').slice(0,3000),
+        job_id:job.id,taken_in:true,taken_by:by||job.by||'',source_detail:how+(src?' \u00b7 '+src:'')})}).catch(function(){});
+  }catch(e){}
+}
+// The old CRM inbox (kith_leads) is closed: anything still open in it is
+// moved into the Lead Inbox once, then marked as moved.
+var OLD_LEADS_MOVING=false;
+function moveOldLeads(){
+  if(OLD_LEADS_MOVING||typeof LEADS==='undefined')return;
+  const todo=LEADS.filter(l=>l&&!l.movedAt&&['new','open'].includes(l.status));
+  if(!todo.length)return;
+  OLD_LEADS_MOVING=true;
+  const map={webform:'website',walkin:'walkin',gbp:'gbp'};
+  Promise.all(todo.map(l=>{
+    const f=l.from||{},inMsgs=(l.msgs||[]).filter(m=>m&&m.dir!=='out').map(m=>m.text).filter(Boolean);
+    return fetch(SB_URL+'/functions/v1/inbox-ingest',{method:'POST',headers:Object.assign({},SB_HDR,{'x-caller':'kith-crm-move'}),
+      body:JSON.stringify({channel:map[l.source]||l.source||'other',sender_name:f.name||'',sender_phone:f.phone||'',sender_email:f.email||'',
+        sender_handle:f.handle||'',reg:l.reg||'',message_text:(inMsgs.join('\n\n')||'(moved from the old CRM inbox)').slice(0,3800),
+        received_at:new Date(l.ts||Date.now()).toISOString(),source_detail:'Moved from the old CRM inbox'})})
+      .then(r=>{ if(r.ok){ l.status='moved'; l.movedAt=new Date().toISOString(); return saveLead(l); } });
+  })).catch(()=>{}).finally(()=>{OLD_LEADS_MOVING=false;});
+}
 async function loadUnifiedLeads(){
   try{
     const r=await fetch(SB_URL+'/rest/v1/jobs?id=eq.__leads__&select=data',{headers:SB_HDR});
@@ -14513,17 +14564,19 @@ function addLead(o){
 }
 
 // ── the screen ─────────────────────────────────────────────────────
+// The badge counts the Lead Inbox: enquiries not yet in the CRM or put aside
 function updateLeadBadge(){
   const el=document.getElementById('cnt-leads');if(!el)return;
-  const n=leadsNeedingReply().length;
-  const late=leadsNeedingReply().filter(leadOverdue).length;
+  const open=(typeof UNI_LEADS!=='undefined'?UNI_LEADS:[]).filter(l=>l&&l.state!=='junk'&&!(l.jobId&&(l.state==='job'||!l.linkedJob)));
+  const n=open.length, late=open.filter(l=>(l.t||0)<Date.now()-15*60000&&!(l.messages||[]).some(m=>m&&m.dir==='out')).length;
   el.textContent=n?'('+n+')':'';
   el.style.color=late?'var(--red)':(n?'var(--amber)':'var(--faint)');
 }
+// 29 Nov 2026: ONE INBOX. The tab now opens the Lead Inbox (kith-inbox.html);
+// the old screen below is kept only so nothing breaks while old messages move.
 function openInbox(){
-  document.getElementById('ov-inbox').classList.add('open');
-  renderInboxList();
-  loadLeads().then(()=>{renderInboxList();updateLeadBadge();});
+  const w=window.open('kith-inbox.html','_blank');
+  if(!w)location.href='kith-inbox.html';
 }
 function setLeadFilter(f){ leadFilter=f; renderInboxList(); }
 function setLeadSource(s){ leadSource=s; renderInboxList(); }
@@ -14846,9 +14899,9 @@ function toggleLeadHelp(){
 }
 
 // ── keep it live ───────────────────────────────────────────────────
-setInterval(()=>{ try{ if(!document.hidden&&typeof currentUser!=='undefined'&&currentUser)loadLeads().then(ok=>{ if(ok){updateLeadBadge();
+setInterval(()=>{ try{ if(!document.hidden&&typeof currentUser!=='undefined'&&currentUser)Promise.all([loadUnifiedLeads(),loadLeads()]).then(([u,ok])=>{ updateLeadBadge(); if(ok){moveOldLeads();
   if(document.getElementById('ov-inbox')?.classList.contains('open')){renderInboxList();renderLeadPane();} } }); }catch(e){} },30000);
-setTimeout(()=>{ try{ if(typeof currentUser!=='undefined'&&currentUser)loadLeads().then(()=>updateLeadBadge()); }catch(e){} },6000);
+setTimeout(()=>{ try{ if(typeof currentUser!=='undefined'&&currentUser)Promise.all([loadUnifiedLeads(),loadLeads()]).then(([u,ok])=>{updateLeadBadge(); if(ok)moveOldLeads();}); }catch(e){} },6000);
 
 // ══════════════════════════════════════════════════════════════════
 // TWO PEOPLE, ONE JOB — SAFE SAVING (19 Sep 2026)
@@ -18546,6 +18599,7 @@ function createJob(){
   jobs.unshift(job);
   cacheJobs();
   job.updatedAt=new Date().toISOString();
+  logToInbox(job,'+ New Job',SB_URL,SB_KEY,creator);
   sbUpsert([{id:job.id,data:job,updated_at:job.updatedAt}])
     .then(()=>setSbStatus('ok'))
     .catch(e=>console.warn('Save new job:',e));

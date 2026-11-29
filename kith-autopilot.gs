@@ -466,6 +466,11 @@ function apTriageActions(l, t, newMsgs, added) {
   if (apIsStopReply(l)) { t.optedOut = t.optedOut || new Date().toISOString(); return; }
   if (apAgentOwns(l)) return;                               // the AI adviser is talking to them
   if (t.is_ambiguous) return;                               // Logan's queue
+  if (l.linkedJob) {                                        // its CRM job answers the customer (and sends any range)
+    if (t.is_rapid_fire && !t.rapidFireSentAt) t.rapidFireSkippedReason = 'its CRM job handles the range';
+    if (!t.pingSentAt && l.state !== 'job') apPings(l, t, newMsgs);   // taken in by staff already: nobody to tell
+    return;
+  }
   if (t.is_rapid_fire && !t.rapidFireSentAt) {
     apRapidFire(l, t, newMsgs, added);
   } else if (!t.rapidFireSentAt && !t.ackSentAt && t.suggested_reply) {

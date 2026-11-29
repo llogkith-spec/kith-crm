@@ -270,8 +270,22 @@ function saveIncoming(m, name, channel) {
     if (m.id) seen.put(key, '1', 21600);
     console.log(channel + ' from ' + phone + (r ? ' saved to the inbox' : ' already in the inbox'));
   } catch (err) {
-    console.error('Could not save the WhatsApp from ' + phone + ' to the inbox: ' + err + ' — saved to kith_leads instead');
-    saveIncomingTable(m, name);
+    // ONE INBOX (29 Nov 2026): second try through the inbox's front door,
+    // so the message still lands in the Lead Inbox. The old kith_leads table
+    // is the very last resort (the CRM moves anything there across).
+    try {
+      var res = UrlFetchApp.fetch(P('SB_URL').replace(/\/$/, '') + '/functions/v1/inbox-ingest', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { apikey: P('SB_KEY'), Authorization: 'Bearer ' + P('SB_KEY'), 'x-caller': 'kith-relay' },
+        payload: JSON.stringify({ channel: 'whatsapp', sender_name: name || '', sender_phone: phone, message_text: text,
+          received_at: new Date(ms).toISOString(), wa_message_id: m.id || '' })
+      });
+      if (res.getResponseCode() < 300) { if (m.id) seen.put(key, '1', 21600); console.log('WhatsApp from ' + phone + ' saved through inbox-ingest'); return; }
+      throw new Error('inbox-ingest ' + res.getResponseCode());
+    } catch (err2) {
+      console.error('Could not save the WhatsApp from ' + phone + ' to the inbox: ' + err + ' / ' + err2 + ' — saved to kith_leads; the CRM moves it across');
+      saveIncomingTable(m, name);
+    }
   }
 }
 function digits(p) { var d = String(p || '').replace(/\D/g, ''); if (d.indexOf('0') === 0) d = '44' + d.slice(1); return d; }
@@ -315,7 +329,7 @@ function saveIncomingTable(m, name) {
     var r = sb('kith_leads?select=id,data&order=updated_at.desc&limit=200');
     var rows = (r.data || []).filter(function (x) {
       var d = x.data || {};
-      return d.source === 'whatsapp' && d.status !== 'converted' && d.status !== 'junk' &&
+      return d.source === 'whatsapp' && d.status !== 'converted' && d.status !== 'junk' && d.status !== 'moved' &&
         ukPhone((d.from || {}).phone) === phone;
     });
     var lead;
