@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>KITH · Chats</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14161A;--bg-2:#1B1E24;--card:#20242B;--card-2:#262B33;--line:#333A44;--ink:#EDEFF2;--ink-2:#A8B1BD;--ink-3:#6E7885;
+  --gold:#D8A32B;--gold-bg:rgba(216,163,43,.12);--go:#3FB07A;--go-bg:rgba(63,176,122,.14);--stop:#E05A4C;--stop-bg:rgba(224,90,76,.14);
+  --blue:#5B9BD5;--blue-bg:rgba(91,155,213,.14);--me:#1F3B2D;--them:#262B33;--sarah:#2A2A3A}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",system-ui,sans-serif;display:flex;flex-direction:column}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+[hidden]{display:none!important}
+.top{display:flex;align-items:center;gap:.7rem;padding:.55rem 1rem;background:var(--bg-2);border-bottom:1px solid var(--line)}
+.top h1{margin:0;font:700 1.25rem "Barlow Condensed",Impact,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.top .sp{flex:1}
+.pill{font:500 .7rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;border:1px solid var(--line);border-radius:99px;padding:.25rem .6rem;background:none;color:var(--ink-2);cursor:pointer;text-decoration:none}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ink-3);display:inline-block}.dot.ok{background:var(--go)}.dot.err{background:var(--stop)}
+.app{flex:1;display:flex;min-height:0}
+/* list */
+.side{width:380px;max-width:100%;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+.tabs{display:flex;gap:.35rem;padding:.6rem .7rem;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:none;border-radius:99px;padding:.3rem .75rem;font-size:.85rem;color:var(--ink-2);cursor:pointer}
+.tab.on{border-color:var(--gold);color:var(--gold);background:var(--gold-bg)}
+.tab b{font-weight:600;margin-left:.25rem}
+.find{padding:.5rem .7rem;border-bottom:1px solid var(--line)}
+.find input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .7rem}
+.list{flex:1;overflow:auto}
+.row{display:flex;gap:.65rem;padding:.75rem .8rem;border-bottom:1px solid #22262d;cursor:pointer;align-items:flex-start}
+.row:hover{background:var(--bg-2)}.row.on{background:var(--card)}
+.av{width:40px;height:40px;border-radius:50%;background:var(--card-2);display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--ink-2);flex:none}
+.row .m{flex:1;min-width:0}
+.row .l1{display:flex;gap:.5rem;align-items:baseline}
+.row .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .tm{margin-left:auto;font-size:.75rem;color:var(--ink-3);flex:none}
+.row .pv{color:var(--ink-2);font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:.1rem}
+.row .l3{display:flex;gap:.35rem;margin-top:.3rem;flex-wrap:wrap}
+.st{font:600 .66rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.05em;padding:.12rem .45rem;border-radius:4px;white-space:nowrap}
+.st.need{background:var(--stop-bg);color:var(--stop)}.st.ai{background:var(--go-bg);color:var(--go)}.st.wait{background:var(--card-2);color:var(--ink-3)}
+.st.reg{background:var(--gold-bg);color:var(--gold)}.st.job{background:var(--blue-bg);color:var(--blue)}
+/* chat */
+.main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.empty{margin:auto;color:var(--ink-3);text-align:center;padding:2rem}
+.ch{display:flex;align-items:center;gap:.7rem;padding:.6rem 1rem;border-bottom:1px solid var(--line);background:var(--bg-2);flex-wrap:wrap}
+.ch .back{display:none}
+.ch .who{min-width:0}.ch .who b{font-size:1.05rem}.ch .who div{color:var(--ink-2);font-size:.82rem}
+.ch .sp{flex:1}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:.45rem .8rem;cursor:pointer;font-weight:500}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:#14161A}
+.btn.red{border-color:var(--stop);color:var(--stop);background:none}
+.btn.grn{border-color:var(--go);color:var(--go);background:none}
+.btn:disabled{opacity:.5;cursor:default}
+.ho{margin:.7rem 1rem 0;padding:.65rem .8rem;border-radius:8px;border:1px solid var(--stop);background:var(--stop-bg);font-size:.9rem}
+.ho b{color:var(--stop)}
+.info{margin:.7rem 1rem 0;padding:.55rem .8rem;border-radius:8px;background:var(--card);font-size:.85rem;color:var(--ink-2)}
+.thread{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.45rem}
+.day{align-self:center;font:500 .7rem "IBM Plex Mono",monospace;color:var(--ink-3);background:var(--card);padding:.15rem .6rem;border-radius:99px;margin:.4rem 0}
+.b{max-width:78%;padding:.5rem .7rem;border-radius:10px;white-space:pre-wrap;word-wrap:break-word}
+.b.in{align-self:flex-start;background:var(--them);border-top-left-radius:2px}
+.b.out{align-self:flex-end;background:var(--me);border-top-right-radius:2px}
+.b.sarah{background:var(--sarah)}
+.b .meta{display:block;font-size:.7rem;color:var(--ink-3);margin-top:.25rem;text-align:right}
+.b .by{display:block;font-size:.72rem;font-weight:600;margin-bottom:.15rem}
+.b.sarah .by{color:#B9A6F2}.b.out:not(.sarah) .by{color:var(--go)}
+.b.draft{opacity:.65;border:1px dashed var(--ink-3)}
+.compose{border-top:1px solid var(--line);padding:.6rem .8rem calc(.6rem + env(safe-area-inset-bottom));background:var(--bg-2)}
+.compose .warn{font-size:.8rem;color:var(--gold);margin-bottom:.4rem}
+.compose .r{display:flex;gap:.5rem;align-items:flex-end}
+.compose textarea{flex:1;resize:none;min-height:44px;max-height:160px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.6rem .7rem}
+.compose label{display:flex;gap:.35rem;align-items:center;font-size:.8rem;color:var(--ink-2);margin-top:.35rem}
+.toast{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:var(--card-2);border:1px solid var(--line);padding:.55rem 1rem;border-radius:8px;z-index:9}
+/* login */
+.login{max-width:420px;margin:3rem auto;padding:1rem}
+.login h2{font:700 1.4rem "Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.05em}
+.who-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:.5rem;margin:1rem 0}
+.who-btn{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.7rem;cursor:pointer;text-align:left}
+.who-btn.on{border-color:var(--gold)}
+.login input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem}
+.err{color:var(--stop);font-size:.85rem;margin-top:.5rem}
+@media (max-width:760px){
+  .side{width:100%;border-right:0}
+  .app.chat .side{display:none}.app:not(.chat) .main{display:none}
+  .ch .back{display:inline-block}
+  .b{max-width:88%}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>KITH Chats</h1>
+  <span class="dot" id="sync" title=""></span>
+  <span class="sp"></span>
+  <a class="pill" href="kith-inbox.html">Old inbox</a>
+  <button class="pill" id="me" hidden></button>
+</header>
+
+<section id="scr-login" class="login" hidden>
+  <h2>Who's replying?</h2>
+  <div class="who-grid" id="whoGrid"></div>
+  <div id="pinBox" hidden><input id="pin" type="password" inputmode="numeric" placeholder="Your PIN" autocomplete="off"><button class="btn gold" id="go" style="margin-top:.6rem;width:100%">Sign in</button></div>
+  <div class="err" id="loginErr"></div>
+</section>
+
+<div class="app" id="app" hidden>
+  <aside class="side">
+    <div class="tabs" id="tabs"></div>
+    <div class="find"><input id="q" placeholder="Search name, number or reg…" autocomplete="off"></div>
+    <div class="list" id="list"></div>
+  </aside>
+  <main class="main" id="main"><div class="empty">Pick a chat on the left.<br><br><b>Needs you</b> = Sarah has handed it to a person, or the customer is waiting.</div></main>
+</div>
+
+<script src="kith-core.js?v=20261125"></script>
+<script src="kith-parts.js"></script>
+<script src="kith-bot.js"></script>
+<script>
+/* =============================================================================
+   KITH Chats — the adviser's WhatsApp-style view of the unified inbox.
+   Same data as kith-inbox.html (__leads__ / __outbox__). Staff read the whole
+   conversation (customer, Sarah and staff), see why Sarah handed over, and
+   reply in one box. A staff reply goes out through the outbox like any other
+   message, and Sarah stays quiet on that chat unless the customer then waits
+   10 minutes with no reply (kith-autopilot.gs).
+   ============================================================================= */
+const P = window.KITHParts, B = window.KITHBot;
+const CFG = { url: localStorage.getItem('kith_crm_url') || KithCore.URL, key: localStorage.getItem('kith_crm_key') || KithCore.KEY };
+const REST = () => CFG.url.replace(/\/$/, '') + '/rest/v1/';
+const HDR = () => ({ apikey: CFG.key, Authorization: 'Bearer ' + CFG.key });
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+let ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null, TAB = 'need', Q = '', BUSY = false;
+const DAY = 864e5, STAFF_WAIT = 10 * 60e3;
+
+/* ---------- reading a chat ---------- */
+const msgsOf = l => (l.messages || []).filter(m => m && m.text);
+const lastOf = l => { const m = msgsOf(l); return m[m.length - 1] || null; };
+const lastIn = l => msgsOf(l).filter(m => m.dir === 'in').slice(-1)[0] || null;
+const tOf = m => m && (m.t || Date.parse(m.at) || 0) || 0;
+const isAi = m => m.by === 'ai' || /-ai\d+$/.test(String(m.msgId || ''));
+const isAuto = m => /-(ack|rf)$/.test(String(m.msgId || '')) || /autopilot/i.test(String(m.by || ''));
+function nameOf(l) {
+  const n = String(l.name || '').trim();
+  return n && /[a-z]/i.test(n) ? n : (l.phone || l.handle || 'Unknown');
+}
+// What the adviser needs to know at a glance
+function status(l) {
+  const a = l.agent || {}, last = lastOf(l);
+  if (!last) return { k: 'wait', t: 'No messages' };
+  if (a.optedOut) return { k: 'wait', t: 'Said STOP' };
+  const waiting = last.dir === 'in';
+  const mins = waiting ? Math.round((Date.now() - tOf(last)) / 60e3) : 0;
+  if (a.handedOverAt && waiting) return { k: 'need', t: 'Needs you · ' + ago(tOf(last)) };
+  if (a.handedOverAt) return { k: 'need', t: 'Handed to ' + ((a.handover && a.handover.to) || 'staff') };
+  if (a.paused && waiting) return { k: 'need', t: 'You took over · waiting ' + ago(tOf(last)) };
+  if (a.paused) return { k: 'wait', t: 'You took over' };
+  if (l.channel !== 'whatsapp' && waiting) return { k: 'need', t: 'Needs a reply' };
+  if (waiting && mins > 5) return { k: 'need', t: 'Waiting ' + ago(tOf(last)) };
+  if (waiting) return { k: 'ai', t: 'Sarah replying…' };
+  return { k: isAi(last) ? 'ai' : 'wait', t: isAi(last) ? 'Sarah has it' : 'Waiting on customer' };
+}
+function ago(t) {
+  if (!t) return '';
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.round(s / 60) + 'm';
+  if (s < DAY / 1000) return Math.round(s / 3600) + 'h';
+  return Math.round(s / 86400) + 'd';
+}
+function clock(t) {
+  if (!t) return '';
+  const d = new Date(t), today = new Date();
+  return d.toDateString() === today.toDateString() ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+const chats = () => LEADS.filter(l => l && !l.deleted && msgsOf(l).length)
+  .sort((a, b) => tOf(lastOf(b)) - tOf(lastOf(a)));
+
+/* ---------- list ---------- */
+function renderTabs() {
+  const all = chats().filter(l => l.state !== 'junk');
+  const n = { need: all.filter(l => status(l).k === 'need').length, ai: all.filter(l => status(l).k === 'ai').length, all: all.length };
+  $('tabs').innerHTML = [['need', 'Needs you'], ['ai', 'Sarah has it'], ['all', 'All']].map(([k, t]) =>
+    '<button class="tab ' + (TAB === k ? 'on' : '') + '" data-t="' + k + '">' + t + '<b>' + n[k] + '</b></button>').join('');
+  $('tabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { TAB = b.dataset.t; render(); });
+}
+function renderList() {
+  const q = Q.toLowerCase().replace(/\s+/g, '');
+  let rows = chats().filter(l => l.state !== 'junk' || TAB === 'all');
+  if (q) rows = rows.filter(l => [l.name, l.phone, l.reg, l.what].concat(msgsOf(l).map(m => m.text)).join(' ').toLowerCase().replace(/\s+/g, '').includes(q));
+  else if (TAB !== 'all') rows = rows.filter(l => status(l).k === TAB);
+  $('list').innerHTML = rows.length ? rows.slice(0, 300).map(l => {
+    const s = status(l), last = lastOf(l), nm = nameOf(l);
+    const who = last.dir === 'in' ? '' : isAi(last) ? 'Sarah: ' : (last.by && !isAuto(last) ? last.by.split(' ')[0] + ': ' : 'KITH: ');
+    return '<div class="row ' + (SEL === l.id ? 'on' : '') + '" data-id="' + esc(l.id) + '"><div class="av">' + esc(nm.replace(/[^A-Za-z0-9]/g, '').slice(0, 1).toUpperCase() || '#') + '</div>' +
+      '<div class="m"><div class="l1"><span class="nm">' + esc(nm) + '</span><span class="tm">' + clock(tOf(last)) + '</span></div>' +
+      '<div class="pv">' + esc(who + String(last.text).replace(/\s+/g, ' ')) + '</div>' +
+      '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') +
+      (l.jobId ? '<span class="st job">In CRM</span>' : '') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div></div></div>';
+  }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : 'No chats.') + '</div>';
+  $('list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { SEL = r.dataset.id; $('app').classList.add('chat'); render(true); });
+}
+
+/* ---------- one chat ---------- */
+function renderChat(scroll) {
+  const l = LEADS.find(x => x.id === SEL);
+  if (!l) { $('main').innerHTML = '<div class="empty">Pick a chat on the left.</div>'; return; }
+  const a = l.agent || {}, s = status(l), li = lastIn(l);
+  const windowOpen = li && Date.now() - tOf(li) < DAY;
+  let h = '<div class="ch"><button class="btn back" id="back">←</button><div class="who"><b>' + esc(nameOf(l)) + '</b><div>' +
+    esc([l.phone, l.reg, [l.make, l.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + '</div></div><span class="sp"></span>' +
+    '<span class="st ' + s.k + '">' + esc(s.t) + '</span>' +
+    (l.channel === 'whatsapp' ? (a.paused ? '<button class="btn grn" id="aiOn">Let Sarah reply</button>' : '<button class="btn red" id="aiOff">Take over</button>') : '') + '</div>';
+  if (a.handedOverAt && a.handover) h += '<div class="ho"><b>Sarah handed this to ' + esc(a.handover.to || 'staff') + '</b> — ' + esc(a.handover.reason || '') +
+    (a.handover.summary ? '<br>' + esc(a.handover.summary) : '') + '</div>';
+  const facts = [l.what ? 'Wants: ' + l.what : '', a.rangeSent ? 'Range sent: ' + a.rangeSent : '', l.jobId ? 'CRM job ' + l.jobId : ''].filter(Boolean);
+  if (facts.length) h += '<div class="info">' + facts.map(esc).join(' · ') + '</div>';
+  h += '<div class="thread" id="thread">';
+  let lastDay = '';
+  msgsOf(l).forEach(m => {
+    const t = tOf(m), d = t ? new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+    if (d && d !== lastDay) { h += '<div class="day">' + d + '</div>'; lastDay = d; }
+    const out = m.dir !== 'in', ai = out && isAi(m);
+    const by = !out ? '' : ai ? 'Sarah (AI)' : isAuto(m) ? 'Auto-reply' : (m.by || 'KITH');
+    const st = out && m.status && m.status !== 'sent' ? ' · ' + m.status : '';
+    h += '<div class="b ' + (out ? 'out' : 'in') + (ai ? ' sarah' : '') + (m.status === 'draft' ? ' draft' : '') + '">' + (by ? '<span class="by">' + esc(by) + '</span>' : '') +
+      esc(m.text) + '<span class="meta">' + (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') + esc(st) + '</span></div>';
+  });
+  h += '</div><div class="compose">' +
+    (l.channel === 'whatsapp' && !windowOpen ? '<div class="warn">⚠ Their last message was over 24 hours ago — WhatsApp may not deliver a free-typed reply. Call them, or wait for them to message.</div>' : '') +
+    (l.channel !== 'whatsapp' ? '<div class="warn">This came in by ' + esc(l.channel || 'another channel') + ' — your reply goes to their phone by WhatsApp/text.</div>' : '') +
+    '<div class="r"><textarea id="txt" rows="1" placeholder="Type a reply to ' + esc(nameOf(l).split(' ')[0]) + '…"></textarea><button class="btn gold" id="send">Send</button></div>' +
+    (l.channel === 'whatsapp' && !a.paused ? '<label><input type="checkbox" id="stopAi"> Take over — Sarah stops on this chat</label>' : '') + '</div>';
+  const keep = $('txt') && $('txt').value;
+  $('main').innerHTML = h;
+  if (keep) $('txt').value = keep;
+  const th = $('thread'); if (scroll !== false) th.scrollTop = th.scrollHeight;
+  $('back').onclick = () => { $('app').classList.remove('chat'); SEL = null; render(); };
+  if ($('aiOff')) $('aiOff').onclick = () => setAi(l.id, false);
+  if ($('aiOn')) $('aiOn').onclick = () => setAi(l.id, true);
+  const ta = $('txt');
+  ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; };
+  ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(l.id); };
+  $('send').onclick = () => send(l.id);
+}
+
+/* ---------- actions ---------- */
+async function saveBoth() {
+  const a = await P.saveList({ url: CFG.url, key: CFG.key, rowId: '__leads__', field: 'leads', base: LEADS_BASE, local: LEADS });
+  LEADS = a.list; LEADS_BASE = clone(a.list);
+  const b = await P.saveList({ url: CFG.url, key: CFG.key, rowId: '__outbox__', field: 'msgs', base: OUT_BASE, local: OUT });
+  OUT = b.list; OUT_BASE = clone(b.list);
+}
+async function act(fn, ok) {
+  if (BUSY) return; BUSY = true;
+  const lb = clone(LEADS), ob = clone(OUT);
+  try { fn(); await saveBoth(); toast(ok); render(); }
+  catch (e) { LEADS = lb; OUT = ob; toast('⚠ ' + e.message); }
+  finally { BUSY = false; }
+}
+function send(id) {
+  const l = LEADS.find(x => x.id === id), text = $('txt').value.trim();
+  if (!l || !text) return;
+  const stop = $('stopAi') && $('stopAi').checked;
+  act(() => {
+    const m = B.queue({ kind: 'message', leadId: id, phone: l.phone, email: l.email, text: text, route: ['whatsapp', 'sms'] }, ME);
+    OUT = [m].concat(OUT);
+    LEADS = LEADS.map(x => {
+      if (x.id !== id) return x;
+      let y = B.addMessage(x, { dir: 'out', channel: m.route[0], text: m.text, status: 'queued', msgId: m.id, by: ME });
+      if (stop) y = Object.assign({}, y, { agent: Object.assign({}, y.agent || {}, { paused: ME, pausedAt: new Date().toISOString() }) });
+      return y;
+    });
+    $('txt').value = '';
+  }, '✓ Sent — goes out within a minute');
+}
+function setAi(id, on) {
+  act(() => {
+    LEADS = LEADS.map(x => {
+      if (x.id !== id) return x;
+      const a = Object.assign({}, x.agent || {});
+      if (on) { delete a.paused; delete a.handedOverAt; delete a.optedOut; delete a.fallback; a.resumedBy = ME; a.resumedAtMs = Date.now(); }
+      else { a.paused = ME; a.pausedAt = new Date().toISOString(); }
+      return Object.assign({}, x, { agent: a });
+    });
+  }, on ? 'Sarah will answer their next message' : 'You have this chat — Sarah is off');
+}
+
+/* ---------- load / render ---------- */
+async function load() {
+  try {
+    const r = await fetch(REST() + 'jobs?select=id,data&id=in.(__leads__,__outbox__)', { headers: HDR() });
+    if (!r.ok) throw new Error('CRM returned ' + r.status);
+    const rows = await r.json(), sys = k => ((rows.find(x => x.id === k) || {}).data) || {};
+    LEADS = sys('__leads__').leads || []; LEADS_BASE = clone(LEADS);
+    OUT = sys('__outbox__').msgs || []; OUT_BASE = clone(OUT);
+    $('sync').className = 'dot ok'; $('sync').title = 'Up to date ' + new Date().toLocaleTimeString('en-GB');
+    render(false);
+  } catch (e) { $('sync').className = 'dot err'; $('sync').title = e.message; }
+}
+function render(scroll) { renderTabs(); renderList(); if (SEL) renderChat(scroll); }
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3500); }
+$('q').oninput = e => { Q = e.target.value.trim(); renderList(); };
+setInterval(() => { if (ME && !BUSY && document.visibilityState !== 'hidden' && !($('txt') && $('txt').value)) load(); }, 20000);
+
+/* ---------- sign in (same staff + PINs as the inbox) ---------- */
+let STAFF = [], PICK = null;
+const OK_ROLES = ['adviser', 'director', 'accounts', 'parts'];
+const canUse = x => OK_ROLES.includes(x.role) || (Array.isArray(x.roles) && x.roles.some(r => OK_ROLES.concat('inbox').includes(r)));
+function start() {
+  $('app').hidden = false; $('scr-login').hidden = true;
+  $('me').hidden = false; $('me').textContent = ME;
+  load();
+}
+(async () => {
+  try { STAFF = (await KithCore.staff()).filter(x => x.name && x.active !== false && canUse(x)); } catch (e) { STAFF = KithCore.base(); }
+  let saved = null; try { saved = localStorage.getItem('kith_inbox_me'); } catch (e) {}
+  if (saved && STAFF.some(s => s.name === saved)) { ME = saved; return start(); }
+  $('scr-login').hidden = false;
+  $('whoGrid').innerHTML = STAFF.map((p, i) => '<button class="who-btn" data-i="' + i + '">' + esc(p.name) + '</button>').join('');
+  $('whoGrid').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+    PICK = STAFF[+b.dataset.i]; $('whoGrid').querySelectorAll('.who-btn').forEach(x => x.classList.toggle('on', x === b));
+    $('pinBox').hidden = false; $('pin').value = ''; $('pin').focus(); $('loginErr').textContent = '';
+  });
+})();
+function login() {
+  if (!PICK) return;
+  if (PICK.pin && !KithCore.pinOk(PICK, $('pin').value)) { $('loginErr').textContent = 'Wrong PIN — try again.'; return; }
+  ME = PICK.name; try { localStorage.setItem('kith_inbox_me', ME); } catch (e) {}
+  start();
+}
+$('go').onclick = login; $('pin').onkeydown = e => { if (e.key === 'Enter') login(); };
+$('me').onclick = () => { if (confirm('Sign out ' + ME + '?')) { try { localStorage.removeItem('kith_inbox_me'); } catch (e) {} location.reload(); } };
+</script>
+</body>
+</html>
