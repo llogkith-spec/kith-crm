@@ -419,12 +419,7 @@ async function fireTriageActions(l) {
   if (isStopReply(l)) { l.triage.optedOut = l.triage.optedOut || new Date().toISOString(); return; }
   const t = l.triage;
   if (t.is_ambiguous) return;                             // Logan handles ambiguous
-  if (l.linkedJob) {                                      // its CRM job already answers the customer: staff ping only
-    if (t.is_rapid_fire && !t.rapidFireSentAt) t.rapidFireSkippedReason = 'its CRM job handles the range';
-    if (!t.pingSentAt && l.state !== 'job') await sendStaffPings(l);
-    debouncedSaveLeads(); debouncedSaveOut(); render();
-    return;
-  }
+  if (l.noAuto) return;                                   // taken in by staff, or moved from the old inbox
   if (t.is_rapid_fire && !t.rapidFireSentAt) {
     await sendRapidFire(l);                               // range replaces the ack
   } else if (!t.rapidFireSentAt) {
@@ -649,7 +644,7 @@ function leadsInCat(st, cat){
 }
 function render() {
   // Auto-fire triage for any un-triaged lead (background, non-blocking)
-  LEADS.forEach(l => { if (B.leadState(l) !== 'junk') triageLead(l); });
+  LEADS.forEach(l => { if (B.leadState(l) !== 'junk' && !l.noAuto) triageLead(l); });
 
   const tabs = [
     { k: 'new', n: 'Needs details', c: leadsIn('new').length + ' waiting', hot: leadsIn('new').length > 0 },

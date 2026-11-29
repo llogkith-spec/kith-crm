@@ -21,7 +21,8 @@
 //                  it, so it is filed straight away as "In the CRM".
 // A message from someone whose recent lead was already sent to the CRM starts
 // a NEW lead marked as a returning customer, instead of vanishing into the
-// old one.
+// old one. no_auto:true (taken in, or moved from the old inbox) stores
+// lead.noAuto: no automatic replies, AI adviser, triage or staff pings.
 //
 // Triage + range + staff pings are left to kith-inbox.html's background logic
 // (fires on the next inbox view — usually within seconds). A later
@@ -115,10 +116,16 @@ function extras(b: any) {
 function applyLinks(lead: any, b: any) {
   const jobId = String(b.job_id || "").slice(0, 80);
   if (jobId) {
-    lead.jobId = lead.jobId || jobId;
+    // staff taking it in decides which job it is; otherwise keep the first link
+    lead.jobId = b.taken_in ? jobId : (lead.jobId || jobId);
+    lead.jobIds = Array.from(new Set([...(lead.jobIds || []), jobId])).slice(-10);
     lead.linkedJob = true;                       // the job exists already: inbox shows "Open in CRM", never "Send to the CRM"
     if (b.taken_in) { lead.state = "job"; lead.jobBy = String(b.taken_by || lead.jobBy || "intake").slice(0, 60); lead.jobAt = lead.jobAt || Date.now(); }
   }
+  // Staff already dealt with it (taken in), or it came over from the old inbox:
+  // no automatic replies, no AI adviser, no triage, no staff pings.
+  if (b.taken_in || b.no_auto) lead.noAuto = true;
+  else if (String(b.message_text || "").trim()) lead.noAuto = false;   // the customer has written again: handle it normally
   const sd = String(b.source_detail || "").slice(0, 120);
   if (sd && !lead.sourceDetail) lead.sourceDetail = sd;
   if (b.intent === "booking_confirmation") lead.booked = String(b.confirmation_text || "Booked on the website").slice(0, 600);
@@ -151,7 +158,7 @@ function mergeLead(lead: any, b: any, channel: string, msgAt: Date): any {
   merged.t  = Math.max(merged.t || 0, msgAt.getTime());
   merged.at = fmtRelative(msgAt);
   // Force a re-triage by clearing the text_hash — kith-inbox.html picks it up
-  if (merged.triage) merged.triage = Object.assign({}, merged.triage, { text_hash: undefined });
+  if (merged.triage && text) merged.triage = Object.assign({}, merged.triage, { text_hash: undefined });
   return applyLinks(merged, b);
 }
 
@@ -205,11 +212,19 @@ async function upsertLead(b: any, channel: string, msgAt: Date) {
     let lead: any;
     let created = false;
     const old = matchIdx >= 0 ? leads[matchIdx] : null;
-    // Already sent to the CRM (or put aside) and this is NOT about that same job:
-    // a fresh lead, marked as a returning customer, so it can't get lost.
-    if (old && (old.state === "job" || old.state === "junk") && !(jobIdIn && old.jobId === jobIdIn)) {
+    // Already sent to the CRM and this is NOT about that same job: a fresh lead,
+    // marked as a returning customer, so it can't vanish into the closed one.
+    // Not when the AI adviser handed it over (it waits for staff on that lead),
+    // not for "Not a job" senders (they stay put aside), and not for a second
+    // job typed in on the same visit (it joins the first).
+    const sameJob = !!(jobIdIn && old && (old.jobIds || [old.jobId]).includes(jobIdIn));
+    const startNew = old && old.state === "job" && !sameJob &&
+      !(old.agent && old.agent.handedOverAt) && !(b.taken_in && old.noAuto);
+    if (startNew) {
       lead = newLead(b, channel, msgAt);
-      if (old.state === "job" && old.jobId) lead.returningJobId = old.jobId;
+      if (old.jobId) lead.returningJobId = old.jobId;
+      const hist = (old.messages || []).slice(-6).map((m: any) => ({ ...m, earlier: true }));
+      if (hist.length) lead.messages = hist.concat(lead.messages || []);
       leads.unshift(lead);
       created = true;
     } else if (matchIdx >= 0) {

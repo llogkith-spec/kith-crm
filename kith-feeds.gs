@@ -169,21 +169,21 @@ function sendMeta(b) {
 // Gmail) is unwrapped and read as the original. Copies of our own website
 // forms (Web3Forms) are skipped — those already reach the inbox directly.
 // Each Gmail message is recorded once, by its id, so nothing comes in twice.
-const ALERT_SEARCH = 'newer_than:2d (from:facebookmail.com OR from:facebook.com OR from:instagram.com OR from:mail.instagram.com OR from:meta.com OR from:business.facebook.com OR from:tiktok.com OR from:account.tiktok.com OR from:bookmygarage.com OR from:businessprofile-noreply@google.com OR from:business.google.com OR subject:"Book My Garage" OR subject:"Fwd: ")';
+const ALERT_SEARCH = 'newer_than:2d (from:facebookmail.com OR from:facebook.com OR from:instagram.com OR from:mail.instagram.com OR from:meta.com OR from:business.facebook.com OR from:tiktok.com OR from:account.tiktok.com OR from:bookmygarage.com OR from:businessprofile-noreply@google.com OR from:business.google.com OR subject:"Book My Garage" OR subject:"Fwd: ") -in:sent -in:drafts -from:me';
 function pollGmail() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return;
   try {
     const own = [SHOP_EMAIL, Session.getEffectiveUser().getEmail()].concat(prop('OWN_EMAILS').split(',')).map(s => s.trim().toLowerCase()).filter(Boolean);
-    const seen = JSON.parse(prop('GMAIL_SEEN') || '[]');
+    const seen = seenLoad();
     const passes = [
       GmailApp.search('in:inbox newer_than:2d -category:promotions -category:social -category:updates', 0, 40),
       GmailApp.search(ALERT_SEARCH, 0, 40)
     ];
     passes.forEach(threads => threads.forEach(th => th.getMessages().forEach(m => {
       const id = m.getId();
-      if (seen.indexOf(id) > -1) return;
-      seen.push(id);
+      if (seen.has(id)) return;
+      seen.add(id);
       try {
         const lead = mailToLead({ from: m.getFrom(), subject: m.getSubject(), body: m.getPlainBody(), own: own });
         if (!lead) return;
@@ -192,8 +192,39 @@ function pollGmail() {
         addToLead(lead);
       } catch (err) { console.error('Gmail ' + id + ': ' + (err && err.message || err)); }
     })));
-    P().setProperty('GMAIL_SEEN', JSON.stringify(seen.slice(-1200)));
+    seen.save();
   } finally { lock.releaseLock(); }
+}
+
+/* Gmail message ids already read. One property per day (GMS_YYYYMMDD, more
+   parts if busy), ids joined with commas, each part kept under Apps Script's
+   9KB-per-property limit; anything older than 4 days is dropped. Searches only
+   look back 2 days, so nothing is ever read twice. */
+function seenLoad() {
+  const props = P().getProperties(), all = new Set(), fresh = [];
+  const day = d => Utilities.formatDate(d, 'UTC', 'yyyyMMdd');
+  const keep = {}; for (let i = 0; i < 4; i++) keep[day(new Date(Date.now() - i * 864e5))] = 1;
+  Object.keys(props).forEach(k => {
+    const m = k.match(/^GMS_(\d{8})(_\d+)?$/);
+    if (!m) return;
+    if (!keep[m[1]]) { P().deleteProperty(k); return; }
+    String(props[k] || '').split(',').filter(Boolean).forEach(x => all.add(x));
+  });
+  if (props.GMAIL_SEEN) { try { JSON.parse(props.GMAIL_SEEN).forEach(x => all.add(x)); } catch (e) {} P().deleteProperty('GMAIL_SEEN'); }
+  return {
+    has: id => all.has(id),
+    add: id => { all.add(id); fresh.push(id); },
+    save: () => {
+      if (!fresh.length) return;
+      const today = 'GMS_' + day(new Date());
+      let part = 0, key = today, cur = String(P().getProperty(key) || '');
+      fresh.forEach(id => {
+        if ((cur.length + id.length + 1) > 8000) { P().setProperty(key, cur); part++; key = today + '_' + part; cur = String(P().getProperty(key) || ''); }
+        cur = cur ? cur + ',' + id : id;
+      });
+      P().setProperty(key, cur);
+    }
+  };
 }
 
 /* Read one email and decide what it is. Returns the lead to add, or null to
@@ -203,9 +234,17 @@ function mailToLead(mail) {
   let from = parseFrom(mail.from), subject = String(mail.subject || ''), raw = String(mail.body || '').replace(/\r/g, '');
   let forwardedBy = '';
   const fw = unwrapForward(raw);
-  if (fw) {                                                  // a forwarded email: read the original
-    forwardedBy = from.email;
-    from = parseFrom(fw.from); subject = fw.subject || subject.replace(/^\s*(fwd?|fw):\s*/i, ''); raw = fw.body;
+  // A forwarded email is read as the original only when one of US forwarded it
+  // (e.g. Logan forwarding a Meta alert or a customer's email), or when the
+  // original is a platform alert. A customer forwarding something to us stays
+  // the customer's own enquiry, with their words.
+  if (fw) {
+    const orig = parseFrom(fw.from);
+    const ours = own.indexOf(from.email) > -1;
+    if (orig.email && (ours || alertKind(orig.email, fw.subject, fw.body)) && own.indexOf(orig.email) < 0) {
+      forwardedBy = from.email;
+      from = orig; subject = fw.subject || subject.replace(/^\s*(fwd?|fw):\s*/i, ''); raw = fw.body;
+    }
   }
   if (!from.email) return null;
   const kind = alertKind(from.email, subject, raw);
@@ -247,7 +286,7 @@ function alertKind(email, subject, body) {
   return '';
 }
 
-const NOISE = /security code|login code|confirm(ation)? code|log ?in|password|verify|two-factor|ad account|payment|receipt|invoice|billing|boost|budget|reach(ed)?\b.*people|insights|performance|weekly (summary|update)|policy|terms|new follower|started following|liked your|tagged you|mentioned you in a story|memories|birthday|review/i;
+const NOISE = /security code|login code|confirm(ation)? code|log ?in|password|verify|two-factor|ad account|payment|receipt|invoice|billing|boost|budget|reach(ed)?\b.*people|insights|performance|weekly (summary|update)|policy|terms|new follower|started following|liked your|tagged you|mentioned you in a story|memories|birthday|review|recommend/i;
 
 // Turn a platform alert into a lead. Returns null for alerts that are not enquiries.
 function alertLead(kind, from, subject, raw, forwardedBy) {
@@ -258,9 +297,12 @@ function alertLead(kind, from, subject, raw, forwardedBy) {
   if (forwardedBy) base.meta.forwardedBy = forwardedBy;
 
   if (kind === 'bmg') {
+    // only new bookings and enquiries — not invoices, statements, cancellations, reviews or news
+    if (/invoice|receipt|statement|payment|billing|cancel|review|newsletter|update to our|terms|password|account/i.test(subject)) return null;
+    if (!/book|enquir|quote|request|appointment|reserv/i.test(subject + ' ' + body.slice(0, 300))) return null;
     const name = fields.name || fields['customer name'] || fields.customer || '';
-    return Object.assign(base, { source: 'bmg', name: name, phone: fields.phone || fields.mobile || fields.telephone || fields.tel || findPhone(raw),
-      email: fields.email || '', reg: fields.registration || fields.reg || fields['vehicle registration'] || findReg(raw),
+    return Object.assign(base, { source: 'bmg', name: name, phone: fields.phone || fields.mobile || fields.telephone || fields.tel || fields['contact number'] || '',
+      email: fields.email || '', reg: fields.registration || fields.reg || fields['vehicle registration'] || findReg(body),
       text: ('Subject: ' + subject + '\n' + body).slice(0, 3000), sourceDetail: 'Book My Garage booking' });
   }
 
@@ -268,24 +310,25 @@ function alertLead(kind, from, subject, raw, forwardedBy) {
   const label = { tiktok: 'TikTok', gbp: 'Google Business Profile', instagram: 'Instagram', facebook: 'Facebook' }[platform];
 
   // Lead-ad / instant-form leads carry the customer's answers as "Label: value" lines
-  const isFormLead = /new lead|lead form|instant form|leads? (center|centre)|you have (a )?new leads?|form submission/i.test(all);
+  const isFormLead = !NOISE.test(subject) && /new lead|lead form|instant form|you have (a )?new leads?|form submission/i.test(subject + '\n' + body.split('\n').slice(0, 3).join('\n'));
   if (isFormLead) {
     const name = fields['full name'] || fields.name || [fields['first name'], fields['last name']].filter(Boolean).join(' ');
-    const phone = fields['phone number'] || fields.phone || fields.mobile || findPhone(raw);
+    const phone = fields['phone number'] || fields.phone || fields.mobile || findPhone(body);
     const email = fields.email || fields['email address'] || '';
     if (!name && !phone && !email) return null;
     const skip = /^(full name|name|first name|last name|phone number|phone|mobile|email|email address|form|form name|ad|ad name|campaign|page|platform|created|date|time|lead id|id)$/;
     const answers = Object.keys(fields).filter(k => !skip.test(k)).map(k => k + ': ' + fields[k]);
-    return Object.assign(base, { source: platform, name: name, phone: phone, email: email, reg: fields['registration'] || fields['reg'] || fields['vehicle registration'] || findReg(raw),
+    return Object.assign(base, { source: platform, name: name, phone: phone, email: email, reg: fields['registration'] || fields['reg'] || fields['vehicle registration'] || findReg(body),
       text: (answers.length ? answers.join('\n') : body).slice(0, 3000) || '(lead form, no answers)', sourceDetail: label + ' lead form' });
   }
 
   // Messages and comments
+  if (NOISE.test(subject)) return null;                     // logins, bills, reach and weekly summaries
   const who = senderFromSubject(subject) || senderFromSubject(body.split('\n')[0] || '');
-  const isMsg = /sent you a message|sent (a )?message|new message|messaged you|unread message|replied to (you|your)|sent you a (photo|video|voice)|wants to (chat|talk)|asked a question/i.test(all);
-  const isComment = /commented on|left a comment|new comment/i.test(all);
+  const head = subject + '\n' + body.split('\n').slice(0, 2).join('\n');   // decide on the top, not a summary's small print
+  const isMsg = /sent you a message|sent (a )?message|new message from|messaged you|sent you a (photo|video|voice)|wants to (chat|talk)|asked a question/i.test(head);
+  const isComment = /commented on|left a comment|new comment from/i.test(head);
   if (!isMsg && !isComment) return null;
-  if (NOISE.test(subject) && !isMsg) return null;
   const said = body || subject;
   return Object.assign(base, { source: platform, name: who, phone: findPhone(said), reg: findReg(said),
     text: ((isComment && !isMsg ? 'Comment on a post: ' : '') + said).slice(0, 3000),

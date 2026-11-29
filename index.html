@@ -13965,6 +13965,7 @@ function logToInbox(job,how,url,key,by){
 function sendToInbox(job,how,url,key,by){
   try{
     if(!job||job.inboxLogged||!job.id)return;
+    if(job.isInternal||/consumable|staff|internal/i.test(String(job.jobType||job.serviceType||job.custType||'')))return;   // stock and staff jobs are not enquiries
     job.inboxLogged=true;
     var src=String(job.source||job.leadSource||'');
     fetch(url+'/functions/v1/inbox-ingest',{method:'POST',
@@ -13984,11 +13985,11 @@ function moveOldLeads(){
   OLD_LEADS_MOVING=true;
   const map={webform:'website',walkin:'walkin',gbp:'gbp'};
   Promise.all(todo.map(l=>{
-    const f=l.from||{},inMsgs=(l.msgs||[]).filter(m=>m&&m.dir!=='out').map(m=>m.text).filter(Boolean);
+    const f=l.from||{},all=(l.msgs||[]).filter(m=>m&&m.text).map(m=>(m.dir==='out'?'[We replied] ':'')+m.text);
     return fetch(SB_URL+'/functions/v1/inbox-ingest',{method:'POST',headers:Object.assign({},SB_HDR,{'x-caller':'kith-crm-move'}),
       body:JSON.stringify({channel:map[l.source]||l.source||'other',sender_name:f.name||'',sender_phone:f.phone||'',sender_email:f.email||'',
-        sender_handle:f.handle||'',reg:l.reg||'',message_text:(inMsgs.join('\n\n')||'(moved from the old CRM inbox)').slice(0,3800),
-        received_at:new Date(l.ts||Date.now()).toISOString(),source_detail:'Moved from the old CRM inbox'})})
+        sender_handle:f.handle||'',reg:l.reg||'',message_text:(all.join('\n\n')||'(moved from the old CRM inbox)').slice(0,3800),
+        received_at:new Date(l.ts||Date.now()).toISOString(),source_detail:'Moved from the old CRM inbox',no_auto:true})})
       .then(r=>{ if(r.ok){ l.status='moved'; l.movedAt=new Date().toISOString(); return saveLead(l); } });
   })).catch(()=>{}).finally(()=>{OLD_LEADS_MOVING=false;});
 }
@@ -14567,8 +14568,9 @@ function addLead(o){
 // The badge counts the Lead Inbox: enquiries not yet in the CRM or put aside
 function updateLeadBadge(){
   const el=document.getElementById('cnt-leads');if(!el)return;
-  const open=(typeof UNI_LEADS!=='undefined'?UNI_LEADS:[]).filter(l=>l&&l.state!=='junk'&&!(l.jobId&&(l.state==='job'||!l.linkedJob)));
-  const n=open.length, late=open.filter(l=>(l.t||0)<Date.now()-15*60000&&!(l.messages||[]).some(m=>m&&m.dir==='out')).length;
+  const since=Date.now()-14*864e5;
+  const open=(typeof UNI_LEADS!=='undefined'?UNI_LEADS:[]).filter(l=>l&&(l.t||0)>=since&&l.state!=='junk'&&!(l.jobId&&(l.state==='job'||!l.linkedJob)));
+  const n=open.length, late=open.filter(l=>!l.linkedJob&&!l.noAuto&&(l.t||0)<Date.now()-15*60000&&(l.t||0)>Date.now()-864e5&&!(l.messages||[]).some(m=>m&&m.dir==='out')).length;
   el.textContent=n?'('+n+')':'';
   el.style.color=late?'var(--red)':(n?'var(--amber)':'var(--faint)');
 }

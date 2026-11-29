@@ -249,7 +249,10 @@ function saveIncoming(m, name, channel) {
       var msg = { dir: 'in', channel: channel, at: 'just now', t: ms, text: text, waId: m.id };
       var samePhone = function (l) { return l && digits(l.phone) && digits(l.phone) === digits(phone); };
       var open = leads.filter(function (l) {
-        return samePhone(l) && !l.jobId && l.state !== 'junk' && !l.deleted && (ms - (l.t || 0)) < 7 * 864e5;
+        // still open = not yet in the CRM, OR linked to a job that already existed (website quote)
+        // and not yet dealt with — the same test as kith-bot.js leadState()
+        var closed = l.jobId && (l.state === 'job' || !l.linkedJob);
+        return samePhone(l) && !closed && l.state !== 'junk' && !l.deleted && (ms - (l.t || 0)) < 7 * 864e5;
       })[0];
       if (open) {
         open.messages = (open.messages || []).concat([msg]).slice(-100);
@@ -257,6 +260,7 @@ function saveIncoming(m, name, channel) {
         if (!open.name && name) open.name = name;
         open.t = Math.max(open.t || 0, ms); open.at = 'just now';
         if (open.triage) delete open.triage.text_hash;   // the autopilot triages the new message
+        if (open.noAuto) open.noAuto = false;            // the customer wrote again: handle it normally
       } else {
         var old = leads.filter(function (l) { return samePhone(l) && l.jobId; })[0];
         leads.unshift({ id: 'LD' + ms + Math.random().toString(36).slice(2, 5), channel: channel, source: channel,
