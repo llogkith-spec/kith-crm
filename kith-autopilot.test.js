@@ -554,5 +554,18 @@ console.log('10. Sarah books into the CRM calendar');
   }
 }
 
+console.log('11. No second voice: intake range skips chats Sarah is in');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'] });
+  w.put('__leads__', { leads: [waLead({ id: 'S1', reg: 'PO13VFL', agent: { hash: 'h', lastReplyAt: 'x', handedOverAt: 'y', paused: true } })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.put('JLS1', job({ id: 'JLS1', phone: '+447706941991', reg: 'PO13VFL', work: 'Full service', by: 'AI adviser', leadId: 'S1', source: 'WhatsApp' }));
+  w.put('J55', job({ id: 'J55', phone: '+447706941991', reg: 'PO13VFL', work: 'Full service', leadId: '' }));
+  w.run();
+  ok(!w.calls.meta.some(m => m.to === '447706941991' && /thanks for (getting in touch|your enquiry)/.test(JSON.stringify(m))), 'no rapid-fire range to a customer Sarah is talking to');
+  ok(/Sarah/.test(w.ctx.apRangeWhyNot(w.get('JLS1'), [waLead({ id: 'S1', agent: { handedOverAt: 'y' } })], Date.now())), 'Sarah-made job never gets the old range text');
+  ok(/Sarah/.test(w.ctx.apRangeWhyNot(w.get('J55'), [waLead({ id: 'S1', agent: { lastReplyAt: 'y' } })], Date.now())), 'any job for a customer Sarah is talking to is skipped');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
