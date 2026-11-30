@@ -57,7 +57,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [] }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   put('__leads__', { leads: opts.leads || [] });
@@ -149,7 +149,8 @@ console.log('6. Booked car: IN → Check-In · NOT HERE → Sarah asks the custo
 {
   const w = world({ jobs: [{ id: 'B1', reg: 'BK1', stage: 'booked', stageAt: T('2026-11-20T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '09:00', phone: '07700922222', name: 'Kim' },
                            { id: 'B2', reg: 'BK2', stage: 'booked', stageAt: T('2026-11-20T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '09:00', phone: '07700933333', name: 'Lee' }] });
-  w.run('2026-11-30T09:30:00Z'); ok(w.outbox().length === 0, 'not before time + 1 h');
+  w.run('2026-11-30T09:20:00Z'); ok(w.outbox().length === 0, 'nothing before time + 30 min');
+  w.run('2026-11-30T09:31:00Z'); ok(!to(w, SU).length && w.outbox().filter(m => m.kind === 'noshow').length === 2, 'Sarah asks both customers at +30 min; Sudha not yet');
   w.run('2026-11-30T10:01:00Z'); ok(to(w, SU).length === 2, 'Sudha asked about both');
   w.staffSays(SU, '2026-11-30T10:05:00Z', 'BK1 in');
   w.staffSays(SU, '2026-11-30T10:06:00Z', 'BK2 not here');
@@ -163,19 +164,20 @@ console.log('7. Sign-off: the whole job to Logan, YES sends the quote');
 {
   const w = world({ jobs: [{ id: 'S1', reg: 'SG12ABC', make: 'VW', model: 'Golf', name: 'Jo Bloggs', phone: '07700944444', work: 'Front pads and discs', stage: 'signoff', stageAt: T('2026-11-30T10:00:00Z'),
     srtLines: [{ op: 'Front pads', charged: 0.8 }, { op: 'Front discs', charged: 0.6 }], labourCost: 98, parts: [{ name: 'Pads', price: 24, qty: 1 }, { name: 'Discs', price: 30, qty: 2 }],
-    quote: 312.5, rangeLow: 250, rangeHigh: 340, assignedEstimator: 'Elvis' }] });
+    quote: 312.5, rangeLow: 250, rangeHigh: 340, assignedEstimator: 'Elvis', estimateDocs: [{ kith: true, url: 'https://x/est.pdf' }] }] });
   w.run('2026-11-30T10:02:00Z');
-  const pack = to(w, L)[0];
+  const packs = () => to(w, L).filter(m => /^🧭 (Sign-off|Still waiting)/.test(m.text));
+  const pack = packs()[0];
   ok(pack && /Sign-off: SG12ABC \(VW Golf\)/.test(pack.text), 'Logan gets the pack');
   ok(pack && /Front pads 0\.8 h/.test(pack.text) && /Discs ×2 £60\.00/.test(pack.text) && /£312\.50 inc VAT/.test(pack.text) && /£250–£340/.test(pack.text) && /Elvis/.test(pack.text), 'labour, parts at cost, total, range, estimator');
-  w.run('2026-11-30T10:20:00Z'); ok(to(w, L).length === 1, 'no reminder before 30 min');
-  w.run('2026-11-30T10:33:00Z'); ok(to(w, L).length === 2 && /Still waiting/.test(to(w, L)[0].text), 'reminder at 30 min');
+  w.run('2026-11-30T10:20:00Z'); ok(packs().length === 1, 'no reminder before 30 min');
+  w.run('2026-11-30T10:33:00Z'); ok(packs().length === 2 && /Still waiting/.test(packs()[0].text), 'reminder at 30 min');
   w.staffSays(L, '2026-11-30T10:40:00Z', 'Yes SG12 ABC');
   w.run('2026-11-30T10:41:00Z');
   ok(w.job('S1').stage === 'contacted' && w.job('S1').signedOffBy === 'Logan (WhatsApp, via Joseph)', 'approved and moved to Quote sent');
   const q = w.outbox().find(m => m.kind === 'quote');
   ok(q && q.to === '447700944444' && /£312\.50/.test(q.text), 'quote handed to Sarah');
-  w.run('2026-11-30T11:30:00Z'); ok(to(w, L).length === 2, 'no more reminders');
+  w.run('2026-11-30T11:30:00Z'); ok(packs().length === 2, 'no more reminders once answered');
 }
 
 console.log('8. Sign-off: NO with a note goes back to the estimator');
@@ -334,6 +336,115 @@ console.log('18. Every "Needs you" chat is pinged to Logan, once per customer me
   w.run('2026-11-30T10:20:00Z'); ok(pings().length === 3, 'once per message');
   const l1 = w.rows.__leads__.data.leads[0]; l1.messages.push({ dir: 'in', t: T('2026-11-30T10:25:00Z'), text: 'hello??' });
   w.run('2026-11-30T10:26:00Z'); ok(pings().length === 4 && /hello\?\?/.test(pings()[0].text), 'a new message from the same customer pings again');
+}
+
+console.log('19. Sign-off: markup, margin, photos, safety; reminders every 30 min');
+{
+  const w = world({ jobs: [{ id: 'V1', reg: 'MK19ABC', make: 'BMW', model: '320d', name: 'Jo', phone: '07700911111', work: 'Front brake pads', stage: 'signoff', stageAt: T('2026-11-30T10:00:00Z'),
+    srtLines: [{ op: 'Front pads', charged: 1 }], labourCost: 70, parts: [{ name: 'Pads', price: 40, qty: 1 }], quote: 180, rangeLow: 100, rangeHigh: 150,
+    photoLinks: ['https://x/p1.jpg', 'https://x/p2.jpg'], estimateDocs: [{ kith: true, url: 'https://x/e.pdf' }] }] });
+  w.run('2026-11-30T10:02:00Z');
+  const pk = to(w, L).find(m => /^🧭 Sign-off/.test(m.text));
+  ok(pk && /Parts sell £80\.00 \(markup 100%\) · Margin £110\.00 ex VAT \(73%\)/.test(pk.text), 'parts sell, markup and margin (180/1.2=150 − 70 labour = 80 sell on 40 cost)');
+  ok(pk && /total is outside the range/.test(pk.text) && /Photos \(2\): https:\/\/x\/p1\.jpg/.test(pk.text) && /⚠️ Safety: brake, pad/.test(pk.text), 'range warning, photo links, safety flag');
+  ok(to(w, L).filter(m => /^⚠️ Safety item on MK19ABC/.test(m.text)).length === 1, 'safety alert straight away');
+  w.run('2026-11-30T10:33:00Z'); w.run('2026-11-30T11:04:00Z');
+  ok(to(w, L).filter(m => /^🧭 Still waiting/.test(m.text)).length === 2, 'reminded at 30 and 60 min');
+  ok(to(w, L).filter(m => /^⚠️ Safety/.test(m.text)).length === 1, 'safety alert only once');
+}
+
+console.log('20. "labour 2 hours" → Joseph changes it; YES with no PDF is held until the PDF exists');
+{
+  const w = world({ jobs: [{ id: 'E1', reg: 'ED11ABC', name: 'Kim', phone: '07700922222', stage: 'signoff', stageAt: T('2026-11-30T10:00:00Z'),
+    srtLines: [{ op: 'Clutch', charged: 3 }], labourCost: 210, quote: 492, assignedEstimator: 'Elvis' }] });
+  w.run('2026-11-30T10:02:00Z');
+  w.staffSays(L, '2026-11-30T10:05:00Z', 'labour 2 hours');
+  w.run('2026-11-30T10:06:00Z');
+  const j = w.job('E1');
+  ok(j.labourCost === 140 && j.quote === 408 && j.srtLines[0].charged === 2 && j.stage === 'signoff', '3 h → 2 h: labour £210 → £140, total £492 → £408, still at sign-off');
+  ok(to(w, L).some(m => /^🧭 Changed ED11ABC: labour 3 h → 2 h/.test(m.text) && /Reply YES ED11ABC/.test(m.text)), 'new figures sent back for YES');
+  w.staffSays(L, '2026-11-30T10:10:00Z', 'total £400');
+  w.run('2026-11-30T10:11:00Z'); ok(w.job('E1').quote === 400, '"total £400" sets the total');
+  w.staffSays(L, '2026-11-30T10:15:00Z', 'yes');
+  w.run('2026-11-30T10:16:00Z');
+  ok(w.job('E1').stage === 'signoff' && w.job('E1').approvedAwaitingPdf && !w.outbox().some(m => m.kind === 'quote'), 'no PDF: quote held');
+  ok(to(w, EL).some(m => /no estimate PDF/.test(m.text)), 'Elvis asked to make the PDF');
+  w.run('2026-11-30T10:50:00Z'); ok(!to(w, L).some(m => /^🧭 Still waiting/.test(m.text)), 'no sign-off reminders while it waits for the PDF');
+  w.rows.E1.data.estimateDocs = [{ kith: true, url: 'https://x/e.pdf' }];
+  w.run('2026-11-30T10:52:00Z');
+  ok(w.job('E1').stage === 'contacted' && w.outbox().some(m => m.kind === 'quote' && /£400\.00/.test(m.text)), 'PDF made → Sarah sends the £400 quote');
+}
+
+console.log('21. No-show: Sarah at +30 min, then offers a new slot');
+{
+  const w = world({ jobs: [{ id: 'N1', reg: 'NS1', name: 'Lee', phone: '07700933333', stage: 'booked', stageAt: T('2026-11-20T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '09:00' }] });
+  w.run('2026-11-30T09:31:00Z'); ok(w.outbox().filter(m => m.kind === 'noshow').length === 1, 'no-show message at 09:31');
+  w.run('2026-11-30T10:31:00Z'); ok(!w.outbox().some(m => m.kind === 'rebook'), 'not yet');
+  w.run('2026-11-30T11:32:00Z'); ok(w.outbox().some(m => m.kind === 'rebook' && /day that suits/.test(m.text)), 'no answer after 2 h → new slot offered');
+}
+
+console.log('22. Progress updates while the car is in');
+{
+  const w = world({ jobs: [{ id: 'G1', reg: 'PG1', name: 'Ann', phone: '07700944444', stage: 'inprog', stageAt: T('2026-11-30T09:00:00Z'), srtLines: [{ op: 'Service', charged: 2 }] }] });
+  const ups = () => w.outbox().filter(m => m.kind === 'progress').length;
+  w.run('2026-11-30T09:50:00Z'); ok(ups() === 0, 'not before half the job');
+  w.run('2026-11-30T10:01:00Z'); ok(ups() === 1, 'a 2 h job gets its first update at 1 h');
+  w.run('2026-11-30T12:00:00Z'); ok(ups() === 1, 'next one 3 h later');
+  w.run('2026-11-30T13:02:00Z'); ok(ups() === 2, 'second update at 3 h');
+  w.rows.G1.data.stageAt = T('2026-11-30T19:00:00Z');
+  w.run('2026-11-30T21:00:00Z'); ok(ups() === 2, 'nothing after 18:00');
+}
+
+console.log('23. Collection reminders and parking');
+{
+  const w = world({ jobs: [{ id: 'C9', reg: 'CL1', name: 'Bob', phone: '07700955555', stage: 'done', stageAt: T('2026-11-27T15:00:00Z'), readyMsgSent: '27 Nov 2026, 15:00' }] });
+  w.run('2026-11-30T10:05:00Z');
+  const c = w.outbox().find(m => m.kind === 'collect');
+  ok(c && /Parking of £20 a day applies from Sat 28 Nov \(£40 so far\)/.test(c.text), 'reminder with parking from the day after the grace day');
+  w.run('2026-11-30T15:00:00Z'); ok(w.outbox().filter(m => m.kind === 'collect').length === 1, 'once a day');
+  w.rows.C9.data.collectedAt = 'x'; w.run('2026-12-01T10:05:00Z'); ok(w.outbox().filter(m => m.kind === 'collect').length === 1, 'stops once collected');
+}
+
+console.log('24. Aisha: daily payment reminders through Sarah (retail only)');
+{
+  const w = world({ jobs: [{ id: 'P1', reg: 'PY1', name: 'Ray', phone: '07700966666', stage: 'receivable', stageAt: T('2026-11-28T10:00:00Z'), quote: 250 },
+                           { id: 'P2', reg: 'PY2', name: 'Fleet Co', phone: '07700977777', custType: 'B2B', stage: 'receivable', stageAt: T('2026-11-20T10:00:00Z'), quote: 900 }] });
+  w.run('2026-11-30T10:01:00Z');
+  const pr = w.outbox().filter(m => m.kind === 'payrem');
+  ok(pr.length === 1 && /£250\.00/.test(pr[0].text), 'retail customer reminded, B2B left to their terms');
+  w.run('2026-11-30T16:00:00Z'); ok(w.outbox().filter(m => m.kind === 'payrem').length === 1, 'once a day');
+}
+
+console.log('25. POs: missing ETA asked at once; late parts straight to Logan');
+{
+  const w = world({ jobs: [{ id: 'R1', reg: 'PO1', stage: 'raised', stageAt: T('2026-11-30T09:00:00Z'), bookedFor: '2026-12-01', partsBy: 'Paul' },
+                           { id: 'R2', reg: 'PO2', stage: 'raised', stageAt: T('2026-11-30T09:00:00Z'), bookedFor: '2026-12-01' }],
+    pos: [{ id: 'X1', num: 'PO-1', supplier: 'ECP', jobId: 'R1', status: 'Ordered' }, { id: 'X2', num: 'PO-2', supplier: 'GSF', jobId: 'R2', status: 'Ordered', eta: '2026-12-03' }] });
+  w.run('2026-11-30T09:10:00Z');
+  ok(to(w, P).some(m => /PO PO-1 \(ECP\) for PO1 has no ETA/.test(m.text)), 'Paul asked for the ETA straight away');
+  ok(to(w, L).some(m => /^🔴 Parts late: PO PO-2 .* ETA 2026-12-03, but the car is booked for 2026-12-01/.test(m.text)), 'Logan told the parts arrive after the booking');
+  w.run('2026-11-30T09:40:00Z');
+  ok(to(w, L).filter(m => /Parts late/.test(m.text)).length === 1 && to(w, P).filter(m => /no ETA/.test(m.text)).length === 1, 'each once');
+}
+
+console.log('26. Capacity: over 24 labour hours in a day');
+{
+  const jobs = [1, 2, 3].map(i => ({ id: 'K' + i, reg: 'CP' + i, stage: 'booked', stageAt: T('2026-11-25T08:00:00Z'), bookedFor: '2026-12-02', srtLines: [{ op: 'Engine', charged: 9 }] }));
+  const w = world({ jobs });
+  w.run('2026-11-30T09:00:00Z');
+  ok(to(w, L).some(m => /2026-12-02 is over capacity: 27 labour hours booked \(limit 24 h\)/.test(m.text)), 'Logan warned');
+}
+
+console.log('27. 19:30 check with Logan, complaints flagged, Monday scorecard');
+{
+  const w = world({ settings: { loganCheck: '19:30', scorecard: '09:00' },
+    leads: [{ id: 'CP', name: 'Angry Al', phone: '447700988888', channel: 'whatsapp', agent: { handedOverAt: '2026-11-30T08:59:00Z' }, messages: [{ dir: 'in', t: T('2026-11-30T09:00:00Z'), text: 'I am not happy with the work' }] }] });
+  w.run('2026-11-30T09:01:00Z');
+  ok(to(w, L).some(m => /^🚨 COMPLAINT · 💬 Needs you: Angry Al/.test(m.text)), 'complaint flagged');
+  ok(to(w, L).some(m => /^📊 Joseph · weekly scorecard/.test(m.text) && /Sudha:/.test(m.text)), 'Monday 09:00 scorecard');
+  w.run('2026-11-30T19:30:00Z');
+  ok(to(w, L).some(m => /^🧭 Before you finish, Logan/.test(m.text)), '19:30 check');
+  w.run('2026-11-30T19:45:00Z'); ok(to(w, L).filter(m => /Before you finish/.test(m.text)).length === 1, 'once');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
