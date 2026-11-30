@@ -935,8 +935,9 @@ function apRangeWhyNot(j, leads, now) {
     return 'the inbox is handling the range';
   if (lead.some(function (l) { return !!apLeadRange(l) || (l.bot && l.bot.rangeAt); }))
     return 'range already sent from the inbox';
-  // Sarah is talking to this customer on WhatsApp — one voice only
-  if (/AI adviser|Sarah/i.test(String(j.by || '')) || lead.some(function (l) { var a = l.agent || {}; return a.hash || a.lastReplyAt || a.handedOverAt; }))
+  // 30 Nov 2026 (Logan): Sarah is the ONLY one who talks to the customer — one voice only
+  if (lead.some(function (l) { var a = l.agent || {}; return a.rangeSent || a.replies > 0 || a.hash || a.lastReplyAt || a.handedOverAt || apAgentOwns(l); }) ||
+      /AI adviser|Sarah/i.test(String(j.intakeBy || j.by || '')))
     return 'Sarah is handling this chat';
   return '';
 }
