@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v26.1 \u00b7 30 Nov';
+const BUILD='v26.2 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -17335,12 +17335,12 @@ function renderAgedDebt(){
       '<div style="background:var(--surface2);border-radius:var(--rs);padding:8px;border:1px solid var(--gold)"><div style="font-size:10px;color:var(--faint);text-transform:uppercase">Total owed</div><div style="font-weight:900;color:var(--gold)">'+f(tot)+'</div></div></div>'+
     '<input class="fi2" style="width:100%;margin-bottom:8px" placeholder="Search customer…" value="'+escHtml(window._agedQ||'')+'" oninput="window._agedQ=this.value;clearTimeout(window._agT);window._agT=setTimeout(()=>{renderAgedDebt();const i=document.querySelector(\'#aged-body input\');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">'+
     '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:var(--faint);text-align:left;font-size:10px;text-transform:uppercase"><th style="padding:4px">Customer</th>'+bh.map(h=>'<th style="text-align:right">'+escHtml(h)+'</th>').join('')+'<th style="text-align:right">Total</th><th>In the CRM</th></tr>'+
-    rows.map((r,ri)=>{const js=agedJobs(r),notAcc=js.filter(j=>STAGES.findIndex(s=>s.id===j.stage)<STAGES.findIndex(s=>s.id==='accounts'));
+    rows.map((r,ri)=>{const js=agedJobs(r),notAcc=js.filter(j=>j.stage==='done');
       return '<tr style="border-top:1px solid var(--border)"><td style="padding:5px 4px"><strong>'+escHtml(r.company||r.name)+'</strong>'+(r.company?'<div style="font-size:10px;color:var(--dim)">'+escHtml(r.name)+'</div>':'')+'<div style="font-size:10px;color:var(--faint)">'+escHtml(r.code)+'</div></td>'+
         r.b.map((x,i)=>'<td style="text-align:right;color:'+(Math.abs(x)<0.005?'var(--faint)':i<2?'var(--red)':'var(--fg)')+'">'+(Math.abs(x)<0.005?'—':f(x))+'</td>').join('')+
         '<td style="text-align:right;font-weight:800;color:var(--gold)">'+f(r.total)+'</td>'+
         '<td style="font-size:11px">'+(js.length?js.slice(0,4).map(j=>'<a href="#" onclick="cx(\'ov-aged\');openJob(\''+j.id+'\');return false" style="color:var(--blue)">'+escHtml(j.reg||j.id)+'</a> <span style="color:var(--faint)">'+escHtml(stg(j.stage).label)+'</span>').join('<br>')+(js.length>4?'<br>+'+(js.length-4)+' more':'')+
-          (notAcc.length?'<br><button class="btn btn-ghost btn-xs" style="margin-top:3px;color:var(--green);border-color:var(--green)" onclick="agedMoveToAccounts('+ri+')">→ Move '+notAcc.length+' to Accounts</button>':'')
+          (notAcc.length?'<br><button class="btn btn-ghost btn-xs" style="margin-top:3px;color:var(--green);border-color:var(--green)" onclick="agedMoveToAccounts('+ri+')">→ Move '+notAcc.length+' finished to Accounts</button>':'')
           :'<span style="color:var(--faint)">no job found</span>')+
         (js.some(j=>jobPhone(j))?'<br><button class="btn btn-ghost btn-xs" style="margin-top:3px" onclick="agedChase('+ri+')">💬 Chase</button>':'')+'</td></tr>';}).join('')+
     '</table></div>'+
@@ -17349,7 +17349,8 @@ function renderAgedDebt(){
 function agedMoveToAccounts(ri){
   const r=(window._agedRows||[])[ri];if(!r)return;
   const ix=id=>STAGES.findIndex(s=>s.id===id);
-  const js=agedJobs(r).filter(j=>ix(j.stage)<ix('accounts'));
+  // only jobs marked Work Complete — the TechMan file has totals, not which job, so live work is never moved
+  const js=agedJobs(r).filter(j=>j.stage==='done');
   if(!js.length)return;
   if(!confirm('Move these '+js.length+' job(s) for '+(r.company||r.name)+' to 18 · Accounts?\n\n'+js.map(j=>'• '+(j.reg||j.id)+' — '+stg(j.stage).label).join('\n')+'\n\nOnly do this if the work is finished and invoiced in TechMan.'))return;
   let n=0;js.forEach(j=>{const was=j.stage;moveToStage(j.id,'accounts');if(j.stage==='accounts'){n++;if(!j.invoicedAt)j.invoicedAt=ts();j.log.push({t:ts(),s:'💷 In TechMan aged debt ('+r.code+') — moved to Accounts from '+stg(was).label+(currentUser?' ['+currentUser.name+']':'')});save(j);}});
@@ -18090,7 +18091,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1840';
+const CRM_BUILD='2026-11-30-1850';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
