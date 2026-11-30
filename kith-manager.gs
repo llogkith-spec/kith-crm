@@ -66,10 +66,12 @@ function mgMode() {
 // The roster saved on the manager page (__manager__.staff) replaces this.
 // days: 0 = Sunday … 6 = Saturday. Times are in the person's own time zone.
 // alwaysFor: roles they cover at any hour (Logan: sign-offs and reports).
-var MG_STAFF_DEFAULT = [
-  { name: 'Logan', wa: '', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'] },
+var MG_STAFF_DEFAULT = [                                    // numbers added 30 Nov 2026 (Logan)
+  { name: 'Logan', wa: '447470114333', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'] },
   { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '14:00', tz: 'Europe/London' },
-  { name: 'Elvis', wa: '', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Elvis', wa: '254791757606', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Paul',  wa: '2347069265766', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Harith', wa: '447803469637', roles: ['parts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
   { name: 'Ali',   wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
 ];
 
