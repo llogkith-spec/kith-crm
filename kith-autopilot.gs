@@ -99,11 +99,13 @@ var AP_TEMPLATES = {
   triage_rapid_fire: function (m, ctx) {
     var l = ctx.lead, rf = l && l.triage && l.triage.rapidFireRange;
     if (!rf || !rf.lo || !rf.hi) return null;
-    return ['kith_price_range', [apFirst(l.name), String(Math.round(rf.lo)), String(Math.round(rf.hi))]];
+    var ex = apExRange(rf.lo, rf.hi);
+    return ['kith_price_range_exvat', [apFirst(l.name), String(ex.lo), String(ex.hi)]];
   },
   range: function (m, ctx) {
     var j = ctx.job; if (!j || !j.rangeLow) return null;
-    return ['kith_price_range', [apFirst(j.name), String(j.rangeLow), String(j.rangeHigh)]];
+    var ex = apExRange(j.rangeLow, j.rangeHigh);
+    return ['kith_price_range_exvat', [apFirst(j.name), String(ex.lo), String(ex.hi)]];
   },
   triage_ack: function (m, ctx) {
     return ['kith_enquiry_received', [apFirst(ctx.lead ? ctx.lead.name : '')]];
@@ -129,7 +131,7 @@ var AP_TEMPLATES = {
     var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
     var doc = apEstDoc(j);
     // With the TechMan PDF: the same kith_estimate template the CRM uses
-    if (doc) return ['kith_estimate', [apFirst(j.name), apVeh(j), amt ? '£' + amt.toFixed(2) + ' including VAT' : 'on the attached estimate'], doc];
+    if (doc) return ['kith_estimate', [apFirst(j.name), apVeh(j), amt ? '£' + (amt / 1.2).toFixed(2) + ' + VAT' : 'on the attached estimate'], doc];
     if (!amt) return null;
     return ['kith_quote_ready', [apFirst(j.name), apVeh(j), amt.toFixed(2)]];
   }
@@ -454,7 +456,9 @@ function apStepAgent(out, now) {
           var lo = b.ok && b.data.total_range && Math.round(b.data.total_range.lo);
           var hi = b.ok && b.data.total_range && Math.round(b.data.total_range.hi);
           if (lo && hi && !(b.data && b.data.safety_concern)) {
-            reply = reply.replace(/\{\{RANGE\}\}/g, '£' + lo + '–£' + hi);
+            var ex = apExRange(lo, hi);                              // customers always hear it ex VAT
+            reply = reply.replace(/\{\{RANGE\}\}/g, '£' + ex.lo + '–£' + ex.hi + ' + VAT')
+              .replace(/\+ VAT,?\s*\(?(inc|incl|including)\.?\s+VAT\)?/gi, '+ VAT').replace(/\+ VAT\s*\+ VAT/gi, '+ VAT');
             plan.agent.rangeSent = '£' + lo + '–£' + hi; plan.agent.rangeAt = new Date().toISOString();
             plan.agent.brain = { lo: lo, hi: hi, conf: b.data.confidence || 'low', sop: b.data.sop_version || null };
           } else {
@@ -864,7 +868,7 @@ function apRapidFire(l, t, newMsgs, added) {
   var name = l.name ? String(l.name).split(' ')[0] : 'there';
   var vehTxt = [l.year, l.make, l.model].filter(Boolean).join(' ') || ('your ' + (l.reg || 'vehicle'));
   var text = 'Hi ' + name + ' — thanks for your enquiry about the ' + vehTxt + '.\n\n' +
-    'Based on what you\'ve described, our instant estimate is £' + lo + '–£' + hi + ' (inc VAT).\n\n' +
+    'Based on what you\'ve described, our instant estimate is £' + apExRange(lo, hi).lo + '–£' + apExRange(lo, hi).hi + ' + VAT.\n\n' +
     'This is a range from our pricing system — the final quote is confirmed after an estimator checks everything properly. Happy to go ahead? Reply YES and we\'ll work out the exact figure.\n\n' +
     'KITH Cars · Hackbridge · 020 4629 9469';
   var m = apMsg({ kind: 'triage_rapid_fire', leadId: l.id, phone: l.phone, email: l.email, text: text, idSuffix: '-rf' });
@@ -967,7 +971,7 @@ function apStepRange(out, now) {
     }
 
     var to = apJobNumber(j);
-    var r = viaSms ? apSendSms(to, text) : apSendWA(to, text, ['kith_price_range', [apFirst(j.name), String(lo), String(hi)]]);
+    var r = viaSms ? apSendSms(to, text) : apSendWA(to, text, ['kith_price_range_exvat', [apFirst(j.name), String(apExRange(lo, hi).lo), String(apExRange(lo, hi).hi)]]);
     if (!r.ok && !viaSms && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
       var rs = apSendSms(to, text); if (rs.ok) { r = rs; viaSms = true; }
     }
@@ -1355,9 +1359,12 @@ function apBrainVeh(j) { return [j.year, j.make, j.model].filter(Boolean).join('
 // Same wording as rangeMsg() in the CRM
 function apRangeMsg(j, lo, hi) {
   return 'Hi ' + apFirst(j.name) + ', thanks for getting in touch with KITH Cars about your ' + apVeh(j) + '.\n\n' +
-    'For ' + String(j.work || 'this work').replace(/\s+/g, ' ').slice(0, 140) + ', jobs like this usually come to between £' + lo + ' and £' + hi + ' including VAT.\n\n' +
+    'For ' + String(j.work || 'this work').replace(/\s+/g, ' ').slice(0, 140) + ', jobs like this usually come to between £' + apExRange(lo, hi).lo + ' and £' + apExRange(lo, hi).hi + ' + VAT.\n\n' +
     'If that works for you, just reply YES and we’ll put together your exact quote.\n\n— KITH Cars';
 }
+// 30 Nov 2026 (Logan): prices to customers are always EX VAT ("+ VAT") so the
+// number doesn't look too big. Ranges are stored inc VAT; this converts for the message.
+function apExRange(lo, hi) { return { lo: Math.floor(Number(lo) / 1.2 / 5) * 5, hi: Math.ceil(Number(hi) / 1.2 / 5) * 5 }; }
 var AP_CHANNEL_LABEL = { whatsapp: 'WhatsApp', sms: 'Text', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok',
   email: 'Email', website: 'Website', phone: 'Phone call', walkin: 'Walk-in' };
 function apChannelLabel(c) { return AP_CHANNEL_LABEL[c] || c || 'Other'; }

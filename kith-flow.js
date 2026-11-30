@@ -339,9 +339,9 @@ const MESSAGES = {
   nudgeDetails: (l, miss) => sign('Hi' + (str(l.from.name) ? ' ' + firstName(l.from.name) : '') + ', just a nudge from ' + SHOP +
     ' — we still need ' + listMissing(miss).replace('mobile number', 'best mobile number') + ' to price it up. Whenever you get a minute.'),
   range: (l, r) => sign('Hi ' + firstName(l.from.name) + ', thanks for that. For ' + r.phrase + ' on ' + carRef(l) + ', ' +
-    (r.fixed && r.low === r.high ? 'the price is ' + R.say(r) + (r.kinds.length === 1 && r.kinds[0] === 'mot' ? '' : ' including VAT') + '.' +
+    (r.fixed && r.low === r.high ? 'the price is ' + (r.kinds.length === 1 && r.kinds[0] === 'mot' ? R.say(r) : R.sayEx(r)) + '.' +
       (r.kinds.includes('diagnostic') ? ' That covers the check — once we know what\'s wrong we\'ll price any repair before doing anything.' : '') :
-      'it\'s usually ' + R.say(r) + ' including VAT. The exact figure depends on the parts your car takes' +
+      'it\'s usually ' + R.sayEx(r) + '. The exact figure depends on the parts your car takes' +
       (r.kinds.includes('diagnostic') ? ' and what the check finds' : '') + '.') +
     (r.fixed && r.low === r.high ? '\n\nWould you like to book it in? Reply YES and we\'ll sort a time with you, or NO if it\'s not for you.' :
       '\n\nWould you like us to work out your exact price? Reply YES and we\'ll get it priced properly, or NO if it\'s not for you.')),
