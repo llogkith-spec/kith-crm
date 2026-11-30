@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.8 \u00b7 30 Nov';
+const BUILD='v24.9 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -7202,6 +7202,7 @@ async function testRelay(){
           el.innerHTML=line(fresh,'Autopilot ran '+(_t?(mins<1?'just now':mins+' min ago')+' ('+new Date(_t).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+')':'never')+(fresh?'':' \u2014 NOT running (trigger stopped?)'))+
             line(ap.mode==='on','Autopilot mode: '+escHtml(ap.mode||'?')+(ap.mode==='on'?' \u2014 sends for real':' \u2014 nothing goes to customers (set AUTOPILOT = on)'))+
             line(!!lv.whatsapp,'WhatsApp sends by itself')+line(!!lv.sms,'Texts send by themselves')+
+            (Array.isArray(last.freeDays)?'<div style="color:var(--dim)">\ud83d\udcc5 Days Sarah can offer (mechanical'+(last.cap&&last.cap.mechanical?', '+last.cap.mechanical+' a day':'')+'): '+(last.freeDays.length?escHtml(last.freeDays.join(' \u00b7 ')):'<span style="color:var(--red)">none \u2014 the calendar looks full</span>')+'</div>':'')+
             line(!(last.error),'Last run: Sarah '+(last.agent||0)+' \u00b7 sent '+(last.sent||0)+' \u00b7 failed '+(last.failed||0)+(last.wouldSend?' \u00b7 held '+last.wouldSend:'')+(last.error?' \u2014 '+escHtml(last.error):''));
         }
       }
@@ -17804,7 +17805,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1040';
+const CRM_BUILD='2026-11-30-1050';
 let _updateShown=false;
 async function checkForUpdate(){
   try{

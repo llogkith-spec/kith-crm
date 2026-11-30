@@ -444,10 +444,23 @@ function apCalendar(now) {
   return _apCal;
 }
 function apBookedOn(cal, side, ds, exceptId) {
+  return apBookedList(cal, side, ds, exceptId).length;
+}
+// 30 Nov 2026: count what is really in the diary that day. A stale date left on a job
+// that is still being estimated / chased (it never booked) doesn't fill the day, and a
+// "booked until" more than 10 days on is a typo, not a 3-week job.
+var AP_PRE_BOOK = ['intake', 'range', 'labour', 'parts', 'signoff', 'contacted', 'waiting', 'waiting2', 'later', 'ready'];
+function apBookedList(cal, side, ds, exceptId) {
+  var today = apLondon(new Date(), 'yyyy-MM-dd');
   return cal.jobs.filter(function (j) {
-    return j && j.id !== exceptId && j.bookedFor && AP_DONE_STAGES.indexOf(j.stage) < 0 && !j.mergedInto &&
-      apSideOf(j) === side && j.bookedFor <= ds && (j.bookedUntil || j.bookedFor) >= ds;
-  }).length;
+    if (!j || j.id === exceptId || !j.bookedFor || AP_DONE_STAGES.indexOf(j.stage) >= 0 || j.mergedInto) return false;
+    if (apSideOf(j) !== side) return false;
+    if (AP_PRE_BOOK.indexOf(j.stage) >= 0 && j.bookedFor < today) return false;   // old date, never booked
+    var until = j.bookedUntil && j.bookedUntil >= j.bookedFor ? j.bookedUntil : j.bookedFor;
+    var cap = apLondon(new Date(new Date(j.bookedFor + 'T12:00:00Z').getTime() + 10 * 864e5), 'yyyy-MM-dd');
+    if (until > cap) until = cap;
+    return j.bookedFor <= ds && until >= ds;
+  });
 }
 // The next n days with space: [{ date: 'yyyy-MM-dd', label: 'Tue 1 Dec', today: bool }]
 function apFreeDays(side, n, now, exceptId) {
@@ -938,7 +951,9 @@ function apHeartbeat(out) {
     data.live.whatsapp = out.mode === 'on' && apWhatsAppReady();
     data.live.sms = out.mode === 'on' && apSmsReady();
     data.autopilot = { at: out.at, mode: out.mode, version: AP_VERSION, last: { agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges,
-      sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '' }, history: hist };
+      sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '',
+      freeDays: apSafe(function () { return apFreeDays('mechanical', 6, Date.now()).map(function (f) { return f.label; }); }, []),
+      cap: apSafe(function () { return apCalendar(Date.now()).cap; }, null) }, history: hist };
     return data;
   });
 }
