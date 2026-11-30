@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v25.6 \u00b7 30 Nov';
+const BUILD='v25.7 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -1159,7 +1159,30 @@ const SB_URL = KithCore.URL;
 const SB_KEY = KithCore.KEY;
 const SB_HDR = {'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json'};
 
+// 30 Nov 2026: Supabase hands back at most 1000 rows per request, whatever
+// Range header is sent — there are 2000+ rows, so every load was missing
+// jobs. Fetch in 1000-row pages (in parallel) until the count is reached.
+// Big system rows nobody needs on the board are skipped.
+const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__)';
+async function sbPaged(q){
+  const P=1000;
+  const url=o=>SB_URL+'/rest/v1/jobs?select=id,data,updated_at&'+q+'&order=id.asc&limit='+P+'&offset='+o;
+  const first=await fetch(url(0),{headers:{...SB_HDR,'Prefer':'count=exact'}});
+  if(!first.ok) throw new Error('HTTP '+first.status);
+  const total=parseInt(String(first.headers.get('content-range')||'').split('/')[1],10)||0;
+  const rows=await first.json();
+  const offs=[];for(let o=P;o<total;o+=P)offs.push(o);
+  const more=await Promise.all(offs.map(o=>fetch(url(o),{headers:SB_HDR}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})));
+  more.forEach(m=>{rows.push(...m);});
+  rows.sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
+  return rows;
+}
 async function sbSelect(){
+  const rows=await sbPaged(SB_SKIP);
+  _notePollStamp(rows);
+  return rows;
+}
+async function sbSelectOld(){
   // Fetch up to 5000 jobs — Supabase defaults to 1000 without Range header
   const res=await fetch(SB_URL+'/rest/v1/jobs?select=id,data,updated_at&order=updated_at.desc',{
     headers:{...SB_HDR,'Range':'0-4999','Range-Unit':'items','Prefer':'count=none'}
@@ -1175,20 +1198,12 @@ async function sbSelect(){
 // before the board could show. Now it downloads the live jobs first (and the
 // system rows), shows the board, then fetches the lost jobs in the background.
 async function sbSelectLive(){
-  const res=await fetch(SB_URL+'/rest/v1/jobs?select=id,data,updated_at&id=neq.__notifs__&or=(data->>stage.is.null,data->>stage.neq.lost)&order=updated_at.desc',{
-    headers:{...SB_HDR,'Range':'0-4999','Range-Unit':'items','Prefer':'count=none'}
-  });
-  if(!res.ok) throw new Error('HTTP '+res.status);
-  const rows=await res.json();
+  const rows=await sbPaged(SB_SKIP+'&or=(data->>stage.is.null,data->>stage.neq.lost)');
   _notePollStamp(rows);
   return rows;
 }
 async function sbSelectLost(){
-  const res=await fetch(SB_URL+'/rest/v1/jobs?select=id,data,updated_at&data->>stage=eq.lost&order=updated_at.desc',{
-    headers:{...SB_HDR,'Range':'0-4999','Range-Unit':'items','Prefer':'count=none'}
-  });
-  if(!res.ok) throw new Error('HTTP '+res.status);
-  return await res.json();
+  return await sbPaged('data->>stage=eq.lost');
 }
 async function loadLostLater(){
   try{
@@ -1223,7 +1238,7 @@ async function sbSelectSince(since){
   // look back a little further than the last stamp seen, so a phone whose
   // clock is a few seconds out can't slip a change past us
   const from=new Date(new Date(since).getTime()-POLL_OVERLAP).toISOString();
-  const res=await fetch(SB_URL+'/rest/v1/jobs?select=id,data,updated_at&id=neq.__notifs__&updated_at=gt.'+
+  const res=await fetch(SB_URL+'/rest/v1/jobs?select=id,data,updated_at&'+SB_SKIP+'&updated_at=gt.'+
     encodeURIComponent(from)+'&order=updated_at.asc',{
     headers:{...SB_HDR,'Range':'0-4999','Range-Unit':'items','Prefer':'count=none'}
   });
@@ -1567,7 +1582,8 @@ async function loadFromSupabase(){
   let _fast=false;
   try{
     let rows;
-    try{rows=await sbSelectLive();if(!rows||!rows.length)throw new Error('empty');_fast=true;}catch(fe){console.warn('Fast load failed, full load:',fe);rows=await sbSelect();}
+    // 30 Nov 2026: measured — every job in parallel pages (~3.5s) beats the filtered live-only query (~4s), so load it all at once
+    rows=await sbSelect();
     if(rows&&rows.length){
       const sysPos=rows.find(r=>r.id==='__pos__');
       const sysMech=rows.find(r=>r.id==='__mechanics__');
@@ -1632,7 +1648,7 @@ function subscribeRealtime(){
       rows.forEach(r=>{ if(r.data&&r.id&&!r.id.startsWith('__'))rawById[r.id]=JSON.stringify(r.data); });
       const incoming=rows.filter(r=>r.data&&r.id&&!r.id.startsWith('__')).map(r=>migrateJob(r.data)).filter(Boolean);
       let changed=pullSysLists(rows);
-      if(full&&rows.length<4999){        // a full list (not cut off at the 5000-row page)
+      if(full&&rows.length){        // a full list (not cut off at the 5000-row page)
         const onServer=new Set(rows.map(r=>r.id));
         jobs.filter(j=>j&&j.id&&!onServer.has(j.id)&&BASE[j.id]!==undefined&&!outbox[j.id]&&!JOB_PENDING[j.id])
           .map(j=>j.id).forEach(id=>{jobs=jobs.filter(x=>x.id!==id);delete BASE[id];if(curId===id){try{cx('ov-detail');}catch(e){}curId=null;}changed=true;});
@@ -17950,7 +17966,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1700';
+const CRM_BUILD='2026-11-30-1745';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
