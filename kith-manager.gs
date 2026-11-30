@@ -1,0 +1,842 @@
+/* =============================================================================
+   JOSEPH (manager) + AISHA (accounts)  ·  kith-manager.gs  ·  v2.0 (30 Nov 2026)
+   =============================================================================
+   KITH's two staff-facing AI agents. They run inside the autopilot, once a
+   minute, in the SAME Apps Script project as kith-relay.gs and
+   kith-autopilot.gs, and message staff one to one from Sarah's WhatsApp
+   number. Neither talks to customers — when a customer needs a message they
+   hand it to Sarah (her outbox). Everything goes through the CRM: they read
+   it, ask the person who owns the step, and write the answer (and what they
+   did about it) into the job log and the manager page (kith-manager.html).
+
+   JOSEPH — workshop / garage manager
+     WATCH      Every stage from Intake to Follow-up call, each with a time
+                limit and an owner (the person named on the job first, then
+                whoever has that role and is on shift).
+     CHASE      Over time → asks the owner what's holding it up. No reply in
+                20 min → asks once more. Still nothing → Logan's next report.
+                Every answer is logged against the job: who, when, the reason.
+     HANDOVER   Workshop and accounts questions go to Sudha 08:00–14:00, then
+                Logan 14:00–20:00. After 20:00 they wait for the morning.
+     ACT        Sudha (or Logan) saying "done" → Work Complete, and Sarah tells
+                the customer it's ready. "In" → Check-In. "Not here" → Sarah
+                asks the customer if they're still coming.
+     SIGN-OFF   A job reaching sign-off → Logan gets the whole job on WhatsApp
+                (work, labour hours, parts at cost, total, range given).
+                YES <reg> approves it and Sarah sends the quote. NO <reg> and a
+                note sends it back to the estimator with the note.
+     SUBCONTRACTORS  SOs with no date → asks Sudha to book the subcontractor in
+                and put the date on. Booked ones → reminds Sudha the day before
+                and checks it happened.
+     DAILY      Asks Sudha at 08:10, 12:00 and 13:45: any cars in that aren't on
+                the CRM? (13:45: is everything on before you go?)
+     LEADS      New enquiry unanswered 5 min → on-shift adviser. Customer on a
+                live job unanswered 60 min → the adviser. Still waiting → report.
+     ASK HIM    Logan can WhatsApp "Joseph, AB12CDE" (or "Joseph, the Golf",
+                "Joseph, status") and gets the whole picture back.
+     REPORTS    Logan at 10:00, 13:00 and 17:00.
+
+   AISHA — accounts manager (chases Sudha on accounts, not the workshop)
+     Jobs in Accounts (not invoiced in a day) and Receivable (unpaid at 7, 14
+     days; 30+ on Logan's report). Return orders: 3 days after the part went
+     back, asks if the refund is in the bank or the credit is on the account —
+     "credit"/"refund" marks it received. A morning list of suppliers to pay.
+     Logan can ask "Aisha, what do we owe?" / "Aisha, who owes us?" /
+     "Aisha, returns".
+
+   Replies: start with "Joseph" or "Aisha" to pick who you're answering. With
+   no name, the reply goes to whichever of them messaged you last.
+
+   MODES — Script property MANAGER (both agents)
+     off   does nothing
+     test  (default) works everything out, lists it on the manager page and the
+           job logs as "test — not sent", sends NOTHING and changes nothing
+     on    for real (AUTOPILOT must be on too)
+   ============================================================================= */
+
+var MG_VERSION = '2.0';
+var MG_AGENTS = { Joseph: '\n— Joseph, KITH Manager', Aisha: '\n— Aisha, KITH Accounts' };
+
+function mgMode() {
+  var m = String(apProp('MANAGER', 'test')).toLowerCase().trim();
+  return m === 'on' || m === 'off' ? m : 'test';
+}
+
+/* ---------------------------------------------------------------- defaults */
+// The roster saved on the manager page (__manager__.staff) replaces this.
+// days: 0 = Sunday … 6 = Saturday. Times are in the person's own time zone.
+// alwaysFor: roles they cover at any hour (Logan: sign-offs and reports).
+var MG_STAFF_DEFAULT = [
+  { name: 'Logan', wa: '', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'] },
+  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '14:00', tz: 'Europe/London' },
+  { name: 'Elvis', wa: '', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Ali',   wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
+];
+
+var MG_SETTINGS_DEFAULT = {
+  chaseAgainMin: 20,          // no reply → ask once more after this
+  escalateMin: 20,            // still no reply → Logan's report
+  leadPingMin: 5,             // new enquiry waiting → ping the adviser
+  jobReplyMin: 60,            // customer on a live job waiting → ping the adviser
+  leadEscalateMin: 15,        // on top of the ping time: still waiting → Logan's report
+  reports: ['10:00', '13:00', '17:00'],
+  daily: ['08:10', '12:00', '13:45'],
+  returnDays: 3,              // Aisha: refund / credit expected within this many days of a return
+  payList: '09:00',           // Aisha: suppliers-to-pay list
+  instant: false              // true: no-reply escalations also WhatsApp Logan straight away
+};
+
+// Every stage: owner role, minutes before asking, what to ask. `who` = field
+// naming the person on the job; `again` = own chase-again minutes; `agent` =
+// who asks (Joseph by default); `check(j)` false = nothing missing, skip.
+var MG_STAGE_RULES = {
+  intake:    { role: 'estimator', min: 60,  who: 'assignedEstimator', ask: 'it has been in Intake over an hour and isn\'t priced yet. What\'s holding it up?' },
+  range:     { role: 'estimator', min: 60,  who: 'assignedEstimator', ask: 'it still needs its price range. What\'s holding it up?' },
+  labour:    { role: 'estimator', min: 60,  who: 'assignedEstimator', ask: 'the labour estimate isn\'t done after an hour. What\'s holding it up?' },
+  parts:     { role: 'parts',     min: 60,  who: 'partsBy',           ask: 'the parts aren\'t priced after an hour. What\'s holding it up?' },
+  signoff:   { role: 'director',  min: 1,   again: 30, noEscalate: true, signoff: true },
+  contacted: { role: 'adviser',   min: 30,  ask: 'the quote was approved but hasn\'t gone to the customer. Can you check why and send it?', check: function (j) { return !j.estimateSentAt; } },
+  waiting:   { role: 'adviser',   min: 1440, ask: 'the customer hasn\'t answered the quote in a day. Has someone called them? What did they say?' },
+  waiting2:  { role: 'adviser',   min: 1440, ask: 'day 2 with no answer on the quote. Has the customer been called? Should it go to Still interested or Lost?' },
+  ready:     { role: 'adviser',   min: 1440, ask: 'the deposit and T&Cs are still outstanding after a day. What\'s the latest?' },
+  booked:    { role: 'workshop',  min: 60,  ask: 'is the car in? Reply IN if it\'s here, or NOT HERE and Sarah will ask the customer.', booked: true },
+  po:        { role: 'parts',     min: 120, who: 'partsBy', ask: 'the POs still need raising. Can you raise them, or tell me what\'s holding it up?' },
+  raised:    { role: 'parts',     min: 1440, who: 'partsBy', ask: 'the POs were raised a day ago. Have the parts arrived? What\'s the ETA?' },
+  so:        { role: 'parts',     min: 120, who: 'partsBy', ask: 'the subcontractor order still needs raising. Which subcontractor, and when?' },
+  soraised:  { role: 'workshop',  min: 1440, ask: 'the subcontractor work was ordered a day ago. Is it booked in and has it been done?' },
+  checkin:   { role: 'workshop',  min: 30,  ask: 'check-in isn\'t done on the CRM (check-in sheet and damage photos). Can you do it now?' },
+  authwait:  { role: 'adviser',   min: 60,  ask: 'we\'re waiting on the customer to authorise extra work. Has anyone got an answer?' },
+  inprog:    { role: 'workshop',  min: 240, ask: 'how is it going? Reply DONE when it\'s finished, or tell me what\'s holding it up.' },
+  done:      { role: 'workshop',  min: 60,  ask: 'it\'s marked Work Complete. Are the job sheet, the invoice with the mileage and the photos on the CRM? Has it been collected?' },
+  accounts:  { role: 'accounts',  min: 1440, agent: 'Aisha', ask: 'the job finished a day ago. Has it been invoiced? Reply INVOICED, or tell me what\'s holding it up.' },
+  receivable:{ role: 'accounts',  min: 10080, agent: 'Aisha', ask: 'the invoice has been unpaid for a week. Has the customer been chased? What did they say?' },
+  review:    { role: 'adviser',   min: 1440, ask: 'have the review and referral links gone to the customer?' },
+  followup:  { role: 'adviser',   min: 2880, ask: 'has the follow-up call been done? What did the customer say?' }
+};
+var MG_ALL_STAGES = ['intake', 'range', 'labour', 'parts', 'signoff', 'contacted', 'waiting', 'waiting2', 'ready', 'later',
+  'booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog', 'done', 'accounts', 'receivable', 'review', 'followup'];
+var MG_DEPTS = [
+  ['Sales 1', ['intake', 'range', 'labour', 'parts', 'signoff']],
+  ['Sales 2', ['contacted', 'waiting', 'waiting2', 'ready', 'later']],
+  ['Operations', ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog', 'done']],
+  ['Accounts', ['accounts', 'receivable']],
+  ['Aftercare', ['review', 'followup']]
+];
+var MG_STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', signoff: 'Sign-off',
+  contacted: 'Quote sent', waiting: 'Awaiting day 1', waiting2: 'Awaiting day 2', ready: 'Deposit & T&Cs', later: 'Still interested',
+  booked: 'Booked', po: 'POs to raise', raised: 'POs raised', so: 'SOs to raise', soraised: 'SOs raised', checkin: 'Vehicle check-in',
+  authwait: 'Awaiting authority', inprog: 'In progress', done: 'Work complete', accounts: 'Accounts', receivable: 'Receivable',
+  review: 'Review / referral', followup: 'Follow-up call' };
+var MG_DONE_RE = /\b(done|finished|complete|completed|ready (for|to) (collect|collection|go))\b/i;
+var MG_IN_RE = /^\s*(in|it'?s in|here|arrived|yes|yep|yeah|it'?s here|dropped off|on site)\b/i;
+var MG_NOTIN_RE = /\b(not here|not in|no show|hasn'?t (come|arrived|turned up)|not (arrived|turned up)|no)\b/i;
+var MG_LIMIT = { msgs: 25 };
+
+/* ------------------------------------------------------------------ roster */
+function mgStaff(cfg) {
+  var list = cfg && Array.isArray(cfg.staff) && cfg.staff.length ? cfg.staff : MG_STAFF_DEFAULT;
+  return list.filter(function (p) { return p && p.name && !p.left; }).map(function (p) {
+    var x = JSON.parse(JSON.stringify(p)); x.wa = apIntl(x.wa); x.roles = x.roles || []; x.alwaysFor = x.alwaysFor || []; return x;
+  });
+}
+function mgrStaffNumbers() {
+  var c = apSafe(function () { return CacheService.getScriptCache().get('mg-staff-nums'); }, null);
+  if (c) return c.split(',').filter(Boolean);
+  return MG_STAFF_DEFAULT.map(function (p) { return apIntl(p.wa); }).filter(Boolean);
+}
+function mgLogan(staff) { return staff.filter(function (p) { return p.roles.indexOf('director') >= 0; })[0] || null; }
+function mgHas(p, role) { return !!p && p.roles.indexOf(role) >= 0; }
+function mgOnShift(p, now, role) {
+  if (!p) return false;
+  if (p.always || (role && p.alwaysFor.indexOf(role) >= 0)) return true;
+  if (p.off && p.off.indexOf(apLondon(new Date(now), 'yyyy-MM-dd')) >= 0) return false;
+  var tz = p.tz || 'Europe/London', d = new Date(now);
+  var dow = parseInt(Utilities.formatDate(d, tz, 'u'), 10) % 7;
+  if ((p.days || [1, 2, 3, 4, 5]).indexOf(dow) < 0) return false;
+  var mins = parseInt(Utilities.formatDate(d, tz, 'H'), 10) * 60 + parseInt(Utilities.formatDate(d, tz, 'm'), 10);
+  return mins >= mgMins(p.start || '08:00') && mins < mgMins(p.end || '17:00');
+}
+function mgMins(hm) { var m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : 0; }
+function mgOwners(j, rule, staff) {
+  var named = rule.who ? j[rule.who] : '';
+  var withRole = staff.filter(function (p) { return mgHas(p, rule.role); });
+  var first = named ? withRole.filter(function (p) { return p.name.toLowerCase() === String(named).trim().toLowerCase(); }) : [];
+  return first.concat(withRole.filter(function (p) { return first.indexOf(p) < 0; }));
+}
+function mgPick(owners, now, role) {
+  var on = owners.filter(function (p) { return mgOnShift(p, now, role); });
+  return on.filter(function (p) { return p.wa; })[0] || on[0] || null;
+}
+function mgPickRole(R, role, notName) {
+  return mgPick(R.staff.filter(function (p) { return mgHas(p, role) && p.name !== notName; }), R.now, role);
+}
+
+/* -------------------------------------------------------------- the step */
+function mgrStep(out, now) {
+  var mode = mgMode();
+  if (mode === 'off') return;
+  AP_TEMPLATES.manager = function (m) { return ['kith_staff_alert', [apOneLine(m.text, 200)]]; };
+  AP_TEMPLATES.noshow = function (m, ctx) { var j = ctx.job || {}; return ['kith_booking_today', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'today']]; };
+  AP_TEMPLATES.car_ready = function () { return null; };
+  var live = mode === 'on';
+  var cfg = apGetRow('__manager__').data || {};
+  var S = {}; Object.keys(MG_SETTINGS_DEFAULT).forEach(function (k) { S[k] = cfg.settings && cfg.settings[k] != null ? cfg.settings[k] : MG_SETTINGS_DEFAULT[k]; });
+  var limits = (cfg.settings && cfg.settings.limits) || {};
+  var staff = mgStaff(cfg);
+  apSafe(function () { CacheService.getScriptCache().put('mg-staff-nums', staff.map(function (p) { return p.wa; }).filter(Boolean).join(','), 21600); });
+
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  var res = apSb('jobs?select=id,data&data-%3E%3Estage=in.(' + MG_ALL_STAGES.join(',') + ')&limit=2000');
+  if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('manager: could not read jobs ' + res.code); return; }
+  var jobs = res.data.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; })
+    .filter(function (j) { return j && !j.mergedInto && !j.deleted && String(j.id).indexOf('__') !== 0; });
+
+  var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
+            pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
+            lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
+            subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []) };
+  R.inbox = mgInbound(leads, cfg.lastAsk || {});
+  jobs.forEach(function (j) { R.jobsById[j.id] = j; });
+  R.say = function (p, text, j, agent, kind) {
+    agent = agent || 'Joseph';
+    if (!p || !p.wa || R.msgs.length >= MG_LIMIT.msgs) return false;
+    R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
+    R.lastAsk[p.wa] = { agent: agent, t: now };
+    return true;
+  };
+
+  mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
+  jobs.forEach(function (j) {                           // 2. every stage
+    var rule = MG_STAGE_RULES[j.stage]; if (!rule) return;
+    mgJob(R, j, rule, (parseFloat(limits[j.stage]) || rule.min) * 60e3);
+  });
+  mgSubs(R);                                            // 3. subcontractor bookings
+  aiReturns(R);                                         // 4. Aisha: return orders
+  aiPayList(R);                                         // 5. Aisha: suppliers to pay
+  mgLeads(R, leads);                                    // 6. customers waiting
+  mgDaily(R);                                           // 7. Sudha's three checks
+  mgQuestions(R, cfg);                                  // 8. Logan asking Joseph / Aisha
+  mgReports(R, cfg, jobs, limits);                      // 9. Logan's reports
+
+  var real = R.msgs.filter(Boolean);
+  if (real.length) apQueue(real);
+  if (R.poWrites && R.poWrites.length && live) apCasRow('__pos__', function (d) {
+    d = d || {}; d.pos = (d.pos || []).map(function (p) { R.poWrites.forEach(function (w) { if (p && p.id === w.id) w.fn(p); }); return p; }); return d;
+  });
+  apCasRow('__manager__', function (data) {
+    data = data || {};
+    data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled;
+    if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
+    if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
+    if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
+    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length };
+    return data;
+  });
+  out.manager = { mode: mode, messages: real.length, events: R.acts.length };
+}
+
+/* ------------------------------------------------- the chase, for one job */
+function mgJob(R, j, rule, limit) {
+  var now = R.now, agent = rule.agent || 'Joseph', st = j[R.key] || {}, logFrom = (R.jobLog[j.id] || []).length;
+  if (st.stage !== j.stage || st.stageAt !== (j.stageAt || 0)) st = { stage: j.stage, stageAt: j.stageAt || 0, round: 0, chases: [] };
+  if (rule.check && !rule.check(j)) return;
+  var anchor = Math.max(mgStageSince(j), st.anchor || 0);
+  if (rule.booked) { var due = mgBookedDue(j, now); if (!due) return; anchor = Math.max(due, st.anchor || 0); }
+  if (!anchor) return;
+  var cur = st.chases.filter(function (c) { return c.round === st.round; });
+  var last = cur[cur.length - 1];
+  var changed = false, patch = null;
+
+  if (last && !last.repliedAt && last.wa && !rule.signoff) {
+    var rep = mgReplyAfter(R, agent, last.wa, last.t, mgReg(j));
+    if (rep) {
+      last.repliedAt = rep.t; last.reply = apOneLine(rep.text, 300);
+      st.round++; st.anchor = rep.t; changed = true;
+      mgAct(R, 'reply', j, last.name, last.name + ' replied to ' + agent + ': "' + apOneLine(rep.text, 160) + '"', null, null, agent);
+      patch = mgOnReply(R, j, rule, last, rep);
+    }
+  }
+  if (!changed && !rule.signoff) {
+    if (!cur.length && now - anchor >= limit) {
+      var who = mgPick(mgOwners(j, rule, R.staff), now, rule.role);
+      if (who) changed = mgChase(R, j, st, who, 1, rule);
+      else if (!st.noOneAt) { st.noOneAt = now; changed = true; }
+    } else if (cur.length === 1 && now - last.t >= (rule.again || R.S.chaseAgainMin) * 60e3) {
+      var same = R.staff.filter(function (p) { return p.name === last.name; })[0];
+      if (same && mgOnShift(same, now, rule.role)) changed = mgChase(R, j, st, same, 2, rule);
+      else {                                                         // their shift ended — whoever's on now (Sudha → Logan)
+        var next = mgPick(mgOwners(j, rule, R.staff).filter(function (p) { return p.name !== last.name; }), now, rule.role);
+        if (next) changed = mgChase(R, j, st, next, 2, rule);
+      }
+    } else if (cur.length >= 2 && now - last.t >= R.S.escalateMin * 60e3 && st.escalatedRound !== st.round && !rule.noEscalate) {
+      st.escalatedRound = st.round; changed = true;
+      var e = { t: now, at: apTs(new Date(now)), jobId: j.id, reg: mgReg(j), stage: j.stage, name: last.name, agent: agent,
+        text: mgReg(j) + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' — ' + cur.map(function (c) { return c.name + ' ' + c.at.slice(-5); }).join(', ') + ', no reply' };
+      R.escal.push(e);
+      mgAct(R, 'escalate', j, 'Logan', 'No reply from ' + last.name + ' after two chases — on Logan\'s report', null, null, agent);
+      if (R.S.instant && R.logan) R.say(R.logan, '🔴 ' + e.text, j, agent);
+    }
+  }
+  if (!changed && rule.signoff && R.logan) {
+    if (!cur.length && now - anchor >= limit) { mgSignoffPack(R, j, st, 1); changed = true; }
+    else if (cur.length === 1 && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) && now - last.t >= (rule.again || 30) * 60e3) { mgSignoffPack(R, j, st, 2); changed = true; }
+  }
+  if (!changed) return;
+  var key = R.key, lines = (R.jobLog[j.id] || []).slice(logFrom);
+  var saved = apCasJob(j.id, function (x) {
+    if (x.stage !== j.stage) return null;
+    x[key] = st;
+    if (patch && R.live) patch(x);
+    x.log = (x.log || []).concat(lines.map(function (s) { return { t: apTs(), s: s }; }));
+    return x;
+  });
+  if (saved) { R.jobsById[j.id] = saved; if (patch && R.live && patch.after) patch.after(saved); }
+  j[key] = st;
+}
+
+function mgChase(R, j, st, who, n, rule) {
+  var agent = rule.agent || 'Joseph';
+  var text = (n === 1 ? (agent === 'Aisha' ? '💷 Hi ' : '🧭 Hi ') + who.name + ', ' : (agent === 'Aisha' ? '💷 ' : '🧭 ') + who.name + ', following up: ') + mgVehLine(j) + ' — ' + rule.ask;
+  st.chases.push({ round: st.round, n: n, name: who.name, wa: who.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !who.wa, agent: agent });
+  if (!who.wa) { mgAct(R, 'no-number', j, who.name, 'Could not ask ' + who.name + ' — no WhatsApp number on the manager page', null, null, agent); return true; }
+  if (!R.say(who, text, j, agent)) { st.chases.pop(); return false; }
+  mgAct(R, n === 1 ? 'chase' : 'chase2', j, who.name, mgT(R) + (n === 1 ? 'Asked ' : 'Asked again ') + who.name + ' (' + (MG_STAGE_NAME[j.stage] || j.stage) + '): ' + apOneLine(rule.ask, 90), null, null, agent);
+  return true;
+}
+
+// What a reply means for the job. Returns a patch for the job, or null.
+function mgOnReply(R, j, rule, chase, rep) {
+  var who = R.staff.filter(function (p) { return p.name === chase.name; })[0];
+  var reg = mgReg(j), text = String(rep.text || '').replace(new RegExp(reg.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, '');   // "BK1 in" → "in"
+  var trusted = mgHas(who, 'workshop') || mgHas(who, 'director');          // Sudha's (or Logan's) word is enough
+  if (MG_DONE_RE.test(text) && ['inprog', 'checkin', 'authwait'].indexOf(j.stage) >= 0) {
+    if (trusted) return mgMoveTo(R, j, 'done', chase.name + ' said done ("' + apOneLine(text, 60) + '")', function (x) { x.doneConfirmedBy = chase.name; x.doneConfirmedAt = apTs(); });
+    mgAskConfirm(R, j, chase.name, text);
+    return null;
+  }
+  if (rule.booked) {
+    if (MG_IN_RE.test(text)) return mgMoveTo(R, j, 'checkin', chase.name + ' says the car is in ("' + apOneLine(text, 60) + '")', function (x) { x.arrivedAt = apTs(); });
+    if (MG_NOTIN_RE.test(text)) { mgNoShow(R, j, chase.name); return null; }
+  }
+  if (j.stage === 'done' && /\b(collected|picked up|gone|left)\b/i.test(text)) {
+    mgAct(R, 'note', j, chase.name, chase.name + ' says the car has been collected');
+    return function (x) { x.collectedAt = x.collectedAt || apTs(); x.collectedNotedBy = chase.name; };
+  }
+  if (j.stage === 'accounts' && /\binvoiced\b/i.test(text)) {
+    mgAct(R, 'note', j, chase.name, chase.name + ' says it has been invoiced', null, null, 'Aisha');
+    return function (x) { x.invoicedNotedAt = apTs(); x.invoicedNotedBy = chase.name; };
+  }
+  return null;                                                    // the reason is logged; the step stays where it is
+}
+function mgMoveTo(R, j, to, why, extra) {
+  mgAct(R, 'move', j, '', mgT(R) + why + ' — moved from ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' to ' + (MG_STAGE_NAME[to] || to) + (to === 'done' ? '. Sarah tells the customer it\'s ready.' : ''));
+  var p = function (x) {
+    var t = Date.now();
+    x.stageHistory = x.stageHistory || []; var l = x.stageHistory[x.stageHistory.length - 1]; if (l && !l.left) l.left = t;
+    x.stageHistory.push({ stage: to, at: t, by: 'Joseph (AI manager) — ' + apOneLine(why, 80) });
+    x.stage = to; x.stageAt = t;
+    if (extra) extra(x);
+  };
+  if (to === 'done') p.after = function (x) { mgCarReady(R, x); };
+  return p;
+}
+// Sarah tells the customer their car is ready (she owns customer messages)
+function mgCarReady(R, j) {
+  var num = apJobNumber(j); if (!num || j.readyMsgSent) return;
+  R.msgs.push(apMsg({ kind: 'car_ready', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-rdy' + j.id,
+    text: 'Hi ' + apFirst(j.name) + ', good news — your ' + apVeh(j) + ' is ready to collect. — Sarah, KITH Cars' }));
+  apCasJob(j.id, function (x) { x.readyMsgSent = apTs(); x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah told the customer the car is ready (Joseph asked her)' }]); return x; });
+}
+function mgNoShow(R, j, who) {
+  var num = apJobNumber(j);
+  if (!num) { mgAct(R, 'note', j, who, who + ' says the car isn\'t here — no customer number on the job, so Sarah can\'t ask them'); return; }
+  var hm = apOnWayTime(j, j.bookedFor || apLondon(new Date(R.now), 'yyyy-MM-dd'));
+  if (R.live) {
+    var m = apMsg({ kind: 'noshow', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-ns' + j.id,
+      text: 'Hi ' + apFirst(j.name) + ', we had your ' + apVeh(j) + ' booked in with us at ' + apNiceTime(hm) + ' today and haven\'t seen you yet — are you still coming in? Just reply and let us know. — Sarah, KITH Cars' });
+    m.bookedTime = hm; R.msgs.push(m);
+  }
+  mgAct(R, 'noshow', j, who, mgT(R) + who + ' says the car isn\'t here — Sarah asked the customer if they\'re still coming');
+}
+
+/* -------------------------------------- "is it done?" and sign-off packs */
+function mgAskConfirm(R, j, who, said) {
+  if (R.pending.some(function (q) { return q.jobId === j.id && q.type === 'done' && !q.answer; })) return;
+  var boss = mgPickRole(R, 'workshop', who) || R.logan, reg = mgReg(j);
+  var text = '🧭 Is this job done?\n' + mgVehLine(j) + ' · ' + apOneLine(j.work || '', 80) + '\n' + who + ' says: "' + apOneLine(said, 120) + '"\n\nReply YES ' + reg + ' or NO ' + reg + '.';
+  var sent = boss && boss.wa ? R.say(boss, text, j) : false;
+  R.pending.push({ type: 'done', jobId: j.id, reg: reg, to: boss ? boss.name : '', wa: boss ? boss.wa : '', t: R.now, at: apTs(new Date(R.now)), who: who, said: apOneLine(said, 200), unsent: !sent });
+  mgAct(R, 'ask', j, boss ? boss.name : 'Logan', mgT(R) + 'Asked ' + (boss ? boss.name : 'Logan') + ' "is this job done?" after ' + who + ' said: "' + apOneLine(said, 80) + '"');
+}
+function mgSignoffPack(R, j, st, n) {
+  var reg = mgReg(j), L = [];
+  L.push(n === 1 ? '🧭 Sign-off: ' + mgVehLine(j) : '🧭 Still waiting for your sign-off (' + mgAge(R.now - mgStageSince(j)) + '): ' + mgVehLine(j));
+  if (n === 1) L = L.concat(mgJobLines(j, true));
+  L.push('', 'Reply YES ' + reg + ' to approve — Sarah sends the quote. Or NO ' + reg + ' and what to change — it goes back to the estimator.');
+  var sent = R.logan.wa ? R.say(R.logan, L.join('\n'), j) : false;
+  st.chases.push({ round: st.round, n: n, name: R.logan.name, wa: R.logan.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !R.logan.wa });
+  if (n === 1) R.pending = R.pending.filter(function (q) { return !(q.jobId === j.id && q.type === 'signoff' && !q.answer); })
+    .concat([{ type: 'signoff', jobId: j.id, reg: reg, to: R.logan.name, wa: R.logan.wa, t: R.now, at: apTs(new Date(R.now)), unsent: !sent }]);
+  mgAct(R, n === 1 ? 'signoff' : 'chase2', j, R.logan.name, mgT(R) + (sent ? (n === 1 ? 'Sent Logan the job to sign off' : 'Reminded Logan about the sign-off') : 'Wanted to send Logan the sign-off — no WhatsApp number for Logan'));
+}
+// The job in a few lines: work, labour, parts at cost, total, range, who priced it
+function mgJobLines(j, pricing) {
+  var L = [];
+  L.push('Customer: ' + (j.name || '?') + (j.custType ? ' · ' + j.custType : ''));
+  if (j.work) L.push('Work: ' + apOneLine(j.work, 200));
+  if (pricing) {
+    var srt = (j.srtLines || []).filter(Boolean);
+    if (srt.length) L.push('Labour: ' + srt.map(function (l) { return l.op + (l.fixed ? ' £' + (parseFloat(l.labour) || 0).toFixed(2) : ' ' + (parseFloat(l.charged != null ? l.charged : l.book) || 0) + ' h'); }).join(', ') +
+      (j.labourCost ? ' = £' + (parseFloat(j.labourCost) || 0).toFixed(2) : ''));
+    else if (j.labourCost) L.push('Labour: £' + (parseFloat(j.labourCost) || 0).toFixed(2) + (j.labourDesc ? ' (' + apOneLine(j.labourDesc, 80) + ')' : ''));
+    var parts = (j.parts || []).filter(function (p) { return p && p.name; });
+    if (parts.length) L.push('Parts (cost to us): ' + parts.map(function (p) {
+      var c = parseFloat(p.price) || parseFloat(p.price1) || parseFloat(p.price2) || parseFloat(p.price3) || 0, q = parseFloat(p.qty) || 1;
+      return p.name + (q > 1 ? ' ×' + q : '') + (c ? ' £' + (c * q).toFixed(2) : ' (no price)') + (p.maybe ? ' (maybe)' : '');
+    }).join(', '));
+  }
+  var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
+  L.push('Total: ' + (amt ? '£' + amt.toFixed(2) + (j.vatExempt ? '' : ' inc VAT') : 'not set'));
+  if (pricing && j.rangeLow && j.rangeHigh) L.push('Range we gave: £' + j.rangeLow + '–£' + j.rangeHigh);
+  if (pricing && j.assignedEstimator) L.push('Priced by: ' + j.assignedEstimator);
+  var ph = (j.photos || []).length + (j.damagePhotos || []).length; if (ph) L.push('Photos: ' + ph + ' on the job');
+  if (pricing && j.finalNotes) L.push('Notes: ' + apOneLine(j.finalNotes, 160));
+  L.push('Open it: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'index.html?job=' + encodeURIComponent(j.id));
+  return L;
+}
+
+// YES / NO answers. Matched by reg, or the only open question for that person.
+function mgAnswers(R) {
+  var open = R.pending.filter(function (q) { return !q.answer && q.wa; });
+  var byNum = {}; open.forEach(function (q) { (byNum[q.wa] = byNum[q.wa] || []).push(q); });
+  Object.keys(byNum).forEach(function (wa) {
+    (R.inbox.Joseph[wa] || []).forEach(function (m) {
+      var a = String(m.text || '').trim().match(/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b[\s,.:-]*(.*)$/i);
+      if (!a) return;
+      var yes = !/^(no|n|nope|not yet)$/i.test(a[1]);
+      var rest = String(a[2] || '').trim();
+      var mine = byNum[wa].filter(function (q) { return !q.answer && q.t < m.t; });
+      var q = null, note = rest;
+      mine.forEach(function (x) {
+        var r = x.reg.replace(/\s+/g, '').toUpperCase(), flat = rest.replace(/\s+/g, '').toUpperCase();
+        if (!q && r && flat.indexOf(r) === 0) { q = x; note = rest.replace(new RegExp('^' + r.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, ''); }
+      });
+      if (!q && mine.length === 1) q = mine[0];
+      if (!q) return;
+      m.used = true;
+      q.answer = yes ? 'yes' : 'no'; q.answeredAt = m.t; q.note = apOneLine(note, 300);
+      var j = R.jobsById[q.jobId]; if (!j) return;
+      var by = q.to || 'Logan';
+      if (q.type === 'signoff') mgSignoffAnswer(R, j, yes, note, by, m.text);
+      else mgDoneAnswer(R, j, yes, by, m.text, q);
+    });
+  });
+  R.pending = R.pending.filter(function (q) { return !q.answer || R.now - (q.answeredAt || 0) < 7 * 864e5; });
+}
+function mgDoneAnswer(R, j, yes, by, said, q) {
+  if (!yes) {
+    mgAct(R, 'notdone', j, by, by + ' said not done yet ("' + apOneLine(said, 60) + '")');
+    if (R.live) apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '🧭 Joseph: ' + by + ' said the job is NOT done yet ("' + apOneLine(said, 60) + '")' }]); return x; });
+    return;
+  }
+  if (!R.live) { mgAct(R, 'done', j, by, '(test) ' + by + ' said YES — would move to Work Complete'); return; }
+  var p = mgMoveTo(R, j, 'done', by + ' confirmed done after ' + q.who + ' said "' + apOneLine(q.said, 60) + '"', function (x) { x.doneConfirmedBy = by; x.doneConfirmedAt = apTs(); });
+  var saved = apCasJob(j.id, function (x) {
+    if (x.stage === 'done' || AP_DONE_STAGES.indexOf(x.stage) >= 0) return null;
+    p(x); x.log = (x.log || []).concat([{ t: apTs(), s: '✅ Joseph: ' + by + ' confirmed on WhatsApp the job is done ("' + apOneLine(said, 60) + '") — moved to Work Complete' }]);
+    return x;
+  });
+  if (saved) mgCarReady(R, saved);
+}
+function mgSignoffAnswer(R, j, yes, note, by, said) {
+  if (j.stage !== 'signoff') { mgAct(R, 'note', j, by, by + ' answered the sign-off, but the job had already moved to ' + (MG_STAGE_NAME[j.stage] || j.stage)); return; }
+  if (!R.live) { mgAct(R, yes ? 'approve' : 'reject', j, by, '(test) ' + by + (yes ? ' approved — Sarah would send the quote' : ' said NO — would go back to the estimator: "' + apOneLine(note, 80) + '"')); return; }
+  if (yes) {
+    var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0, num = apJobNumber(j);
+    if (!amt || !num) {
+      var why = !amt ? 'there is no total on the job' : 'there is no mobile number on the job';
+      mgAct(R, 'note', j, by, by + ' approved, but ' + why + ' — approve it in the CRM');
+      if (R.logan && R.logan.wa) R.say(R.logan, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
+      return;
+    }
+    var msg = apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-q' + j.id,
+      text: 'Hi ' + apFirst(j.name) + ', your quote from KITH Cars is ready.\n\n' + mgVeh(j) + '\n' + (j.work ? String(j.work).trim() + '\n' : '') +
+        '\nTotal: £' + amt.toFixed(2) + ' including VAT.\n\nHappy to go ahead? Reply YES and we\'ll get you booked in. Any questions, just ask.\n\n— KITH Cars',
+      smsText: 'KITH Cars: your quote for ' + mgVeh(j) + ' is £' + amt.toFixed(2) + ' inc VAT' + (j.work ? ' (' + apOneLine(j.work, 60) + ')' : '') + '. Reply YES to book in, or call us on 020 4629 9469.' });
+    var saved = apCasJob(j.id, function (x) {
+      if (x.stage !== 'signoff') return null;
+      var t = Date.now();
+      x.signedOff = true; x.signedOffAt = apTs(); x.signedOffBy = by + ' (WhatsApp, via Joseph)'; x.signedOffAmount = amt; x.signOffNote = '';
+      x.stageHistory = x.stageHistory || []; var l = x.stageHistory[x.stageHistory.length - 1]; if (l && !l.left) l.left = t;
+      x.stageHistory.push({ stage: 'contacted', at: t, by: by + ' approved on WhatsApp (Joseph)' });
+      x.stage = 'contacted'; x.stageAt = t; x.quoteSentVia = 'auto';
+      x.msgOutbox = (x.msgOutbox || []).concat([{ id: msg.id, kind: 'quote', jobId: x.id, status: 'queued', at: msg.at, by: 'Joseph' }]);
+      x.log = (x.log || []).concat([{ t: apTs(), s: '✓ Approved at £' + amt.toFixed(2) + ' by ' + by + ' on WhatsApp ("' + apOneLine(said, 40) + '") — Joseph handed the quote to Sarah to send' }]);
+      return x;
+    });
+    if (saved) { R.msgs.push(msg); R.jobsById[j.id] = saved; mgAct(R, 'approve', j, by, by + ' approved £' + amt.toFixed(2) + ' — Sarah is sending the quote' + (apEstDoc(saved) ? ' with the estimate PDF' : ' (no estimate PDF on the job, so it goes without one)')); }
+    return;
+  }
+  apCasJob(j.id, function (x) {
+    if (x.stage !== 'signoff') return null;
+    var t = Date.now();
+    x.stageHistory = x.stageHistory || []; var l = x.stageHistory[x.stageHistory.length - 1]; if (l && !l.left) l.left = t;
+    x.stageHistory.push({ stage: 'labour', at: t, by: by + ' sent it back on WhatsApp (Joseph)' });
+    x.stage = 'labour'; x.stageAt = t; x.signOffNote = apOneLine(note || said, 300);
+    x.log = (x.log || []).concat([{ t: apTs(), s: '↩ ' + by + ' sent the estimate back on WhatsApp: "' + apOneLine(note || said, 160) + '" — back to the estimator (Joseph)' }]);
+    return x;
+  });
+  var est = R.staff.filter(function (p) { return j.assignedEstimator && p.name.toLowerCase() === String(j.assignedEstimator).toLowerCase(); })[0] || mgPickRole(R, 'estimator', by);
+  if (est && est.wa && est.name !== by) R.say(est, '🧭 ' + est.name + ', ' + by + ' sent ' + mgVehLine(j) + ' back: "' + apOneLine(note || said, 200) + '". Please redo it and put it back to sign-off.', j);
+  mgAct(R, 'reject', j, by, by + ' said NO — back to ' + (est ? est.name : 'the estimator') + ': "' + apOneLine(note || said, 80) + '"');
+}
+
+/* --------------------------------------------------------- subcontractors */
+// SO with no date → Sudha books it. Booked → reminder the day before, then
+// "did it happen?" the day after.
+function mgSubs(R) {
+  var now = R.now, today = apLondon(new Date(now), 'yyyy-MM-dd'), tomorrow = apLondon(new Date(now + 864e5), 'yyyy-MM-dd');
+  R.subs.forEach(function (s) {
+    if (!s || !s.id || /cancel|done|complete|paid/i.test(s.status || '')) return;
+    var j = s.jobId ? R.jobsById[s.jobId] : null;
+    if (s.jobId && !j) return;                                         // job finished or gone
+    var key = 'sub:' + s.id, st = R.items[key] || {}, label = (s.contractor || 'Subcontractor') + ' · ' + (s.reg || (j ? mgReg(j) : '')) + (s.work ? ' · ' + apOneLine(s.work, 60) : '');
+    var ask = null, step = '';
+    if (!s.date && (!st.book || now - st.book > 864e5)) { step = 'book'; ask = 'please book ' + (s.contractor || 'the subcontractor') + ' in for ' + (s.reg || 'this job') + (s.work ? ' (' + apOneLine(s.work, 80) + ')' : '') + ' and put the date on the SO in the CRM. What date and time?'; }
+    else if (s.date === tomorrow && st.remind !== s.date) { step = 'remind'; ask = 'reminder: ' + label + ' is booked for tomorrow (' + s.date + '). Is it confirmed with them?'; }
+    else if (s.date && s.date < today && st.check !== s.date) { step = 'check'; ask = label + ' was booked for ' + s.date + '. Did it happen? Reply DONE, or tell me the new date.'; }
+    if (!ask) {
+      if (st.wa && st.t && !st.repliedAt) {                         // waiting on Sudha's answer
+        var rep = mgReplyAfter(R, 'Joseph', st.wa, st.t);
+        if (rep) { st.repliedAt = rep.t; st.reply = apOneLine(rep.text, 200); R.items[key] = st;
+          mgAct(R, 'reply', j, st.to, st.to + ' replied about ' + label + ': "' + apOneLine(rep.text, 120) + '"'); }
+      }
+      return;
+    }
+    var p = mgPickRole(R, 'workshop'); if (!p) return;
+    var ok = R.say(p, '🔧 ' + p.name + ', ' + ask, j);
+    st[step] = step === 'book' ? now : s.date; st.t = now; st.wa = p.wa; st.to = p.name; st.repliedAt = 0; R.items[key] = st;
+    mgAct(R, 'sub', j, p.name, mgT(R) + (ok ? 'Asked ' : 'Could not ask (no number) ') + p.name + ' — ' + (step === 'book' ? 'book ' : step === 'remind' ? 'tomorrow: ' : 'did it happen: ') + label);
+  });
+}
+
+/* ----------------------------------------------------- Aisha: returns */
+// A return should be refunded or credited within a few days. Asks the
+// on-shift accounts person; "credit"/"refund"/"received" marks it done.
+function aiReturns(R) {
+  var now = R.now, days = (parseFloat(R.S.returnDays) || 3) * 864e5;
+  R.pos.forEach(function (po) {
+    if (!po || !po.id || po.creditReceived || (po.status !== 'Return Requested' && po.status !== 'Returned')) return;
+    var since = mgParseTs(po.returnAt) || mgParseTs(po.createdAt); if (!since || now - since < days) return;
+    var key = 'ro:' + po.id, st = R.items[key] || {};
+    var j = po.jobId ? R.jobsById[po.jobId] : null;
+    var its = (po.items || []).filter(Boolean), back = its.filter(function (i) { return i.returned; });
+    var amt = (back.length ? back : its).reduce(function (a, i) { return a + (parseFloat(i.price) || 0) * (parseInt(i.qty, 10) || 1); }, 0);
+    var label = 'Return ' + (po.num || po.id) + ' to ' + (po.supplier || '?') + (amt ? ' (£' + amt.toFixed(2) + ')' : '') + (j ? ' for ' + mgReg(j) : '');
+    var n = 1;
+    if (st.t && !st.repliedAt) {
+      var rep = st.wa ? mgReplyAfter(R, 'Aisha', st.wa, st.t) : null;
+      if (rep) {
+        st.repliedAt = rep.t; st.reply = apOneLine(rep.text, 200); R.items[key] = st;
+        mgAct(R, 'reply', j, st.to, st.to + ' replied to Aisha about ' + label + ': "' + apOneLine(rep.text, 120) + '"', null, null, 'Aisha');
+        if (/\b(credit|credited|refund|refunded|received|in the bank|paid back)\b/i.test(rep.text) && !/\bnot\b|\bno\b/i.test(rep.text)) {
+          var how = /refund|bank|paid back/i.test(rep.text) ? 'refund in the bank' : 'credit on the account';
+          st.done = true;
+          mgAct(R, 'credit', j, st.to, mgT(R) + label + ' — ' + how + ', marked received', null, null, 'Aisha');
+          if (R.live) (R.poWrites = R.poWrites || []).push({ id: po.id, fn: function (x) {
+            x.creditReceived = true; x.creditAmount = parseFloat(x.creditAmount) || amt; x.status = 'Returned'; x.creditHow = how;
+            x.statusLog = (x.statusLog || []).concat([apTs() + ' ✓ ' + how + ' — ' + st.to + ' told Aisha on WhatsApp ("' + apOneLine(rep.text, 60) + '")']);
+          } });
+        }
+        return;
+      }
+      if (st.n === 1 && now - st.t >= R.S.chaseAgainMin * 60e3) n = 2;
+      else {
+        if (st.n >= 2 && now - st.t >= R.S.escalateMin * 60e3 && !st.escalated) {
+          st.escalated = now; R.items[key] = st;
+          R.escal.push({ t: now, at: apTs(new Date(now)), name: st.to, agent: 'Aisha', text: label + ' — ' + mgAge(now - since) + ' since it went back, ' + st.to + ' not answered' });
+          mgAct(R, 'escalate', j, 'Logan', label + ' — no answer from ' + st.to + ', on Logan\'s report', null, null, 'Aisha');
+        }
+        return;
+      }
+    } else if (st.done || (st.repliedAt && now < st.repliedAt + 864e5)) return;     // "not yet" → ask again tomorrow
+    var p = mgPickRole(R, 'accounts'); if (!p) return;
+    var ok = R.say(p, '💷 ' + (n === 2 ? p.name + ', following up: ' : 'Hi ' + p.name + ', ') + label + ' went back ' + mgAge(now - since) + ' ago. Has the refund come into the bank, or is the credit on our account with ' + (po.supplier || 'them') + '? Reply CREDIT, REFUND or NOT YET.', j, 'Aisha');
+    st = { t: now, wa: p.wa, to: p.name, n: n, escalated: n === 2 ? 0 : st.escalated };
+    R.items[key] = st;
+    mgAct(R, n === 1 ? 'chase' : 'chase2', j, p.name, mgT(R) + (ok ? 'Asked ' : 'Could not ask (no number) ') + p.name + ' about ' + label, null, null, 'Aisha');
+  });
+}
+// The morning list of suppliers waiting to be paid
+function aiPayList(R) {
+  var now = R.now, today = apLondon(new Date(now), 'yyyy-MM-dd');
+  var mins = parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10), at = mgMins(R.S.payList || '09:00');
+  if (R.items['paylist:' + today] || mins < at || mins >= at + 120) return;
+  var due = aiToPay(R); if (!due.list.length) { R.items['paylist:' + today] = { none: true }; return; }
+  var p = mgPickRole(R, 'accounts'); if (!p) return;
+  var text = '💷 Morning ' + p.name + ' — suppliers waiting to be paid (' + due.list.length + ', £' + due.total.toFixed(2) + '):\n' +
+    due.list.slice(0, 15).map(function (x) { return '• ' + (x.urgent ? '🔴 ' : '') + x.supplier + ' £' + x.amt.toFixed(2) + ' (' + x.num + (x.reg ? ', ' + x.reg : '') + ')'; }).join('\n') +
+    (due.list.length > 15 ? '\n…and ' + (due.list.length - 15) + ' more in Accounts' : '') + '\nReply PAID <supplier> when each one is done.';
+  var ok = R.say(p, text, null, 'Aisha');
+  R.items['paylist:' + today] = { t: now, to: p.name };
+  mgAct(R, 'paylist', null, p.name, mgT(R) + (ok ? 'Sent ' : 'Could not send ') + p.name + ' the suppliers-to-pay list (' + due.list.length + ', £' + due.total.toFixed(2) + ')', null, text, 'Aisha');
+}
+function aiToPay(R) {
+  var list = R.pos.filter(function (po) { return po && po.pay && po.pay.state === 'to-pay' && !po.paid && po.status !== 'Cancelled'; }).map(function (po) {
+    var amt = (po.invoices || []).reduce(function (a, i) { return a + (parseFloat(i.gross) || 0); }, 0) ||
+      (po.items || []).reduce(function (a, i) { return a + (parseFloat(i.price) || 0) * (parseInt(i.qty, 10) || 1); }, 0) * 1.2;
+    var j = po.jobId ? R.jobsById[po.jobId] : null;
+    return { supplier: po.supplier || '?', amt: amt, num: po.num || po.id, reg: j ? mgReg(j) : '', urgent: !!(po.pay && po.pay.urgent) };
+  }).sort(function (a, b) { return (b.urgent - a.urgent) || (b.amt - a.amt); });
+  return { list: list, total: list.reduce(function (a, x) { return a + x.amt; }, 0) };
+}
+
+/* ------------------------------------------------------------------ leads */
+function mgLeads(R, leads) {
+  var now = R.now, staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean);
+  leads.forEach(function (l) {
+    if (!l || !l.id || l.deleted || l.junk || l.closed || l.status === 'done') return;
+    if (staffNums.indexOf(apIntl(l.phone)) >= 0) return;
+    var msgs = (l.messages || []).filter(Boolean), lastIn = null, i;
+    for (i = msgs.length - 1; i >= 0; i--) { if (msgs[i].dir === 'in') { lastIn = msgs[i]; break; } }
+    if (!lastIn || !lastIn.t || now - lastIn.t > 24 * 3600e3) return;
+    if (msgs.slice(i + 1).some(function (m) { return m.dir === 'out' && m.status !== 'draft' && m.status !== 'failed'; })) return;
+    var pingAfter = (l.jobId ? R.S.jobReplyMin : R.S.leadPingMin) * 60e3;
+    var wait = now - lastIn.t, lp = R.leadPings[l.id];
+    if (lp && lp.inT !== lastIn.t) lp = null;
+    var who = l.name || l.handle || l.phone || 'a customer';
+    if (!lp && wait >= pingAfter) {
+      var p = mgPickRole(R, 'adviser');
+      if (!p) return;                                    // out of hours: Sarah holds the fort
+      var ok = p.wa ? R.say(p, '🧭 ' + p.name + ', ' + who + ' (' + apChannelLabel(l.channel) + (l.jobId ? ', live job' : '') + ') has been waiting ' +
+        Math.round(wait / 60e3) + ' min for a reply: "' + apOneLine(lastIn.text, 120) + '"\nPlease answer them in the Lead Inbox.') : false;
+      R.leadPings[l.id] = { inT: lastIn.t, at: now, to: p.name, after: pingAfter };
+      mgAct(R, 'lead', null, p.name, mgT(R) + (ok ? 'Pinged ' : 'Could not ping (no number) ') + p.name + ' — ' + who + ' waiting ' + Math.round(wait / 60e3) + ' min for a reply', l.id);
+    } else if (lp && !lp.escalated && wait >= (lp.after || pingAfter) + R.S.leadEscalateMin * 60e3) {
+      lp.escalated = now;
+      R.escal.push({ t: now, at: apTs(new Date(now)), leadId: l.id, name: lp.to, text: who + ' (' + apChannelLabel(l.channel) + ') — no reply after ' + Math.round(wait / 60e3) + ' min, ' + lp.to + ' pinged' });
+      mgAct(R, 'escalate', null, 'Logan', 'Customer ' + who + ' still unanswered after ' + Math.round(wait / 60e3) + ' min — on Logan\'s report', l.id);
+    }
+  });
+  Object.keys(R.leadPings).forEach(function (k) { if (now - R.leadPings[k].at > 3 * 864e5) delete R.leadPings[k]; });
+}
+
+/* -------------------------------------------------- Sudha's daily checks */
+function mgDaily(R) {
+  var now = R.now, today = apLondon(new Date(now), 'yyyy-MM-dd');
+  var mins = parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10);
+  Object.keys(R.daily).forEach(function (k) {
+    var d = R.daily[k]; if (d.repliedAt || !d.wa) return;
+    var rep = mgReplyAfter(R, 'Joseph', d.wa, d.t);
+    if (rep) { d.repliedAt = rep.t; d.reply = apOneLine(rep.text, 300); mgAct(R, 'reply', null, d.to, d.to + ' answered the ' + d.slot + ' check: "' + apOneLine(rep.text, 160) + '"'); }
+  });
+  var times = R.S.daily || [], lastSlot = times[times.length - 1];
+  times.forEach(function (hm) {
+    var key = today + ' ' + hm, m = mgMins(hm);
+    if (R.daily[key] || mins < m || mins >= m + 60) return;
+    var p = mgPick(R.staff.filter(function (x) { return mgHas(x, 'workshop') && !mgHas(x, 'director'); }), now, 'workshop');
+    if (!p) return;
+    var text = hm === lastSlot
+      ? '🧭 Before you go, ' + p.name + ': is everything from today on the CRM? Any car in the workshop that isn\'t on it, any job finished but not marked, any payment taken but not recorded? Reply with anything missing, or ALL ON.'
+      : '🧭 ' + (m >= 11 * 60 ? 'Midday' : 'Morning') + ' check, ' + p.name + ': any cars in that aren\'t on the CRM yet? Reply with the reg(s), or NONE.';
+    var ok = R.say(p, text, null);
+    R.daily[key] = { t: now, at: apTs(new Date(now)), slot: hm, to: p.name, wa: p.wa || '' };
+    mgAct(R, 'daily', null, p.name, mgT(R) + (ok ? 'Sent ' : 'Could not send (no number) ') + p.name + ' the ' + hm + ' check');
+  });
+  mgTrimKeys(R.daily, 30);
+}
+
+/* ------------------------------------------- Logan asking Joseph / Aisha */
+// "Joseph, AB12CDE" · "Joseph, the Golf" · "Joseph, status" · "Aisha, what do we owe?"
+function mgQuestions(R, cfg) {
+  if (!R.logan || !R.logan.wa) return;
+  ['Joseph', 'Aisha'].forEach(function (agent) {
+    var hk = agent + ':' + R.logan.wa, seen = R.handled[hk] || 0;
+    (R.inbox[agent][R.logan.wa] || []).forEach(function (m) {
+      if (m.t <= seen || m.used || !m.named) return;   // questions start with the agent's name
+      R.handled[hk] = Math.max(R.handled[hk] || 0, m.t);
+      if (m.t < R.now - 6 * 3600e3) return;                 // don't answer old messages after a pause
+      if (/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text)) return;
+      var reply = agent === 'Aisha' ? aiAnswer(R, m.text) : mgAnswer(R, cfg, m.text);
+      if (!reply) return;
+      R.say(R.logan, reply, null, agent);
+      mgAct(R, 'answer', null, 'Logan', mgT(R) + agent + ' answered Logan: "' + apOneLine(m.text, 60) + '"', null, reply, agent);
+    });
+  });
+}
+function mgAnswer(R, cfg, q) {
+  var t = String(q || '').trim();
+  if (/^(status|report|summary|update|how are we|what'?s (going on|happening)\??)$/i.test(t)) return mgReportText(R, cfg, R.jobs, (cfg.settings && cfg.settings.limits) || {}, 'now');
+  var flat = t.replace(/[^a-z0-9]/gi, '').toUpperCase();
+  var hits = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
+  if (!hits.length) {
+    var words = t.toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 3 && !/^(the|what|whats|with|happening|about|how|is|going|status|job|car|update|joseph)$/.test(w); });
+    hits = R.jobs.filter(function (j) {
+      var hay = [j.make, j.model, j.name, j.reg].join(' ').toLowerCase();
+      return words.length && words.every(function (w) { return hay.indexOf(w) >= 0; });
+    });
+  }
+  if (!hits.length) return 'I couldn\'t find a live job matching "' + apOneLine(t, 40) + '". Send me the reg, or "status" for the full picture.';
+  if (hits.length > 1) return 'A few jobs match "' + apOneLine(t, 40) + '":\n' + hits.slice(0, 8).map(function (j) { return '• ' + mgVehLine(j) + ' · ' + (j.name || '') + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage); }).join('\n') + '\nSend me the reg.';
+  return mgJobStatus(R, hits[0]);
+}
+// Everything about one job: stage, owner, last answer, booking, POs, SOs, money
+function mgJobStatus(R, j) {
+  var L = ['🧭 ' + mgVehLine(j), 'Stage: ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' for ' + mgAge(R.now - mgStageSince(j))];
+  var rule = MG_STAGE_RULES[j.stage];
+  if (rule && rule.role) { var o = mgOwners(j, rule, R.staff)[0]; if (o) L.push('Whose step: ' + o.name); }
+  var st = j[R.key] || {}, chases = st.chases || [], lc = chases[chases.length - 1];
+  if (lc) L.push('Last chased: ' + lc.name + ' ' + lc.at + (lc.reply ? ' — "' + apOneLine(lc.reply, 100) + '"' : ' — no reply yet'));
+  L = L.concat(mgJobLines(j, false).filter(function (x) { return !/^Open it/.test(x); }));
+  if (j.bookedFor) L.push('Booked: ' + j.bookedFor + (j.bookedTime ? ' ' + j.bookedTime : ''));
+  var pos = R.pos.filter(function (p) { return p && p.jobId === j.id && p.status !== 'Cancelled'; });
+  pos.forEach(function (p) {
+    L.push('PO ' + (p.num || p.id) + ': ' + (p.supplier || '?') + ' · ' + (p.status || '') + (p.eta ? ' · ETA ' + p.eta : '') +
+      ((p.items || []).length ? ' · ' + p.items.map(function (i) { return (i.qty > 1 ? i.qty + '× ' : '') + (i.name || ''); }).filter(Boolean).slice(0, 4).join(', ') : ''));
+  });
+  R.subs.filter(function (s) { return s && s.jobId === j.id && !/cancel/i.test(s.status || ''); }).forEach(function (s) {
+    L.push('SO: ' + (s.contractor || '?') + ' · ' + (s.work ? apOneLine(s.work, 50) + ' · ' : '') + (s.date ? s.date : 'NO DATE') + ' · ' + (s.status || ''));
+  });
+  if (!pos.length && ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'inprog'].indexOf(j.stage) >= 0) L.push('POs: none raised');
+  if (j.depositPaid || j.depositAmount) L.push('Deposit: ' + (j.depositPaid ? 'paid' : 'not paid') + (j.depositAmount ? ' £' + j.depositAmount : ''));
+  L.push('Open it: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'index.html?job=' + encodeURIComponent(j.id));
+  return L.join('\n');
+}
+function aiAnswer(R, q) {
+  var t = String(q || '').toLowerCase();
+  if (/\b(owe|pay|suppliers?|bills?)\b/.test(t) && !/owe us|owed|owes/.test(t)) {
+    var due = aiToPay(R);
+    return due.list.length ? '💷 We owe ' + due.list.length + ' supplier PO' + (due.list.length > 1 ? 's' : '') + ' £' + due.total.toFixed(2) + ':\n' +
+      due.list.slice(0, 15).map(function (x) { return '• ' + (x.urgent ? '🔴 ' : '') + x.supplier + ' £' + x.amt.toFixed(2) + ' (' + x.num + ')'; }).join('\n') : '💷 No supplier POs are marked to pay right now.';
+  }
+  if (/owe us|owed|owes|debtors?|unpaid|outstanding|receivable/.test(t)) {
+    var rec = R.jobs.filter(function (j) { return j.stage === 'receivable' || j.stage === 'accounts'; });
+    var tot = rec.reduce(function (a, j) { return a + (parseFloat(j.quote) || parseFloat(j.finalEst) || 0); }, 0);
+    return rec.length ? '💷 ' + rec.length + ' job' + (rec.length > 1 ? 's' : '') + ' not paid yet, about £' + tot.toFixed(2) + ':\n' +
+      rec.sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }).slice(0, 15).map(function (j) { return '• ' + mgReg(j) + ' · ' + (j.name || '') + ' · £' + (parseFloat(j.quote) || 0).toFixed(2) + ' · ' + mgAge(R.now - mgStageSince(j)) + ' in ' + (MG_STAGE_NAME[j.stage] || j.stage); }).join('\n')
+      : '💷 Nothing outstanding — every finished job is paid.';
+  }
+  if (/return|credit|refund/.test(t)) {
+    var ro = R.pos.filter(function (p) { return p && !p.creditReceived && (p.status === 'Return Requested' || p.status === 'Returned'); });
+    return ro.length ? '💷 ' + ro.length + ' return' + (ro.length > 1 ? 's' : '') + ' waiting for a refund or credit:\n' + ro.slice(0, 15).map(function (p) {
+      var since = mgParseTs(p.returnAt) || mgParseTs(p.createdAt); return '• ' + (p.supplier || '?') + ' · ' + (p.num || p.id) + (since ? ' · ' + mgAge(R.now - since) + ' ago' : ''); }).join('\n') : '💷 No returns waiting for credit.';
+  }
+  if (/vat|forecast|payroll|hours|wages/.test(t)) return '💷 I can\'t work that out yet — I don\'t have the bank, payroll or VAT figures. That\'s next on my list. For now I can tell you what we owe suppliers, who owes us, and returns waiting for credit.';
+  return '💷 Ask me "what do we owe?", "who owes us?" or "returns".';
+}
+
+/* ---------------------------------------------------------------- reports */
+function mgReports(R, cfg, jobs, limits) {
+  var now = R.now, today = apLondon(new Date(now), 'yyyy-MM-dd');
+  var mins = parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10);
+  var sent = cfg.reportsSent || {};
+  var slot = (R.S.reports || []).filter(function (hm) { var m = mgMins(hm); return mins >= m && mins < m + 120 && !sent[today + ' ' + hm]; })[0];
+  if (!slot) return;
+  R.reportKey = today + ' ' + slot; R.reportAt = apTs(new Date(now));
+  var text = mgReportText(R, cfg, jobs, limits, slot);
+  var ok = R.logan && R.logan.wa ? R.say(R.logan, text, null) : false;
+  mgAct(R, 'report', null, 'Logan', (ok ? '' : '(not sent) ') + slot + ' report', null, text);
+}
+function mgReportText(R, cfg, jobs, limits, slot) {
+  var now = R.now, L = ['🧭 Joseph · ' + (slot === 'now' ? 'right now' : slot + ' report')];
+  L.push(MG_DEPTS.map(function (d) { return d[0] + ' ' + jobs.filter(function (j) { return d[1].indexOf(j.stage) >= 0; }).length; }).join(' · '));
+  var signoff = jobs.filter(function (j) { return j.stage === 'signoff'; });
+  var asks = R.pending.filter(function (q) { return !q.answer && q.type === 'done'; });
+  if (signoff.length || asks.length) L.push('', '⏳ Waiting for you: ' + [signoff.length ? signoff.length + ' to sign off (' + signoff.slice(0, 6).map(mgReg).join(', ') + ')' : '',
+    asks.length ? asks.length + ' "is it done?"' : ''].filter(Boolean).join(', '));
+  var esc = (cfg.escalations || []).filter(function (e) { return !e.reportedAt; }).concat(R.escal);
+  if (esc.length) { L.push('', '🔴 No reply (' + esc.length + '):'); esc.slice(0, 10).forEach(function (e) { L.push('• ' + e.text); }); }
+  var stuck = jobs.filter(function (j) {
+    var rule = MG_STAGE_RULES[j.stage]; if (!rule || rule.signoff || (rule.check && !rule.check(j))) return false;
+    var since = rule.booked ? mgBookedDue(j, now) : mgStageSince(j);
+    return since && now - since >= (parseFloat(limits[j.stage]) || rule.min) * 60e3;
+  }).sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); });
+  if (stuck.length) {
+    L.push('', '🐢 Over time (' + stuck.length + '):');
+    stuck.slice(0, 12).forEach(function (j) {
+      var st = j[R.key] || {}, r = (st.chases || []).filter(function (c) { return c.reply; }).slice(-1)[0];
+      L.push('• ' + mgReg(j) + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' · ' + mgAge(now - (MG_STAGE_RULES[j.stage].booked ? mgBookedDue(j, now) : mgStageSince(j))) +
+        (r ? ' — ' + r.name + ': "' + apOneLine(r.reply, 60) + '"' : ''));
+    });
+    if (stuck.length > 12) L.push('…and ' + (stuck.length - 12) + ' more on the manager page');
+  }
+  var due = aiToPay(R), ro = R.pos.filter(function (p) { return p && !p.creditReceived && (p.status === 'Return Requested' || p.status === 'Returned'); });
+  if (due.list.length || ro.length) L.push('', '💷 Aisha: ' + [due.list.length ? due.list.length + ' supplier POs to pay (£' + due.total.toFixed(2) + ')' : '', ro.length ? ro.length + ' returns waiting for credit' : ''].filter(Boolean).join(' · '));
+  if (slot !== 'now') {
+    var since = mgLastReportT(cfg);
+    var acts = (cfg.activity || []).filter(function (a) { return a.t > since; }).concat(R.acts);
+    var n = function (ks) { return acts.filter(function (a) { return ks.indexOf(a.kind) >= 0; }).length; };
+    L.push('', '✅ Since last report: ' + n(['chase', 'chase2']) + ' chases · ' + n(['reply']) + ' replies · ' + n(['move']) + ' moved on · ' + n(['approve']) + ' approved · ' + n(['lead']) + ' lead pings');
+  }
+  var noNum = R.staff.filter(function (p) { return !p.wa; }).map(function (p) { return p.name; });
+  if (noNum.length) L.push('⚠ No WhatsApp number for: ' + noNum.join(', '));
+  if (!R.live) L.push('', '(TEST mode — nothing has been sent to staff)');
+  return L.join('\n');
+}
+function mgLastReportT(cfg) { var a = (cfg.activity || []).filter(function (x) { return x.kind === 'report'; }); return a.length ? a[0].t : 0; }
+
+/* ---------------------------------------------------------------- helpers */
+function mgAct(R, kind, j, name, text, leadId, body, agent) {
+  var a = { t: R.now, at: apTs(new Date(R.now)), kind: kind, name: name || '', text: text, test: !R.live, agent: agent || 'Joseph' };
+  if (j) { a.jobId = j.id; a.reg = mgReg(j); a.stage = j.stage; }
+  if (leadId) a.leadId = leadId;
+  if (body) a.body = body;
+  R.acts.push(a);
+  if (j) (R.jobLog[j.id] = R.jobLog[j.id] || []).push((agent === 'Aisha' ? '💷 Aisha: ' : '🧭 Joseph: ') + text);
+}
+function mgT(R) { return R.live ? '' : '(test — not sent) '; }
+function mgCopy(v, d) { return JSON.parse(JSON.stringify(v == null ? d : v)); }
+// Staff and Logan replying to Sarah's number, split between the two agents:
+// "Joseph …" / "Aisha …" pick one; no name → whoever messaged them last.
+function mgInbound(leads, lastAsk) {
+  var by = { Joseph: {}, Aisha: {} };
+  leads.forEach(function (l) {
+    var n = l && apIntl(l.phone); if (!n) return;
+    var la = lastAsk[n] || {};
+    (l.messages || []).forEach(function (m) {
+      if (!m || m.dir !== 'in' || !m.t || !m.text) return;
+      var t = String(m.text).trim(), agent = la.agent === 'Aisha' ? 'Aisha' : 'Joseph';
+      if (/^aisha\b/i.test(t)) agent = 'Aisha'; else if (/^joseph\b/i.test(t)) agent = 'Joseph';
+      var named = /^(aisha|joseph)\b/i.test(t);
+      t = t.replace(/^(aisha|joseph)\b[\s,:.-]*/i, '');
+      (by[agent][n] = by[agent][n] || []).push({ t: m.t, text: t, named: named });
+    });
+  });
+  ['Joseph', 'Aisha'].forEach(function (a) { Object.keys(by[a]).forEach(function (k) { by[a][k].sort(function (x, y) { return x.t - y.t; }); }); });
+  return by;
+}
+// The first unused reply after t — a named question ("Joseph, status?") isn't an answer
+// One reply answers one question: a reply naming this job's reg wins, else the first one.
+function mgReplyAfter(R, agent, wa, t, reg) {
+  var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)); });
+  var m = (reg && c.filter(function (x) { return x.text.replace(/\s+/g, '').toUpperCase().indexOf(reg) >= 0; })[0]) || c[0] || null;
+  if (m) m.used = true;
+  return m;
+}
+function mgStageSince(j) {
+  if (typeof j.stageAt === 'number' && j.stageAt > 0) return j.stageAt;
+  var h = (j.stageHistory || []).filter(function (x) { return x && x.stage === j.stage; }).slice(-1)[0];
+  if (h && h.at) return h.at;
+  return mgParseTs(j.stageAt);
+}
+// "30 Nov 2026, 11:25" (the CRM's ts()) or ISO → ms
+function mgParseTs(s) {
+  if (typeof s === 'number') return s;
+  var str = String(s || '').trim(); if (!str) return 0;
+  var m = str.match(/^(\d{1,2}) ([A-Za-z]{3}) (\d{4}),? (\d{1,2}):(\d{2})/);
+  if (m) { var mon = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[2].charAt(0).toUpperCase() + m[2].slice(1, 3).toLowerCase()) / 3;
+    if (mon >= 0) return apLondonMs(m[3] + '-' + ('0' + (mon + 1)).slice(-2) + '-' + ('0' + m[1]).slice(-2), ('0' + m[4]).slice(-2) + ':' + m[5]); }
+  var p = Date.parse(str); return isNaN(p) ? 0 : p;
+}
+function mgBookedDue(j, now) {
+  if (!j.bookedFor) return 0;
+  if (j.bookedFor > apLondon(new Date(now || Date.now()), 'yyyy-MM-dd')) return 0;
+  return apLondonMs(j.bookedFor, apOnWayTime(j, j.bookedFor));
+}
+function mgReg(j) { return String(j.reg || j.id || '').replace(/\s+/g, '').toUpperCase() || 'job'; }
+function mgVeh(j) { var v = [j.make, j.model].filter(Boolean).join(' '); return (v ? v + ' ' : '') + (j.reg ? '(' + j.reg + ')' : ''); }
+function mgVehLine(j) { var v = [j.make, j.model].filter(Boolean).join(' '); return mgReg(j) + (v ? ' (' + v + ')' : ''); }
+function mgAge(ms) { var m = Math.round(ms / 60e3); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }
+function mgTrimKeys(o, n) { var k = Object.keys(o).sort(); while (k.length > n) delete o[k.shift()]; }

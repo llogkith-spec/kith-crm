@@ -200,3 +200,47 @@ Settings → Filters → *from:(facebookmail.com OR instagram.com OR meta.com OR
 Leads from an email alert can't be answered from the inbox — the card says "reply in the
 Facebook / Instagram / TikTok app". Connecting the Meta webhooks (README-sales.md §4) brings the
 messages in directly, with replies from the inbox.
+
+## Joseph and Aisha: the AI managers (kith-manager.gs, 30 Nov 2026)
+
+Sarah talks to customers. **Joseph** (workshop and garage manager) and **Aisha** (accounts) talk to staff, one to one, from Sarah's WhatsApp number. Both run inside the autopilot every minute. Everything they do is listed on **🧭 Joseph & Aisha** (`kith-manager.html`) and written in each job's log.
+
+**Joseph watches every stage of the CRM.** Each stage has an owner (the person named on the job first, then anyone with that role who is on shift) and a time limit:
+
+| Stage | Asks | After |
+|---|---|---|
+| Intake, price range, labour | estimator (Elvis / Logan) | 1 h |
+| Parts estimate | parts | 1 h |
+| Sign-off | **Logan gets the whole job**: work, labour hours, parts at cost, total, the range we gave, who priced it. `YES <reg>` approves it and Sarah sends the quote. `NO <reg> <what to change>` sends it back to the estimator with the note. Reminder at 30 min | straight away |
+| Quote sent (not gone out) | adviser | 30 min |
+| Awaiting day 1 / day 2, Deposit & T&Cs | adviser | 1 day |
+| Booked | workshop: "is the car in?" `IN` → Check-In; `NOT HERE` → Sarah asks the customer if they're still coming | car's time + 1 h |
+| POs / SOs to raise | parts | 2 h |
+| POs / SOs raised | parts / workshop | 1 day |
+| Vehicle check-in | workshop | 30 min |
+| Awaiting authority | adviser | 1 h |
+| In progress | workshop: `DONE` → **Work Complete**, and Sarah tells the customer it's ready. Sudha's (or Logan's) word is enough. Anyone else saying done gets checked with the workshop manager first | 4 h |
+| Work complete | workshop: job sheet, invoice with mileage, photos, collected? | 1 h |
+| Accounts / Receivable | **Aisha** asks accounts: invoiced? customer chased? | 1 day / 7 days |
+| Review, Follow-up call | adviser | 1 day / 2 days |
+
+- **Chasing:** no reply in 20 min → asked once more. If the person's shift has ended, it goes to whoever is on now. Still nothing 20 min later → Logan's next report. Every answer is logged on the job: who said what and when.
+- **Handover:** workshop and accounts questions go to **Sudha 08:00–14:00**, then **Logan 14:00–20:00**. After 20:00 they wait for the morning.
+- **Sudha's checks** at 08:10, 12:00 and 13:45: "any cars in that aren't on the CRM?" (13:45: "is everything on before you go?").
+- **Subcontractors:** an SO with no date → Sudha is asked to book it in and put the date on. Booked ones get a reminder the day before, and "did it happen?" the day after.
+- **Leads:** a new enquiry unanswered for 5 min, or a customer on a live job unanswered for 60 min → the on-shift adviser. Still waiting → Logan's report. Out of hours Sarah holds the fort.
+- **Ask Joseph:** Logan WhatsApps `Joseph, AB12CDE` (or `Joseph, the Golf`, `Joseph, status`) and gets the whole picture: stage, whose step, last answer, booking, every PO with supplier, items and ETA, SOs, and the link.
+- **Reports** go to Logan at 10:00, 13:00 and 17:00.
+
+**Aisha (accounts)** chases Sudha on accounts work: jobs not invoiced, unpaid invoices, and **return orders**. Three days after a part goes back, she asks whether the refund is in the bank or the credit is on the account. A reply of `CREDIT` or `REFUND` marks it received on the PO. She also sends a 09:00 list of suppliers waiting to be paid. Logan can ask `Aisha, what do we owe?`, `Aisha, who owes us?` or `Aisha, returns`. **Not built yet:** bank reconciliation, payroll from the sign-in sheet, VAT figures and forecasts, and email (reading the inbox and drafting replies for Logan to approve). She needs bank, payroll and email access for those.
+
+**Replies:** start with `Joseph` or `Aisha` to pick who you're answering. With no name, the reply goes to whichever of them messaged you last. A reply naming a reg answers that job.
+
+**Switching them on**
+1. Apps Script → **+ → Script** → name it `kith-manager` → paste `kith-manager.gs`. Also paste the updated `kith-autopilot.gs`. **Save.**
+2. Script property **`MANAGER`** = `test` (the default) works everything out and lists it as *TEST — not sent*, but sends nothing and changes no stages. `on` makes it real (and `AUTOPILOT` must be `on`). `off` stops both agents.
+3. **🧭 Joseph & Aisha → Staff & hours:** add everyone's WhatsApp number, roles, days, hours and time zone. **Logan's number goes on the director row**, since that's where sign-offs, "is it done?" questions and reports go.
+4. Everyone (Logan included) sends Sarah's number a "hi" once. Outside WhatsApp's 24-hour window, staff messages are cut down to the one-line `kith_staff_alert` template.
+5. Leave it on `test` for a day, read the Activity list, then set `MANAGER = on`.
+
+Tests: `node kith-manager.test.js`.
