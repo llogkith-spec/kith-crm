@@ -162,8 +162,42 @@ function panelBaseFor(bw: any, panel: string): number | null {
   const k = Object.keys(table).find((x) => x.toLowerCase().startsWith(String(name).toLowerCase().split(" (")[0]));
   return k ? Number(table[k]) : null;
 }
-function bodyworkLines(sop: any, panels: any[], size: string, year: number | null) {
+// The AI doesn't always give body_size; vans and SUVs must still get their uplift
+const VAN_RE = /\b(van|transit|sprinter|vivaro|trafic|transporter|caddy|berlingo|partner|vito|crafter|ducato|boxer|relay|movano|master|proace|dispatch|doblo|combo|nv200|nv300|primastar|expert|hiace|pickup|pick-up|hilux|ranger|navara|l200|amarok|d-max)\b/i;
+const LARGE_RE = /\b(suv|4x4|crossover|7[- ]?seat\w*|mpv|qashqai|sportage|tucson|kuga|tiguan|touareg|x1|x3|x5|x6|x7|q3|q5|q7|q8|xc40|xc60|xc90|rav4|cr-v|crv|santa fe|sorento|kodiaq|karoq|ateca|tarraco|evoque|discovery|range rover|velar|defender|freelander|sharan|alhambra|galaxy|s-max|touran|zafira|grand c4|c4 picasso|5008|3008|2008|juke|x-trail|outlander|cx-5|cx-30|cx-60|glc|gle|gla|glb|ml|gl|macan|cayenne|f-pace|e-pace|model x|model y|kona|niro|ev6|ioniq 5|enyaq|id\.4|id4|mokka|grandland|crossland|duster|captur|kadjar|arkana|puma|ecosport|tiguan|t-roc|t-cross|yeti|c-hr|chr|land cruiser|jeep|wrangler|compass|renegade)\b/i;
+function bodySize(aiSize: string, vehicle: string): string {
+  const v = String(vehicle || "");
+  if (VAN_RE.test(v)) return "van";
+  if (LARGE_RE.test(v)) return "large";
+  const a = String(aiSize || "").toLowerCase();
+  return SIZE_UPLIFT[a] ? a : "medium";
+}
+function normDamage(d: string): string {
+  const x = String(d || "scuff").toLowerCase();
+  if (/crack|split|hole|crease|tear|dent|ding|buckle/.test(x)) return "dent";
+  if (/scratch|scuff|smart|chip|key/.test(x)) return x.includes("chip") ? "respray" : "scratch";
+  return x;
+}
+function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | null) {
   const bw = sop.bodywork || {};
+  const alloy = bw.alloy || { min: 80, max: 120 };
+  const special: any[] = [];
+  // Whole-car respray: the SOP repaint table (Budget to Premium for the car's size), never panel by panel
+  const full = panelsIn.find((p) => /^(full|full-car|whole|whole-car|car)$/i.test(String(p.panel)));
+  if (full) {
+    const key = size === "van" || size === "9-seater" ? "Large (9-seater +)" : size === "large" ? "Medium (7-seater)" : "Small (5-seater)";
+    const t = (bw.repaint || {})[key] || {};
+    if (t.Budget && t.Premium) special.push({ job_normalised: "body_full_respray", job_label: String(full.label || "Full respray"), tier: "BODY", panel: "full-car", damage: "respray",
+      lo_ex_vat: Number(t.Budget), hi_ex_vat: Number(t.Premium), working: `Full repaint ${key}: Budget £${t.Budget} – Standard £${t.Standard} – Premium £${t.Premium}` });
+    else special.push({ job_label: String(full.label || "Full respray"), tier: "BODY", unpriced: true, reason: "no full-repaint price on the SOP" });
+    return special;
+  }
+  // Alloy wheels: fixed price per wheel, no panel discounts
+  for (const p of panelsIn.filter((x) => /alloy|wheel/i.test(String(x.panel)))) {
+    special.push({ job_normalised: "body_alloy_refurb", job_label: String(p.label || "Alloy wheel refurbishment"), tier: "BODY", panel: "alloy", damage: "scratch",
+      lo_ex_vat: Number(alloy.min ?? 80), hi_ex_vat: Number(alloy.max ?? 120), working: `Alloy refurb £${alloy.min ?? 80}–£${alloy.max ?? 120} per wheel` });
+  }
+  const panels = panelsIn.filter((x) => !/alloy|wheel/i.test(String(x.panel))).map((x) => ({ ...x, damage: normDamage(x.damage) }));
   const scratchPct = Number.isFinite(Number(bw.scratchPct)) ? Number(bw.scratchPct) : 0.9;
   const upliftKey = SIZE_UPLIFT[size] || size || "5-seater";
   const uplift = Number((bw.panelUplift || {})[upliftKey]) || 0;
@@ -199,7 +233,7 @@ function bodyworkLines(sop: any, panels: any[], size: string, year: number | nul
                 p.blend === true ? `+£${blendCost} blend` : p.blend == null ? `up to +£${blendCost} blend` : ""].filter(Boolean).join(", "),
     });
   }
-  return out;
+  return special.concat(out);
 }
 function roundDown5(n: number) { return Math.floor(n / 5) * 5; }
 function roundUp5(n: number) { return Math.ceil(n / 5) * 5; }
@@ -235,7 +269,7 @@ KITH SERVICE DEFINITIONS (follow exactly — 18 Nov 2026):
 
 TURBO: a turbocharger replacement ALWAYS comes with an oil and filter change — list it as its own job ("Oil and filter change", tier LOW) with engine oil, oil filter and sump plug washer.
 
-BODYWORK: bodywork is NEVER hours. It is priced per panel from the SOP (ex VAT), so for any paint / respray / dent / scratch / scuff / blend job give ONE job per panel, named by the panel ("Rear bumper respray", "Nearside rear door dent and paint", "Rear panel repaint"), tier "BODY", srt_hours 0. Never invent SRT hours for bodywork. For every BODY job also give "panel" (one of: front-bumper, rear-bumper, bonnet, roof, boot, door, sliding-door, front-wing, rear-quarter, trim) and "damage" (scratch for any scratch or scuff, dent for a dent, crack or crease, respray for a full repaint of the panel), and give "body_size" on the vehicle (small, medium, large for SUV / 7-seater, van).
+BODYWORK: bodywork is NEVER hours. It is priced per panel from the SOP (ex VAT), so for any paint / respray / dent / scratch / scuff / blend job give ONE job per panel, named by the panel ("Rear bumper respray", "Nearside rear door dent and paint", "Rear panel repaint"), tier "BODY", srt_hours 0. Never invent SRT hours for bodywork. For every BODY job also give "panel" (one of: front-bumper, rear-bumper, bonnet, roof, boot, door, sliding-door, front-wing, rear-quarter, trim) and "damage" (scratch for any scratch or scuff, dent for a dent, crack or crease, respray for a full repaint of the panel), and ALWAYS give "body_size" on the vehicle (small, medium, large for any SUV / crossover / 4x4 / 7-seater / MPV, van for any panel van or pickup). Alloy wheel refurbishment is BODY with panel "alloy" (one job per wheel, damage "scratch"). A full respray / colour change of the whole car is ONE BODY job with panel "full-car", damage "respray" — never panel by panel. A crack, split, hole or crease is damage "dent".
 BRAKES: never split a brake job into left and right. Pads, discs and shoes are one job per axle ("Rear brake pads replacement"), never "rear left" + "rear right".
 
 For each job, also list the main parts needed with normalised keys (e.g. front_brake_pads, front_brake_discs). The brain will look up prices separately.
@@ -492,7 +526,19 @@ function panelsFromRead(read: any, given: { size?: string; year?: number | null 
 }
 
 function parseJson(text: string): any {
-  return JSON.parse(text.replace(/```json/gi, "").replace(/```/g, "").trim());
+  const t = text.replace(/```json/gi, "").replace(/```/g, "").trim();
+  try { return JSON.parse(t); } catch { /* fall through: take the first complete {...} */ }
+  const start = t.indexOf("{");
+  if (start < 0) throw new Error("no JSON in the answer");
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return JSON.parse(t.slice(start, i + 1));
+  }
+  throw new Error("answer was cut off before the JSON finished");
 }
 
 // ─── HANDLER ──────────────────────────────────────────────────────────────────
@@ -534,7 +580,7 @@ Deno.serve(async (req) => {
   const sop = sopEntry.data;
 
   if (bwPanels) {
-    const lines = bodyworkLines(sop, bwPanels, String(bodywork.size || "medium"), Number(bodywork.year) || null);
+    const lines = bodyworkLines(sop, bwPanels, bodywork.size ? String(bodywork.size) : bodySize("", String(vehicle)), Number(bodywork.year) || null);
     const priced = lines.filter((l) => !l.unpriced);
     const r = bodyworkRange(priced, sop);
     const mid = priced.reduce((s, l) => s + (l.lo_ex_vat || 0), 0) * 1.2;
@@ -557,8 +603,8 @@ Deno.serve(async (req) => {
   // ─── Step 1: identify jobs from the complaint ───────────────────────────────
   let identified: any;
   try {
-    const identText = await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type));
-    identified = parseJson(identText);
+    try { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type), 3000)); }
+    catch { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type) + "\n\nReturn ONE JSON object only, nothing after it.", 3000)); }
   } catch (e) {
     return json({ error: `identify failed: ${(e as Error).message}` }, 502);
   }
@@ -589,7 +635,8 @@ Deno.serve(async (req) => {
 
   const bodyJobs = identified.jobs.filter((j: any) => String(j.tier).toUpperCase() === "BODY");
   const bodyPriced = bodyJobs.length
-    ? bodyworkLines(sop, bodyJobs.map((j: any) => ({ panel: j.panel, damage: j.damage, label: j.job_label, blend: null })), String(v.body_size || "medium"), Number(v.year) || null)
+    ? bodyworkLines(sop, bodyJobs.map((j: any) => ({ panel: j.panel, damage: j.damage, label: j.job_label, blend: null })),
+        bodySize(v.body_size, `${vehicle} ${v.make || ""} ${v.model || ""}`), Number(v.year) || null)
     : [];
   for (const job of identified.jobs) {
     if (String(job.tier).toUpperCase() === "BODY") continue;   // priced per panel below, never by hours
