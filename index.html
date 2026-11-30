@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v25.5 \u00b7 30 Nov';
+const BUILD='v25.6 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -1168,6 +1168,43 @@ async function sbSelect(){
   const rows=await res.json();
   _notePollStamp(rows);
   return rows;
+}
+
+// ── FAST START (30 Nov 2026, Logan: "speed up the CRM") ─────────────
+// Opening the CRM used to download every job ever made, lost ones included,
+// before the board could show. Now it downloads the live jobs first (and the
+// system rows), shows the board, then fetches the lost jobs in the background.
+async function sbSelectLive(){
+  const res=await fetch(SB_URL+'/rest/v1/jobs?select=id,data,updated_at&id=neq.__notifs__&or=(data->>stage.is.null,data->>stage.neq.lost)&order=updated_at.desc',{
+    headers:{...SB_HDR,'Range':'0-4999','Range-Unit':'items','Prefer':'count=none'}
+  });
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  const rows=await res.json();
+  _notePollStamp(rows);
+  return rows;
+}
+async function sbSelectLost(){
+  const res=await fetch(SB_URL+'/rest/v1/jobs?select=id,data,updated_at&data->>stage=eq.lost&order=updated_at.desc',{
+    headers:{...SB_HDR,'Range':'0-4999','Range-Unit':'items','Prefer':'count=none'}
+  });
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  return await res.json();
+}
+async function loadLostLater(){
+  try{
+    const rows=await sbSelectLost();
+    let changed=false;
+    rows.forEach(r=>{
+      if(!r||!r.data||!r.id)return;
+      if(outbox[r.id]||JOB_PENDING[r.id])return;
+      const job=migrateJob(r.data);if(!job)return;
+      BASE[r.id]=JSON.stringify(r.data);
+      const i=jobs.findIndex(j=>j&&j.id===r.id);
+      if(i<0)jobs.push(job);else jobs[i]=job;
+      changed=true;
+    });
+    if(changed){cacheJobs();renderAll();}
+  }catch(e){console.warn('Lost jobs load:',e);}
 }
 
 // ── EGRESS SAVER (29 Sep 2026) ───────────────────────────
@@ -1527,8 +1564,10 @@ function gj(){
 
 async function loadFromSupabase(){
   setSbStatus('spin');
+  let _fast=false;
   try{
-    const rows=await sbSelect();
+    let rows;
+    try{rows=await sbSelectLive();if(!rows||!rows.length)throw new Error('empty');_fast=true;}catch(fe){console.warn('Fast load failed, full load:',fe);rows=await sbSelect();}
     if(rows&&rows.length){
       const sysPos=rows.find(r=>r.id==='__pos__');
       const sysMech=rows.find(r=>r.id==='__mechanics__');
@@ -1552,6 +1591,8 @@ async function loadFromSupabase(){
       Object.keys(outbox).forEach(id=>{
         if(!jobs.some(j=>j.id===id)&&localById[id])jobs.unshift(localById[id]);
       });
+      // Fast start: keep the saved lost jobs until the background fetch refreshes them
+      if(_fast){const have=new Set(jobs.map(j=>j.id));Object.values(localById).forEach(j=>{if(j.stage==='lost'&&!have.has(j.id))jobs.push(j);});}
       cacheJobs();
       if(outboxCount())flushOutbox();
       safeSet('kith_pos',JSON.stringify(pos));
@@ -1572,6 +1613,7 @@ async function loadFromSupabase(){
     setSbStatus('err');
   }
   renderAll();
+  if(_fast)setTimeout(loadLostLater,1500);
   try{autoCloseOldFormPulls();}catch(x){console.warn(x);}try{autoCloseDoneElsewhere();}catch(x){console.warn(x);}try{autoImportIntake();}catch(x){console.warn(x);}
 }
 
@@ -17908,7 +17950,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1640';
+const CRM_BUILD='2026-11-30-1700';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
