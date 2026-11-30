@@ -585,7 +585,7 @@ function aiPayList(R) {
   var p = mgPickRole(R, 'accounts'); if (!p) return;
   var text = '💷 Morning ' + p.name + ' — suppliers waiting to be paid (' + due.list.length + ', £' + due.total.toFixed(2) + '):\n' +
     due.list.slice(0, 15).map(function (x) { return '• ' + (x.urgent ? '🔴 ' : '') + x.supplier + ' £' + x.amt.toFixed(2) + ' (' + x.num + (x.reg ? ', ' + x.reg : '') + ')'; }).join('\n') +
-    (due.list.length > 15 ? '\n…and ' + (due.list.length - 15) + ' more in Accounts' : '') + '\nReply PAID <supplier> when each one is done.';
+    (due.list.length > 15 ? '\n…and ' + (due.list.length - 15) + ' more in Accounts' : '') + '\nMark each one paid in the Accounts app when it\'s done.';
   var ok = R.say(p, text, null, 'Aisha');
   R.items['paylist:' + today] = { t: now, to: p.name };
   mgAct(R, 'paylist', null, p.name, mgT(R) + (ok ? 'Sent ' : 'Could not send ') + p.name + ' the suppliers-to-pay list (' + due.list.length + ', £' + due.total.toFixed(2) + ')', null, text, 'Aisha');
