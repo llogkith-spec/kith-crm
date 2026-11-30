@@ -368,7 +368,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
   <button class="tab" onclick="openTimings()">⏱ Timings</button>
   <button class="tab" onclick="openBulkStage()">⚡ Bulk Update</button>
   <button class="tab" onclick="openAccountsView()">&#128202; Accounts</button>
-  <button class="tab" onclick="openStatements()">🏢 B2B Statements</button>
+  <button class="tab" onclick="openStatements()">🏢 B2B Statements</button><button class="tab" onclick="openAgedDebt()">💷 Money owed (TechMan)</button>
   <button class="tab" onclick="openSettings()">⚙ Settings</button>
   <button class="tab" onclick="openActivityFeed()" id="tab-activity" style="display:none">📊 Activity</button>
   <button class="tab" onclick="openMgmtDash()" id="tab-mgmt" style="display:none">🎯 Dashboard</button>
@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v26.0 \u00b7 30 Nov';
+const BUILD='v26.1 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -17253,6 +17253,117 @@ function vehicleCheckH(j){
   '</div>';
 }
 
+
+// ── MONEY OWED — TECHMAN AGED DEBTORS (30 Nov 2026, Logan) ──────────
+// Every invoiced job that is still unpaid, as TechMan's "Customer Search
+// Results" aged-debt export shows it. Import the CSV here; it is kept for
+// every device in the __aged_debt__ row. Each customer is matched to their
+// CRM jobs so Accounts can chase, and any matching job not yet in Accounts
+// can be moved there in one tap.
+let AGED=null;
+async function agedLoad(){
+  try{const r=await fetch(SB_URL+'/rest/v1/jobs?id=eq.__aged_debt__&select=data',{headers:SB_HDR});const d=await r.json();AGED=(d&&d[0]&&d[0].data)||null;}catch(e){}
+  return AGED;
+}
+function agedParseCsv(text){
+  const lines=[];let cur=[],f='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c=='"'){if(text[i+1]=='"'){f+='"';i++;}else q=false;}else f+=c;}
+    else if(c=='"')q=true;else if(c==','){cur.push(f);f='';}
+    else if(c=='\n'||c=='\r'){if(c=='\r'&&text[i+1]=='\n')i++;cur.push(f);lines.push(cur);cur=[];f='';}
+    else f+=c;}
+  if(f||cur.length){cur.push(f);lines.push(cur);}
+  const out={buckets:[],rows:[],extra:[]};let section=0,heads=null;
+  lines.forEach(l=>{
+    if(!l.length||!l.some(x=>String(x).trim()))return;
+    if(/^customer$/i.test(String(l[0]).trim())){section++;heads=l.slice(1).map(h=>String(h).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim());if(section===1)out.buckets=heads;else out.extraBuckets=heads;return;}
+    const m=String(l[0]).match(/^\s*(C\d+)\s*-\s*(.*)$/);if(!m)return;
+    let rest=m[2].trim(),company='';const pc=rest.match(/\(([^)]*)\)\s*$/);if(pc){company=pc[1].trim();rest=rest.slice(0,pc.index).trim();}
+    const name=rest.replace(/,\s*(Mr|Mrs|Ms|Miss|Dr)\.?$/i,'').replace(/\s+/g,' ').trim();
+    const b=l.slice(1,6).map(x=>parseFloat(String(x).replace(/[^0-9.\-]/g,''))||0);
+    const row={code:m[1],name,company,b,total:Math.round(b.reduce((a,x)=>a+x,0)*100)/100};
+    (section>1?out.extra:out.rows).push(row);
+  });
+  return out;
+}
+function agedImport(){
+  const inp=document.createElement('input');inp.type='file';inp.accept='.csv,text/csv';
+  inp.onchange=async()=>{
+    const f=inp.files&&inp.files[0];if(!f)return;
+    const p=agedParseCsv(await f.text());
+    if(!p.rows.length){alert('No customers found in that file — use TechMan’s Customer Search Results (aged debt) export.');return;}
+    AGED=Object.assign(p,{at:new Date().toISOString(),by:currentUser?currentUser.name:'',file:f.name});
+    try{await sbUpsert([{id:'__aged_debt__',data:AGED,updated_at:new Date().toISOString()}]);toast('✓ '+p.rows.length+' customers imported');}catch(e){alert('Could not save: '+e.message);}
+    renderAgedDebt();
+  };
+  inp.click();
+}
+const _agN=s=>String(s||'').toLowerCase().replace(/\b(mr|mrs|ms|miss|dr|ltd|limited)\b\.?/g,' ').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+function agedJobs(r){
+  const nm=_agN(r.name),co=_agN(r.company);
+  const toks=nm.split(' ').filter(t=>t.length>1);
+  return jobs.filter(j=>{if(!j||j.mergedInto||j.stage==='lost')return false;
+    const jn=_agN(j.name),jc=_agN(j.company||j.fleetName);
+    if(co&&co.length>3&&(jn.includes(co)||jc.includes(co)||co.includes(jn)&&jn.length>5))return true;
+    return toks.length>=2&&toks.every(t=>jn.split(' ').includes(t));
+  });
+}
+async function openAgedDebt(){
+  let ov=document.getElementById('ov-aged');
+  if(!ov){ov=document.createElement('div');ov.id='ov-aged';ov.className='overlay';
+    ov.innerHTML='<div class="panel" style="max-width:1100px;width:100%;max-height:94vh;overflow:auto"><div class="pb"><div id="aged-body"></div></div></div>';
+    ov.addEventListener('click',e=>{if(e.target===ov)cx('ov-aged');});
+    document.body.appendChild(ov);}
+  ov.classList.add('open');
+  document.getElementById('aged-body').innerHTML='<div class="empty">Loading…</div>';
+  await agedLoad();renderAgedDebt();
+}
+function renderAgedDebt(){
+  const el=document.getElementById('aged-body');if(!el)return;
+  const head='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div style="font-weight:800;font-size:16px">💷 Money owed — invoiced in TechMan, not paid</div>'+
+    '<div style="display:flex;gap:6px"><button class="btn btn-gold btn-sm" onclick="agedImport()">📥 Import TechMan CSV</button><button class="btn btn-ghost btn-sm" onclick="cx(\'ov-aged\')">✕</button></div></div>';
+  if(!AGED||!AGED.rows||!AGED.rows.length){el.innerHTML=head+'<div class="empty">Nothing imported yet. In TechMan export Customer Search Results (aged debt) as CSV, then press Import.</div>';return;}
+  const f=n=>'£'+(+n).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const q=String(window._agedQ||'').toLowerCase();
+  const rows=AGED.rows.filter(r=>Math.abs(r.total)>0.005).filter(r=>!q||(r.name+' '+r.company+' '+r.code).toLowerCase().includes(q)).sort((a,b)=>b.total-a.total);
+  const tb=[0,0,0,0,0];AGED.rows.forEach(r=>r.b.forEach((x,i)=>tb[i]+=x));const tot=tb.reduce((a,x)=>a+x,0);
+  const bh=(AGED.buckets||[]).map(h=>String(h).replace(/\s*\d\d\/\d\d\/\d{4}\s*-\s*\d\d\/\d\d\/\d{4}/,''));
+  window._agedRows=rows;
+  el.innerHTML=head+
+    '<div style="font-size:12px;color:var(--dim);margin-bottom:8px">From <strong>'+escHtml(AGED.file||'TechMan')+'</strong> · imported '+escHtml(new Date(AGED.at).toLocaleString('en-GB'))+(AGED.by?' by '+escHtml(AGED.by):'')+' · '+AGED.rows.length+' customers</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px">'+bh.map((h,i)=>'<div style="background:var(--surface2);border-radius:var(--rs);padding:8px"><div style="font-size:10px;color:var(--faint);text-transform:uppercase">'+escHtml(h)+'</div><div style="font-weight:800;color:'+(i<2?'var(--red)':i<3?'var(--amber)':'var(--fg)')+'">'+f(tb[i])+'</div></div>').join('')+
+      '<div style="background:var(--surface2);border-radius:var(--rs);padding:8px;border:1px solid var(--gold)"><div style="font-size:10px;color:var(--faint);text-transform:uppercase">Total owed</div><div style="font-weight:900;color:var(--gold)">'+f(tot)+'</div></div></div>'+
+    '<input class="fi2" style="width:100%;margin-bottom:8px" placeholder="Search customer…" value="'+escHtml(window._agedQ||'')+'" oninput="window._agedQ=this.value;clearTimeout(window._agT);window._agT=setTimeout(()=>{renderAgedDebt();const i=document.querySelector(\'#aged-body input\');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">'+
+    '<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:var(--faint);text-align:left;font-size:10px;text-transform:uppercase"><th style="padding:4px">Customer</th>'+bh.map(h=>'<th style="text-align:right">'+escHtml(h)+'</th>').join('')+'<th style="text-align:right">Total</th><th>In the CRM</th></tr>'+
+    rows.map((r,ri)=>{const js=agedJobs(r),notAcc=js.filter(j=>STAGES.findIndex(s=>s.id===j.stage)<STAGES.findIndex(s=>s.id==='accounts'));
+      return '<tr style="border-top:1px solid var(--border)"><td style="padding:5px 4px"><strong>'+escHtml(r.company||r.name)+'</strong>'+(r.company?'<div style="font-size:10px;color:var(--dim)">'+escHtml(r.name)+'</div>':'')+'<div style="font-size:10px;color:var(--faint)">'+escHtml(r.code)+'</div></td>'+
+        r.b.map((x,i)=>'<td style="text-align:right;color:'+(Math.abs(x)<0.005?'var(--faint)':i<2?'var(--red)':'var(--fg)')+'">'+(Math.abs(x)<0.005?'—':f(x))+'</td>').join('')+
+        '<td style="text-align:right;font-weight:800;color:var(--gold)">'+f(r.total)+'</td>'+
+        '<td style="font-size:11px">'+(js.length?js.slice(0,4).map(j=>'<a href="#" onclick="cx(\'ov-aged\');openJob(\''+j.id+'\');return false" style="color:var(--blue)">'+escHtml(j.reg||j.id)+'</a> <span style="color:var(--faint)">'+escHtml(stg(j.stage).label)+'</span>').join('<br>')+(js.length>4?'<br>+'+(js.length-4)+' more':'')+
+          (notAcc.length?'<br><button class="btn btn-ghost btn-xs" style="margin-top:3px;color:var(--green);border-color:var(--green)" onclick="agedMoveToAccounts('+ri+')">→ Move '+notAcc.length+' to Accounts</button>':'')
+          :'<span style="color:var(--faint)">no job found</span>')+
+        (js.some(j=>jobPhone(j))?'<br><button class="btn btn-ghost btn-xs" style="margin-top:3px" onclick="agedChase('+ri+')">💬 Chase</button>':'')+'</td></tr>';}).join('')+
+    '</table></div>'+
+    ((AGED.extra||[]).length?'<div style="margin-top:12px;font-size:12px;color:var(--dim)"><strong>Also in the file (weekly ageing):</strong> '+AGED.extra.map(r=>escHtml((r.company||r.name)+' '+r.code)+' — '+f(r.total)).join(' · ')+'</div>':'');
+}
+function agedMoveToAccounts(ri){
+  const r=(window._agedRows||[])[ri];if(!r)return;
+  const ix=id=>STAGES.findIndex(s=>s.id===id);
+  const js=agedJobs(r).filter(j=>ix(j.stage)<ix('accounts'));
+  if(!js.length)return;
+  if(!confirm('Move these '+js.length+' job(s) for '+(r.company||r.name)+' to 18 · Accounts?\n\n'+js.map(j=>'• '+(j.reg||j.id)+' — '+stg(j.stage).label).join('\n')+'\n\nOnly do this if the work is finished and invoiced in TechMan.'))return;
+  let n=0;js.forEach(j=>{const was=j.stage;moveToStage(j.id,'accounts');if(j.stage==='accounts'){n++;if(!j.invoicedAt)j.invoicedAt=ts();j.log.push({t:ts(),s:'💷 In TechMan aged debt ('+r.code+') — moved to Accounts from '+stg(was).label+(currentUser?' ['+currentUser.name+']':'')});save(j);}});
+  try{cx('ov-detail');}catch(e){}
+  toast('✓ '+n+' moved to Accounts');renderAgedDebt();
+}
+function agedChase(ri){
+  const r=(window._agedRows||[])[ri];if(!r)return;
+  const j=agedJobs(r).find(x=>jobPhone(x));if(!j)return;
+  const num=String(jobPhone(j)).replace(/^0/,'44').replace(/\D/g,'');
+  const b=invBank();
+  openWa(waLink(num,'Hi '+(r.name.split(' ')[0]||'')+', this is KITH Cars. Our records show £'+r.total.toFixed(2)+' still outstanding on your account ('+r.code+').\n\nYou can pay by bank transfer: '+b.name+' · sort code '+b.sort+' · account '+b.acc+' · reference '+r.code+'.\n\nIf you have already paid, please send us the date and amount so we can match it. Thank you — KITH Cars'),'_blank');
+}
+
 // ── HEALTH CHECK (20/40/60 point, done on the mechanic's phone) ────
 // The check lives on j.healthCheck, written by kith-healthcheck.html.
 // 30 Nov 2026 (Logan): the mechanic's intake (check-in) from the Workshop app — jobs.data.checkIn
@@ -17979,7 +18090,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1830';
+const CRM_BUILD='2026-11-30-1840';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
