@@ -173,6 +173,8 @@ function autopilotRun() {
     if (apOn('AP_MANAGER') && typeof mgrStep === 'function') {
       try { mgrStep(out, now); } catch (e) { out.notes.push('manager: ' + String(e && e.message || e)); }
     }
+    // 30 Nov 2026: WhatsApps the relay couldn't save (database down) are parked and retried here
+    if (typeof replayParked === 'function') { try { var rp = replayParked(); if (rp.replayed || rp.waiting) out.notes.push('parked WhatsApps: ' + rp.replayed + ' saved, ' + rp.waiting + ' still waiting'); } catch (e) {} }
     if (apOn('AP_SEND'))   apStepSend(out, now);
     apHeartbeat(out);
   } catch (e) {

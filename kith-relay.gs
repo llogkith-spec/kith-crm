@@ -1,5 +1,5 @@
 /* =============================================================================
-   KITH WHATSAPP + TEXT + EMAIL + STRIPE RELAY  ·  kith-relay.gs  ·  v5 (29 Nov 2026)
+   KITH WHATSAPP + TEXT + EMAIL + STRIPE RELAY  ·  kith-relay.gs  ·  v6 (30 Nov 2026)
    =============================================================================
    Paste this whole file into a Google Apps Script project, set the Script
    Properties below, and Deploy → New deployment → Web app:
@@ -15,6 +15,11 @@
      3. REPLIES   customer messages land in the unified Inbox (through the
                   inbox), so a "YES" shows up against the job
                   it answers in Awaiting Decision.
+     3b. PHOTOS   (v6) a photo, video, voice note or file a customer sends is
+                  fetched from Meta and saved in Supabase Storage (bucket
+                  MEDIA_BUCKET, default job-sheets, folder whatsapp/), so staff
+                  see the real picture in KITH Chats. Captions are kept, and an
+                  ad click (Click-to-WhatsApp) is saved with the message.
      4. EMAIL     the CRM posts {action:'email', ...}; this sends it from the
                   Gmail of the Google account the script is deployed under
                   (use kithcarsinfo@gmail.com), with the estimate PDF attached.
@@ -35,6 +40,9 @@
      TWILIO_TOKEN    Twilio Auth Token                    │ customers without
      TWILIO_FROM     the Twilio number (+44…) or a        │ WhatsApp (v4,
                      Messaging Service SID (MG…)          ┘ 29 Nov 2026)
+
+     MEDIA_BUCKET    optional — Supabase Storage bucket for WhatsApp photos
+                     (default job-sheets, the CRM's public photo bucket)
 
      STRIPE_KEY      Stripe restricted key (rk_live_…) — Payment Links,     ┐ deposit /
                      Prices, Products: Write · Checkout Sessions,          │ balance
@@ -325,11 +333,18 @@ function saveIncoming(m, name, channel) {
   var text = msgText(m);
   var phone = '+' + String(m.from || '').replace(/\D/g, '');
   var ms = (parseInt(m.timestamp, 10) * 1000) || Date.now();
+  var media = null, ref = null;
+  try { media = saveMedia(m); } catch (e) {}
+  try { ref = referralOf(m); } catch (e) {}
+  var qlock = LockService.getScriptLock(), queued = false;
+  try { queued = qlock.tryLock(28000); } catch (e) {}   // v6: a burst of WhatsApps waits its turn instead of clashing
   try {
     var r = leadsCas(function (data) {
       data = data || {}; var leads = Array.isArray(data.leads) ? data.leads : [];
       if (leads.some(function (l) { return l && (l.messages || []).some(function (x) { return x && x.waId === m.id; }); })) return null;
       var msg = { dir: 'in', channel: channel, at: 'just now', t: ms, text: text, waId: m.id };
+      if (media) msg.media = media;
+      if (ref) msg.referral = ref;
       var samePhone = function (l) { return l && digits(l.phone) && digits(l.phone) === digits(phone); };
       var open = leads.filter(function (l) {
         // still open = not yet in the CRM, OR linked to a job that already existed (website quote)
@@ -338,7 +353,7 @@ function saveIncoming(m, name, channel) {
         return samePhone(l) && !closed && l.state !== 'junk' && !l.deleted && (ms - (l.t || 0)) < 7 * 864e5;
       })[0];
       if (open) {
-        open.messages = (open.messages || []).concat([msg]).slice(-100);
+        open.messages = (open.messages || []).concat([msg]).slice(-250);
         if (!open.what && text) open.what = text;
         if (!open.name && name) open.name = name;
         open.t = Math.max(open.t || 0, ms); open.at = 'just now';
@@ -348,15 +363,17 @@ function saveIncoming(m, name, channel) {
         var old = leads.filter(function (l) { return samePhone(l) && l.jobId; })[0];
         leads.unshift({ id: 'LD' + ms + Math.random().toString(36).slice(2, 5), channel: channel, source: channel,
           handle: phone, name: name || '', phone: phone, email: '', reg: '', year: null, make: '', model: '',
-          what: text, state: 'new', jobId: '', returningJobId: old ? old.jobId : '', notes: '',
+          what: text, state: 'new', jobId: '', returningJobId: old ? old.jobId : '', notes: '', referral: ref || undefined,
           by: 'relay/' + channel, at: 'just now', t: ms, messages: [msg] });
       }
-      data.leads = leads.slice(0, 2000);
+      data.leads = trimLeads(leads, 2000);
       return data;
     });
+    if (queued) { try { qlock.releaseLock(); } catch (e) {} queued = false; }
     if (m.id) seen.put(key, '1', 21600);
     console.log(channel + ' from ' + phone + (r ? ' saved to the inbox' : ' already in the inbox'));
   } catch (err) {
+    if (queued) { try { qlock.releaseLock(); } catch (e) {} queued = false; }
     // ONE INBOX (29 Nov 2026): second try through the inbox's front door,
     // so the message still lands in the Lead Inbox. The old kith_leads table
     // is the very last resort (the CRM moves anything there across).
@@ -364,16 +381,52 @@ function saveIncoming(m, name, channel) {
       var res = UrlFetchApp.fetch(P('SB_URL').replace(/\/$/, '') + '/functions/v1/inbox-ingest', {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true,
         headers: { apikey: P('SB_KEY'), Authorization: 'Bearer ' + P('SB_KEY'), 'x-caller': 'kith-relay' },
-        payload: JSON.stringify({ channel: channel, sender_name: name || '', sender_phone: phone, message_text: text,
+        payload: JSON.stringify({ channel: channel, sender_name: name || '', sender_phone: phone, message_text: text + (media && media.url ? ' ' + media.url : ''),
           received_at: new Date(ms).toISOString(), wa_message_id: m.id || '' })
       });
       if (res.getResponseCode() < 300) { if (m.id) seen.put(key, '1', 21600); console.log(channel + ' from ' + phone + ' saved through inbox-ingest'); return; }
       throw new Error('inbox-ingest ' + res.getResponseCode());
     } catch (err2) {
       console.error('Could not save the WhatsApp from ' + phone + ' to the inbox: ' + err + ' / ' + err2 + ' — saved to kith_leads; the CRM moves it across');
-      saveIncomingTable(m, name);
+      try { saveIncomingTable(m, name, media); }
+      catch (err3) { parkIncoming(m, name, channel, String(err3 && err3.message || err3)); }
     }
   }
+}
+// v6: nothing is ever dropped. Every save route failed (database down?) → keep the
+// raw WhatsApp in Script Properties; replayParked() (run by the autopilot every
+// minute) tries again until it lands, then deletes it.
+function parkIncoming(m, name, channel, why) {
+  try {
+    PropertiesService.getScriptProperties().setProperty('PARKED_' + String(m.id || Date.now()).replace(/[^A-Za-z0-9]/g, '').slice(-60),
+      JSON.stringify({ m: m, name: name || '', channel: channel || 'whatsapp', why: why || '', at: Date.now(), tries: 0 }).slice(0, 8500));
+    console.error('PARKED WhatsApp ' + m.id + ' — will retry: ' + why);
+  } catch (e) { console.error('Could not even park WhatsApp ' + (m && m.id) + ': ' + e); }
+}
+function replayParked() {
+  var props = PropertiesService.getScriptProperties(), all = props.getProperties(), done = 0, left = 0;
+  Object.keys(all).filter(function (k) { return k.indexOf('PARKED_') === 0; }).slice(0, 10).forEach(function (k) {
+    var p; try { p = JSON.parse(all[k]); } catch (e) { props.deleteProperty(k); return; }
+    try {
+      CacheService.getScriptCache().remove('in-' + p.m.id);
+      var ping = sb('jobs?id=eq.__leads__&select=id');            // is the database back?
+      if (ping.code >= 300) throw new Error('database still down');
+      props.deleteProperty(k);                                   // saveIncoming parks it again if it still fails
+      saveIncoming(p.m, p.name, p.channel); done++;
+    } catch (e) { left++; }
+  });
+  return { replayed: done, waiting: left };
+}
+// Keep the inbox under its size limit without ever dropping a lead someone still needs:
+// finished leads (in the CRM, junk, deleted) go first, oldest first.
+function trimLeads(leads, max) {
+  if (leads.length <= max) return leads;
+  var over = leads.length - max, finished = function (l) { return !l || l.deleted || l.state === 'junk' || l.state === 'job' || (l.jobId && !l.linkedJob); };
+  var order = leads.map(function (l, i) { return i; }).filter(function (i) { return finished(leads[i]); })
+    .sort(function (a, b) { return ((leads[a] || {}).t || 0) - ((leads[b] || {}).t || 0); });
+  var drop = {}; order.slice(0, over).forEach(function (i) { drop[i] = 1; });
+  var kept = leads.filter(function (l, i) { return !drop[i]; });
+  return kept.length > max ? kept.slice(0, max) : kept;
 }
 function digits(p) { var d = String(p || '').replace(/\D/g, ''); if (d.indexOf('0') === 0) d = '44' + d.slice(1); return d; }
 // Read → change → write only if nobody saved in between, else go round again.
@@ -401,11 +454,53 @@ function msgText(m) {
   if (m.type === 'text') return (m.text && m.text.body) || '';
   if (m.type === 'button') return (m.button && m.button.text) || '';
   if (m.type === 'interactive') return ((m.interactive && (m.interactive.button_reply || m.interactive.list_reply)) || {}).title || '';
-  return '[' + m.type + ']';
+  var o = m[m.type] || {}, extra = '';
+  if (m.type === 'location') extra = [o.name, o.address, (o.latitude != null ? o.latitude + ',' + o.longitude : '')].filter(Boolean).join(' · ');
+  else extra = [o.caption, m.type === 'document' && !o.caption ? o.filename : ''].filter(Boolean).join(' ');
+  return '[' + m.type + ']' + (extra ? ' ' + String(extra).slice(0, 1000) : '');
 }
-function saveIncomingTable(m, name) {
-  if (!P('SB_URL')) return;
-  var text = msgText(m);
+// v6 (30 Nov 2026): keep the actual photo / video / voice note / file.
+// Meta keeps media for 30 days behind the token; we copy it into Supabase
+// Storage once, when it arrives, so it never expires and staff can open it.
+var MEDIA_TYPES = { image: 1, video: 1, audio: 1, document: 1, sticker: 1 };
+var MEDIA_MAX = 25 * 1024 * 1024;
+function mediaExt(mime, type) {
+  var x = String(mime || '').split(';')[0].split('/')[1] || '';
+  x = { jpeg: 'jpg', quicktime: 'mov', mpeg: 'mp3', 'vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' }[x] || x;
+  return /^[a-z0-9]{2,5}$/.test(x) ? x : ({ image: 'jpg', video: 'mp4', audio: 'ogg', sticker: 'webp' }[type] || 'bin');
+}
+function saveMedia(m) {
+  if (!MEDIA_TYPES[m.type]) return null;
+  var o = m[m.type] || {};
+  var out = { type: m.type, id: o.id || '', mime: o.mime_type || '', caption: o.caption || '', filename: o.filename || '', voice: !!o.voice };
+  if (!o.id) { out.err = 'no media id'; return out; }
+  if (!P('META_TOKEN') || !P('SB_URL')) { out.err = 'relay not set up for photos'; return out; }
+  try {
+    var info = UrlFetchApp.fetch(GRAPH + o.id, { headers: { Authorization: 'Bearer ' + P('META_TOKEN') }, muteHttpExceptions: true });
+    var meta = JSON.parse(info.getContentText() || '{}');
+    if (info.getResponseCode() >= 300 || !meta.url) throw new Error('Meta media ' + info.getResponseCode());
+    if (meta.file_size && meta.file_size > MEDIA_MAX) { out.err = 'too big to copy (' + Math.round(meta.file_size / 1048576) + ' MB)'; return out; }
+    var file = UrlFetchApp.fetch(meta.url, { headers: { Authorization: 'Bearer ' + P('META_TOKEN') }, muteHttpExceptions: true });
+    if (file.getResponseCode() >= 300) throw new Error('Meta download ' + file.getResponseCode());
+    out.mime = meta.mime_type || out.mime || 'application/octet-stream';
+    var bucket = P('MEDIA_BUCKET') || 'job-sheets', base = P('SB_URL').replace(/\/$/, '');
+    var path = 'whatsapp/' + String(m.from || 'unknown').replace(/\D/g, '') + '/' + String(m.id || o.id).replace(/[^A-Za-z0-9_-]/g, '').slice(-40) + '.' + mediaExt(out.mime, m.type);
+    var up = UrlFetchApp.fetch(base + '/storage/v1/object/' + bucket + '/' + path, {
+      method: 'post', contentType: out.mime, muteHttpExceptions: true, payload: file.getBlob().getBytes(),
+      headers: { apikey: P('SB_KEY'), Authorization: 'Bearer ' + P('SB_KEY'), 'x-upsert': 'true' } });
+    if (up.getResponseCode() >= 300) throw new Error('Storage ' + up.getResponseCode() + ' ' + up.getContentText().slice(0, 120));
+    out.url = base + '/storage/v1/object/public/' + bucket + '/' + path;
+  } catch (err) { out.err = String(err && err.message || err).slice(0, 200); console.error('media ' + o.id + ': ' + out.err); }
+  return out;
+}
+// Click-to-WhatsApp ad → which ad the customer came from
+function referralOf(m) {
+  var r = m.referral; if (!r) return null;
+  return { source: r.source_type || '', id: r.source_id || '', headline: r.headline || '', body: String(r.body || '').slice(0, 300), url: r.source_url || '', ctwa: r.ctwa_clid || '' };
+}
+function saveIncomingTable(m, name, media) {
+  if (!P('SB_URL')) throw new Error('SB_URL not set');
+  var text = msgText(m) + (media && media.url ? ' ' + media.url : '');
   var phone = ukPhone(m.from);
   var ms = parseInt(m.timestamp, 10) * 1000 || Date.now();
   var msg = { dir: 'in', text: text, at: Utilities.formatDate(new Date(ms), 'Europe/London', 'dd MMM yyyy, HH:mm'), ts: ms, channel: 'whatsapp', waId: m.id };
@@ -433,8 +528,9 @@ function saveIncomingTable(m, name) {
         status: 'new', unread: true, at: msg.at, ts: ms, msgs: [msg], assignedTo: '', meta: { via: 'relay' } };
     }
     lead.updatedAt = new Date().toISOString();
-    sb('kith_leads', { method: 'post', prefer: 'resolution=merge-duplicates,return=minimal',
+    var w = sb('kith_leads', { method: 'post', prefer: 'resolution=merge-duplicates,return=minimal',
       body: [{ id: lead.id, data: lead, updated_at: lead.updatedAt }] });
+    if (!w || w.code >= 300) throw new Error('kith_leads said ' + (w && w.code));   // v6: tell the caller, so it parks the message
   } finally { lock.releaseLock(); }
 }
 

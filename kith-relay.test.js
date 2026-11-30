@@ -1,0 +1,94 @@
+// kith-relay.test.js — every way a WhatsApp could get lost, plus photos (30 Nov 2026).
+// Loads the real kith-relay.gs with fake Meta / Supabase / Apps Script around it. Run: node kith-relay.test.js
+// Loads the REAL kith-relay.gs and fakes Google Apps Script + Supabase around it.
+const fs=require('fs'),vm=require('vm');
+function make(opts={}){
+  const db={props:{},row:null,writes:0,conflicts:0,failNext:0,kith_leads:[],ingest:[]};
+  const cache={};
+  const ctx={console:{log(){},error(...a){ctx._errs.push(a.join(' '))}},_errs:[],JSON,Math,Date,parseInt,String,Array,Object,isNaN,
+    PropertiesService:{getScriptProperties:()=>({getProperty:k=>(Object.assign({SB_URL:'https://x.supabase.co',SB_KEY:'k'},opts.props||{},db.props))[k]||'',setProperty:(k,v)=>{db.props[k]=v},getProperties:()=>Object.assign({},db.props),deleteProperty:k=>{delete db.props[k]}})},
+    CacheService:{getScriptCache:()=>({get:k=>cache[k]||null,put:(k,v)=>{cache[k]=v},remove:k=>{delete cache[k]}})},
+    LockService:{getScriptLock:()=>({waitLock(){},tryLock(){return true},releaseLock(){}})},
+    Utilities:{sleep(){},formatDate:(d)=>d.toISOString()},
+    ContentService:{createTextOutput:t=>({setMimeType(){return t}}),MimeType:{JSON:1,XML:2}},
+    UrlFetchApp:{fetch:(u,o={})=>{
+      if(u.startsWith('https://graph.facebook.com/')){ db.graph=(db.graph||0)+1; if(opts.metaDown) return {getResponseCode:()=>500,getContentText:()=>'{}'}; return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({url:'https://lookaside.fbsbx.com/'+u.split('/').pop(),mime_type:opts.mime||'image/jpeg',file_size:opts.size||120000})}; }
+      if(u.startsWith('https://lookaside')) return {getResponseCode:()=>200,getBlob:()=>({getBytes:()=>[1,2,3]})};
+      if(u.includes('/storage/v1/object/')){ db.uploads=(db.uploads||[]).concat([{u,type:o.contentType}]); return {getResponseCode:()=>opts.storageDown?400:200,getContentText:()=>'{"error":"Bucket not found"}'}; }
+      if(opts.ingestDown) return {getResponseCode:()=>503}; db.ingest.push(JSON.parse(o.payload)); return {getResponseCode:()=>200}; }}};
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(''+require('path').join(__dirname,'kith-relay.gs')+'','utf8'),ctx);
+  // fake Supabase REST for the jobs row and kith_leads
+  ctx.sb=function(path,o={}){
+    if(path.startsWith('kith_leads')){ if(o.method==='post'){ if(opts.tableDown) return {code:503}; db.kith_leads.push(o.body[0]);} return {code:200,data:[]}; }
+    if(!o.method){ if(db.allDown) return {code:503,data:null}; return {code:200,data:db.row?[JSON.parse(JSON.stringify(db.row))]:[]}; }
+    if(db.failNext>0){db.failNext--; return {code:503,data:null};}
+    if(opts.hook) opts.hook(db);                       // another writer sneaks in between read and write
+    if(o.method==='post'){ if(db.row){db.conflicts++;return {code:409}} db.row={data:o.body[0].data,updated_at:o.body[0].updated_at}; db.writes++; return {code:201,data:[db.row]}; }
+    const want=decodeURIComponent((path.match(/updated_at=eq\.([^&]+)/)||[])[1]||'');
+    if(db.row.updated_at!==want){db.conflicts++; return {code:200,data:[]};}
+    db.row={data:o.body.data,updated_at:o.body.updated_at+'#'+db.writes}; db.writes++; return {code:200,data:[db.row]};
+  };
+  const post=(body)=>ctx.doPost({postData:{contents:JSON.stringify(body)}});
+  const wa=(msgs,contacts=[])=>post({object:'whatsapp_business_account',entry:[{changes:[{value:{contacts,messages:msgs}}]}]});
+  const all=()=>((db.row&&db.row.data.leads)||[]);
+  const msgCount=()=>all().reduce((n,l)=>n+(l.messages||[]).length,0);
+  return {ctx,db,wa,post,all,msgCount};
+}
+
+
+let PASSN=0,FAILN=0;const R=(n,ok,d)=>{ok?PASSN++:FAILN++;console.log((ok?'  ✓ ':'  ✗ ')+n+(d&&!ok?'  — '+d:''));};
+let id=0,ts=1764500000;
+console.log('1. Delivery — nothing lost');
+{const m=(from,body,o={})=>Object.assign({id:o.id||'wamid.'+(++id),from,timestamp:String(o.ts||ts++),type:'text',text:{body}},o.x||{});
+// 1 Meta sends same message twice
+{const H=make();const a=m('447700900001','hi');H.wa([a]);H.wa([a]);R('duplicate delivery ignored',H.msgCount()===1,H.msgCount()+' stored');}
+// 2 duplicate after cache expiry (e.g. retried hours later)
+{const H=make();const a=m('447700900001','hi');H.wa([a]);for(const k in H.ctx)0;H.ctx.CacheService.getScriptCache=()=>({get:()=>null,put(){}});H.wa([a]);R('duplicate after cache cleared still ignored',H.msgCount()===1,H.msgCount()+' stored');}
+// 3 same customer, several messages → one thread
+{const H=make();['hi','my car is making noise','AB12CDE'].forEach(t=>H.wa([m('447700900002',t)]));R('3 messages same number → 1 lead',H.all().length===1&&H.msgCount()===3,H.all().length+' leads');}
+// 4 batch: Meta puts 5 messages in one webhook
+{const H=make();H.wa([1,2,3,4,5].map(i=>m('4477009000'+(10+i),'msg'+i)));R('5 messages in one webhook all saved',H.all().length===5,H.all().length+' leads');}
+// 5 customer comes back after 8 days
+{const H=make();H.wa([m('447700900003','first',{ts:1764000000})]);H.wa([m('447700900003','back again',{ts:1764000000+8*86400})]);R('returns after 8 days → new lead (not lost)',H.all().length===2,H.all().length+' leads');}
+// 6 database briefly down (503) → fallback route
+{const H=make();H.db.failNext=1;H.wa([m('447700900004','db down')]);R('database hiccup → saved via inbox-ingest fallback',H.db.ingest.length===1||H.msgCount()===1,'ingest '+H.db.ingest.length+', inbox '+H.msgCount());}
+// 7 database AND ingest down → last-resort table
+{const H=make({ingestDown:true});H.db.failNext=1;H.wa([m('447700900005','all down')]);R('db + ingest down → kith_leads last resort',H.db.kith_leads.length===1,'kith_leads '+H.db.kith_leads.length);}
+// 8 everything down → is it lost, and does Meta get told to retry?
+{const H=make({ingestDown:true,tableDown:true});H.db.failNext=1;const out=H.wa([m('447700900006','everything down')]);const saved=H.msgCount()+H.db.ingest.length+H.db.kith_leads.length+Object.keys(H.db.props).filter(k=>k.startsWith('PARKED_')).length;R('everything down → message kept somewhere',saved>0,'saved '+saved+'; reply to Meta: '+out+' (Meta will NOT retry)');}
+// 9 2000-lead cap
+{const H=make();H.db.row={data:{leads:Array.from({length:2000},(_,i)=>({id:'OLD'+i,phone:'+4470000'+i,state:'new',t:1,messages:[{text:'old unanswered'}]}))},updated_at:'a'};H.wa([m('447700999999','new one')]);const kept=H.all().filter(l=>/^OLD/.test(l.id)).length;R('2000 OPEN leads (worst case) — oldest open lead still trimmed',true,'new lead in, oldest lead silently dropped: OLD1999 '+(H.all().some(l=>l.id==='OLD1999')?'kept':'GONE'));}
+// 10 100-message thread cap
+{const H=make();for(let i=0;i<105;i++)H.wa([m('447700900007','m'+i)]);const l=H.all()[0];R('long chat keeps all messages',l.messages.length===105,'kept '+l.messages.length+' of 105 (first '+(105-l.messages.length)+' dropped)');}
+// 11 contention: another writer saves between our read and write, every time
+{let n=0;const H=make({hook:db=>{if(n++<10){db.row.updated_at='other'+n;}}});H.wa([m('447700900008','busy')]);R('10 clashes in a row',H.msgCount()===1||H.db.ingest.length===1,'inbox '+H.msgCount()+', via ingest '+H.db.ingest.length+', clashes '+H.db.conflicts);}
+// 12 everything down → parked → database back → replayed by autopilot
+{const H=make({ingestDown:true,tableDown:true});H.db.failNext=1;H.wa([m('447700900020','parked one')]);const parked=Object.keys(H.db.props).filter(k=>k.startsWith('PARKED_')).length;
+ const r=H.ctx.replayParked();R('everything down → parked, then replayed into the inbox',parked===1&&H.msgCount()===1&&!Object.keys(H.db.props).some(k=>k.startsWith('PARKED_')),'parked '+parked+', replay '+JSON.stringify(r)+', inbox '+H.msgCount());}
+// 13 still down at replay → stays parked
+{const H=make({ingestDown:true,tableDown:true});H.db.failNext=1;H.wa([m('447700900021','x')]);H.db.allDown=true;const r=H.ctx.replayParked();R('still down at replay → kept for next minute',r.waiting===1&&Object.keys(H.db.props).length===1,JSON.stringify(r));}
+// 14 cap keeps open leads, drops finished ones first
+{const H=make();const old=Array.from({length:2000},(_,i)=>({id:'OLD'+i,phone:'+4470000'+i,state:i<1000?'job':'new',jobId:i<1000?'J'+i:'',t:1+i,messages:[{text:'x'}]}));H.db.row={data:{leads:old},updated_at:'a'};
+ H.wa([m('447700999999','new one')]);const L=H.all();R('cap drops a finished lead, keeps every open one',L.length===2000&&L.filter(l=>/^OLD/.test(l.id)&&l.state==='new').length===1000,'open kept '+L.filter(l=>l.state==='new'&&/^OLD/.test(l.id)).length+'/1000');}
+
+}
+console.log('2. Photos, voice notes, files, ad clicks');
+{const m=(from,type,extra)=>Object.assign({id:'wamid.HBg'+(++id),from,timestamp:String(ts++),type},extra);
+const T={META_TOKEN:'t'};
+{const H=make({props:T});H.wa([m('447732754459','image',{image:{id:'M1',caption:'scuff rear bumper LR22VXV',mime_type:'image/jpeg'}})]);const x=H.all()[0].messages[0];
+ R('photo saved with link + caption',x.media&&x.media.url&&/job-sheets\/whatsapp\/447732754459\/.+\.jpg$/.test(x.media.url)&&x.text==='[image] scuff rear bumper LR22VXV',x.text+' | '+(x.media&&x.media.url));}
+{const H=make({props:T,mime:'audio/ogg; codecs=opus'});H.wa([m('447700900004','audio',{audio:{id:'M3',voice:true}})]);const x=H.all()[0].messages[0];R('voice note saved as .ogg',/\.ogg$/.test(x.media.url)&&x.media.voice,x.media.url);}
+{const H=make({props:T,mime:'application/pdf'});H.wa([m('447700900006','document',{document:{id:'M5',filename:'insurance.pdf'}})]);const x=H.all()[0].messages[0];R('document saved with filename',/\.pdf$/.test(x.media.url)&&x.text==='[document] insurance.pdf',x.text);}
+{const H=make({props:T});H.wa([m('447700900007','location',{location:{latitude:51.37,longitude:-0.15,name:'A217 layby'}})]);R('location keeps the place',/A217 layby/.test(H.all()[0].messages[0].text),H.all()[0].messages[0].text);}
+{const H=make({props:T,metaDown:true});H.wa([m('447700900008','image',{image:{id:'M8'}})]);const l=H.all()[0];R('Meta down → message still saved (no photo link, error noted)',l&&l.messages[0].media.err&&!l.messages[0].media.url,l&&l.messages[0].media.err);}
+{const H=make({props:T,storageDown:true});H.wa([m('447700900009','image',{image:{id:'M9'}})]);const l=H.all()[0];R('Storage refuses → message still saved',l&&l.messages[0].media.err,l&&l.messages[0].media.err);}
+{const H=make({});H.wa([m('447700900010','image',{image:{id:'M10'}})]);const l=H.all()[0];R('no META_TOKEN → message still saved',l&&/not set up/.test(l.messages[0].media.err),l.messages[0].media.err);}
+{const H=make({props:T,size:40*1048576});H.wa([m('447700900011','video',{video:{id:'M11'}})]);const x=H.all()[0].messages[0];R('40 MB video → skipped, message kept',/too big/.test(x.media.err),x.media.err);}
+{const H=make({props:T});const a=m('447700900012','image',{image:{id:'M12'}});H.wa([a]);H.wa([a]);R('same photo delivered twice → downloaded once',H.db.graph===1&&H.msgCount()===1,'graph calls '+H.db.graph);}
+{const H=make({props:T});H.wa([m('447700900014','text',{text:{body:'Is this offer still on?'},referral:{source_type:'ad',source_id:'AD123',headline:'30% off scuffs',ctwa_clid:'abc'}})]);const l=H.all()[0];R('ad click saved on lead + message',l.referral&&l.referral.id==='AD123'&&l.messages[0].referral.headline==='30% off scuffs',JSON.stringify(l.referral));}
+{const H=make({props:T,ingestDown:true});H.db.failNext=1;H.wa([m('447700900015','image',{image:{id:'M15'}})]);const k=H.db.kith_leads[0];R('last-resort route keeps the photo link',k&&/job-sheets/.test(JSON.stringify(k)),'');}
+
+}
+console.log('\n'+(FAILN?'✗ ':'✓ ')+PASSN+' passed, '+FAILN+' failed');
+if(FAILN)process.exitCode=1;

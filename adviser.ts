@@ -197,7 +197,11 @@ const NOISE = new Set(["[revoke]", "[edit]", "[reaction]", "[deleted]"]);
 function mediaText(t: string): string {
   const k = t.trim().toLowerCase();
   if (NOISE.has(k)) return "";
-  return MEDIA[k] || t;
+  if (MEDIA[k]) return MEDIA[k];
+  // relay v6 keeps the caption / filename / place: "[image] scuff on rear bumper"
+  const m = t.trim().match(/^\[(\w+)\]\s+([\s\S]+)$/);
+  if (m && MEDIA["[" + m[1].toLowerCase() + "]"]) return MEDIA["[" + m[1].toLowerCase() + "]"].replace(/\)$/, ' with the words: "' + m[2] + '")');
+  return t;
 }
 
 // Every £ figure the facts mention — the only ones Sarah may write herself

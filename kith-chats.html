@@ -57,6 +57,19 @@ button,input,textarea{font:inherit;color:inherit}
 .btn:disabled{opacity:.5;cursor:default}
 .ho{margin:.7rem 1rem 0;padding:.65rem .8rem;border-radius:8px;border:1px solid var(--stop);background:var(--stop-bg);font-size:.9rem}
 .ho b{color:var(--stop)}
+.todo{margin:.7rem 1rem 0;padding:.65rem .8rem;border-radius:8px;border:1px solid var(--gold);background:var(--gold-bg);font-size:.92rem;line-height:1.45}
+.todo .tw{font:600 .68rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--gold);display:block;margin-bottom:.15rem}
+.todo .tn{font-size:.84rem;color:var(--ink-2);margin-top:.3rem}
+.todo.done{border-color:var(--line);background:var(--card)}.todo.done .tw{color:var(--ink-3)}
+.row .td{font-size:.8rem;color:var(--gold);margin-top:.25rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.b .ph{display:block;max-width:260px;max-height:320px;width:auto;border-radius:8px;margin:.1rem 0 .25rem;cursor:zoom-in;background:var(--card-2)}
+.b video{display:block;max-width:280px;max-height:360px;border-radius:8px;margin:.1rem 0 .25rem}
+.b audio{display:block;width:260px;max-width:100%;margin:.1rem 0 .25rem}
+.b .file{display:inline-block;padding:.35rem .6rem;border:1px solid var(--line);border-radius:6px;margin:.1rem 0 .25rem;color:var(--ink)}
+.b .nomedia{font-size:.75rem;color:var(--ink-3)}
+.gal{display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.45rem}.gal img{width:64px;height:64px;object-fit:cover;border-radius:6px;cursor:zoom-in}
+.zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:50;cursor:zoom-out}
+.zoom img{max-width:94vw;max-height:94vh;border-radius:6px}
 .info{margin:.7rem 1rem 0;padding:.55rem .8rem;border-radius:8px;background:var(--card);font-size:.85rem;color:var(--ink-2)}
 .thread{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.45rem}
 .day{align-self:center;font:500 .7rem "IBM Plex Mono",monospace;color:var(--ink-3);background:var(--card);padding:.15rem .6rem;border-radius:99px;margin:.4rem 0}
@@ -140,8 +153,54 @@ const DAY = 864e5, STAFF_WAIT = 10 * 60e3;
 /* ---------- reading a chat ---------- */
 const NOISE = /^\s*\[(reaction|revoke|edit|deleted)\]\s*$/i;
 const MEDIA = { image: '📷 Photo', video: '🎥 Video', audio: '🎤 Voice note', sticker: '🙂 Sticker', document: '📄 Document', unsupported: '📎 Photo or file', location: '📍 Location', contacts: '👤 Contact' };
-const showText = t => String(t).replace(/^\s*\[(\w+)\]\s*$/, (m, k) => MEDIA[k.toLowerCase()] || m);
-const CLOSER = /^\s*(thanks?( you)?|thank u|thx|ty|cheers|ok(ay)?|k|great|perfect|lovely|nice|brilliant|sound|sweet|no worries|will do|👍|🙏|👌|❤️|😊)[\s.!🙏👍]*$/i;
+const showText = t => String(t).replace(/^\s*\[(\w+)\](?:\s+([\s\S]*))?$/, (m, k, cap) => MEDIA[k.toLowerCase()] ? MEDIA[k.toLowerCase()] + (cap ? ' · ' + cap : '') : m);
+// The photo / video / voice note itself (relay v6 saves it; older messages only have the icon)
+const isMedia = m => /^\s*\[(image|video|audio|sticker|document|unsupported)\]/i.test(String(m.text || ''));
+const capOf = m => (String(m.text || '').match(/^\s*\[\w+\]\s+([\s\S]+)$/) || [])[1] || '';
+function mediaHtml(m) {
+  const md = m.media || {}, u = md.url, cap = capOf(m), k = (String(m.text).match(/^\s*\[(\w+)\]/) || [])[1] || md.type || '';
+  let h = '';
+  if (u && (k === 'image' || k === 'sticker')) h = '<img class="ph" loading="lazy" src="' + esc(u) + '" alt="Photo from customer" data-zoom="' + esc(u) + '">';
+  else if (u && k === 'video') h = '<video controls preload="metadata" src="' + esc(u) + '"></video>';
+  else if (u && k === 'audio') h = '<audio controls preload="none" src="' + esc(u) + '"></audio><a class="file" href="' + esc(u) + '" target="_blank" rel="noopener">⬇ Download voice note</a>';
+  else if (u) h = '<a class="file" href="' + esc(u) + '" target="_blank" rel="noopener">📄 ' + esc(md.filename || cap || 'Open file') + '</a>';
+  else h = esc(MEDIA[String(k).toLowerCase()] || '📎 File') + (md.err ? '<br><span class="nomedia">Not saved: ' + esc(md.err) + '</span>' : '<br><span class="nomedia">Sent before photos were saved — see the WhatsApp phone</span>');
+  return h + (cap && !(md.filename && cap === md.filename && u) ? '<br>' + esc(cap) : '');
+}
+const photosOf = l => msgsOf(l).filter(m => m.dir === 'in' && m.media && m.media.url && /^(image|sticker)$/.test(m.media.type || ''));
+
+/* ---------- what needs doing on this chat ---------- */
+function todoShort(l) {
+  const a = l.agent || {};
+  if (a.handedOverAt && a.handover) { const r = String(a.handover.reason || 'needs a person').trim(); return (ROLE_DO[String(a.handover.to || 'staff').toLowerCase()] || a.handover.to) + ': ' + r.charAt(0).toUpperCase() + r.slice(1); }
+  if (a.paused) return 'You: reply (you took it over)';
+  if (l.channel && l.channel !== 'whatsapp') return 'Adviser: reply on ' + l.channel + ' (Sarah can\'t)';
+  return 'Adviser: reply to their message';
+}
+const ROLE_DO = { estimator: 'Estimator', adviser: 'Service adviser', parts: 'Parts', accounts: 'Accounts', director: 'Logan', staff: 'Staff' };
+function todo(l) {
+  const a = l.agent || {}, s = status(l), last = lastOf(l), li = lastIn(l);
+  const waitFor = li && last && last.dir === 'in' ? ' · customer waiting ' + ago(tOf(li)) : '';
+  const pics = photosOf(l).length, extra = pics ? ' · ' + pics + ' photo' + (pics > 1 ? 's' : '') + ' below' : '';
+  if (a.optedOut) return { done: true, who: 'Nothing', what: 'They asked us to stop messaging.' };
+  if (s.k === 'need') {
+    if (a.handedOverAt && a.handover) {
+      const to = String(a.handover.to || 'staff').toLowerCase();
+      const why = String(a.handover.reason || a.handover.summary || 'Sarah needs a person on this').trim();
+      return { who: ROLE_DO[to] || a.handover.to, what: why.charAt(0).toUpperCase() + why.slice(1) + waitFor + extra,
+        note: a.handover.summary && a.handover.summary !== a.handover.reason ? 'Sarah: ' + a.handover.summary : '' };
+    }
+    if (a.paused) return { who: 'You', what: 'You took this chat over — reply to them' + waitFor + extra };
+    if (l.channel && l.channel !== 'whatsapp') return { who: 'Service adviser', what: 'Came in by ' + l.channel + ' — Sarah can\'t answer it. Reply or call' + waitFor + extra };
+    return { who: 'Service adviser', what: 'No reply yet — answer their last message: “' + String(showText(li ? li.text : '')).slice(0, 90) + '”' + waitFor + extra };
+  }
+  if (s.k === 'ai') return { done: true, who: 'Nothing for you', what: 'Sarah is handling this chat.' + extra };
+  if (last && last.dir === 'in' && CLOSER.test(last.text)) return { done: true, who: 'Nothing', what: 'They said thanks — nothing to answer.' + (l.jobId ? ' Carry on with the job in the CRM.' : '') };
+  return { done: true, who: 'Nothing right now', what: 'Waiting on the customer' + (l.jobId ? ' · job is in the CRM' : '') + '.' + extra };
+}
+const CLOSER_WORDS = new Set('thanks thank thankyou thanx thx ty tyvm cheers ta you u so soo sooo very much much alr alright aight ok okay okk k kk cool great perfect lovely nice brilliant sound sweet no worries will do noted appreciated appreciate it bro mate boss bossman man fam sir brother bruv bless legend amazing fab fabulous awesome ace safe got gotcha yes yep yeah yea sure fine good speak soon later bye ❤️ 👍 🙏 👌 😊 🙌 💯'.split(' '));
+const CLOSER = { test: t => { const w = String(t || '').toLowerCase().replace(/[.,!?'’"]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return w.length > 0 && w.length <= 8 && w.every(x => CLOSER_WORDS.has(x) || /^[\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]+$/u.test(x)) && w.some(x => /^(thanks?|thankyou|thanx|thx|ty|tyvm|cheers|ta|ok|okay|okk|k|kk|alr|alright|aight|cool|great|perfect|lovely|nice|brilliant|sound|sweet|noted|appreciated|bless|fab|fabulous|awesome|ace|safe|gotcha|👍|🙏|👌|❤️|🙌|💯|😊)$/.test(x)); } };
 const msgsOf = l => (l.messages || []).filter(m => m && m.text && !NOISE.test(m.text));
 const lastOf = l => { const m = msgsOf(l); return m[m.length - 1] || null; };
 const lastIn = l => msgsOf(l).filter(m => m.dir === 'in').slice(-1)[0] || null;
@@ -222,7 +281,8 @@ function renderList() {
       '<div class="m"><div class="l1"><span class="nm">' + esc(nm) + '</span><span class="tm">' + clock(tOf(last)) + '</span></div>' +
       '<div class="pv">' + esc(who + showText(last.text).replace(/\s+/g, ' ')) + '</div>' +
       '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') +
-      (l.jobId ? '<span class="st job">In CRM</span>' : '') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div></div></div>';
+      (l.jobId ? '<span class="st job">In CRM</span>' : '') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
+      (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' : '') + '</div></div>';
   }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : 'No chats.') + '</div>';
   $('list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { SEL = r.dataset.id; $('app').classList.add('chat'); render(true); });
 }
@@ -237,7 +297,11 @@ function renderChat(scroll) {
     esc([l.phone, l.reg, [l.make, l.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + '</div></div><span class="sp"></span>' +
     '<span class="st ' + s.k + '">' + esc(s.t) + '</span>' +
     (l.channel === 'whatsapp' ? (a.paused ? '<button class="btn grn" id="aiOn">Let Sarah reply</button>' : '<button class="btn red" id="aiOff">Take over</button>') : '') + '</div>';
-  if (a.handedOverAt && a.handover) h += '<div class="ho"><b>Sarah handed this to ' + esc(a.handover.to || 'staff') + '</b> — ' + esc(a.handover.reason || '') +
+  const td = todo(l), gal = photosOf(l);
+  h += '<div class="todo' + (td.done ? ' done' : '') + '"><span class="tw">To do · ' + esc(td.who) + '</span>' + esc(td.what) +
+    (td.note ? '<div class="tn">' + esc(td.note) + '</div>' : '') +
+    (gal.length ? '<div class="gal">' + gal.slice(-12).map(m => '<img loading="lazy" src="' + esc(m.media.url) + '" alt="Customer photo" data-zoom="' + esc(m.media.url) + '">').join('') + '</div>' : '') + '</div>';
+  if (false && a.handedOverAt && a.handover) h += '<div class="ho"><b>Sarah handed this to ' + esc(a.handover.to || 'staff') + '</b> — ' + esc(a.handover.reason || '') +
     (a.handover.summary ? '<br>' + esc(a.handover.summary) : '') + '</div>';
   const facts = [l.what ? 'Wants: ' + l.what : '', a.rangeSent ? 'Range sent: ' + a.rangeSent : '', l.jobId ? 'CRM job ' + l.jobId : ''].filter(Boolean);
   if (facts.length) h += '<div class="info">' + facts.map(esc).join(' · ') + '</div>';
@@ -250,7 +314,7 @@ function renderChat(scroll) {
     const by = !out ? '' : ai ? 'Sarah (AI)' : isAuto(m) ? 'Auto-reply' : (m.by || 'KITH');
     const st = out && m.status && m.status !== 'sent' ? ' · ' + m.status : '';
     h += '<div class="b ' + (out ? 'out' : 'in') + (ai ? ' sarah' : '') + (m.status === 'draft' ? ' draft' : '') + '">' + (by ? '<span class="by">' + esc(by) + '</span>' : '') +
-      esc(showText(m.text)) + '<span class="meta">' + (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') + esc(st) + '</span></div>';
+      (isMedia(m) ? mediaHtml(m) : esc(showText(m.text))) + '<span class="meta">' + (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') + esc(st) + '</span></div>';
   });
   h += '</div><div class="compose">' +
     (l.channel === 'whatsapp' && !windowOpen ? '<div class="warn">⚠ Their last message was over 24 hours ago — WhatsApp may not deliver a free-typed reply. Call them, or wait for them to message.</div>' : '') +
@@ -261,6 +325,11 @@ function renderChat(scroll) {
   $('main').innerHTML = h;
   if (keep) $('txt').value = keep;
   const th = $('thread'); if (scroll !== false) th.scrollTop = th.scrollHeight;
+  if (scroll !== false) th.querySelectorAll('img,video').forEach(x => x.addEventListener(x.tagName === 'IMG' ? 'load' : 'loadedmetadata', () => { th.scrollTop = th.scrollHeight; }, { once: true }));
+  $('main').querySelectorAll('[data-zoom]').forEach(i => i.onclick = () => {
+    const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = '<img src="' + esc(i.dataset.zoom) + '" alt="Customer photo, full size">';
+    z.onclick = () => z.remove(); document.body.appendChild(z);
+  });
   $('back').onclick = () => { $('app').classList.remove('chat'); SEL = null; render(); };
   if ($('aiOff')) $('aiOff').onclick = () => setAi(l.id, false);
   if ($('aiOn')) $('aiOn').onclick = () => setAi(l.id, true);
