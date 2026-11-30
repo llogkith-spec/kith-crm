@@ -60,6 +60,7 @@ function world(opts) {
   put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
+  if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
   put('__leads__', { leads: opts.leads || [] });
   put('__outbox__', { msgs: [] });
   (opts.jobs || []).forEach(j => put(j.id, j));
@@ -445,6 +446,21 @@ console.log('27. 19:30 check with Logan, complaints flagged, Monday scorecard');
   w.run('2026-11-30T19:30:00Z');
   ok(to(w, L).some(m => /^🧭 Before you finish, Logan/.test(m.text)), '19:30 check');
   w.run('2026-11-30T19:45:00Z'); ok(to(w, L).filter(m => /Before you finish/.test(m.text)).length === 1, 'once');
+}
+
+console.log('28. Mechanic: Joseph asks who is on it, sets it from the reply, reports overruns');
+{
+  const w = world({ mechanics: ['Ahmad', 'Wasim'], settings: { reports: ['10:00'] },
+    jobs: [{ id: 'M1', reg: 'MC1', stage: 'checkin', stageAt: T('2026-11-30T08:00:00Z') },
+           { id: 'M2', reg: 'MC2', stage: 'inprog', stageAt: T('2026-11-30T06:00:00Z'), mechanic: 'Wasim', srtLines: [{ op: 'Clutch', charged: 2 }] }] });
+  w.run('2026-11-30T08:31:00Z');
+  ok(to(w, SU).some(m => /MC1 — .*Also, which mechanic is on it\?/.test(m.text)), 'asks which mechanic');
+  w.staffSays(SU, '2026-11-30T08:40:00Z', 'MC1 ahmad is doing it');
+  w.run('2026-11-30T08:41:00Z');
+  ok(w.job('M1').mechanic === 'Ahmad' && /via Joseph/.test(w.job('M1').mechanicSetBy), 'mechanic set from the reply');
+  ok(to(w, SU).some(m => /MC2 — .*\(Wasim is on it\.\)/.test(m.text)), 'names the mechanic when it is set');
+  w.run('2026-11-30T10:00:00Z');
+  ok(to(w, L).some(m => /⏱ Over quoted labour \(1\):/.test(m.text) && /MC2 · Wasim · 4 h in, 2 h quoted/.test(m.text)), 'overrun on the report with the mechanic');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
