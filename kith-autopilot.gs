@@ -108,6 +108,10 @@ var AP_TEMPLATES = {
     return ['kith_enquiry_received', [apFirst(ctx.lead ? ctx.lead.name : '')]];
   },
   agent_reply: function () { return null; },   // only ever sent inside the 24-hour window
+  late: function (m, ctx) {
+    var j = ctx.job || {};
+    return ['kith_booking_late', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'today']];
+  },
   on_way: function (m, ctx) {
     var j = ctx.job || {};
     return ['kith_booking_today', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'today']];
@@ -180,6 +184,9 @@ function autopilotRun() {
 // before its drop-off time — "are you on your way? we have you booked in" — and
 // the workshop manager gets the day's list. Replies come back into Sarah's chat.
 var AP_ONWAY_BEFORE_MS = 45 * 60e3;          // this long before the booked time
+var AP_LATE_AFTER_MS = 30 * 60e3;
+// On the calendar but not checked in yet (the calendar shows a car from sign-off onwards)
+var AP_NOT_ARRIVED = ['booked', 'po', 'raised', 'so', 'soraised', 'ready', 'signoff', 'contact', 'contacted', 'waiting', 'waiting2'];            // not checked in this long after → "are you still coming?"
 var AP_ONWAY_DEFAULT = { mon_fri: '08:00', sat: '09:00' };   // no time booked → opening time
 function apOnWayTime(j, today) {
   var t = String(j.bookedTime || '').match(/^(\d{1,2}):(\d{2})/);
@@ -196,23 +203,44 @@ function apLondonMs(ds, hm) {
 function apStepOnWay(out, now) {
   var today = apLondon(new Date(now), 'yyyy-MM-dd');
   if (parseInt(apLondon(new Date(now), 'H'), 10) < 7) return;       // nobody gets a message before 7am
-  var res = apSb('jobs?select=id,data,updated_at&data-%3E%3Estage=in.(booked)&data-%3E%3EbookedFor=eq.' + today + '&limit=200');
+  var res = apSb('jobs?select=id,data,updated_at&data-%3E%3Estage=in.(' + AP_NOT_ARRIVED.join(',') + ')&data-%3E%3EbookedFor=eq.' + today + '&limit=200');
   if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('could not read today’s bookings: ' + res.code); return; }
   var jobs = res.data.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; })
     .filter(function (j) { return j && !j.mergedInto && j.bookedFor === today; });
   var msgs = [], leadMsgs = {};
   jobs.forEach(function (j) {
-    if (j.onWayAsked === today || j.isInternal || j.jobType === 'recovery') return;
+    if (j.isInternal || j.jobType === 'recovery') return;
     var num = apJobNumber(j); if (!/^447\d{9}$/.test(num)) return;
     var hm = apOnWayTime(j, today), at = apLondonMs(today, hm);
-    if (now < at - AP_ONWAY_BEFORE_MS || now > at + 2 * 3600e3) return;   // not yet / too late to ask
+    // Still not checked in 30 min after the booked time → one nudge + tell the workshop manager
+    if (j.lateAsked !== today && now >= at + AP_LATE_AFTER_MS && now <= at + 4 * 3600e3) {
+      var lm = apMsg({ kind: 'late', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-owl' + j.id,
+        text: 'Hi ' + apFirst(j.name) + ', we were expecting you at ' + apNiceTime(hm) + ' — are you still coming in today? If today doesn\'t suit, just say and I\'ll find you another day. — Sarah' });
+      lm.bookedTime = hm; lm.bookedFor = today;
+      var lmarked = apCasJob(j.id, function (x) {
+        if (x.lateAsked === today || AP_NOT_ARRIVED.indexOf(x.stage) < 0 || x.bookedFor !== today) return null;   // they've arrived / moved
+        x.lateAsked = today;
+        x.log = (x.log || []).concat([{ t: apTs(), s: '⏰ Not checked in 30 min after ' + apNiceTime(hm) + ' — Sarah asked if they\'re still coming; workshop manager told' }]);
+        return x;
+      });
+      if (!lmarked) return;
+      msgs.push(lm); leadMsgs[num] = lm;
+      (AP_STAFF_BY_ROLE.workshop || []).filter(function (s) { return s.wa; }).forEach(function (s, i) {
+        msgs.push(apMsg({ kind: 'staff_ping', jobId: j.id, phone: s.wa, route: ['whatsapp'], idSuffix: '-late' + i + j.id,
+          text: '⏰ Not arrived: ' + (j.name || '?') + ' · ' + (j.reg || '') + ' · booked ' + apNiceTime(hm) + '\n' + apOneLine(j.work || '', 80) + '\nSarah has asked if they\'re still coming.' }));
+      });
+      out.late = (out.late || 0) + 1;
+      return;
+    }
+    if (j.onWayAsked === today) return;
+    if (now < at - AP_ONWAY_BEFORE_MS || now >= at + AP_LATE_AFTER_MS) return;   // not yet / late (handled above)
     var veh = [j.make, j.model].filter(Boolean).join(' ');
     var text = 'Morning ' + apFirst(j.name) + ' — just checking you\'re still on your way? We have you booked in today at ' + apNiceTime(hm) +
       (veh || j.reg ? ' for your ' + (veh || 'car') + (j.reg ? ' (' + j.reg + ')' : '') : '') + '. — Sarah, KITH Cars';
     var m = apMsg({ kind: 'on_way', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-ow' + j.id, text: text });
     m.bookedTime = hm; m.bookedFor = today;
     var marked = apCasJob(j.id, function (x) {
-      if (x.onWayAsked === today || x.stage !== 'booked' || x.bookedFor !== today) return null;
+      if (x.onWayAsked === today || AP_NOT_ARRIVED.indexOf(x.stage) < 0 || x.bookedFor !== today) return null;
       x.onWayAsked = today; x.onWayAskedAt = new Date(now).toISOString();
       x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah asked the customer if they\'re on their way (booked ' + apNiceTime(hm) + ' today)' }]);
       return x;
