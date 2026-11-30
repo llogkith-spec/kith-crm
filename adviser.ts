@@ -123,6 +123,7 @@ WHAT YOU ARE TRYING TO DO
    - Once you have BOTH the day and a drop-off time, confirm in one line: "You're booked in for <day> at <time> — see you then." and fill "booking". Mention once that the exact price is confirmed when the car's in, if it was a range.
    - A day they ask for that isn't listed → don't dwell on it: go straight to the nearest listed days, e.g. "I can get you in Tue 1 Dec or Wed 2 Dec — which suits?" NEVER say "no free slots", "fully booked", "no availability" or that the team will find a day — always get them booked yourself.
    - Bodywork, accidents, trade/fleet, recovery and anything you'd hand over → never book; hand over as below.
+4d. SUPPLIERS — these are businesses we buy from, not customers: Reliance, Croydon Autocolours, Capital Colour, Recovery Uncle, Croydon & Purley Tyres. Never sell, quote, book or ask them for photos/reg. Reply once, briefly ("Thanks — I'll pass this to the team.") and hand over: about payments/invoices/statements → "accounts"; about parts, tyres, deliveries or stock → "adviser". customer_type "Garage / Dealer".
 5. Sell gently: mention a relevant benefit when it genuinely helps (MOT £21 with a full/major service, 12-month bodywork guarantee, Payment Assist, no deposit on bodywork unless parts need ordering). Never pushy.
 
 HAND OVER TO A PERSON (set "handover") when ANY of these is true — then your reply tells them a member of the team will pick it up shortly, and you stop:
@@ -287,6 +288,15 @@ Deno.serve(async (req) => {
     handover = { to: String(r.handover.to), reason: cut(r.handover.reason, 120), summary: cut(r.handover.summary, 400),
       priority: r.handover.priority === "urgent" ? "urgent" : "normal" };
   }
+  // A supplier is never sold to or booked — always a person
+  const who = `${lead.name || ""} ${lead.wa_name || ""} ${lead.email || ""}`;
+  if (SUPPLIER_RE.test(who)) {
+    const recent = msgs.filter((m: any) => m.dir === "CUSTOMER").slice(-3).map((m: any) => m.text).join(" ");
+    const pay = /pay|invoice|statement|owe|overdue|remit|account|balance|received/i.test(recent);
+    if (!handover) handover = { to: pay ? "accounts" : "adviser", reason: "message from a supplier", summary: cut(`${lead.name || "Supplier"}: ${recent}`, 400), priority: "normal" };
+    booking = null;
+    if (!/pass (this|it) to the team/i.test(reply)) reply = "Thanks — I'll pass this to the team.";
+  }
   return json({
     reply,
     wants_range: wantsRange && !handover,
@@ -317,6 +327,8 @@ function workingDays(n: number) {
   return out;
 }
 
+// Businesses KITH buys from (30 Nov 2026) — never sold to, quoted or booked
+const SUPPLIER_RE = /reliance|croydon\s*auto\s*colou?rs?|capital\s*colou?r|recovery\s*uncle|croydon\s*(&|and)?\s*purley\s*tyres?/i;
 const CUST_TYPES = new Set(["Retail", "B2B / Trade", "Fleet", "Garage / Dealer", "AA", "Insurance", "Warranty"]);
 
 function json(data: unknown, status = 200) {
