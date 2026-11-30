@@ -5559,7 +5559,8 @@ function cardH(j){
     (jobBalance(j)<-0.005?'<div style="font-size:9px;font-weight:800;color:var(--red);margin-bottom:4px">\u26a0 OVERPAID \u00a3'+Math.abs(jobBalance(j)).toFixed(2)+'</div>':'')+
     (realParts(j).some(p=>p.returnedFrom&&!p.poNum)?'<div style="font-size:9px;font-weight:800;color:var(--amber);margin-bottom:4px">\u21a9 PART SENT BACK \u2014 REORDER</div>':'')+
     (j.additionalWork?'<div style="font-size:9px;font-weight:800;color:var(--blue);margin-bottom:4px">\u2795 ADDITIONAL WORK</div>':'')+
-    (j.stage==='range'?(j.rangeSentAt?'<div style="font-size:9px;font-weight:800;color:var(--green);margin-bottom:4px">\ud83d\udcb7 \u00a3'+j.rangeLow+'\u2013\u00a3'+j.rangeHigh+' SENT \u00b7 WAITING</div>':'<div style="font-size:9px;font-weight:800;color:var(--gold);margin-bottom:4px">\ud83d\udcb7 RANGE TO SEND</div>'):'')+
+    (j.rangeSentAt&&j.rangeLow&&j.stage!=='range'&&['intake','labour','parts','financial','signoff','disapproved','contact','contacted','waiting','waiting2','ready','po','booked'].includes(j.stage)?'<div style="font-size:9px;font-weight:800;color:var(--green);margin-bottom:4px">'+rangeSentLine(j)+'</div>':'')+
+    (j.stage==='range'?(j.rangeSentAt?'<div style="font-size:9px;font-weight:800;color:var(--green);margin-bottom:4px">'+rangeSentLine(j)+' \u00b7 WAITING</div>':'<div style="font-size:9px;font-weight:800;color:var(--gold);margin-bottom:4px">\ud83d\udcb7 RANGE TO SEND</div>'):'')+
     (function(){try{const w=j.stage==='range'&&!j.rangeSentAt&&!j.rangeSkipped&&((j.autopilotRange||{}).waiting||(j.autopilotRange||{}).skipped);return w?'<div style="font-size:9px;font-weight:800;color:var(--amber);margin-bottom:4px">\u26a0 NOT SENT AUTOMATICALLY \u2014 '+escHtml(String(w).slice(0,80))+' \u00b7 send it from the job</div>':'';}catch(e){return '';}})()+
     (j.skipOrders&&['signoff','contact','contacted','waiting','waiting2','ready','booked'].includes(j.stage)?'<div style="font-size:9px;font-weight:800;color:var(--gold);margin-bottom:4px">\u23ed NO PO / SO</div>':'')+
     (['booked','po','so','raised','soraised'].includes(j.stage)&&jobNeedsSO(j)&&!soRaised(j)?'<div style="font-size:9px;font-weight:800;color:var(--teal);margin-bottom:4px">\ud83d\udd27 SO NEEDED</div>':'')+
@@ -13725,6 +13726,8 @@ function intakeRoute(j){
   if(!j||j.stage!=='intake')return {to:''};
   if(Date.now()-(j.stageAt||0)>14*864e5)return {to:''};            // old — leave for the clean-up
   if(!formRowFresh(j))return {to:''};                                 // old form row — the clean-up closes it
+  // 30 Nov 2026 (Logan): a range fires ONCE. Already sent from the inbox/Sarah → skip 1b
+  if(j.rangeSentAt&&j.rangeLow>0)return {to:'labour',why:'range \u00a3'+j.rangeLow+'\u2013\u00a3'+j.rangeHigh+' already sent by '+(j.rangeSentBy||'the inbox')+' \u2014 skips 1b, straight to the full estimate'};
   const skip=skipsRange(j);
   if(skip)return {to:'labour',why:skip+' \u2014 no instant range, straight to the full estimate'};
   if(!String(j.work||'').trim())return {to:'labour',why:'no work description to price \u2014 straight to the full estimate'};
@@ -13734,6 +13737,12 @@ function intakeRoute(j){
   if(j._brainAIPending&&!waited)return {to:''};
   if(j.brainAI||j._brainTriedMs||waited)return {to:'labour',why:'the Brain could not give an instant range \u2014 straight to the full estimate'};
   return {to:''};
+}
+// "Range sent £X–£Y · 30 Nov · by Sarah (AI)" — 30 Nov 2026 (Logan): a range fires once
+function rangeSentLine(j){
+  const ms=j.rangeSentMs||Date.parse(j.rangeSentAt)||0;
+  let d='';try{d=ms?new Date(ms).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' '+new Date(ms).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):String(j.rangeSentAt||'');}catch(e){d=String(j.rangeSentAt||'');}
+  return '\ud83d\udcb7 Range sent \u00a3'+j.rangeLow+'\u2013\u00a3'+j.rangeHigh+' \u00b7 '+escHtml(d)+' \u00b7 by '+escHtml(j.rangeSentBy||'Bot');
 }
 function skipsRange(j){
   if(!j)return '';

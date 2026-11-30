@@ -498,6 +498,9 @@ function toJob(raw, by, why, now) {
     stage: 'intake', tmJob: '', parts: [], payments: [], stageAt: now, createdAt: new Date(now).toISOString(),
     fromLead: l.id,
     rangeLow: r ? r.low : null, rangeHigh: r ? r.high : null, rangeBasis: r ? r.basis : '',
+    // 30 Nov 2026: a range the bot already sent rides on the job — the CRM never sends a second (1b is skipped)
+    ...(r && l.bot && l.bot.rangeAt ? { rangeSentAt: new Date(l.bot.rangeAt).toISOString(), rangeSentMs: new Date(l.bot.rangeAt).getTime(),
+      rangeSentBy: 'Bot', rangeSentVia: l.source === 'whatsapp' ? 'whatsapp' : 'inbox', rangeSource: 'inbox_bot', rangeCarried: true } : {}),
     log: [{ t: fmt(now), s: '📨 From the inbox — ' + src(l).label + (str(l.from.name) ? ' · ' + str(l.from.name) : '') + ' · ' + (why || 'exact estimate') + ' [' + (by || 'Bot') + ']' }]
       .concat(r ? [{ t: fmt(now), s: '📏 Customer accepted the range ' + R.say({ ok: true, low: r.low, high: r.high }) + ' — price it properly (' + (r.basis || '') + ')' }] : [])
       .concat(l.msgs.filter(m => m.dir === 'in').slice(-6).map(m => ({ t: fmt(m.ts), s: '💬 ' + str(m.text).slice(0, 220) })))

@@ -86,7 +86,8 @@ var AP_STAFF_BY_ROLE = {
   parts:    [{ name: 'Sudha', wa: '447514422991' }, { name: 'Giles', wa: '447496673248' }, { name: 'Harith', wa: '' }, { name: 'Paul', wa: '' }],
   accounts: [{ name: 'Sudha', wa: '447514422991' }, { name: 'Logan', wa: '' }],
   director: [{ name: 'Logan', wa: '' }, { name: 'Sudha', wa: '447514422991' }],
-  estimator: [{ name: 'Joel', wa: '' }, { name: 'Elvis', wa: '' }, { name: 'Paul', wa: '' }]
+  estimator: [{ name: 'Joel', wa: '' }, { name: 'Elvis', wa: '' }, { name: 'Paul', wa: '' }],
+  workshop: [{ name: 'Sudha', wa: '447514422991' }]          // workshop manager: today's bookings
 };
 // A role with no WhatsApp numbers yet hands over to the adviser instead
 var AP_ROLE_FALLBACK = 'adviser';
@@ -107,6 +108,10 @@ var AP_TEMPLATES = {
     return ['kith_enquiry_received', [apFirst(ctx.lead ? ctx.lead.name : '')]];
   },
   agent_reply: function () { return null; },   // only ever sent inside the 24-hour window
+  on_way: function (m, ctx) {
+    var j = ctx.job || {};
+    return ['kith_booking_today', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'today']];
+  },
   booking_reminder: function (m, ctx) {
     var j = ctx.job || {};
     return ['kith_booking_reminder', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'during opening hours']];
@@ -157,6 +162,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
+    if (apOn('AP_ONWAY'))  apStepOnWay(out, now);
     if (apOn('AP_SEND'))   apStepSend(out, now);
     apHeartbeat(out);
   } catch (e) {
@@ -167,6 +173,87 @@ function autopilotRun() {
     lock.releaseLock();
   }
   return out;
+}
+
+/* ======================================================= BOOKED TODAY */
+// 30 Nov 2026 (Logan): every car on the calendar for today gets one message
+// before its drop-off time — "are you on your way? we have you booked in" — and
+// the workshop manager gets the day's list. Replies come back into Sarah's chat.
+var AP_ONWAY_BEFORE_MS = 45 * 60e3;          // this long before the booked time
+var AP_ONWAY_DEFAULT = { mon_fri: '08:00', sat: '09:00' };   // no time booked → opening time
+function apOnWayTime(j, today) {
+  var t = String(j.bookedTime || '').match(/^(\d{1,2}):(\d{2})/);
+  if (t) return ('0' + t[1]).slice(-2) + ':' + t[2];
+  return new Date(today + 'T12:00:00Z').getUTCDay() === 6 ? AP_ONWAY_DEFAULT.sat : AP_ONWAY_DEFAULT.mon_fri;
+}
+// London wall-clock "yyyy-MM-dd HH:mm" → epoch ms
+function apLondonMs(ds, hm) {
+  var guess = Date.parse(ds + 'T' + hm + ':00Z');
+  var off = parseInt(apLondon(new Date(guess), 'H'), 10) - parseInt(hm.split(':')[0], 10);   // 0 in winter, 1 in summer
+  if (off > 12) off -= 24; if (off < -12) off += 24;
+  return guess - off * 3600e3;
+}
+function apStepOnWay(out, now) {
+  var today = apLondon(new Date(now), 'yyyy-MM-dd');
+  if (parseInt(apLondon(new Date(now), 'H'), 10) < 7) return;       // nobody gets a message before 7am
+  var res = apSb('jobs?select=id,data,updated_at&data-%3E%3Estage=in.(booked)&data-%3E%3EbookedFor=eq.' + today + '&limit=200');
+  if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('could not read today’s bookings: ' + res.code); return; }
+  var jobs = res.data.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; })
+    .filter(function (j) { return j && !j.mergedInto && j.bookedFor === today; });
+  var msgs = [], leadMsgs = {};
+  jobs.forEach(function (j) {
+    if (j.onWayAsked === today || j.isInternal || j.jobType === 'recovery') return;
+    var num = apJobNumber(j); if (!/^447\d{9}$/.test(num)) return;
+    var hm = apOnWayTime(j, today), at = apLondonMs(today, hm);
+    if (now < at - AP_ONWAY_BEFORE_MS || now > at + 2 * 3600e3) return;   // not yet / too late to ask
+    var veh = [j.make, j.model].filter(Boolean).join(' ');
+    var text = 'Morning ' + apFirst(j.name) + ' — just checking you\'re still on your way? We have you booked in today at ' + apNiceTime(hm) +
+      (veh || j.reg ? ' for your ' + (veh || 'car') + (j.reg ? ' (' + j.reg + ')' : '') : '') + '. — Sarah, KITH Cars';
+    var m = apMsg({ kind: 'on_way', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-ow' + j.id, text: text });
+    m.bookedTime = hm; m.bookedFor = today;
+    var marked = apCasJob(j.id, function (x) {
+      if (x.onWayAsked === today || x.stage !== 'booked' || x.bookedFor !== today) return null;
+      x.onWayAsked = today; x.onWayAskedAt = new Date(now).toISOString();
+      x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah asked the customer if they\'re on their way (booked ' + apNiceTime(hm) + ' today)' }]);
+      return x;
+    });
+    if (!marked) return;
+    msgs.push(m); leadMsgs[num] = m;
+    out.onWay = (out.onWay || 0) + 1;
+  });
+  // Put the question in the customer's WhatsApp chat so Sarah sees it when they reply
+  if (Object.keys(leadMsgs).length) apSafe(function () {
+    apCasRow('__leads__', function (data) {
+      data = data || {}; var seen = {};
+      data.leads = (data.leads || []).map(function (l) {
+        var m = l && leadMsgs[apIntl(l.phone)];
+        if (!m || seen[m.to] || l.deleted) return l;
+        seen[m.to] = 1; l = JSON.parse(JSON.stringify(l));
+        l.messages = (l.messages || []).concat([apThreadMsg(m)]).slice(-100);
+        l.agent = l.agent || {}; l.agent.onWayFor = m.jobId; l.agent.onWayAt = m.at;
+        return l;
+      });
+      return data;
+    });
+  });
+  // The workshop manager gets today's list once, from 7:30
+  if (parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10) >= 450 && jobs.length) {
+    var sent = false;
+    apCasRow('__msgcfg__', function (data) {
+      data = data || {}; if (data.workshopDayList === today) return null;
+      data.workshopDayList = today; sent = true; return data;
+    });
+    if (sent) {
+      var lines = jobs.slice().sort(function (a, b) { return apOnWayTime(a, today) < apOnWayTime(b, today) ? -1 : 1; }).map(function (j) {
+        return '• ' + apNiceTime(apOnWayTime(j, today)) + (j.bookedTime ? '' : ' (no time)') + ' — ' + (j.name || '?') + ' · ' + (j.reg || '') + ' · ' + apOneLine(j.work || '', 50);
+      });
+      (AP_STAFF_BY_ROLE.workshop || []).filter(function (s) { return s.wa; }).forEach(function (s, i) {
+        msgs.push(apMsg({ kind: 'staff_ping', phone: s.wa, route: ['whatsapp'], idSuffix: '-day' + i,
+          text: '📅 Booked in today (' + jobs.length + '):\n' + lines.join('\n') + '\n\nSarah asks each customer if they\'re on their way 45 min before their time. Replies come into the WhatsApp chats.' }));
+      });
+    }
+  }
+  if (msgs.length) apQueue(msgs);
 }
 
 /* ================================================================= 0 AGENT */
@@ -223,13 +310,21 @@ function apAgentWhyNot(l, now) {
   // A person has the chat (handed over, or staff replied). The customer still
   // never goes unanswered: if they've waited AP_AGENT_STAFF_WAIT_MS with no
   // reply from staff, the AI steps back in.
+  // They're answering Sarah's "are you on your way?" — she answers straight away
+  if (apOnWayReply(l, now)) staffOn = msgs.slice(msgs.indexOf(apLastOnWay(l))).some(apStaffSent);
   if (staffOn && now - last.t < AP_AGENT_STAFF_WAIT_MS) return 'waiting for staff to reply';
   return '';
 }
 
+function apLastOnWay(l) {
+  var msgs = l.messages || [];
+  for (var i = msgs.length - 1; i >= 0; i--) if (msgs[i].dir === 'out' && /-ow\w*$/.test(String(msgs[i].msgId || ''))) return msgs[i];
+  return null;
+}
+function apOnWayReply(l, now) { var m = apLastOnWay(l); return !!m && (m.t || 0) >= now - 8 * 3600e3; }
 // A message a person sent from the inbox or CRM (not the AI, not an automatic ack/range)
 function apStaffSent(m) {
-  return m && m.dir === 'out' && m.by !== 'ai' && !/-(ack|rf|ai\d+)$/.test(String(m.msgId || '')) && m.status !== 'draft';
+  return m && m.dir === 'out' && m.by !== 'ai' && !/-(ack|rf|ai\d+|ow\w*|rem)$/.test(String(m.msgId || '')) && m.status !== 'draft';
 }
 
 function apStepAgent(out, now) {
@@ -257,7 +352,8 @@ function apStepAgent(out, now) {
         lead: { name: apGreetName(l), reg: l.reg || '', vehicle: [l.year, l.make, l.model].filter(Boolean).join(' '),
                 what: l.what || '', returning: !!l.returningJobId, range_sent: a.rangeSent || '',
                 handed_over: !!a.handedOverAt, handover_reason: (a.handover && a.handover.reason) || '',
-                free_days: apSafe(function () { return apFreeDays('mechanical', 6, now, l.jobId); }, []) },
+                free_days: apSafe(function () { return apFreeDays('mechanical', 6, now, l.jobId); }, []),
+                on_way: apOnWayReply(l, now) },
         messages: (l.messages || []).slice(-20).map(function (m) { return { dir: m.dir, text: m.text }; })
       });
       if (!r.ok) {
@@ -276,7 +372,7 @@ function apStepAgent(out, now) {
           var hi = b.ok && b.data.total_range && Math.round(b.data.total_range.hi);
           if (lo && hi && !(b.data && b.data.safety_concern)) {
             reply = reply.replace(/\{\{RANGE\}\}/g, '£' + lo + '–£' + hi);
-            plan.agent.rangeSent = '£' + lo + '–£' + hi;
+            plan.agent.rangeSent = '£' + lo + '–£' + hi; plan.agent.rangeAt = new Date().toISOString();
             plan.agent.brain = { lo: lo, hi: hi, conf: b.data.confidence || 'low', sop: b.data.sop_version || null };
           } else {
             // No safe figure — don't guess. A person picks it up.
@@ -404,6 +500,7 @@ function apAgentToCrm(l, crm, fields, agent) {
     if (job) {                                             // existing job: just add the note
       job.log = (job.log || []).concat([{ t: apTs(now), s: crm.note }]);
       job.aiHandover = { at: now.toISOString(), note: crm.note };
+      apCarryRange(job, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
       job.updatedAt = now.toISOString();
       return job;
     }
@@ -417,8 +514,44 @@ function apAgentToCrm(l, crm, fields, agent) {
       make: String(l.make || ''), model: String(l.model || ''), work: String(fields.what || l.what || ''), stage: 'intake', stageAt: now.getTime(),
       source: 'WhatsApp', leadId: l.id, enquiredAt: l.at || '', wa: true, by: 'AI adviser', parts: [], payments: [], log: log,
       aiHandover: { at: now.toISOString(), note: crm.note }, createdAt: now.toISOString(), updatedAt: now.toISOString() };
-    if (agent && agent.brain && agent.brain.lo) { j.rangeLow = agent.brain.lo; j.rangeHigh = agent.brain.hi; j.rangeBasis = 'AI adviser (Brain)'; }
+    apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
     return j;
+  });
+}
+
+/* ------------------------------------------- the range a lead already has */
+// Range fires ONCE (30 Nov 2026, Logan): the inbox bot (l.range + l.bot.rangeAt),
+// triage rapid fire (l.triage.rapidFireRange) or Sarah (l.agent.brain). Whoever
+// sent it, the CRM job carries it and never sends another.
+function apLeadRange(l) {
+  if (!l) return null;
+  var t = l.triage || {}, rf = t.rapidFireRange || {}, a = l.agent || {}, r = l.range || {}, bot = l.bot || {};
+  var iso = function (v) { var ms = typeof v === 'number' ? v : Date.parse(v); return isNaN(ms) ? '' : new Date(ms).toISOString(); };
+  if (a.brain && a.brain.lo && a.brain.hi && a.rangeSent)
+    return { lo: Math.round(a.brain.lo), hi: Math.round(a.brain.hi), at: iso(a.rangeAt || a.lastReplyAt) || new Date().toISOString(), by: 'Sarah (AI)', source: 'sarah', conf: a.brain.conf || '', sop: a.brain.sop || null };
+  if (t.rapidFireSentAt && rf.lo && rf.hi)
+    return { lo: Math.round(rf.lo), hi: Math.round(rf.hi), at: iso(t.rapidFireSentAt) || new Date().toISOString(), by: 'Triage AI', source: 'brain_rapid_fire', conf: t.rapidFireBrainConfidence || '', sop: t.rapidFireSopVersion || null };
+  if (r.low && r.high && (bot.rangeAt || r.sentAt))
+    return { lo: Math.round(r.low), hi: Math.round(r.high), at: iso(bot.rangeAt || r.sentAt) || new Date().toISOString(), by: r.by || 'Bot', source: 'inbox_bot', basis: r.basis || '' };
+  return null;
+}
+// Put a lead's range on a job (only if the job has none yet). Returns true if it changed.
+function apCarryRange(j, rg, how) {
+  if (!j || !rg || j.rangeSentAt) return false;
+  j.rangeLow = rg.lo; j.rangeHigh = rg.hi; j.rangeSentAt = rg.at; j.rangeSentMs = Date.parse(rg.at) || Date.now();
+  j.rangeSentBy = rg.by; j.rangeSentVia = 'whatsapp'; j.rangeSource = rg.source; j.rangeCarried = true;
+  if (rg.basis) j.rangeBasis = rg.basis;
+  if (rg.conf) j.rangeConfidence = rg.conf;
+  if (rg.sop) j.rangeSopVersion = rg.sop;
+  j.log = (j.log || []).concat([{ t: apTs(), s: '📏 Range £' + rg.lo + '–£' + rg.hi + ' already sent to the customer by ' + rg.by + ' (' + (how || 'inbox') + ') — no second range; 1b is skipped, straight to the full estimate' }]);
+  return true;
+}
+// The lead(s) behind a job: its leadId / fromLead, else the same mobile in the last 7 days
+function apLeadsForJob(j, leads, now) {
+  var num = apJobNumber(j);
+  return (leads || []).filter(function (l) {
+    return l && ((j.leadId && l.id === j.leadId) || (j.fromLead && l.id === j.fromLead) ||
+      (num && apIntl(l.phone) === num && (l.t || 0) >= now - 7 * 864e5));
   });
 }
 
@@ -428,7 +561,6 @@ function apAgentToCrm(l, crm, fields, agent) {
 // it isn't finished/lost. Today only if it's before 3pm.
 var AP_SCHED_DAYS = { mechanical: [1, 2, 3, 4, 5, 6], bodywork: [1, 2, 3, 4, 5] };   // 0=Sun
 var AP_DONE_STAGES = ['lost', 'done', 'accounts', 'receivable', 'review', 'followup'];
-var AP_BODY_RE = /bodywork|body work|paint|respray|bumper|scratch|scuff|dent|panel|wing|door|accident|bonnet|alloy|starlight/i;
 function apLondon(d, f) { return Utilities.formatDate(d, 'Europe/London', f); }
 function apSideOf(j) {
   if (j && (j.bookSide === 'mechanical' || j.bookSide === 'bodywork')) return j.bookSide;
@@ -484,7 +616,7 @@ function apAgentBook(l, bk, fields, agent) {
       enquiredAt: l.at || '', wa: true, by: 'Sarah (AI)', parts: [], payments: [], createdAt: now.toISOString(),
       log: (l.messages || []).filter(function (m) { return m.dir === 'in'; }).slice(-6).map(function (m) { return { t: m.at || apTs(now), s: '💬 WhatsApp: ' + apOneLine(m.text, 200) }; }) };
     if (!j.reg && reg) j.reg = reg;
-    if (agent && agent.brain && agent.brain.lo && !j.rangeLow) { j.rangeLow = agent.brain.lo; j.rangeHigh = agent.brain.hi; j.rangeBasis = 'Sarah (Brain)'; }
+    apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
     j.stage = 'booked'; j.stageAt = now.getTime(); j.bookSide = 'mechanical';
     j.bookedFor = bk.date; j.bookedUntil = bk.date; j.bookedTime = bk.time || ''; j.bookUnit = 'hours'; j.bookLen = j.bookLen || '';
     j.bookedBy = 'Sarah (AI)'; j.updatedAt = now.toISOString();
@@ -590,6 +722,8 @@ function apTriageActions(l, t, newMsgs, added) {
   var ag = l.agent || {};
   if ((ag.lastReplyAt || ag.handedOverAt) && !ag.fallback) return;   // Sarah spoke, then staff took it — no second voice
   if (t.is_ambiguous) return;                               // Logan's queue
+  var had = apLeadRange(l) || ((l.bot || {}).rangeAt ? 1 : null);   // a range already went out — never a second
+  if (had && !t.rapidFireSentAt) { t.rapidFireSkippedReason = 'range already sent'; return; }
   if (t.is_rapid_fire && !t.rapidFireSentAt) {
     apRapidFire(l, t, newMsgs, added);
   } else if (!t.rapidFireSentAt && !t.ackSentAt && t.suggested_reply) {
@@ -661,6 +795,15 @@ function apStepRange(out, now) {
   res.data.forEach(function (row) {
     if (done >= AP_LIMIT.range) return;
     var j = row.data || {}; j.id = j.id || row.id;
+    if (!j.rangeSentAt && !j.mergedInto) {
+      var rg = null; apLeadsForJob(j, leads, now).some(function (l) { rg = apLeadRange(l); return !!rg; });
+      if (rg && noteWrites < 20) {
+        noteWrites++;
+        apCasJob(j.id, function (x) { return apCarryRange(x, rg, 'inbox') ? x : null; });
+        out.carried = (out.carried || 0) + 1;
+        return;
+      }
+    }
     var whyNot = apRangeWhyNot(j, leads, now), viaSms = false;
     // 30 Nov 2026: no WhatsApp → the range goes by text when Twilio is set up
     if (whyNot === 'customer has no WhatsApp' && apSmsReady() && /^447\d{9}$/.test(apJobNumber(j))) { whyNot = ''; viaSms = true; }
@@ -790,6 +933,8 @@ function apRangeWhyNot(j, leads, now) {
   });
   if (lead.some(function (l) { var t = l.triage || {}; return t.rapidFireSentAt || (t.is_rapid_fire && !t.rapidFireSkippedReason); }))
     return 'the inbox is handling the range';
+  if (lead.some(function (l) { return !!apLeadRange(l) || (l.bot && l.bot.rangeAt); }))
+    return 'range already sent from the inbox';
   // Sarah is talking to this customer on WhatsApp — one voice only
   if (/AI adviser|Sarah/i.test(String(j.by || '')) || lead.some(function (l) { var a = l.agent || {}; return a.hash || a.lastReplyAt || a.handedOverAt; }))
     return 'Sarah is handling this chat';
