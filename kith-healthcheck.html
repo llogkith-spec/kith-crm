@@ -81,6 +81,13 @@ label.lbl{display:block;font-size:.78rem;color:var(--ink-2);margin:.7rem 0 .3rem
 .seg{display:flex;flex-wrap:wrap;gap:.35rem;margin:.3rem 0 .2rem}.seg button{flex:1 0 auto;min-width:52px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.55rem .6rem;cursor:pointer;font-weight:600;min-height:44px}.seg button.on{border-color:var(--gold);background:var(--gold-bg);color:var(--gold)}
 .sidegrid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.4rem 0}.side{background:var(--card);border:1px dashed var(--line);border-radius:8px;padding:.5rem;text-align:center;font-size:.8rem;position:relative;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.25rem;cursor:pointer}.side.ok{border-style:solid;border-color:var(--go)}.side img{width:100%;height:70px;object-fit:cover;border-radius:5px}.side input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .jc-sign{display:none}
+.js-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}.js-grid .full{grid-column:1/-1}
+.js-grid label{font-size:.72rem;color:var(--ink-2);display:block;margin:.2rem 0 .15rem}
+.js-grid input,.js-grid textarea{width:100%}
+.tread{display:grid;grid-template-columns:repeat(5,1fr);gap:.35rem}.tread input{text-align:center;padding:.5rem .2rem}
+.screen{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,44px);gap:3px;border:2px solid var(--ink-2);border-radius:14px 14px 6px 6px;padding:3px;max-width:240px}
+.screen button{background:var(--card);border:1px dashed var(--line);border-radius:6px;cursor:pointer;font-size:1rem}.screen button.on{background:var(--stop);border-color:var(--stop);color:#fff}
+.office{border:1px dashed var(--line);border-radius:10px;padding:.6rem .7rem;margin-top:.6rem;font-size:.85rem;line-height:1.6}
 @media print{.jc-sign{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem;margin-top:1.4rem;font-size:.85rem}.jc-sign div{border-top:1px solid #111;padding-top:.3rem}.tabs.parts,.seg,.sidegrid input{display:none!important}}
 .tabs .c{font-family:"IBM Plex Mono",monospace;font-size:.75rem;color:var(--ink-3);margin-left:.3rem}
 
@@ -183,9 +190,10 @@ label.lbl{display:block;font-size:.78rem;color:var(--ink-2);margin:.7rem 0 .3rem
 <body>
 <header class="top">
   <button class="back" id="btnBack" hidden aria-label="Back">‹</button>
-  <div class="brand"><h1>KITH Workshop<span class="v">v2.0</span></h1></div>
+  <div class="brand"><h1>KITH Workshop<span class="v">v2.1</span></h1></div>
   <span class="spacer"></span>
   <span class="dot" id="sync" title=""></span>
+  <button class="pill" id="langPill" aria-label="Language">EN</button>
   <button class="pill" id="whoPill" hidden></button>
 </header>
 
@@ -221,6 +229,7 @@ label.lbl{display:block;font-size:.78rem;color:var(--ink-2);margin:.7rem 0 .3rem
 
 <script src="kith-core.js?v=20261129"></script>
 <script src="kith-hc.js"></script>
+<script src="kith-ws-lang.js?v=20261130"></script>
 <script>
 'use strict';
 /* ===========================================================================
@@ -319,7 +328,7 @@ function showList() {
   $('whoPill').hidden = false; $('whoPill').textContent = ME; $('whoPill').className = 'pill on';
   show('list'); load();
 }
-$('btnBack').onclick = async () => { if (DIRTY) await syncNow(); if (CI_TIMER) await ciSave(); showList(); };
+$('btnBack').onclick = async () => { if (DIRTY) await syncNow(); if (CI_TIMER) await ciSave(); if (JS_TIMER) await jsSave(); showList(); };
 
 /* ---------------- loading ---------------- */
 function setSync(k, title) { $('sync').className = 'dot ' + k; $('sync').title = title || ''; }
@@ -381,13 +390,14 @@ async function openJob(id) {
   HC = local ? H.mergeHC(j.healthCheck, local) : (j.healthCheck ? H.clone(j.healthCheck) : null);
   if (local) DIRTY = true;
   VIEW = HC && HC.status === 'sent' ? 'report' : 'check';
-  CI = null;
+  CI = null; JS = null;
   PART = !(j.checkIn && j.checkIn.done) && ['booked', 'po', 'raised', 'so', 'soraised', 'checkin'].includes(j.stage) ? 'intake' : 'card';
   show('job'); render();
   if (DIRTY) queueSync();
 }
 function render() {
   if (!JOB) return;
+  $('jobView').removeAttribute('data-notr');
   if (PART === 'intake') return renderIntake();
   if (PART === 'card') return renderCard();
   if (!HC) return renderStart();
@@ -638,6 +648,7 @@ function renderCard() {
     workToDoH(j) +
     (parts.length ? '<div class="jobhead"><div class="row"><b style="flex:1">📦 Parts for this job</b><span class="chip">' + parts.length + '</span></div>' +
       parts.map(p => '<div style="padding:.4rem 0;border-top:1px solid var(--line)"><b>' + esc(p.name) + '</b><div class="hint" style="margin:0">' + esc([((parseFloat(p.qty) || 1) !== 1 ? '× ' + p.qty : ''), p.brand, p.oilGrade, p.partNo || p.pn, p.arrived || p.received ? '✓ arrived' : ''].filter(Boolean).join(' · ')) + '</div></div>').join('') + '</div>' : '') +
+    jobSheetH() +
     '<div class="jobhead"><div class="row"><b style="flex:1">🔎 Extra work found</b>' + (extra.length ? '<span class="chip warn">' + extra.length + '</span>' : '') + '</div>' +
       (extra.length ? extra.map(x => '<div style="padding:.35rem 0;border-top:1px solid var(--line)"><b>' + esc(x.what || '') + '</b><div class="hint" style="margin:0">' + esc([x.by, x.at, x.status].filter(Boolean).join(' · ')) + '</div></div>').join('') : '<div class="hint">Nothing reported.</div>') +
       '<button class="btn wide no-print" style="margin-top:.5rem" id="btnExtra">+ Found something else — tell the office</button></div>' +
@@ -646,6 +657,7 @@ function renderCard() {
     '<div class="jc-sign"><div>Mechanic</div><div>Date / time finished</div><div>Road tested ☐  by</div><div>Quality checked by</div></div>';
   $('jobView').innerHTML = html;
   $('mechNotes').onchange = e => saveField('mechNotes', e.target.value.trim(), '📝 Mechanic notes updated');
+  wireJobSheet();
   $('btnExtra').onclick = reportExtra;
   $('dockIn').innerHTML = '<button class="btn" id="btnCardPrint">🖨 Print job card</button><button class="btn gold" style="flex:1" data-part="hc">Next: health check →</button>';
   $('btnCardPrint').onclick = () => window.print();
@@ -674,6 +686,110 @@ async function reportExtra() {
     toast('✓ The office has been told'); render();
   } catch (e) { toast('Not saved — ' + e.message, 4000); }
 }
+
+
+/* ===========================================================================
+   30 Nov 2026 (Logan): the paper job sheet (TechMan "Workshop copy") on the
+   phone, inside the job card. Saved at jobs.data.jobSheet. The office part
+   (oil capacity & spec, torque, intervals) is filled in on the CRM at
+   jobs.data.jobSheetOffice and shown here read-only.
+   =========================================================================== */
+let JS = null, JS_TIMER = null;
+function jsLoad() { if (!JS || JS.jobId !== JOB.id) JS = Object.assign({ jobId: JOB.id }, H.clone(JOB.jobSheet || {})); return JS; }
+function jsSet(k, v) { jsLoad(); JS[k] = v; if (!JS.tech) JS.tech = ME; clearTimeout(JS_TIMER); setSync('busy', 'Saving…'); JS_TIMER = setTimeout(jsSave, 900); }
+async function jsSave() {
+  clearTimeout(JS_TIMER); JS_TIMER = null;
+  if (!JS) return true;
+  const jobId = JS.jobId, mine = H.clone(JS); delete mine.jobId;
+  try {
+    const r = await H.updateRow({ url: CFG.url, key: CFG.key, rowId: jobId, mutate: d => { d.jobSheet = Object.assign({}, d.jobSheet || {}, mine, { by: ME, at: H.ts() }); if (mine.mileage && !d.mileage) d.mileage = mine.mileage; return d; } });
+    const i = JOBS.findIndex(x => x.id === jobId); if (i > -1) JOBS[i] = Object.assign({}, r.data, { id: jobId });
+    if (JOB && JOB.id === jobId) JOB = JOBS[i] || JOB;
+    setSync('ok', 'Saved ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+    return true;
+  } catch (e) { setSync('err', e.message); toast('Job sheet not saved — ' + e.message, 4000); return false; }
+}
+function jobSheetH() {
+  const j = JOB, x = jsLoad(), ci = j.checkIn || {}, of = j.jobSheetOffice || {};
+  const tm = (it) => { const e = ((j.healthCheck || {}).items || {})[it] || {}; const r = e.reading || {}; const v = ['inner', 'mid', 'outer'].map(k => r[k]).filter(n => n != null); return v.length ? Math.min.apply(null, v) : ''; };
+  const inp = (k, ph, mode) => '<input class="field' + (mode === 'numeric' || mode === 'decimal' ? ' mono' : '') + '" data-js="' + k + '"' + (mode ? ' inputmode="' + mode + '"' : '') + ' value="' + esc(x[k] == null ? '' : x[k]) + '" placeholder="' + esc(ph || '') + '">';
+  const yn = (k, opts) => '<div class="seg" style="margin:0">' + opts.map(([v, l]) => '<button data-jsb="' + k + '" data-v="' + v + '" class="' + (x[k] === v ? 'on' : '') + '">' + esc(l) + '</button>').join('') + '</div>';
+  const due = k => '<label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.8rem;margin-top:.25rem"><input type="checkbox" data-jsc="' + k + '"' + (x[k] ? ' checked' : '') + ' style="width:20px;height:20px">Due?</label>';
+  const chips = x.chipPos || [];
+  const ofRow = (l, v, d) => '<div><span style="color:var(--ink-2)">' + l + ':</span> <b>' + esc(v || '—') + '</b>' + (d ? ' <span class="chip warn" style="font-size:.65rem">Due?</span>' : '') + '</div>';
+  const hasOffice = of.oilSpec || of.torque || of.bfInterval || of.plugInterval || of.tbInterval;
+  return '<div class="jobhead"><div class="row"><b style="flex:1">📝 Job sheet</b>' + (j.tmJob ? '<span class="chip">' + esc(j.tmJob) + '</span>' : '') + '</div>' +
+    '<div class="hint" style="margin:.3rem 0 .5rem">Fill this in as you work — it replaces the paper job sheet.</div>' +
+    '<div class="js-grid">' +
+      '<div><label>Mileage</label>' + inp('mileage', ci.mileage || j.mileage || '', 'numeric') + '</div>' +
+      '<div><label>Technician name</label>' + inp('tech', ME) + '</div>' +
+      '<div><label>Last service in book</label>' + inp('lastService', 'e.g. 72,000 / 03-2025') + due('lastServiceDue') + '</div>' +
+      '<div><label>Timing belt interval</label>' + inp('tbInterval', of.tbInterval || '') + due('tbDue') + '</div>' +
+      '<div><label>Locker location</label>' + inp('locker', '') + '</div>' +
+      '<div><label>Brake fluid moisture (%)</label>' + inp('bfMoisture', '%', 'decimal') + '</div>' +
+      '<div><label>Front tyre size</label>' + inp('tyreF', '205/60/16') + '</div>' +
+      '<div><label>Rear tyre size</label>' + inp('tyreR', '205/60/16') + '</div>' +
+      '<div class="full"><label>Tread depths (mm)</label><div class="tread">' +
+        [['tNSF', 'NSF', 'tyre_fl'], ['tOSF', 'OSF', 'tyre_fr'], ['tNSR', 'NSR', 'tyre_rl'], ['tOSR', 'OSR', 'tyre_rr'], ['tSpare', 'Spare', '']].map(([k, l, hc]) => '<div><label style="text-align:center">' + l + '</label>' + inp(k, hc ? String(tm(hc)) : '', 'decimal') + '</div>').join('') + '</div></div>' +
+      '<div><label>Tyre repair kit</label>' + yn('kit', [['yes', 'Yes'], ['no', 'No']]) + '</div>' +
+      '<div><label>Kit expiry</label>' + inp('kitExpiry', 'MM/YYYY') + '</div>' +
+      '<div><label>A/C temperature (°C)</label>' + inp('acTemp', '°C', 'decimal') + '</div>' +
+      '<div><label>&nbsp;</label>' + yn('acState', [['fault', 'Fault'], ['na', 'N/A']]) + '</div>' +
+      '<div class="full"><label>Wipers condition</label>' + inp('wipers', '') + '</div>' +
+      '<div class="full"><label>Headlight condition</label>' + yn('headlights', [['original', 'As original'], ['cloudy', 'Cloudy'], ['other', 'Other']]) + '</div>' +
+      '<div class="full"><label>Windscreen chips</label>' + yn('chips', [['yes', 'Yes'], ['no', 'No']]) +
+        (x.chips === 'yes' ? '<div class="hint" style="margin:.4rem 0 .25rem">Tap where the chip is</div><div class="screen">' + [0, 1, 2, 3, 4, 5].map(n => '<button data-chip="' + n + '" class="' + (chips.includes(n) ? 'on' : '') + '">' + (chips.includes(n) ? '●' : '') + '</button>').join('') + '</div>' : '') + '</div>' +
+      '<div class="full"><label>Additional parts / consumables used</label><textarea class="field" data-js="extraParts" rows="3">' + esc(x.extraParts || '') + '</textarea></div>' +
+    '</div>' +
+    '<div class="office"><b>From the office</b>' + (hasOffice ? ofRow('Oil capacity & spec', of.oilSpec) + ofRow('Torque settings', of.torque) + ofRow('Brake fluid interval', of.bfInterval, of.bfDue) + ofRow('Spark plug interval', of.plugInterval, of.plugDue) + ofRow('Timing belt interval', of.tbInterval, of.tbDue)
+      : '<div class="hint" style="margin:0">Not filled in by the office yet — ask the service adviser.</div>') + '</div></div>';
+}
+function wireJobSheet() {
+  const v = $('jobView');
+  v.querySelectorAll('[data-js]').forEach(el => el.onchange = () => jsSet(el.dataset.js, el.value.trim()));
+  v.querySelectorAll('[data-jsc]').forEach(el => el.onchange = () => jsSet(el.dataset.jsc, el.checked));
+  v.querySelectorAll('[data-jsb]').forEach(b => b.onclick = () => { const k = b.dataset.jsb; jsSet(k, JS[k] === b.dataset.v ? '' : b.dataset.v); render(); });
+  v.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { const n = +b.dataset.chip; const c = (JS.chipPos || []).slice(); const i = c.indexOf(n); if (i > -1) c.splice(i, 1); else c.push(n); jsSet('chipPos', c); render(); });
+}
+
+/* ---- screen language (Tamil / Sinhala) — translates what the mechanic sees,
+   never what goes to the customer (the report view and sent text stay English) ---- */
+const KL = window.KITHLANG;
+const TR_PATTERNS = [[/^Start (\d+)-point check$/, 'Start {n}-point check'], [/^Upgrade to (\d+)$/, 'Upgrade to {n}']];
+function trText(t) {
+  const k = t.trim(); if (!k) return null;
+  if (KL.L[k]) return t.replace(k, KL.tr(k));
+  for (const [re, key] of TR_PATTERNS) { const m = k.match(re); if (m) return t.replace(k, KL.tr(key, { n: m[1] })); }
+  return null;
+}
+function translateDom(root) {
+  if (!KL || KL.lang === 'en' || !root) return;
+  if (root.nodeType === 3) { const n = trText(root.nodeValue); if (n != null && n !== root.nodeValue) root.nodeValue = n; return; }
+  if (root.nodeType !== 1) return;
+  if (root.closest && root.closest('[data-notr]')) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+  const list = []; while (w.nextNode()) list.push(w.currentNode);
+  list.forEach(t => { if (t.parentElement && t.parentElement.closest('[data-notr],textarea,script,style')) return; const n = trText(t.nodeValue); if (n != null && n !== t.nodeValue) t.nodeValue = n; });
+  root.querySelectorAll && root.querySelectorAll('[placeholder]').forEach(el => { if (el.closest('[data-notr]')) return; const n = trText(el.getAttribute('placeholder')); if (n != null) el.setAttribute('placeholder', n); });
+}
+if (KL && KL.lang !== 'en') {
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(translateDom))).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => translateDom(document.body));
+  setTimeout(() => translateDom(document.body), 0);
+}
+(function langPill() {
+  const b = $('langPill'); if (!b || !KL) return;
+  b.textContent = ({ en: 'EN', ta: 'தமிழ்', si: 'සිං' })[KL.lang] || 'EN';
+  b.onclick = () => sheet('<h2 style="font-size:1.2rem">🌐 ' + esc(KL.tr('Language')) + '</h2><div style="display:grid;gap:.5rem;margin-top:.6rem">' +
+    KL.LANGS.map(([k, n]) => '<button class="btn ' + (KL.lang === k ? 'gold' : 'ghost') + ' wide" data-lang="' + k + '">' + n + '</button>').join('') + '</div>' +
+    '<p class="hint" style="margin-top:.7rem">' + esc(KL.tr('Write notes in English if you can — the customer reads them.')) + '</p>');
+  document.addEventListener('click', async e => {
+    const t = e.target.closest && e.target.closest('[data-lang]'); if (!t) return;
+    try { if (DIRTY) await syncNow(); if (CI_TIMER) await ciSave(); if (JS_TIMER) await jsSave(); } catch (x) {}
+    KL.setLang(t.dataset.lang);
+    const u = new URL(location.href); if (JOB) u.searchParams.set('job', JOB.id); else u.searchParams.delete('job'); location.href = u.toString();
+  });
+})();
 
 /* ---- start: choose 20 / 40 / 60 ---- */
 let PICK_LEVEL = 20;
@@ -739,7 +855,7 @@ function itemH(it, why) {
   h += '<div class="rag">' + btn('green', 'OK') + btn('amber', 'Advise') + btn('red', 'Urgent') + btn('na', 'N/A') + '</div>';
   const showMore = rag === 'red' || rag === 'amber' || e.note || (e.photos || []).length || pendingFor(it.id).length || OPEN['i:' + it.id];
   if (showMore) {
-    h += '<div class="more"><textarea class="field" data-note placeholder="' + (rag === 'red' ? 'What is wrong and why it is urgent' : rag === 'amber' ? 'What to keep an eye on' : 'Note (optional)') + '">' + esc(e.note || '') + '</textarea>' + photosH(it.id, e, true) + '</div>';
+    h += '<div class="more">' + (KL && KL.lang !== 'en' ? '<div class="hint" style="margin:0 0 .3rem">✍️ ' + esc(KL.tr('Write notes in English if you can — the customer reads them.')) + '</div>' : '') + '<textarea class="field" data-note placeholder="' + (rag === 'red' ? 'What is wrong and why it is urgent' : rag === 'amber' ? 'What to keep an eye on' : 'Note (optional)') + '">' + esc(e.note || '') + '</textarea>' + photosH(it.id, e, true) + '</div>';
   } else {
     h += '<div style="margin-top:.45rem"><button class="allok" style="margin:0" data-addmore>+ Note or photo</button></div>';
   }
@@ -964,6 +1080,7 @@ async function notify(role, title, body, extra) {
 
 /* ---------------- report (adviser + customer) ---------------- */
 function renderReport() {
+  $('jobView').setAttribute('data-notr', '1');
   const s = H.summary(HC), f = H.findings(HC);
   const goods = H.itemsFor(HC.level).filter(it => H.effectiveRag(it, (HC.items || {})[it.id]) === 'green');
   const nas = H.itemsFor(HC.level).filter(it => H.effectiveRag(it, (HC.items || {})[it.id]) === 'na');
