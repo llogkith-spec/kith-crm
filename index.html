@@ -2137,7 +2137,35 @@ function _autoIntakeId(ts){
   for(let i=0;i<k.length;i++){h=((h<<5)-h+k.charCodeAt(i))|0;}
   return 'JF'+(h>>>0).toString(36).toUpperCase();
 }
+// 30 Nov 2026: a form row whose job wasn't on THIS screen (not loaded yet, or
+// filtered out) was being "added again" with the same job number — knocking a
+// live job (estimate sent, Awaiting…) back to 1 · Intake. Now the server is
+// asked first; a job that exists anywhere is never re-created.
+const _autoIntakeOnServer=new Set();
+let _autoIntakeChecking=false;
 function autoImportIntake(){
+  if(_autoIntakeBusy||_autoIntakeChecking)return 0;
+  try{
+    const want=[];
+    (newIntakeRows()||[]).forEach(raw=>{
+      const t=raw['Timestamp']||raw['timestamp']||'';if(!t)return;
+      const fid=_autoIntakeId(t);
+      if(!_autoIntakeOnServer.has(fid)&&!_autoIntakeChecked.has(fid)&&!jobs.some(j=>j&&j.id===fid))want.push(fid);
+    });
+    if(want.length){
+      _autoIntakeChecking=true;
+      fetch(SB_URL+'/rest/v1/jobs?select=id&id=in.('+want.map(encodeURIComponent).join(',')+')',{headers:SB_HDR})
+        .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+        .then(rows=>{(rows||[]).forEach(x=>_autoIntakeOnServer.add(x.id));want.forEach(id=>_autoIntakeChecked.add(id));})
+        .catch(e=>console.warn('auto intake check:',e.message))
+        .finally(()=>{_autoIntakeChecking=false;try{_autoImportIntakeNow();}catch(e){console.warn(e);}});
+      return 0;
+    }
+  }catch(e){console.warn('auto intake check:',e);return 0;}
+  return _autoImportIntakeNow();
+}
+const _autoIntakeChecked=new Set();
+function _autoImportIntakeNow(){
   if(_autoIntakeBusy)return 0;
   if(typeof sbReady==='undefined'||!sbReady)return 0;           // board not loaded yet
   if(typeof currentUser==='undefined'||!currentUser)return 0;
@@ -2156,6 +2184,8 @@ function autoImportIntake(){
       if(!d.name&&!d.reg&&!d.work)return;                         // a completely blank row
       const fid=_autoIntakeId(t);
       if(jobs.some(j=>j&&j.id===fid))return;                     // another screen already did it
+      if(_autoIntakeOnServer.has(fid))return;                    // the job exists on the server — never re-create it
+      if(!_autoIntakeChecked.has(fid))return;                    // not checked against the server yet
       // Recent rows go straight on the board — including possible
       // duplicates; anything that needs a second look gets a warning in
       // the job log instead.
