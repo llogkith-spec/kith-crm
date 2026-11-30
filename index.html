@@ -16599,13 +16599,16 @@ function tcLink(j){return TC_PAGE;}
 // Over the threshold we take a deposit, and terms go out, before a
 // slot is given away. Both have to be ticked to move to Booked.
 const DEPOSIT_THRESHOLD=200;      // quote inc-VAT at or above this needs a deposit (Service Adviser SOP)
-const DEPOSIT_PERCENT=50;         // half up front on mechanical work
-// Retail customers over the threshold pay a deposit before we give a slot
-// away. B2B/fleet accounts don't — they're on agreed terms.
+const DEPOSIT_PERCENT=50;         // half up front
+// 30 Nov 2026 (Logan): mechanical — 50% when the quote is £200 inc VAT or more;
+// bodywork — 50% when parts have to be ordered for it (no parts = pays at the end).
+// B2B/fleet accounts never — they're on agreed terms.
+function bodyPartsToOrder(j){ return (j.parts||[]).some(p=>p&&String(p.name||'').trim()&&!p.fromStock&&!p.stock); }
 function depositNeeded(j){
   if(j.fleetAccount)return false;
   if(j.depositMode==='off')return false;          // switched off by hand
-  if(j.depositMode!=='on'&&isBodywork(j))return false;  // bodywork pays at the end
+  if(j.depositMode==='on')return true;            // switched on by hand
+  if(isBodywork(j))return bodyPartsToOrder(j);    // bodywork: only when parts need ordering
   return (parseFloat(j.quote)||0)>=DEPOSIT_THRESHOLD;
 }
 // Why no deposit is needed, in plain words (null if one IS needed)
@@ -16613,7 +16616,7 @@ function noDepositReason(j){
   if(j.comebackNoCharge)return 'comeback \u2014 no charge';
   if(j.fleetAccount)return 'fleet / account customer';
   if(j.depositMode==='off')return 'switched off'+(j.depositModeBy?' by '+j.depositModeBy:'')+' \u2014 pays on completion';
-  if(j.depositMode!=='on'&&isBodywork(j))return 'bodywork \u2014 pays at the end';
+  if(j.depositMode!=='on'&&isBodywork(j)&&!bodyPartsToOrder(j))return 'bodywork, no parts to order \u2014 pays at the end';
   if((parseFloat(j.quote)||0)<DEPOSIT_THRESHOLD)return 'under \u00a3'+DEPOSIT_THRESHOLD;
   return null;
 }

@@ -80,7 +80,10 @@
   // ── deposit and terms ─────────────────────────────────────────
   // Mechanical only: half up front over £200. Bodywork is paid at the end,
   // and fleet accounts are on terms.
-  const depositNeeded = j => !j.fleetAccount && jobRoute(j) === 'mechanical' && num(j.quote) >= DEPOSIT_THRESHOLD;
+  // 30 Nov 2026: mechanical 50% at £200+; bodywork 50% only when parts must be ordered (same rule as the CRM)
+  const bodyPartsToOrder = j => ((j && j.parts) || []).some(p => p && String(p.name || '').trim() && !p.fromStock && !p.stock);
+  const depositNeeded = j => !j.fleetAccount && j.depositMode !== 'off' && (j.depositMode === 'on' ||
+    (jobRoute(j) === 'bodywork' ? bodyPartsToOrder(j) : num(j.quote) >= DEPOSIT_THRESHOLD));
   const noDepositReason = j => j.fleetAccount ? 'Fleet account — on terms'
     : jobRoute(j) === 'bodywork' ? 'Bodywork — paid at the end'
     : 'Under ' + gbp(DEPOSIT_THRESHOLD);
