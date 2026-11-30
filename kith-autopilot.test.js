@@ -622,5 +622,17 @@ console.log('13. A range fires once — carried onto the job, never sent again')
   ok(w.get('JR1').log.filter(x => /no second range/.test(x.s)).length === 1, 'carried once');
 }
 
+console.log('14. Sarah sets the customer type');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'],
+    adviser: () => ({ reply: 'Thanks — I’ll get the team to look at the fleet pricing.', wants_range: false, fields: { reg: 'AB12CDE', what: '3 vans serviced' },
+      handover: { to: 'adviser', reason: 'fleet account', summary: 'Fleet of vans', priority: 'normal' }, intent: 'enquiry', customer_type: 'Fleet' }) });
+  w.put('__leads__', { leads: [waLead({ reg: 'AB12CDE', what: 'vans' })] }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  const j = w.get('JLW1');
+  ok(j && j.custType === 'Fleet' && j.fleetAccount === true && j.custTypeBy === 'Sarah (AI)', 'job made by Sarah has her customer type');
+  ok(w.get('__leads__').leads[0].agent.custType === 'Fleet', 'kept on the chat');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
