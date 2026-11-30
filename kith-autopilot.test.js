@@ -110,7 +110,7 @@ console.log('1. Test mode: a website lead is triaged and the range queued, nothi
   ok(l.triage.text_hash && l.triage.by === 'autopilot', 'triage hash + who');
   ok(box.some(m => m.kind === 'triage_rapid_fire' && m.status === 'queued' && m.to === '447700900123'), 'range queued to the customer');
   ok(box.some(m => m.kind === 'staff_ping' && m.to === '2348126024190'), 'adviser pinged (queued)');
-  ok(l.messages.some(m => m.dir === 'out' && m.status === 'queued' && /£180–£250/.test(m.text)), 'range in the lead thread');
+  ok(l.messages.some(m => m.dir === 'out' && m.status === 'queued' && /£150–£210 \+ VAT/.test(m.text)), 'range in the lead thread (ex VAT)');
   ok(w.calls.meta.length === 0, 'nothing sent to WhatsApp in test mode');
   ok(out.wouldSend >= 2, 'reports what would be sent');
   const hb = w.get('__msgcfg__');
@@ -179,7 +179,7 @@ console.log('4. On: the intake range goes out, template outside the window');
   ok(out.ranges === 1, 'one range sent');
   ok(w.calls.meta.length === 2 && w.calls.meta[0].type === 'text' && w.calls.meta[1].type === 'template', 'free text refused, template used');
   const t = w.calls.meta[1].template;
-  ok(t.name === 'kith_price_range' && JSON.stringify(t.components[0].parameters.map(p => p.text)) === '["Alex","180","250"]', 'template params: first name (title dropped), lo, hi');
+  ok(t.name === 'kith_price_range_exvat' && JSON.stringify(t.components[0].parameters.map(p => p.text)) === '["Alex","150","210"]', 'template params: first name (title dropped), lo, hi');
   ok(j.rangeSentAt && j.rangeLow === 180 && j.rangeHigh === 250 && j.rangeSentBy === 'Autopilot', 'range recorded like the CRM button');
   ok(j.stage === 'range' && j.stageHistory.slice(-1)[0].stage === 'range', 'moved to Price Range');
   ok(j.waMsgs[0].kind === 'range' && /^wamid/.test(j.waMsgs[0].id), 'message id kept for the ticks');
@@ -232,7 +232,7 @@ console.log('5b. The quote goes with the KITH PDF');
   const t2 = w2.calls.meta[1];
   ok(t2 && t2.template.name === 'kith_estimate' && t2.template.components[0].type === 'header' &&
      t2.template.components[0].parameters[0].document.link === 'https://files.test/est.pdf' &&
-     t2.template.components[1].parameters[2].text === '£300.00 including VAT', 'outside the window: kith_estimate template with the PDF header');
+     t2.template.components[1].parameters[2].text === '£250.00 + VAT', 'outside the window: kith_estimate template with the PDF header');
 }
 
 console.log('6. Safety stops');
@@ -335,7 +335,7 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   const l = w.get('__leads__').leads[0], box = w.get('__outbox__').msgs;
   ok(w.calls.brain.length === 1 && w.calls.brain[0].reg === 'AB12CDE' && w.calls.brain[0].complaint === 'front brake pads', 'Brain asked for the range');
   const sent = w.calls.meta.find(m => m.to === '447706941991');
-  ok(sent && /£180–£250/.test(sent.text.body) && !/\{\{RANGE\}\}/.test(sent.text.body), 'reply sent with the Brain range');
+  ok(sent && /£150–£210 \+ VAT\./.test(sent.text.body) && !/including VAT/.test(sent.text.body) && !/\{\{RANGE\}\}/.test(sent.text.body), 'reply sent with the Brain range');
   ok(l.reg === 'AB12CDE' && l.what === 'front brake pads', 'reg and job filled in on the lead');
   ok(l.agent.rangeSent === '£180–£250', 'range remembered so it is not sent twice');
   ok(box.some(m => m.kind === 'agent_reply' && m.status === 'sent'), 'outbox shows it sent');

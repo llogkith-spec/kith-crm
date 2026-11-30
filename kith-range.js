@@ -225,6 +225,14 @@ const money = n => {
   const v = num(n);
   return '£' + (Math.round(v) === v ? String(v) : v.toFixed(2));
 };
+// 30 Nov 2026 (Logan): customers are always told the price EX VAT, "+ VAT",
+// so the number doesn't look too big. "between £150 and £200 + VAT".
+function sayEx(r) {
+  if (!r || !r.ok) return '';
+  const lo = r.low === r.high ? Math.round(num(r.low) / 1.2) : Math.floor(num(r.low) / 1.2 / 5) * 5;
+  const hi = r.low === r.high ? lo : Math.ceil(num(r.high) / 1.2 / 5) * 5;
+  return (lo === hi ? money(lo) : 'between ' + money(lo) + ' and ' + money(hi)) + ' + VAT';
+}
 // "between £180 and £240" or, for a fixed price, "£50"
 function say(r) {
   if (!r || !r.ok) return '';
@@ -253,6 +261,6 @@ function readReply(text) {
 
 return {
   VERSION, MIN_SAMPLE, MAX_SPREAD, FIXED_DEFAULTS, KINDS, KIND, QUOTED_STAGES,
-  classify, learn, rangeFor, estimate, say, money, readReply, usable, isRetail
+  classify, learn, rangeFor, estimate, say, sayEx, money, readReply, usable, isRetail
 };
 }));
