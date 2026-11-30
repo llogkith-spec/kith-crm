@@ -273,6 +273,7 @@ function mgrStep(out, now) {
   mgProgress(R);                                        // 2g. Sarah: progress updates
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders
+  aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
   aiReturns(R);                                         // 4. Aisha: return orders
   aiPayList(R);                                         // 5. Aisha: suppliers to pay
@@ -952,6 +953,8 @@ function mgReportText(R, cfg, jobs, limits, slot) {
   }
   var dh = mgDayHours(R), td = apLondon(new Date(now), 'yyyy-MM-dd'), tm = apLondon(new Date(now + 864e5), 'yyyy-MM-dd'), cap = parseFloat(R.S.capacityHours) || 24;
   L.push('', '📅 Booked labour: today ' + Math.round((dh[td] || 0) * 10) / 10 + '/' + cap + ' h · tomorrow ' + Math.round((dh[tm] || 0) * 10) / 10 + '/' + cap + ' h');
+  var wty = jobs.filter(function (j) { var w = R.items['wty:' + j.id]; return aiWarrantyJob(j) && w && w.step !== 'closed'; });
+  if (wty.length) L.push('💷 Warranty claims open: ' + wty.map(function (j) { var w = R.items['wty:' + j.id]; return mgReg(j) + ' (' + ({ claim: 'not sent', chase: 'waiting for payment', refund: 'refund the customer' })[w.step] + ')'; }).slice(0, 8).join(', '));
   var due = aiToPay(R), ro = R.pos.filter(function (p) { return p && !p.creditReceived && (p.status === 'Return Requested' || p.status === 'Returned'); });
   if (due.list.length || ro.length) L.push('', '💷 Aisha: ' + [due.list.length ? due.list.length + ' supplier POs to pay (£' + due.total.toFixed(2) + ')' : '', ro.length ? ro.length + ' returns waiting for credit' : ''].filter(Boolean).join(' · '));
   if (slot !== 'now') {
@@ -1027,6 +1030,67 @@ function mgAlert(R, key, text, j) {
   var ok = R.logan.wa ? R.say(R.logan, text, j) : false;
   mgAct(R, 'alert', j, 'Logan', mgT(R) + (ok ? 'Alerted Logan: ' : 'Wanted to alert Logan (no number): ') + apOneLine(text.replace(/^\S+\s/, ''), 120));
   return ok;
+}
+
+
+/* ---------- Aisha: warranty claims ----------
+   The customer pays us in full; we claim from their warranty company and refund
+   the customer once it pays. Aisha walks each claim through with whoever does
+   accounts (Sudha, then Logan after 14:00):
+     1 claim   — company, claim ref, amount: has it been sent?   (reply SENT / details)
+     2 chase   — every 3 days: has <company> paid?               (reply PAID)
+     3 refund  — refund the customer £X                          (reply REFUNDED)            */
+function aiWarrantyJob(j) {
+  var jd = j.judgement || {};
+  return /warranty/i.test(String(j.custType || '')) || !!j.warrantyCompany || !!jd.warranty_company || /warranty/i.test(String(jd.customer_type || ''));
+}
+function aiWarranty(R) {
+  var now = R.now;
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id];
+    if (!j || !aiWarrantyJob(j) || ['done', 'accounts', 'receivable', 'review', 'followup'].indexOf(j.stage) < 0) return;
+    var k = 'wty:' + j.id, st = R.items[k] || { step: 'claim' };
+    if (st.step === 'closed') return;
+    var jd = j.judgement || {}, co = j.warrantyCompany || jd.warranty_company || 'the warranty company';
+    var ref = j.warrantyClaimRef || jd.warranty_claim_ref || '', amt = parseFloat(j.warrantyAmount || jd.warranty_authorised_total) || parseFloat(j.quote) || 0;
+    var lbl = mgVehLine(j) + ' (' + co + (ref ? ', claim ' + ref : '') + (amt ? ', £' + amt.toFixed(2) : '') + ')';
+    // an answer to the last question?
+    if (st.t && st.wa && !st.repliedAt) {
+      var rep = mgReplyAfter(R, 'Aisha', st.wa, st.t, mgReg(j));
+      if (rep) {
+        var txt = String(rep.text);
+        st.repliedAt = rep.t; st.reply = apOneLine(txt, 200);
+        mgAct(R, 'reply', j, st.to, st.to + ' replied to Aisha about the warranty claim: "' + apOneLine(txt, 120) + '"', null, null, 'Aisha');
+        var note = null;
+        if (st.step === 'claim' && /\b(sent|submitted|claimed|done|emailed|yes)\b/i.test(txt)) { st.step = 'chase'; st.since = rep.t; note = 'warranty claim sent'; }
+        else if (st.step === 'chase' && /\b(paid|received|in the bank|yes)\b/i.test(txt) && !/\bnot\b/i.test(txt)) { st.step = 'refund'; note = co + ' has paid'; }
+        else if (st.step === 'refund' && /\b(refunded|done|paid back|sent|yes)\b/i.test(txt) && !/\bnot\b/i.test(txt)) { st.step = 'closed'; note = 'customer refunded — claim closed'; }
+        if (note) {
+          mgAct(R, 'note', j, st.to, 'Warranty: ' + note, null, null, 'Aisha');
+          if (R.live) apCasJob(j.id, function (x) {
+            x.warrantyClaim = x.warrantyClaim || {}; x.warrantyClaim[st.step] = apTs(); x.warrantyClaim.last = apOneLine(txt, 120);
+            x.log = (x.log || []).concat([{ t: apTs(), s: '💷 Aisha: warranty — ' + note + ' (' + st.to + ': "' + apOneLine(txt, 60) + '")' }]);
+            return x;
+          });
+          st.t = 0; st.n = 0;                                  // next question: payment in 3 days, refund straight away
+          st.waitUntil = st.step === 'chase' ? rep.t + 3 * 864e5 : 0;
+        }
+        R.items[k] = st;
+        return;
+      }
+      if (now - st.t < (st.n === 1 ? R.S.chaseAgainMin * 60e3 : 3 * 864e5)) return;   // one follow-up after 20 min, then every 3 days
+    }
+    if (st.repliedAt && st.t && now - st.repliedAt < 3 * 864e5) return;         // they answered "not yet": ask again in 3 days
+    if (st.waitUntil && now < st.waitUntil) return;
+    var p = mgPickRole(R, 'accounts'); if (!p) return;
+    var ask = st.step === 'claim' ? 'warranty job ' + lbl + ' is finished. Has the claim been sent to ' + co + '? Reply SENT, or send me the claim ref and amount if they\'re missing.'
+      : st.step === 'chase' ? 'has ' + co + ' paid the warranty claim for ' + lbl + ' yet? Reply PAID, or tell me the latest.'
+      : co + ' has paid for ' + lbl + '. Please refund the customer' + (j.name ? ' (' + j.name + ')' : '') + (amt ? ' £' + amt.toFixed(2) : '') + ' and reply REFUNDED.';
+    var n = st.t && !st.repliedAt ? 2 : 1;
+    var ok = R.say(p, '💷 ' + (n === 2 ? p.name + ', following up: ' : 'Hi ' + p.name + ', ') + ask, j, 'Aisha');
+    R.items[k] = { step: st.step, since: st.since || now, t: now, wa: p.wa, to: p.name, n: n, lastAsk: now };
+    mgAct(R, n === 1 ? 'chase' : 'chase2', j, p.name, mgT(R) + (ok ? 'Asked ' : 'Could not ask ') + p.name + ' — warranty ' + st.step + ': ' + lbl, null, null, 'Aisha');
+  });
 }
 
 /* ---------- sign-off: simple edits by message ---------- */
