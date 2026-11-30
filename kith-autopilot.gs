@@ -786,6 +786,11 @@ function apRangeWhyNot(j, leads, now) {
   });
   if (lead.some(function (l) { var t = l.triage || {}; return t.rapidFireSentAt || (t.is_rapid_fire && !t.rapidFireSkippedReason); }))
     return 'the inbox is handling the range';
+  // 30 Nov 2026 (Logan): Sarah is the ONLY one who talks to the customer. If she has
+  // this chat, no second "price range" message goes out on top of hers.
+  if (lead.some(function (l) { var ag = l.agent || {}; return ag.rangeSent || ag.replies > 0 || apAgentOwns(l); }) ||
+      /AI adviser|Sarah/i.test(String(j.intakeBy || j.by || '')))
+    return 'Sarah is talking to them';
   return '';
 }
 
