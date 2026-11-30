@@ -235,7 +235,8 @@ function mgrStep(out, now) {
             chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
             sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
-            subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []) };
+            subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
+            mechanics: apSafe(function () { return (apGetRow('__mechanics__').data || {}).mechanics || []; }, []) };
   R.inbox = mgInbound(leads, cfg.lastAsk || {});
   R.leadsByPhone = {}; leads.forEach(function (l) { var n = l && apIntl(l.phone); if (n) R.leadsByPhone[n] = l; });
   jobs.forEach(function (j) { R.jobsById[j.id] = j; });
@@ -364,7 +365,9 @@ function mgJob(R, j, rule, limit) {
 
 function mgChase(R, j, st, who, n, rule) {
   var agent = rule.agent || 'Joseph';
-  var text = (n === 1 ? (agent === 'Aisha' ? '💷 Hi ' : '🧭 Hi ') + who.name + ', ' : (agent === 'Aisha' ? '💷 ' : '🧭 ') + who.name + ', following up: ') + mgVehLine(j) + ' — ' + rule.ask;
+  var ask = rule.ask;
+  if (['checkin', 'inprog'].indexOf(j.stage) >= 0) ask += j.mechanic ? ' (' + j.mechanic + ' is on it.)' : ' Also, which mechanic is on it?';
+  var text = (n === 1 ? (agent === 'Aisha' ? '💷 Hi ' : '🧭 Hi ') + who.name + ', ' : (agent === 'Aisha' ? '💷 ' : '🧭 ') + who.name + ', following up: ') + mgVehLine(j) + ' — ' + ask;
   st.chases.push({ round: st.round, n: n, name: who.name, wa: who.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !who.wa, agent: agent });
   if (!who.wa) { mgAct(R, 'no-number', j, who.name, 'Could not ask ' + who.name + ' — no WhatsApp number on the manager page', null, null, agent); return true; }
   if (!R.say(who, text, j, agent)) { st.chases.pop(); return false; }
@@ -374,6 +377,21 @@ function mgChase(R, j, st, who, n, rule) {
 
 // What a reply means for the job. Returns a patch for the job, or null.
 function mgOnReply(R, j, rule, chase, rep) {
+  var main = mgOnReply0(R, j, rule, chase, rep), mech = mgMechFromReply(R, j, rep.text, chase.name);
+  if (!mech) return main;
+  if (!main) return mech;
+  var both = function (x) { mech(x); main(x); }; both.after = main.after; return both;
+}
+// "Ahmad's on it" → sets the job's mechanic (names from the CRM's mechanic list)
+function mgMechFromReply(R, j, text, by) {
+  if (j.mechanic || !R.mechanics.length || ['booked', 'checkin', 'inprog', 'authwait'].indexOf(j.stage) < 0) return null;
+  var t = ' ' + String(text || '').toLowerCase() + ' ';
+  var m = R.mechanics.filter(function (n) { return n && new RegExp('[^a-z]' + String(n).toLowerCase().replace(/[^a-z0-9 ]/g, '') + '[^a-z]').test(t); })[0];
+  if (!m) return null;
+  mgAct(R, 'note', j, by, by + ' says ' + m + ' is on it — set as the mechanic');
+  return function (x) { if (!x.mechanic) { x.mechanic = m; x.mechanicSetBy = by + ' (WhatsApp, via Joseph)'; } };
+}
+function mgOnReply0(R, j, rule, chase, rep) {
   var who = R.staff.filter(function (p) { return p.name === chase.name; })[0];
   var reg = mgReg(j), text = String(rep.text || '').replace(new RegExp(reg.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, '');   // "BK1 in" → "in"
   var trusted = mgHas(who, 'workshop') || mgHas(who, 'director');          // Sudha's (or Logan's) word is enough
@@ -837,6 +855,7 @@ function mgJobStatus(R, j) {
   if (lc) L.push('Last chased: ' + lc.name + ' ' + lc.at + (lc.reply ? ' — "' + apOneLine(lc.reply, 100) + '"' : ' — no reply yet'));
   L = L.concat(mgJobLines(j, false).filter(function (x) { return !/^Open it/.test(x); }));
   if (j.bookedFor) L.push('Booked: ' + j.bookedFor + (j.bookedTime ? ' ' + j.bookedTime : ''));
+  if (j.mechanic) L.push('Mechanic: ' + j.mechanic);
   var pos = R.pos.filter(function (p) { return p && p.jobId === j.id && p.status !== 'Cancelled'; });
   pos.forEach(function (p) {
     L.push('PO ' + (p.num || p.id) + ': ' + (p.supplier || '?') + ' · ' + (p.status || '') + (p.eta ? ' · ETA ' + p.eta : '') +
@@ -925,6 +944,11 @@ function mgReportText(R, cfg, jobs, limits, slot) {
         (r ? ' — ' + r.name + ': "' + apOneLine(r.reply, 60) + '"' : ''));
     });
     if (stuck.length > 12) L.push('…and ' + (stuck.length - 12) + ' more on the manager page');
+  }
+  var over = jobs.filter(function (j) { var h = mgJobHours(j); return j.stage === 'inprog' && h && now - mgStageSince(j) > h * 3600e3 * 1.25; });
+  if (over.length) {
+    L.push('', '⏱ Over quoted labour (' + over.length + '):');
+    over.slice(0, 8).forEach(function (j) { L.push('• ' + mgReg(j) + ' · ' + (j.mechanic || 'no mechanic set') + ' · ' + mgAge(now - mgStageSince(j)) + ' in, ' + mgJobHours(j) + ' h quoted'); });
   }
   var dh = mgDayHours(R), td = apLondon(new Date(now), 'yyyy-MM-dd'), tm = apLondon(new Date(now + 864e5), 'yyyy-MM-dd'), cap = parseFloat(R.S.capacityHours) || 24;
   L.push('', '📅 Booked labour: today ' + Math.round((dh[td] || 0) * 10) / 10 + '/' + cap + ' h · tomorrow ' + Math.round((dh[tm] || 0) * 10) / 10 + '/' + cap + ' h');
@@ -1241,7 +1265,11 @@ function mgInbound(leads, lastAsk) {
 // One reply answers one question: a reply naming this job's reg wins, else the first one.
 function mgReplyAfter(R, agent, wa, t, reg) {
   var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)); });
-  var m = (reg && c.filter(function (x) { return x.text.replace(/\s+/g, '').toUpperCase().indexOf(reg) >= 0; })[0]) || c[0] || null;
+  var flat = function (x) { return x.text.replace(/\s+/g, '').toUpperCase(); };
+  // a reply that names ANOTHER job's reg is never taken as the answer for this one
+  if (!R.regs) { R.regs = {}; (R.jobs || []).forEach(function (j) { var g = mgReg(j); if (g && g !== 'JOB' && g.length >= 3) R.regs[g] = 1; }); }
+  var other = function (x) { var f = flat(x); return Object.keys(R.regs).some(function (g) { return g !== reg && f.indexOf(g) >= 0; }); };
+  var m = (reg && c.filter(function (x) { return flat(x).indexOf(reg) >= 0; })[0]) || c.filter(function (x) { return !other(x); })[0] || null;
   if (m) m.used = true;
   return m;
 }
