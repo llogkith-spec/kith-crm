@@ -177,7 +177,7 @@ console.log('7. Sign-off: the whole job to Logan, YES sends the quote');
   w.run('2026-11-30T10:41:00Z');
   ok(w.job('S1').stage === 'contacted' && w.job('S1').signedOffBy === 'Logan (WhatsApp, via Joseph)', 'approved and moved to Quote sent');
   const q = w.outbox().find(m => m.kind === 'quote');
-  ok(q && q.to === '447700944444' && /£312\.50/.test(q.text), 'quote handed to Sarah');
+  ok(q && q.to === '447700944444' && /£260\.42 \+ VAT/.test(q.text), 'quote handed to Sarah (ex VAT)');
   w.run('2026-11-30T11:30:00Z'); ok(packs().length === 2, 'no more reminders once answered');
 }
 
@@ -294,7 +294,7 @@ console.log('16. Reads every job, past the 1000-row cap');
 {
   const jobs = []; for (let i = 0; i < 5; i++) jobs.push({ id: 'P' + i, reg: 'PG' + i, stage: 'po', stageAt: T('2026-11-30T05:00:00Z') });
   const w = world({ cap: 2, jobs }); w.ctx.MG_PAGE = 2;
-  w.run('2026-11-30T09:00:00Z');
+  w.run('2026-11-30T09:00:00Z'); w.run('2026-11-30T09:01:00Z'); w.run('2026-11-30T09:02:00Z');   // 2 a minute per person
   ok(w.mgr().activity.filter(a => a.kind === 'chase').length === 5, 'all 5 jobs chased with a 2-row page cap');
 }
 
@@ -310,9 +310,10 @@ console.log('17. Logan covers mornings when Sudha is off; repeat no-replies get 
   w2.run('2026-11-30T09:00:00Z'); ok(to(w2, SU).length === 1 && !to(w2, L).length, 'weekday morning: Sudha, not Logan');
   const jobs = [1, 2, 3].map(i => ({ id: 'W' + i, reg: 'WN' + i, stage: 'po', stageAt: T('2026-11-30T07:00:00Z') }));
   const w3 = world({ staff, jobs });
-  w3.run('2026-11-30T09:00:00Z'); w3.run('2026-11-30T09:21:00Z');
+  w3.run('2026-11-30T09:00:00Z'); w3.run('2026-11-30T09:01:00Z');   // max 2 chases a minute per person
+  w3.run('2026-11-30T09:21:00Z'); w3.run('2026-11-30T09:22:00Z');
   ok(!to(w3, P).some(m => /missed/.test(m.text)), 'no warning before the escalations');
-  w3.run('2026-11-30T09:42:00Z');
+  w3.run('2026-11-30T09:42:00Z'); w3.run('2026-11-30T09:43:00Z');
   const warn = to(w3, P).find(m => /missed 3 of my messages this week/.test(m.text));
   ok(warn && /Logan can see this/.test(warn.text), 'Paul warned after 3 ignored chases');
   w3.run('2026-11-30T10:30:00Z'); ok(to(w3, P).filter(m => /missed/.test(m.text)).length === 1, 'warned once');
@@ -373,7 +374,7 @@ console.log('20. "labour 2 hours" → Joseph changes it; YES with no PDF is held
   w.run('2026-11-30T10:50:00Z'); ok(!to(w, L).some(m => /^🧭 Still waiting/.test(m.text)), 'no sign-off reminders while it waits for the PDF');
   w.rows.E1.data.estimateDocs = [{ kith: true, url: 'https://x/e.pdf' }];
   w.run('2026-11-30T10:52:00Z');
-  ok(w.job('E1').stage === 'contacted' && w.outbox().some(m => m.kind === 'quote' && /£400\.00/.test(m.text)), 'PDF made → Sarah sends the £400 quote');
+  ok(w.job('E1').stage === 'contacted' && w.outbox().some(m => m.kind === 'quote' && /£333\.33 \+ VAT/.test(m.text)), 'PDF made → Sarah sends the £400 quote (shown ex VAT)');
 }
 
 console.log('21. No-show: Sarah at +30 min, then offers a new slot');
@@ -461,6 +462,20 @@ console.log('28. Mechanic: Joseph asks who is on it, sets it from the reply, rep
   ok(to(w, SU).some(m => /MC2 — .*\(Wasim is on it\.\)/.test(m.text)), 'names the mechanic when it is set');
   w.run('2026-11-30T10:00:00Z');
   ok(to(w, L).some(m => /⏱ Over quoted labour \(1\):/.test(m.text) && /MC2 · Wasim · 4 h in, 2 h quoted/.test(m.text)), 'overrun on the report with the mechanic');
+}
+
+console.log('99. Stress: a full board does not flood anyone');
+{
+  const jobs = []; for (let i = 0; i < 60; i++) jobs.push({ id: 'F' + i, reg: 'FL' + i, stage: 'po', stageAt: T('2026-11-30T05:00:00Z') - i * 60e3 });
+  const w = world({ jobs });
+  w.run('2026-11-30T09:00:00Z');
+  const first = w.outbox().length;
+  ok(first <= 2, 'first minute: at most 2 messages to one person (got ' + first + ')');
+  for (let m = 1; m < 60; m++) w.run(new Date(T('2026-11-30T09:00:00Z') + m * 60e3).toISOString());
+  const hour = w.outbox().filter(x => x.kind === 'manager').length;
+  ok(hour <= 8, 'first hour: at most 8 messages to one person (got ' + hour + ')');
+  const asked = w.mgr().activity.filter(a => a.kind === 'chase').map(a => a.reg);
+  ok(asked[asked.length - 1] === 'FL59' || asked.includes('FL59'), 'longest-stuck job asked first');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

@@ -152,7 +152,10 @@ var MG_STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour es
 var MG_DONE_RE = /\b(done|finished|complete|completed|ready (for|to) (collect|collection|go))\b/i;
 var MG_IN_RE = /^\s*(in|it'?s in|here|arrived|yes|yep|yeah|it'?s here|dropped off|on site)\b/i;
 var MG_NOTIN_RE = /\b(not here|not in|no show|hasn'?t (come|arrived|turned up)|not (arrived|turned up)|no)\b/i;
-var MG_LIMIT = { msgs: 25 };
+var MG_LIMIT = { msgs: 25, perPersonRun: 2, perPersonHour: 8 };
+// 30 Nov 2026 stress test: switching on with a full board would have sent Ali ~50
+// chases and Logan ~18 sign-offs in the first minute. Each person now gets at most
+// 2 new messages a minute and 8 an hour; the rest wait their turn (oldest first).
 var MG_PAGE = 1000;                   // Supabase's max rows per request
 
 /* ------------------------------------------------------------------ roster */
@@ -230,22 +233,34 @@ function mgrStep(out, now) {
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
             chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
             mechanics: apSafe(function () { return (apGetRow('__mechanics__').data || {}).mechanics || []; }, []) };
   R.inbox = mgInbound(leads, cfg.lastAsk || {});
   R.leadsByPhone = {}; leads.forEach(function (l) { var n = l && apIntl(l.phone); if (n) R.leadsByPhone[n] = l; });
   jobs.forEach(function (j) { R.jobsById[j.id] = j; });
-  R.say = function (p, text, j, agent, kind) {
+  // R.sayNow: answers, warnings and reports — never held. R.say: chases and pings — capped per person.
+  R.sayNow = function (p, text, j, agent, kind) { return R.say(p, text, j, agent, kind, true); };
+  R.say = function (p, text, j, agent, kind, now_) {
     agent = agent || 'Joseph';
     if (!p || !p.wa || R.msgs.length >= MG_LIMIT.msgs) return false;
+    if (now_) {
+      R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
+      R.lastAsk[p.wa] = { agent: agent, t: now };
+      return true;
+    }
+    var hour = (R.sentLog[p.wa] || []).filter(function (t) { return t > now - 3600e3; });
+    if ((R.sentRun[p.wa] || 0) >= MG_LIMIT.perPersonRun || hour.length >= MG_LIMIT.perPersonHour) { R.held++; return false; }
+    R.sentRun[p.wa] = (R.sentRun[p.wa] || 0) + 1;
+    R.sentLog[p.wa] = hour.concat([now]);
     R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
     R.lastAsk[p.wa] = { agent: agent, t: now };
     return true;
   };
 
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
-  jobs.forEach(function (j) {                           // 2. every stage
+  jobs.slice().sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }).forEach(function (j) {   // 2. every stage, longest stuck first
     var rule = MG_STAGE_RULES[j.stage]; if (!rule) return;
     var dyn = rule.dyn ? rule.dyn(j) : 0;                 // e.g. In progress: checked when its labour hours are up
     mgJob(R, j, rule, (dyn || parseFloat(limits[j.stage]) || rule.min) * 60e3);
@@ -277,11 +292,12 @@ function mgrStep(out, now) {
   apCasRow('__manager__', function (data) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
+    data.sentLog = R.sentLog;
     data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled; data.chatPings = R.chatPings; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
-    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length };
+    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length, held: R.held };
     return data;
   });
   out.manager = { mode: mode, messages: real.length, events: R.acts.length };
@@ -330,9 +346,9 @@ function mgJob(R, j, rule, limit) {
     }
   }
   if (!changed && rule.signoff && R.logan) {
-    if (!cur.length && now - anchor >= limit) { mgSignoffPack(R, j, st, 1); changed = true; }
+    if (!cur.length && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
     else if (cur.length >= 1 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
-             now - last.t >= (parseFloat(R.S.signoffEveryMin) || 30) * 60e3) { mgSignoffPack(R, j, st, cur.length + 1); changed = true; }
+             now - last.t >= (parseFloat(R.S.signoffEveryMin) || 30) * 60e3) { changed = mgSignoffPack(R, j, st, cur.length + 1) !== false; }
   }
   if (!changed) return;
   var key = R.key, lines = (R.jobLog[j.id] || []).slice(logFrom);
@@ -445,6 +461,7 @@ function mgSignoffPack(R, j, st, n) {
   L.push('', 'Reply YES ' + reg + ' to approve — Sarah sends the quote. Or NO ' + reg + ' and what to change — it goes back to the estimator.');
   if (n > 1) L[0] = L[0] + (n > 2 ? ' — reminder ' + (n - 1) : '');
   var sent = R.logan.wa ? R.say(R.logan, L.join('\n'), j) : false;
+  if (R.logan.wa && !sent) return false;                       // held by the per-person cap — next minute
   st.chases.push({ round: st.round, n: n, name: R.logan.name, wa: R.logan.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !R.logan.wa });
   if (n === 1) R.pending = R.pending.filter(function (q) { return !(q.jobId === j.id && q.type === 'signoff' && !q.answer); })
     .concat([{ type: 'signoff', jobId: j.id, reg: reg, to: R.logan.name, wa: R.logan.wa, t: R.now, at: apTs(new Date(R.now)), unsent: !sent }]);
@@ -550,7 +567,7 @@ function mgSignoffAnswer(R, j, yes, note, by, said) {
     return x;
   });
   var est = R.staff.filter(function (p) { return j.assignedEstimator && p.name.toLowerCase() === String(j.assignedEstimator).toLowerCase(); })[0] || mgPickRole(R, 'estimator', by);
-  if (est && est.wa && est.name !== by) R.say(est, '🧭 ' + est.name + ', ' + by + ' sent ' + mgVehLine(j) + ' back: "' + apOneLine(note || said, 200) + '". Please redo it and put it back to sign-off.', j);
+  if (est && est.wa && est.name !== by) R.sayNow(est, '🧭 ' + est.name + ', ' + by + ' sent ' + mgVehLine(j) + ' back: "' + apOneLine(note || said, 200) + '". Please redo it and put it back to sign-off.', j);
   mgAct(R, 'reject', j, by, by + ' said NO — back to ' + (est ? est.name : 'the estimator') + ': "' + apOneLine(note || said, 80) + '"');
 }
 // Approved: Sarah sends the quote — but only with the estimate PDF. No PDF → hold it and ask the estimator.
@@ -560,7 +577,7 @@ function mgSendQuote(R, j, by, said) {
     if (!amt || !num) {
       var why = !amt ? 'there is no total on the job' : 'there is no mobile number on the job';
       mgAct(R, 'note', j, by, by + ' approved, but ' + why + ' — approve it in the CRM');
-      if (R.logan && R.logan.wa) R.say(R.logan, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
+      if (R.logan && R.logan.wa) R.sayNow(R.logan, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
       return;
     }
     if (!apEstDoc(j)) {
@@ -573,15 +590,15 @@ function mgSendQuote(R, j, by, said) {
         });
         if (held) R.jobsById[j.id] = held;
         var est = R.staff.filter(function (p) { return j.assignedEstimator && p.name.toLowerCase() === String(j.assignedEstimator).toLowerCase(); })[0] || mgPickRole(R, 'estimator', by);
-        if (est && est.wa && est.name !== by) R.say(est, '🧭 ' + est.name + ', ' + by + ' approved ' + mgVehLine(j) + ' at £' + amt.toFixed(2) + ', but there\'s no estimate PDF on the job. Please make it now — Sarah sends the quote as soon as it\'s there.', j);
+        if (est && est.wa && est.name !== by) R.sayNow(est, '🧭 ' + est.name + ', ' + by + ' approved ' + mgVehLine(j) + ' at £' + amt.toFixed(2) + ', but there\'s no estimate PDF on the job. Please make it now — Sarah sends the quote as soon as it\'s there.', j);
         mgAct(R, 'approve', j, by, by + ' approved £' + amt.toFixed(2) + ' — holding the quote until the estimate PDF is made' + (est ? ' (asked ' + est.name + ')' : ''));
       }
       return;
     }
     var msg = apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-q' + j.id,
       text: 'Hi ' + apFirst(j.name) + ', your quote from KITH Cars is ready.\n\n' + mgVeh(j) + '\n' + (j.work ? String(j.work).trim() + '\n' : '') +
-        '\nTotal: £' + amt.toFixed(2) + ' including VAT.\n\nHappy to go ahead? Reply YES and we\'ll get you booked in. Any questions, just ask.\n\n— KITH Cars',
-      smsText: 'KITH Cars: your quote for ' + mgVeh(j) + ' is £' + amt.toFixed(2) + ' inc VAT' + (j.work ? ' (' + apOneLine(j.work, 60) + ')' : '') + '. Reply YES to book in, or call us on 020 4629 9469.' });
+        '\nTotal: £' + (amt / 1.2).toFixed(2) + ' + VAT.\n\nHappy to go ahead? Reply YES and we\'ll get you booked in. Any questions, just ask.\n\n— KITH Cars',
+      smsText: 'KITH Cars: your quote for ' + mgVeh(j) + ' is £' + (amt / 1.2).toFixed(2) + ' + VAT' + (j.work ? ' (' + apOneLine(j.work, 60) + ')' : '') + '. Reply YES to book in, or call us on 020 4629 9469.' });
     var saved = apCasJob(j.id, function (x) {
       if (x.stage !== 'signoff') return null;
       var t = Date.now();
@@ -808,7 +825,7 @@ function mgQuestions(R, cfg) {
       if (/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text)) return;
       var reply = agent === 'Aisha' ? aiAnswer(R, m.text) : mgAnswer(R, cfg, m.text);
       if (!reply) return;
-      R.say(R.logan, reply, null, agent);
+      R.sayNow(R.logan, reply, null, agent);
       mgAct(R, 'answer', null, 'Logan', mgT(R) + agent + ' answered Logan: "' + apOneLine(m.text, 60) + '"', null, reply, agent);
     });
   });
@@ -887,7 +904,7 @@ function mgWarn(R, cfg) {
     var w = R.warned[name] || {}; if (w.t && w.t < week) w = {};
     if (n < 3 || n < (w.at || 0) + 3) return;
     var p = R.staff.filter(function (x) { return x.name === name; })[0];
-    var ok = p ? R.say(p, '⚠️ ' + name + ', you\'ve missed ' + n + ' of my messages this week without replying. Logan can see this on his reports. Please answer within 20 minutes.', null) : false;
+    var ok = p ? R.sayNow(p, '⚠️ ' + name + ', you\'ve missed ' + n + ' of my messages this week without replying. Logan can see this on his reports. Please answer within 20 minutes.', null) : false;
     R.warned[name] = { at: n, t: R.now };
     mgAct(R, 'warning', null, name, mgT(R) + (ok ? 'Warned ' : 'Wanted to warn ') + name + ': ' + n + ' messages ignored this week (Logan can see this)');
   });
@@ -902,7 +919,7 @@ function mgReports(R, cfg, jobs, limits) {
   if (!slot) return;
   R.reportKey = today + ' ' + slot; R.reportAt = apTs(new Date(now));
   var text = mgReportText(R, cfg, jobs, limits, slot);
-  var ok = R.logan && R.logan.wa ? R.say(R.logan, text, null) : false;
+  var ok = R.logan && R.logan.wa ? R.sayNow(R.logan, text, null) : false;
   mgAct(R, 'report', null, 'Logan', (ok ? '' : '(not sent) ') + slot + ' report', null, text);
 }
 function mgReportText(R, cfg, jobs, limits, slot) {
@@ -1248,7 +1265,11 @@ function mgInbound(leads, lastAsk) {
 // One reply answers one question: a reply naming this job's reg wins, else the first one.
 function mgReplyAfter(R, agent, wa, t, reg) {
   var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)); });
-  var m = (reg && c.filter(function (x) { return x.text.replace(/\s+/g, '').toUpperCase().indexOf(reg) >= 0; })[0]) || c[0] || null;
+  var flat = function (x) { return x.text.replace(/\s+/g, '').toUpperCase(); };
+  // a reply that names ANOTHER job's reg is never taken as the answer for this one
+  if (!R.regs) { R.regs = {}; (R.jobs || []).forEach(function (j) { var g = mgReg(j); if (g && g !== 'JOB' && g.length >= 3) R.regs[g] = 1; }); }
+  var other = function (x) { var f = flat(x); return Object.keys(R.regs).some(function (g) { return g !== reg && f.indexOf(g) >= 0; }); };
+  var m = (reg && c.filter(function (x) { return flat(x).indexOf(reg) >= 0; })[0]) || c.filter(function (x) { return !other(x); })[0] || null;
   if (m) m.used = true;
   return m;
 }
