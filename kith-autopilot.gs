@@ -82,12 +82,12 @@ function apMaxAgeMs() { return (parseFloat(apProp('AP_MAX_AGE_HOURS', '24')) || 
 var AP_LIMIT = { agent: 4, triage: 4, range: 3, send: 25 };
 
 // Who gets the staff ping for each triage category — same table as the inbox
-var AP_STAFF_BY_ROLE = {
-  adviser:  [{ name: 'Ali', wa: '2348126024190' }, { name: 'Elvis', wa: '' }],
-  parts:    [{ name: 'Sudha', wa: '447514422991' }, { name: 'Giles', wa: '447496673248' }, { name: 'Harith', wa: '' }, { name: 'Paul', wa: '' }],
-  accounts: [{ name: 'Sudha', wa: '447514422991' }, { name: 'Logan', wa: '' }],
-  director: [{ name: 'Logan', wa: '' }, { name: 'Sudha', wa: '447514422991' }],
-  estimator: [{ name: 'Joel', wa: '' }, { name: 'Elvis', wa: '' }, { name: 'Paul', wa: '' }],
+var AP_STAFF_BY_ROLE = {                                     // numbers updated 30 Nov 2026 (Logan)
+  adviser:  [{ name: 'Ali', wa: '2348126024190' }, { name: 'Elvis', wa: '254791757606' }],
+  parts:    [{ name: 'Harith', wa: '447803469637' }, { name: 'Paul', wa: '2347069265766' }, { name: 'Sudha', wa: '447514422991' }],
+  accounts: [{ name: 'Sudha', wa: '447514422991' }],
+  director: [{ name: 'Logan', wa: '447470114333' }, { name: 'Sudha', wa: '447514422991' }],
+  estimator: [{ name: 'Elvis', wa: '254791757606' }, { name: 'Paul', wa: '2347069265766' }, { name: 'Joel', wa: '' }],
   workshop: [{ name: 'Sudha', wa: '447514422991' }]          // workshop manager: today's bookings
 };
 // A role with no WhatsApp numbers yet hands over to the adviser instead
