@@ -295,5 +295,25 @@ console.log('16. Reads every job, past the 1000-row cap');
   ok(w.mgr().activity.filter(a => a.kind === 'chase').length === 5, 'all 5 jobs chased with a 2-row page cap');
 }
 
+console.log('17. Logan covers mornings when Sudha is off; repeat no-replies get warned');
+{
+  const staff = [
+    { name: 'Logan', wa: L, roles: ['director', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', alwaysFor: ['director'], coverFrom: '08:00' },
+    { name: 'Sudha', wa: SU, roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5], start: '08:00', end: '14:00' },
+    { name: 'Paul', wa: P, roles: ['parts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' }];
+  const w = world({ staff, jobs: [{ id: 'C1', reg: 'SAT1', stage: 'checkin', stageAt: T('2026-12-05T08:00:00Z') }] });   // Saturday
+  w.run('2026-12-05T09:00:00Z'); ok(to(w, L).length === 1 && !to(w, SU).length, 'Saturday morning: Logan asked, Sudha off');
+  const w2 = world({ staff, jobs: [{ id: 'C2', reg: 'MON1', stage: 'checkin', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w2.run('2026-11-30T09:00:00Z'); ok(to(w2, SU).length === 1 && !to(w2, L).length, 'weekday morning: Sudha, not Logan');
+  const jobs = [1, 2, 3].map(i => ({ id: 'W' + i, reg: 'WN' + i, stage: 'po', stageAt: T('2026-11-30T07:00:00Z') }));
+  const w3 = world({ staff, jobs });
+  w3.run('2026-11-30T09:00:00Z'); w3.run('2026-11-30T09:21:00Z');
+  ok(!to(w3, P).some(m => /missed/.test(m.text)), 'no warning before the escalations');
+  w3.run('2026-11-30T09:42:00Z');
+  const warn = to(w3, P).find(m => /missed 3 of my messages this week/.test(m.text));
+  ok(warn && /Logan can see this/.test(warn.text), 'Paul warned after 3 ignored chases');
+  w3.run('2026-11-30T10:30:00Z'); ok(to(w3, P).filter(m => /missed/.test(m.text)).length === 1, 'warned once');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

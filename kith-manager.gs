@@ -66,12 +66,11 @@ function mgMode() {
 // The roster saved on the manager page (__manager__.staff) replaces this.
 // days: 0 = Sunday … 6 = Saturday. Times are in the person's own time zone.
 // alwaysFor: roles they cover at any hour (Logan: sign-offs and reports).
-var MG_STAFF_DEFAULT = [                                    // numbers added 30 Nov 2026 (Logan)
-  { name: 'Logan', wa: '447470114333', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'] },
-  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '14:00', tz: 'Europe/London' },
+var MG_STAFF_DEFAULT = [                                    // numbers 30 Nov 2026 (Logan); answers to the 100 questions
+  { name: 'Logan', wa: '447470114333', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'], coverFrom: '08:00' },
+  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5], start: '08:00', end: '14:00', tz: 'Europe/London' },
   { name: 'Elvis', wa: '254791757606', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
   { name: 'Paul',  wa: '2347069265766', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
-  { name: 'Harith', wa: '447803469637', roles: ['parts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
   { name: 'Ali',   wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
 ];
 
@@ -159,6 +158,12 @@ function mgOnShift(p, now, role) {
   var mins = parseInt(Utilities.formatDate(d, tz, 'H'), 10) * 60 + parseInt(Utilities.formatDate(d, tz, 'm'), 10);
   return mins >= mgMins(p.start || '08:00') && mins < mgMins(p.end || '17:00');
 }
+// coverFrom: steps in from this time (to their normal end) when nobody else with the role is on shift
+function mgCovers(p, now) {
+  if (!p || !p.coverFrom) return false;
+  var x = JSON.parse(JSON.stringify(p)); x.start = p.coverFrom; x.alwaysFor = [];
+  return mgOnShift(x, now, null);
+}
 function mgMins(hm) { var m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : 0; }
 function mgOwners(j, rule, staff) {
   var named = rule.who ? j[rule.who] : '';
@@ -168,6 +173,7 @@ function mgOwners(j, rule, staff) {
 }
 function mgPick(owners, now, role) {
   var on = owners.filter(function (p) { return mgOnShift(p, now, role); });
+  if (!on.length) on = owners.filter(function (p) { return mgCovers(p, now); });   // e.g. Logan mornings when Sudha's off
   return on.filter(function (p) { return p.wa; })[0] || on[0] || null;
 }
 function mgPickRole(R, role, notName) {
@@ -227,6 +233,7 @@ function mgrStep(out, now) {
   mgDaily(R);                                           // 7. Sudha's three checks
   mgQuestions(R, cfg);                                  // 8. Logan asking Joseph / Aisha
   mgReports(R, cfg, jobs, limits);                      // 9. Logan's reports
+  mgWarn(R, cfg);                                       // 10. warn anyone who keeps ignoring messages
 
   var real = R.msgs.filter(Boolean);
   if (real.length) apQueue(real);
@@ -236,7 +243,7 @@ function mgrStep(out, now) {
   apCasRow('__manager__', function (data) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled;
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -734,6 +741,24 @@ function aiAnswer(R, q) {
   }
   if (/vat|forecast|payroll|hours|wages/.test(t)) return '💷 I can\'t work that out yet — I don\'t have the bank, payroll or VAT figures. That\'s next on my list. For now I can tell you what we owe suppliers, who owes us, and returns waiting for credit.';
   return '💷 Ask me "what do we owe?", "who owes us?" or "returns".';
+}
+
+/* ------------------------------------------- repeat no-replies get a warning */
+// Every 3rd time someone is escalated for not replying in a week, Joseph tells them himself.
+function mgWarn(R, cfg) {
+  if (!R.escal.length) return;
+  var week = R.now - 7 * 864e5, all = (cfg.escalations || []).concat(R.escal).filter(function (e) { return e && e.t >= week && e.name && e.name !== 'Logan'; });
+  R.warned = mgCopy(cfg.warned, {});
+  var names = {}; R.escal.forEach(function (e) { if (e.name && e.name !== 'Logan') names[e.name] = 1; });
+  Object.keys(names).forEach(function (name) {
+    var n = all.filter(function (e) { return e.name === name; }).length;
+    var w = R.warned[name] || {}; if (w.t && w.t < week) w = {};
+    if (n < 3 || n < (w.at || 0) + 3) return;
+    var p = R.staff.filter(function (x) { return x.name === name; })[0];
+    var ok = p ? R.say(p, '⚠️ ' + name + ', you\'ve missed ' + n + ' of my messages this week without replying. Logan can see this on his reports. Please answer within 20 minutes.', null) : false;
+    R.warned[name] = { at: n, t: R.now };
+    mgAct(R, 'warning', null, name, mgT(R) + (ok ? 'Warned ' : 'Wanted to warn ') + name + ': ' + n + ' messages ignored this week (Logan can see this)');
+  });
 }
 
 /* ---------------------------------------------------------------- reports */
