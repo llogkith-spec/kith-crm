@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v25.9 \u00b7 30 Nov';
+const BUILD='v26.0 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -6306,6 +6306,8 @@ function sbarH(j,s){
       (function(){const nx=nextStage(j.stage);
         return nx?'<button class="btn btn-gold btn-full" style="margin-top:8px;font-size:14px;padding:11px" onclick="moveToStage(\''+j.id+'\',\''+nx.id+'\')">'+
           '\u2192 Move to '+escHtml(nx.label)+'</button>':'';})()+
+      ((currentUser&&/^sudha/i.test(currentUser.name||'')&&j.stage==='signoff'&&Date.now()<Date.parse('2026-12-01T06:00:00Z'))?
+        '<button class="btn btn-full" style="margin-top:6px;background:var(--green);color:#111;font-weight:800" onclick="moveToStage(\''+j.id+'\',\'accounts\')">\u2192 Move to 18 \u00b7 Accounts (tonight only)</button>':'')+
       '<div style="margin-top:7px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">'+
         '<select class="fsel" id="dp-stage" style="font-size:12px;padding:5px 8px;flex:1;min-width:150px">'+
           '<option value="">\u2026 or jump to another stage</option>'+
@@ -6359,6 +6361,8 @@ function stageMoveProblem(j,to){
   const ix=id=>STAGES.findIndex(x=>x.id===id);
   if(!j||!to||to===j.stage)return '';
   if(['lost','later'].includes(to)||ix(to)<ix(j.stage))return '';
+  // 30 Nov 2026 (Logan): TONIGHT ONLY — Sudha may move jobs from Sign-Off straight to Accounts. Ends 6am 1 Dec.
+  if(currentUser&&/^sudha/i.test(currentUser.name||'')&&j.stage==='signoff'&&to==='accounts'&&Date.now()<Date.parse('2026-12-01T06:00:00Z'))return '';
   const boss=!!(currentUser&&currentUser.name==='Logkith');
   if(!boss&&!canMove(to,j))
     return {hard:true,msg:'This stage belongs to: '+(stg(j.stage).owner||'another role')+'.\n\nOnly that role or Logkith can move it on.'};
@@ -17975,7 +17979,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1815';
+const CRM_BUILD='2026-11-30-1830';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
