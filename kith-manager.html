@@ -126,13 +126,14 @@ const HDR = { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY, 'Co
 const REST = KithCore.URL.replace(/\/$/, '') + '/rest/v1/';
 const ROLES = ['director', 'adviser', 'estimator', 'parts', 'workshop', 'accounts'];
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const ICON = { chase: '📲', chase2: '📲', reply: '💬', escalate: '🔴', ask: '❓', done: '✅', notdone: '↩', lead: '📥', report: '📋', 'no-number': '⚠', move: '➡', signoff: '🖊', approve: '✅', reject: '↩', noshow: '🚗', sub: '🔧', credit: '💷', paylist: '💷', daily: '🗓', answer: '💬', note: '📝' };
+const ICON = { chase: '📲', chase2: '📲', reply: '💬', escalate: '🔴', ask: '❓', done: '✅', notdone: '↩', lead: '📥', report: '📋', 'no-number': '⚠', warning: '⚠', move: '➡', signoff: '🖊', approve: '✅', reject: '↩', noshow: '🚗', sub: '🔧', credit: '💷', paylist: '💷', daily: '🗓', answer: '💬', note: '📝' };
 // Same as MG_STAFF_DEFAULT / MG_STAGE_RULES / MG_SETTINGS_DEFAULT in kith-manager.gs
-const DEF_STAFF = [
-  { name: 'Logan', wa: '', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'] },
-  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '14:00', tz: 'Europe/London' },
-  { name: 'Elvis', wa: '', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
-  { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
+const DEF_STAFF = [   // same as MG_STAFF_DEFAULT in kith-manager.gs
+  { name: 'Logan', wa: '447470114333', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'], coverFrom: '08:00' },
+  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5], start: '08:00', end: '14:00', tz: 'Europe/London' },
+  { name: 'Elvis', wa: '254791757606', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Paul',  wa: '2347069265766', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Ali',   wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
 ];
 const DEF_LIMITS = { intake: 60, range: 60, labour: 60, parts: 60, signoff: 1, contacted: 30, waiting: 1440, waiting2: 1440, ready: 1440, booked: 60, po: 120, raised: 1440, so: 120, soraised: 1440, checkin: 30, authwait: 60, inprog: 240, done: 60, accounts: 1440, receivable: 10080, review: 1440, followup: 2880 };
 const STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', signoff: 'Sign-off (sends you the job)', contacted: 'Quote not sent after approval', waiting: 'Awaiting day 1', waiting2: 'Awaiting day 2', ready: 'Deposit & T&Cs', booked: 'Booked (after the car\'s time)', po: 'POs to raise', raised: 'POs raised', so: 'SOs to raise', soraised: 'SOs raised', checkin: 'Vehicle check-in', authwait: 'Awaiting authority', inprog: 'In progress', done: 'Work complete (paperwork)', accounts: 'Accounts — Aisha', receivable: 'Unpaid invoice — Aisha', review: 'Review / referral', followup: 'Follow-up call' };
