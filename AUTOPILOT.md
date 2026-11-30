@@ -244,3 +244,25 @@ Sarah talks to customers. **Joseph** (workshop and garage manager) and **Aisha**
 5. Leave it on `test` for a day, read the Activity list, then set `MANAGER = on`.
 
 Tests: `node kith-manager.test.js`.
+
+### v3 (30 Nov 2026): from Logan's 100 answers
+- **Sign-off:** the message now shows parts sell, markup %, margin £ and %, a warning if the total is outside the range given, safety items and photo links. Logan gets a reminder **every 30 minutes** until he answers.
+- **Changing a quote by message:** reply `labour 2 hours` or `total £400` (add the reg if more than one job is waiting). Joseph changes it on the job, re-totals it and sends it back for YES. Anything bigger goes back to the estimator with `NO <reg> …`.
+- **No PDF, no quote:** if Logan says YES but there's no estimate PDF on the job, the quote is held and the estimator is asked to make the PDF. It goes the moment the PDF is there. Logan is told if it's still missing after an hour.
+- **Instant alerts to Logan:**
+  - a safety item on a new job
+  - a PO whose ETA is after the booking, or has passed
+  - a day booked over **24 mechanical labour hours**
+  - complaints in KITH Chats, marked 🚨
+- **Parts:** POs are chased after **1 hour**. A PO with no ETA gets the parts person asked straight away.
+- **In progress** is checked once the job's labour hours are up (at least 1 hour).
+- **Through Sarah:**
+  - a no-show message 30 minutes after the booked time, then an offer to rebook after 2 hours with no answer
+  - a progress update every 3 hours, with the first at half the job's labour time
+  - collection reminders after 1 free day, with **£20 a day** parking shown
+  - daily payment reminders to **retail** customers with an unpaid invoice (B2B are left to their terms)
+  - all of these only Mon–Sat, 08:00–18:00
+- **Accounts:** invoicing is chased the same day, and unpaid invoices are asked about daily.
+- **Reports:** reports go out at 10:00, 13:00, 17:00 and **19:30**, each with a booked-labour line. Logan gets a **19:30 end-of-day check**. **Monday 09:00 scorecards** cover each person (asked, replied, ignored) and each estimator (jobs priced, average time, sent back).
+- All of these settings are on **Joseph & Aisha → Settings**.
+
