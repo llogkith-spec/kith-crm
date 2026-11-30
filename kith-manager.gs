@@ -130,7 +130,10 @@ var MG_STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour es
 var MG_DONE_RE = /\b(done|finished|complete|completed|ready (for|to) (collect|collection|go))\b/i;
 var MG_IN_RE = /^\s*(in|it'?s in|here|arrived|yes|yep|yeah|it'?s here|dropped off|on site)\b/i;
 var MG_NOTIN_RE = /\b(not here|not in|no show|hasn'?t (come|arrived|turned up)|not (arrived|turned up)|no)\b/i;
-var MG_LIMIT = { msgs: 25 };
+var MG_LIMIT = { msgs: 25, perPersonRun: 2, perPersonHour: 8 };
+// 30 Nov 2026 stress test: switching on with a full board would have sent Ali ~50
+// chases and Logan ~18 sign-offs in the first minute. Each person now gets at most
+// 2 new messages a minute and 8 an hour; the rest wait their turn (oldest first).
 var MG_PAGE = 1000;                   // Supabase's max rows per request
 
 /* ------------------------------------------------------------------ roster */
@@ -201,6 +204,7 @@ function mgrStep(out, now) {
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
             lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []) };
   R.inbox = mgInbound(leads, cfg.lastAsk || {});
@@ -208,13 +212,17 @@ function mgrStep(out, now) {
   R.say = function (p, text, j, agent, kind) {
     agent = agent || 'Joseph';
     if (!p || !p.wa || R.msgs.length >= MG_LIMIT.msgs) return false;
+    var hour = (R.sentLog[p.wa] || []).filter(function (t) { return t > now - 3600e3; });
+    if ((R.sentRun[p.wa] || 0) >= MG_LIMIT.perPersonRun || hour.length >= MG_LIMIT.perPersonHour) { R.held++; return false; }
+    R.sentRun[p.wa] = (R.sentRun[p.wa] || 0) + 1;
+    R.sentLog[p.wa] = hour.concat([now]);
     R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
     R.lastAsk[p.wa] = { agent: agent, t: now };
     return true;
   };
 
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
-  jobs.forEach(function (j) {                           // 2. every stage
+  jobs.slice().sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }).forEach(function (j) {   // 2. every stage, longest stuck first
     var rule = MG_STAGE_RULES[j.stage]; if (!rule) return;
     mgJob(R, j, rule, (parseFloat(limits[j.stage]) || rule.min) * 60e3);
   });
@@ -234,11 +242,12 @@ function mgrStep(out, now) {
   apCasRow('__manager__', function (data) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
+    data.sentLog = R.sentLog;
     data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled;
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
-    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length };
+    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length, held: R.held };
     return data;
   });
   out.manager = { mode: mode, messages: real.length, events: R.acts.length };
@@ -287,8 +296,8 @@ function mgJob(R, j, rule, limit) {
     }
   }
   if (!changed && rule.signoff && R.logan) {
-    if (!cur.length && now - anchor >= limit) { mgSignoffPack(R, j, st, 1); changed = true; }
-    else if (cur.length === 1 && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) && now - last.t >= (rule.again || 30) * 60e3) { mgSignoffPack(R, j, st, 2); changed = true; }
+    if (!cur.length && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
+    else if (cur.length === 1 && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) && now - last.t >= (rule.again || 30) * 60e3) { changed = mgSignoffPack(R, j, st, 2) !== false; }
   }
   if (!changed) return;
   var key = R.key, lines = (R.jobLog[j.id] || []).slice(logFrom);
@@ -383,6 +392,7 @@ function mgSignoffPack(R, j, st, n) {
   if (n === 1) L = L.concat(mgJobLines(j, true));
   L.push('', 'Reply YES ' + reg + ' to approve — Sarah sends the quote. Or NO ' + reg + ' and what to change — it goes back to the estimator.');
   var sent = R.logan.wa ? R.say(R.logan, L.join('\n'), j) : false;
+  if (R.logan.wa && !sent) return false;                       // held by the per-person cap — next minute
   st.chases.push({ round: st.round, n: n, name: R.logan.name, wa: R.logan.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !R.logan.wa });
   if (n === 1) R.pending = R.pending.filter(function (q) { return !(q.jobId === j.id && q.type === 'signoff' && !q.answer); })
     .concat([{ type: 'signoff', jobId: j.id, reg: reg, to: R.logan.name, wa: R.logan.wa, t: R.now, at: apTs(new Date(R.now)), unsent: !sent }]);

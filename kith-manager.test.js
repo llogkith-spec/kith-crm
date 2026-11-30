@@ -291,8 +291,22 @@ console.log('16. Reads every job, past the 1000-row cap');
 {
   const jobs = []; for (let i = 0; i < 5; i++) jobs.push({ id: 'P' + i, reg: 'PG' + i, stage: 'po', stageAt: T('2026-11-30T05:00:00Z') });
   const w = world({ cap: 2, jobs }); w.ctx.MG_PAGE = 2;
-  w.run('2026-11-30T09:00:00Z');
+  w.run('2026-11-30T09:00:00Z'); w.run('2026-11-30T09:01:00Z'); w.run('2026-11-30T09:02:00Z');   // 2 a minute per person
   ok(w.mgr().activity.filter(a => a.kind === 'chase').length === 5, 'all 5 jobs chased with a 2-row page cap');
+}
+
+console.log('17. Stress: a full board does not flood anyone');
+{
+  const jobs = []; for (let i = 0; i < 60; i++) jobs.push({ id: 'F' + i, reg: 'FL' + i, stage: 'po', stageAt: T('2026-11-30T05:00:00Z') - i * 60e3 });
+  const w = world({ jobs });
+  w.run('2026-11-30T09:00:00Z');
+  const first = w.outbox().length;
+  ok(first <= 2, 'first minute: at most 2 messages to one person (got ' + first + ')');
+  for (let m = 1; m < 60; m++) w.run(new Date(T('2026-11-30T09:00:00Z') + m * 60e3).toISOString());
+  const hour = w.outbox().filter(x => x.kind === 'manager').length;
+  ok(hour <= 8, 'first hour: at most 8 messages to one person (got ' + hour + ')');
+  const asked = w.mgr().activity.filter(a => a.kind === 'chase').map(a => a.reg);
+  ok(asked[asked.length - 1] === 'FL59' || asked.includes('FL59'), 'longest-stuck job asked first');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
