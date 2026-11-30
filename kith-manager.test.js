@@ -478,5 +478,30 @@ console.log('99. Stress: a full board does not flood anyone');
   ok(asked[asked.length - 1] === 'FL59' || asked.includes('FL59'), 'longest-stuck job asked first');
 }
 
+console.log('29. Aisha: warranty claim → paid → customer refunded');
+{
+  const w = world({ jobs: [{ id: 'WT1', reg: 'WA12RTY', name: 'Dev', custType: 'Warranty company', warrantyCompany: 'WarrantyWise', warrantyClaimRef: 'C123', quote: 480, stage: 'done', stageAt: T('2026-11-30T08:00:00Z') }] });
+  const aisha = () => to(w, SU).filter(m => /— Aisha/.test(m.text));
+  w.run('2026-11-30T09:00:00Z');
+  ok(aisha().some(m => /Has the claim been sent to WarrantyWise\?/.test(m.text) && /claim C123, £480\.00/.test(m.text)), 'asks if the claim has been sent');
+  w.staffSays(SU, '2026-11-30T09:10:00Z', 'Aisha, sent this morning');
+  w.run('2026-11-30T09:11:00Z');
+  ok(w.job('WT1').warrantyClaim && w.job('WT1').warrantyClaim.chase, 'claim marked sent');
+  ok(!aisha().some(m => /has WarrantyWise paid/.test(m.text)), 'no payment chase straight away');
+  w.run('2026-12-03T09:12:00Z');
+  ok(aisha().filter(m => /has WarrantyWise paid/.test(m.text)).length === 1, 'asks if they have paid 3 days later');
+  w.staffSays(SU, '2026-12-03T09:20:00Z', 'not yet');
+  w.run('2026-12-03T09:21:00Z'); w.run('2026-12-04T09:21:00Z');
+  ok(aisha().filter(m => /has WarrantyWise paid/.test(m.text)).length === 1, '"not yet" → waits 3 days');
+  w.run('2026-12-07T09:30:00Z');
+  ok(aisha().filter(m => /has WarrantyWise paid/.test(m.text)).length === 2, 'asked again after 3 days');
+  w.staffSays(SU, '2026-12-07T09:40:00Z', 'paid');
+  w.run('2026-12-07T09:41:00Z'); w.run('2026-12-07T09:42:00Z');
+  ok(aisha().some(m => /Please refund the customer \(Dev\) £480\.00/.test(m.text)), 'tells her to refund the customer');
+  w.staffSays(SU, '2026-12-07T10:00:00Z', 'refunded');
+  w.run('2026-12-07T10:01:00Z');
+  ok(w.job('WT1').warrantyClaim.closed && w.mgr().items['wty:WT1'].step === 'closed', 'claim closed');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

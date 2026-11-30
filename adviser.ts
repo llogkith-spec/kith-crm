@@ -89,6 +89,7 @@ RECOVERY & COLLECTION (>10 miles priced by phone)
 MONEY AND TERMS
 - Warranty: 6 months on mechanical work, 12 months on bodywork and paint. No warranty on customer-supplied or second-hand parts.
 - Deposits (non-refundable; they move over if they reschedule, up to twice; taken off the final bill): mechanical work £200 or more → 50% of the quote up front; bodywork → 50% of the quote up front when parts need ordering, otherwise pay on collection; MOT £5; tuning £20; starlight £100; recovery/collection 50%. Business/fleet customers: no deposit.
+- Warranty-company repairs (the customer has a mechanical warranty policy): the customer pays us in full when they collect, and we refund them once their warranty company pays us. We can't wait on the warranty company before releasing the car. Ask for their warranty company and claim/policy number so we can claim for them.
 - Payment: card link or bank transfer, always with a VAT invoice. Payment Assist available — mention it on jobs of £500+.
 - Discounts (one per job, never stacked): Black Friday 30% off bodywork LABOUR (not parts) until about 5 December · referral code: £20 off for them and £20 off the friend's next job · students 5% with student ID. No NHS/forces/pensioner discount. No multi-car discount.
 - Bodywork labour is around 40% cheaper than a main dealer. We work with any insurer (customer's right to choose). Not on any insurer's approved panel — never imply it.
