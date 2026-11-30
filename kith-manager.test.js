@@ -21,7 +21,9 @@ function world(opts) {
     if (method === 'get') {
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id]; return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
       const st = (q.get('data->>stage') || '').replace(/^in\.\(|\)$/g, '').split(',');
-      return resp(200, Object.keys(rows).filter(id => rows[id].data && st.includes(rows[id].data.stage)).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at })));
+      const all = Object.keys(rows).sort().filter(id => rows[id].data && st.includes(rows[id].data.stage)).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }));
+      const lim = Math.min(+q.get('limit') || 1000, opts.cap || 1000), off = +q.get('offset') || 0;   // Supabase caps at 1000
+      return resp(200, all.slice(off, off + lim));
     }
     if (method === 'post') { body.forEach(r => put(r.id, r.data)); return resp(201, body); }
     if (method === 'patch') {
@@ -283,6 +285,14 @@ console.log('15. Test mode and the rest');
   const j = w2.rows.M1.data; j.stage = 'raised'; j.stageAt = T('2026-11-30T10:10:00Z');
   w2.run('2026-11-30T10:30:00Z'); ok(w2.outbox().length === 1, 'moving stage resets the chase');
   ok(w2.ctx.apIsStaff(SU) && w2.ctx.apIsStaff('07700900002') && !w2.ctx.apIsStaff('447700955555'), 'roster numbers kept away from Sarah');
+}
+
+console.log('16. Reads every job, past the 1000-row cap');
+{
+  const jobs = []; for (let i = 0; i < 5; i++) jobs.push({ id: 'P' + i, reg: 'PG' + i, stage: 'po', stageAt: T('2026-11-30T05:00:00Z') });
+  const w = world({ cap: 2, jobs }); w.ctx.MG_PAGE = 2;
+  w.run('2026-11-30T09:00:00Z');
+  ok(w.mgr().activity.filter(a => a.kind === 'chase').length === 5, 'all 5 jobs chased with a 2-row page cap');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

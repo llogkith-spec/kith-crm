@@ -131,6 +131,7 @@ var MG_DONE_RE = /\b(done|finished|complete|completed|ready (for|to) (collect|co
 var MG_IN_RE = /^\s*(in|it'?s in|here|arrived|yes|yep|yeah|it'?s here|dropped off|on site)\b/i;
 var MG_NOTIN_RE = /\b(not here|not in|no show|hasn'?t (come|arrived|turned up)|not (arrived|turned up)|no)\b/i;
 var MG_LIMIT = { msgs: 25 };
+var MG_PAGE = 1000;                   // Supabase's max rows per request
 
 /* ------------------------------------------------------------------ roster */
 function mgStaff(cfg) {
@@ -186,9 +187,15 @@ function mgrStep(out, now) {
   apSafe(function () { CacheService.getScriptCache().put('mg-staff-nums', staff.map(function (p) { return p.wa; }).filter(Boolean).join(','), 21600); });
 
   var leads = (apGetRow('__leads__').data || {}).leads || [];
-  var res = apSb('jobs?select=id,data&data-%3E%3Estage=in.(' + MG_ALL_STAGES.join(',') + ')&limit=2000');
-  if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('manager: could not read jobs ' + res.code); return; }
-  var jobs = res.data.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; })
+  // Supabase returns at most 1000 rows a request, so read the live jobs in pages
+  var rows = [];
+  for (var off = 0; off < 10000; off += MG_PAGE) {
+    var res = apSb('jobs?select=id,data&data-%3E%3Estage=in.(' + MG_ALL_STAGES.join(',') + ')&order=id&limit=' + MG_PAGE + '&offset=' + off);
+    if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('manager: could not read jobs ' + res.code); return; }
+    rows = rows.concat(res.data);
+    if (res.data.length < MG_PAGE) break;
+  }
+  var jobs = rows.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; })
     .filter(function (j) { return j && !j.mergedInto && !j.deleted && String(j.id).indexOf('__') !== 0; });
 
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
