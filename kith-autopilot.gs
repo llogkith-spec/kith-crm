@@ -50,6 +50,7 @@
      AP_RANGE           on | off   intake-form range step     (default on)
      AP_SEND            on | off   outbox sender step         (default on)
      AP_AGENT           on | off   AI adviser on WhatsApp     (default on)
+     AP_MANAGER         on | off   AI manager (kith-manager.gs, own MANAGER switch) (default on)
      AP_MAX_AGE_HOURS   oldest message/job it will act on     (default 24)
      INBOX_URL          link put in staff pings (default the GitHub page)
 
@@ -163,6 +164,10 @@ function autopilotRun() {
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
     if (apOn('AP_ONWAY'))  apStepOnWay(out, now);
+    // 30 Nov 2026: the AI manager (kith-manager.gs) — chases staff, asks Logan, sends the reports
+    if (apOn('AP_MANAGER') && typeof mgrStep === 'function') {
+      try { mgrStep(out, now); } catch (e) { out.notes.push('manager: ' + String(e && e.message || e)); }
+    }
     if (apOn('AP_SEND'))   apStepSend(out, now);
     apHeartbeat(out);
   } catch (e) {
@@ -285,6 +290,7 @@ function apIsStaff(phone) {
   var n = apIntl(phone); if (!n) return false;
   var all = String(apProp('AP_STAFF_NUMBERS', '')).split(/[\s,]+/).map(apIntl);
   Object.keys(AP_STAFF_BY_ROLE).forEach(function (r) { AP_STAFF_BY_ROLE[r].forEach(function (p) { if (p.wa) all.push(p.wa); }); });
+  if (typeof mgrStaffNumbers === 'function') all = all.concat(apSafe(mgrStaffNumbers, []));   // the manager's roster
   return all.indexOf(n) >= 0;
 }
 function apAgentOwns(l) {
@@ -694,6 +700,7 @@ function apStepTriage(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   var todo = leads.filter(function (l) {
     if (!l || !l.id || l.deleted || l.noAuto) return false;           // taken in by staff / moved from the old inbox
+    if (apIsStaff(l.phone)) return false;                             // staff replying to the manager, not an enquiry
     var last = apLastIn(l);
     if (!last || !(last.t >= now - apMaxAgeMs())) return false;      // nothing new in the last day
     return !(l.triage && l.triage.text_hash === apTriageHash(l));     // already triaged this text

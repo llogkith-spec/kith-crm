@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KITH Manager</title>
+<meta name="theme-color" content="#14161A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14161A;--bg-2:#1B1E24;--card:#20242B;--card-2:#262B33;--line:#333A44;--ink:#EDEFF2;--ink-2:#A8B1BD;--ink-3:#6E7885;
+  --gold:#D8A32B;--gold-bg:rgba(216,163,43,.10);--go:#3FB07A;--go-bg:rgba(63,176,122,.12);--warn:#E0A030;--warn-bg:rgba(224,160,48,.12);
+  --stop:#E05A4C;--stop-bg:rgba(224,90,76,.12);--blue:#5B9BD5;--blue-bg:rgba(91,155,213,.12)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.5}
+header{position:sticky;top:0;z-index:5;background:var(--bg-2);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:12px;align-items:center}
+header h1{font-family:"Barlow Condensed",sans-serif;font-size:22px;margin:0;letter-spacing:.02em}
+header h1 b{color:var(--gold)}
+.sp{flex:1}
+.pill{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink-2);background:var(--card)}
+.pill.on{color:var(--go);border-color:var(--go);background:var(--go-bg)}
+.pill.test{color:var(--warn);border-color:var(--warn);background:var(--warn-bg)}
+.pill.off,.pill.dead{color:var(--stop);border-color:var(--stop);background:var(--stop-bg)}
+main{max-width:1000px;margin:0 auto;padding:16px}
+nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+nav button{background:var(--card);border:1px solid var(--line);color:var(--ink-2);padding:7px 14px;border-radius:8px;font:inherit;cursor:pointer}
+nav button.on{color:var(--ink);border-color:var(--gold);background:var(--gold-bg)}
+nav .n{font-family:"IBM Plex Mono",monospace;font-size:12px;margin-left:4px;color:var(--gold)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.card h2{font-family:"Barlow Condensed",sans-serif;font-size:18px;margin:0 0 8px}
+.muted{color:var(--ink-3)}
+.act{display:grid;grid-template-columns:120px 24px 1fr;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start}
+.act:last-child{border-bottom:0}
+.act .t{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-3)}
+.act .reg{font-family:"IBM Plex Mono",monospace;background:var(--card-2);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;margin-right:6px}
+.act .test{color:var(--warn);font-size:11px;margin-left:6px}
+.act pre{white-space:pre-wrap;font:12px "IBM Plex Mono",monospace;background:var(--bg-2);padding:8px;border-radius:6px;margin:6px 0 0;color:var(--ink-2)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+input,select{background:var(--bg-2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font:inherit}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--ink-3);font-weight:500}
+td input{width:100%}
+.days label,.roles label{display:inline-flex;gap:2px;align-items:center;margin-right:6px;font-size:12px;white-space:nowrap}
+.btn{background:var(--gold);color:#14161A;border:0;border-radius:8px;padding:8px 16px;font:600 14px inherit;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink-2);border:1px solid var(--line)}
+.note{padding:10px 12px;border-radius:8px;margin-bottom:10px;border:1px solid var(--line)}
+.note.warn{background:var(--warn-bg);border-color:var(--warn)}
+.note.stop{background:var(--stop-bg);border-color:var(--stop)}
+.note.go{background:var(--go-bg);border-color:var(--go)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.grid2 label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2)}
+#login{max-width:420px;margin:60px auto}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.who button{padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--card-2);color:var(--ink);font:inherit;cursor:pointer}
+.who button.on{border-color:var(--gold)}
+@media(max-width:640px){.act{grid-template-columns:1fr;gap:2px}.act>span:nth-child(2){display:none}table,thead,tbody,tr,td{display:block}thead{display:none}td{border:0}tr{border-bottom:1px solid var(--line);padding:8px 0}}
+</style>
+</head>
+<body>
+<header>
+  <a href="index.html" class="pill" style="text-decoration:none">← CRM</a>
+  <h1>KITH <b>Manager</b></h1>
+  <span class="sp"></span>
+  <span id="mode" class="pill">…</span>
+  <span id="me" class="pill" hidden></span>
+</header>
+
+<div id="login" class="card">
+  <h2>Who are you?</h2>
+  <div class="who" id="whoGrid"></div>
+  <div id="pinBox" hidden><input id="pin" type="password" inputmode="numeric" placeholder="PIN" style="width:100%"><div id="loginErr"></div>
+  <button class="btn" id="go" style="margin-top:8px;width:100%">Open</button></div>
+</div>
+
+<main id="app" hidden>
+  <nav id="tabs">
+    <button data-t="activity" class="on">Activity</button>
+    <button data-t="waiting">Waiting for Logan <span class="n" id="nWait"></span></button>
+    <button data-t="staff">Staff &amp; hours</button>
+    <button data-t="settings">Settings</button>
+  </nav>
+  <div id="msg"></div>
+
+  <section id="t-activity">
+    <div class="filters">
+      <input id="fText" placeholder="Search reg, name…">
+      <select id="fKind">
+        <option value="">Everything</option><option value="chase">Chases</option><option value="reply">Replies</option>
+        <option value="escalate">Escalations</option><option value="ask">Asked Logan</option><option value="done">Signed off</option>
+        <option value="lead">Lead pings</option><option value="report">Reports</option>
+      </select>
+      <select id="fWho"><option value="">Anyone</option></select>
+    </div>
+    <div class="card" id="actList"></div>
+  </section>
+
+  <section id="t-waiting" hidden>
+    <div class="card"><h2>"Is this job done?" — waiting for your YES / NO</h2><div id="pending"></div></div>
+    <div class="card"><h2>No reply after chasing</h2><div id="escal"></div></div>
+  </section>
+
+  <section id="t-staff" hidden>
+    <div class="note warn">The manager only messages people <b>during their hours</b>, in their own time zone. Anyone without a WhatsApp number can't be chased — they show on Logan's reports.</div>
+    <div class="card"><table><thead><tr><th>Name</th><th>WhatsApp (with country code)</th><th>Roles</th><th>Days</th><th>Hours</th><th>Time zone</th><th>Off (dates)</th><th></th></tr></thead><tbody id="staffRows"></tbody></table>
+      <div style="margin-top:10px;display:flex;gap:8px"><button class="btn ghost" id="addStaff">+ Add person</button><span class="sp"></span><button class="btn" id="saveStaff">Save staff</button></div></div>
+  </section>
+
+  <section id="t-settings" hidden>
+    <div class="card"><h2>Chasing</h2><div class="grid2" id="setMain"></div></div>
+    <div class="card"><h2>How long a job can sit in each stage (minutes) before the owner is chased</h2><div class="grid2" id="setLimits"></div></div>
+    <div class="card"><h2>Switching it on</h2><p class="muted">The manager runs inside the Autopilot (Apps Script). Script property <b>MANAGER</b> = <code>test</code> (works it all out, sends nothing — default), <code>on</code>, or <code>off</code>. <b>AUTOPILOT</b> must also be <code>on</code> for anything to send.</p></div>
+    <button class="btn" id="saveSet">Save settings</button>
+  </section>
+</main>
+
+<script src="kith-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const HDR = { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY, 'Content-Type': 'application/json' };
+const REST = KithCore.URL.replace(/\/$/, '') + '/rest/v1/';
+const ROLES = ['director', 'adviser', 'estimator', 'parts', 'workshop', 'accounts'];
+const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const ICON = { chase: '📲', chase2: '📲', reply: '💬', escalate: '🔴', ask: '❓', done: '✅', notdone: '↩', lead: '📥', report: '📋', 'no-number': '⚠' };
+// Same as MG_STAFF_DEFAULT / MG_STAGE_RULES / MG_SETTINGS_DEFAULT in kith-manager.gs
+const DEF_STAFF = [
+  { name: 'Logan', wa: '', roles: ['director'], always: true },
+  { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Elvis', wa: '', roles: ['adviser', 'estimator', 'parts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Paul', wa: '', roles: ['parts', 'estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Joel', wa: '', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '12:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
+];
+const DEF_LIMITS = { booked: 60, po: 120, raised: 1440, so: 120, soraised: 1440, checkin: 30, authwait: 60, inprog: 240 };
+const STAGE_NAME = { booked: 'Booked (after the car\'s time)', po: 'POs to raise', raised: 'POs raised', so: 'SOs to raise', soraised: 'SOs raised', checkin: 'Vehicle check-in', authwait: 'Awaiting authority', inprog: 'In progress' };
+const DEF_SET = { chaseAgainMin: 20, escalateMin: 20, leadPingMin: 5, leadEscalateMin: 15, reports: ['10:00', '13:00', '17:00'], instant: false };
+const SET_LABEL = { chaseAgainMin: 'No reply → chase again after (min)', escalateMin: 'Still no reply → Logan\'s report after (min)', leadPingMin: 'Customer waiting → ping adviser after (min)', leadEscalateMin: 'Still waiting → Logan\'s report after (min)' };
+
+let ROW = null, STAMP = null, ME = null, PICK = null, STAFF = [];
+
+/* ---------- login: director, workshop manager, accounts ---------- */
+(async function () {
+  let people = [];
+  try { people = (await KithCore.staff()).filter(p => p.name && p.active !== false && (p.roles || []).some(r => ['director', 'accounts', 'workshop', 'all'].includes(r))); } catch (e) {}
+  if (!people.length) people = KithCore.base().filter(p => (p.roles || []).some(r => ['director', 'accounts'].includes(r)));
+  try { ME = localStorage.getItem('kith_mgr_me'); } catch (e) {}
+  if (ME && people.some(p => p.name === ME)) return start();
+  $('whoGrid').innerHTML = people.map((p, i) => '<button data-i="' + i + '">' + esc(p.name) + '</button>').join('');
+  $('whoGrid').querySelectorAll('button').forEach(b => b.onclick = () => {
+    PICK = people[+b.dataset.i]; $('whoGrid').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    $('pinBox').hidden = false; $('pin').focus();
+  });
+  const go = () => { if (!PICK) return; if (PICK.pin && !KithCore.pinOk(PICK, $('pin').value)) { $('loginErr').innerHTML = '<div class="note stop">Wrong PIN</div>'; return; }
+    ME = PICK.name; try { localStorage.setItem('kith_mgr_me', ME); } catch (e) {} start(); };
+  $('go').onclick = go; $('pin').onkeydown = e => { if (e.key === 'Enter') go(); };
+})();
+function start() {
+  $('login').hidden = true; $('app').hidden = false; $('me').hidden = false; $('me').textContent = ME;
+  $('me').onclick = () => { if (confirm('Sign out?')) { try { localStorage.removeItem('kith_mgr_me'); } catch (e) {} location.reload(); } };
+  load(); setInterval(() => document.visibilityState !== 'hidden' && load(true), 60000);
+}
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  $('tabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  ['activity', 'waiting', 'staff', 'settings'].forEach(t => $('t-' + t).hidden = t !== b.dataset.t); };
+
+/* ---------- data ---------- */
+async function load(quiet) {
+  try {
+    const r = await fetch(REST + 'jobs?id=eq.__manager__&select=data,updated_at', { headers: HDR });
+    const a = await r.json(); ROW = (a[0] && a[0].data) || {}; STAMP = a[0] ? a[0].updated_at : null;
+    render(quiet);
+  } catch (e) { $('msg').innerHTML = '<div class="note stop">Could not load the manager: ' + esc(e.message) + '</div>'; }
+}
+async function save(change) {
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(REST + 'jobs?id=eq.__manager__&select=data,updated_at', { headers: HDR });
+    const a = await r.json(); const cur = (a[0] && a[0].data) || {}; const stamp = a[0] ? a[0].updated_at : null;
+    const next = change(JSON.parse(JSON.stringify(cur))); const now = new Date().toISOString();
+    let w;
+    if (!a[0]) w = await fetch(REST + 'jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, HDR), body: JSON.stringify([{ id: '__manager__', data: next, updated_at: now }]) });
+    else w = await fetch(REST + 'jobs?id=eq.__manager__&updated_at=eq.' + encodeURIComponent(stamp), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, HDR), body: JSON.stringify({ data: next, updated_at: now }) });
+    const got = w.ok ? await w.json() : [];
+    if (Array.isArray(got) && got.length) { ROW = next; STAMP = now; return true; }
+  }
+  throw new Error('someone else was saving — try again');
+}
+const flash = (html, cls) => { $('msg').innerHTML = '<div class="note ' + (cls || 'go') + '">' + html + '</div>'; setTimeout(() => $('msg').innerHTML = '', 5000); };
+
+/* ---------- render ---------- */
+function render(quiet) {
+  const hb = ROW.heartbeat || {}, age = hb.at ? (Date.now() - Date.parse(hb.at)) / 60000 : 1e9;
+  const m = $('mode');
+  if (age > 10) { m.className = 'pill dead'; m.textContent = hb.at ? 'Not running (last ' + Math.round(age) + ' min ago)' : 'Not running yet'; }
+  else { m.className = 'pill ' + hb.mode; m.textContent = hb.mode === 'on' ? 'Manager is on' : hb.mode === 'test' ? 'Test mode — sends nothing' : 'Off'; }
+  const pend = (ROW.pending || []).filter(q => !q.answer), esc_ = (ROW.escalations || []);
+  $('nWait').textContent = pend.length || '';
+  renderActivity();
+  $('pending').innerHTML = pend.length ? pend.map(q => '<div class="act"><span class="t">' + esc(q.at) + '</span><span>❓</span><span><span class="reg">' + esc(q.reg) +
+    '</span>' + esc(q.who) + ' said: "' + esc(q.said) + '"' + (q.unsent ? ' <span class="test">— your number is not on Staff &amp; hours, so the question was not sent</span>' : '') +
+    '<br><span class="muted">Reply YES ' + esc(q.reg) + ' or NO ' + esc(q.reg) + ' to Sarah\'s WhatsApp.</span></span></div>').join('') : '<span class="muted">Nothing waiting.</span>';
+  $('escal').innerHTML = esc_.length ? esc_.slice(0, 50).map(e => '<div class="act"><span class="t">' + esc(e.at) + '</span><span>🔴</span><span>' + esc(e.text) + (e.reportedAt ? ' <span class="muted">· on the ' + esc(e.reportedAt.slice(-5)) + ' report</span>' : '') + '</span></div>').join('') : '<span class="muted">Nobody has ignored a chase.</span>';
+  if (!quiet) { renderStaff(); renderSettings(); }
+}
+function renderActivity() {
+  const all = ROW.activity || [];
+  const names = [...new Set(all.map(a => a.name).filter(Boolean))].sort();
+  const sel = $('fWho'), keep = sel.value;
+  sel.innerHTML = '<option value="">Anyone</option>' + names.map(n => '<option' + (n === keep ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
+  const q = $('fText').value.trim().toLowerCase(), k = $('fKind').value, w = sel.value;
+  const list = all.filter(a => (!k || a.kind === k || (k === 'chase' && a.kind === 'chase2')) && (!w || a.name === w) &&
+    (!q || (a.text + ' ' + (a.reg || '') + ' ' + a.name).toLowerCase().includes(q))).slice(0, 300);
+  $('actList').innerHTML = list.length ? list.map(a => '<div class="act"><span class="t">' + esc(a.at) + '</span><span>' + (ICON[a.kind] || '·') + '</span><span>' +
+    (a.reg ? (a.jobId ? '<a class="reg" href="index.html?job=' + encodeURIComponent(a.jobId) + '">' + esc(a.reg) + '</a>' : '<span class="reg">' + esc(a.reg) + '</span>') : '') +
+    esc(a.text.replace(/^\(test[^)]*\)\s*/, '')) + (a.test ? '<span class="test">TEST — not sent</span>' : '') +
+    (a.body ? '<details><summary class="muted">Show report</summary><pre>' + esc(a.body) + '</pre></details>' : '') + '</span></div>').join('')
+    : '<span class="muted">Nothing yet. Once the Autopilot has the manager in it, every chase, reply and report shows here.</span>';
+}
+['fText', 'fKind', 'fWho'].forEach(id => $(id).oninput = renderActivity);
+
+function renderStaff() {
+  STAFF = JSON.parse(JSON.stringify((ROW.staff && ROW.staff.length) ? ROW.staff : DEF_STAFF));
+  drawStaff();
+}
+function drawStaff() {
+  $('staffRows').innerHTML = STAFF.map((p, i) => '<tr data-i="' + i + '">' +
+    '<td><input data-f="name" value="' + esc(p.name) + '"></td>' +
+    '<td><input data-f="wa" value="' + esc(p.wa || '') + '" placeholder="447…"></td>' +
+    '<td class="roles">' + ROLES.map(r => '<label><input type="checkbox" data-r="' + r + '"' + ((p.roles || []).includes(r) ? ' checked' : '') + '>' + r + '</label>').join('') + '</td>' +
+    '<td class="days">' + (p.always ? '<label><input type="checkbox" data-f="always" checked>any time</label>' :
+      DAYS.map((d, n) => '<label><input type="checkbox" data-d="' + n + '"' + ((p.days || [1, 2, 3, 4, 5]).includes(n) ? ' checked' : '') + '>' + d + '</label>').join('') + '<label><input type="checkbox" data-f="always">any time</label>') + '</td>' +
+    '<td>' + (p.always ? '' : '<input data-f="start" type="time" value="' + esc(p.start || '08:00') + '"> – <input data-f="end" type="time" value="' + esc(p.end || '17:00') + '">') + '</td>' +
+    '<td><input data-f="tz" value="' + esc(p.tz || 'Europe/London') + '" list="tzs"></td>' +
+    '<td><input data-f="off" value="' + esc((p.off || []).join(', ')) + '" placeholder="2026-12-24, …"></td>' +
+    '<td><button class="btn ghost" data-del>✕</button></td></tr>').join('') +
+    '<datalist id="tzs"><option>Europe/London</option><option>Africa/Lagos</option><option>Asia/Karachi</option><option>Asia/Kolkata</option><option>Asia/Colombo</option><option>Asia/Manila</option></datalist>';
+  $('staffRows').querySelectorAll('tr').forEach(tr => {
+    const p = STAFF[+tr.dataset.i];
+    tr.querySelectorAll('[data-f]').forEach(inp => inp.onchange = () => {
+      const f = inp.dataset.f;
+      if (f === 'always') { p.always = inp.checked; if (!p.always) { p.days = p.days || [1, 2, 3, 4, 5, 6]; p.start = p.start || '08:00'; p.end = p.end || '17:00'; } drawStaff(); return; }
+      if (f === 'off') p.off = inp.value.split(/[\s,]+/).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
+      else p[f] = inp.value.trim();
+    });
+    tr.querySelectorAll('[data-r]').forEach(c => c.onchange = () => { p.roles = ROLES.filter(r => tr.querySelector('[data-r="' + r + '"]').checked); });
+    tr.querySelectorAll('[data-d]').forEach(c => c.onchange = () => { p.days = [0, 1, 2, 3, 4, 5, 6].filter(n => tr.querySelector('[data-d="' + n + '"]').checked); });
+    tr.querySelector('[data-del]').onclick = () => { if (confirm('Remove ' + (p.name || 'this person') + '?')) { STAFF.splice(+tr.dataset.i, 1); drawStaff(); } };
+  });
+}
+$('addStaff').onclick = () => { STAFF.push({ name: '', wa: '', roles: [], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }); drawStaff(); };
+$('saveStaff').onclick = async () => {
+  const bad = STAFF.filter(p => p.wa && !/^\d{10,15}$/.test(String(p.wa).replace(/\D/g, '')));
+  if (bad.length) return flash('Check the WhatsApp number for ' + esc(bad.map(p => p.name).join(', ')) + ' — digits with the country code, e.g. 447700900123', 'stop');
+  if (!STAFF.some(p => (p.roles || []).includes('director'))) return flash('Someone needs the <b>director</b> role — that\'s who gets the reports and the "is this job done?" questions.', 'stop');
+  const clean = STAFF.filter(p => p.name.trim()).map(p => Object.assign({}, p, { name: p.name.trim(), wa: String(p.wa || '').replace(/\D/g, '').replace(/^0/, '44') }));
+  try { await save(d => { d.staff = clean; d.staffSavedBy = ME; d.staffSavedAt = new Date().toISOString(); return d; }); flash('Staff saved. The manager uses it from its next run (within a minute).'); renderStaff(); }
+  catch (e) { flash(esc(e.message), 'stop'); }
+};
+
+function renderSettings() {
+  const s = Object.assign({}, DEF_SET, ROW.settings || {}), lim = Object.assign({}, DEF_LIMITS, (ROW.settings || {}).limits || {});
+  $('setMain').innerHTML = Object.keys(SET_LABEL).map(k => '<label>' + SET_LABEL[k] + '<input type="number" min="1" data-s="' + k + '" value="' + esc(s[k]) + '"></label>').join('') +
+    '<label>Report times (24 h, comma separated)<input data-s="reports" value="' + esc((s.reports || []).join(', ')) + '"></label>' +
+    '<label>Escalations<select data-s="instant"><option value="false"' + (s.instant ? '' : ' selected') + '>On the next report only</option><option value="true"' + (s.instant ? ' selected' : '') + '>Also WhatsApp Logan straight away</option></select></label>';
+  $('setLimits').innerHTML = Object.keys(DEF_LIMITS).map(k => '<label>' + STAGE_NAME[k] + '<input type="number" min="5" data-l="' + k + '" value="' + esc(lim[k]) + '"></label>').join('');
+}
+$('saveSet').onclick = async () => {
+  const s = {}, lim = {};
+  $('setMain').querySelectorAll('[data-s]').forEach(i => {
+    const k = i.dataset.s;
+    s[k] = k === 'reports' ? i.value.split(/[\s,]+/).filter(t => /^\d{1,2}:\d{2}$/.test(t)).map(t => t.padStart(5, '0')) : k === 'instant' ? i.value === 'true' : Math.max(1, +i.value || DEF_SET[k]);
+  });
+  $('setLimits').querySelectorAll('[data-l]').forEach(i => lim[i.dataset.l] = Math.max(5, +i.value || DEF_LIMITS[i.dataset.l]));
+  s.limits = lim;
+  try { await save(d => { d.settings = s; return d; }); flash('Settings saved.'); } catch (e) { flash(esc(e.message), 'stop'); }
+};
+</script>
+</body>
+</html>

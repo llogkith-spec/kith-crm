@@ -200,3 +200,32 @@ Settings → Filters → *from:(facebookmail.com OR instagram.com OR meta.com OR
 Leads from an email alert can't be answered from the inbox — the card says "reply in the
 Facebook / Instagram / TikTok app". Connecting the Meta webhooks (README-sales.md §4) brings the
 messages in directly, with replies from the inbox.
+
+## AI Manager (kith-manager.gs, 30 Nov 2026)
+
+The manager chases **staff**, never customers. It runs inside the autopilot every minute and
+messages people from Sarah's WhatsApp number. Everything it does is on **🧭 AI Manager**
+(`kith-manager.html`) and in each job's log.
+
+**What it does**
+- **Chases jobs that sit too long** (Booked → In Progress). It messages whoever owns the job (the name on the job first, then anyone with that role who is **on shift**). If they don't reply in 20 min, it chases them **once** more. If there's still no reply 20 min later, it goes on Logan's next report.
+- **Only messages people during their own working hours** (set per person, in their time zone). Outside those hours it waits for their next shift.
+- **Never marks a job done.** When someone replies "done", it WhatsApps **Logan only**: *"Is this job done? Reply YES AB12CDE or NO AB12CDE."* A YES moves the job to **17 · Work Complete** in the CRM, with the reason in the job log and stage history. Sarah takes it from there.
+- **Leads**: if a customer has waited 5 min with no reply, it pings the on-shift adviser. If they're still waiting at 15 min, it goes on Logan's report. Out of hours Sarah holds the fort and nobody is pinged.
+- **Reports to Logan** at 10:00, 13:00 and 17:00, every day. Each report has: jobs per department, what's waiting for his sign-off, who didn't reply, jobs over time, and what happened since the last report.
+- Staff numbers on the roster are never answered by Sarah or triage.
+
+**Switching it on**
+1. Apps Script → **+ → Script** → name it `kith-manager` → paste `kith-manager.gs`. Also paste the updated `kith-autopilot.gs`. **Save.**
+2. Script property **`MANAGER`** = `test` (the default) works everything out and lists it on the manager page as *TEST — not sent*. `on` sends for real (and `AUTOPILOT` must be `on`). `off` stops it. Separately, `AP_MANAGER = off` takes it out of the autopilot completely.
+3. Open **🧭 AI Manager → Staff & hours**. Add everyone's WhatsApp number (with country code), their roles, days, hours and time zone. Put Logan's number on the **director** row, since that's where the reports and "is it done?" questions go. Then save.
+4. Check the **Settings** tab: the time limit for each stage before a chase, and the report times.
+5. Leave it on `test` for a day, read the Activity list, then set `MANAGER = on`.
+
+Staff messages use the `kith_staff_alert` template when they fall outside WhatsApp's 24-hour window.
+Templates are cut to one line, so a full report only arrives once the person has messaged the
+business number in the last 24 hours. Get everyone (Logan included) to send Sarah's number a "hi" once.
+
+**Built so far:** the head manager, the Lead playbook and the Operations playbook. Estimating,
+Conversion, Accounts and Aftercare come next. Each one is a line in `MG_STAGE_RULES` plus its own checks.
+Tests: `node kith-manager.test.js`.
