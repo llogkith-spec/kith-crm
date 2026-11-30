@@ -31,9 +31,11 @@
     var straight = bw.straightening || { shallowMin: 70, badMax: 300 };
     var blend = bw.blend || { panel: 50, door: 100 };
     var scratch = Number.isFinite(Number(bw.scratchPct)) ? Number(bw.scratchPct) : 0.9;
+    var alloy = bw.alloy || { min: 80, max: 120 }, aLo = 0, aHi = 0;
+    panels.filter(function (p) { return p.panel === 'alloy'; }).forEach(function () { aLo += alloy.min; aHi += alloy.max; });
     var priced = panels.filter(function (p) { return base[PANEL_NAMES[p.panel]] != null; });
     var multi = priced.length > 2 ? (Number(bw.multiPanelDiscount) || 0) : 0;
-    var lo = 0, hi = 0;
+    var lo = aLo, hi = aHi;
     priced.forEach(function (p) {
       var paint = (base[PANEL_NAMES[p.panel]] + uplift) * (old ? 1 - age.pct : 1) * (1 - multi);
       var l, h;
@@ -45,7 +47,7 @@
       lo += l; hi += h;
     });
     var up = ((sop.instantRange || {}).upperPct || 25) / 100;
-    return { lo: Math.floor(lo * 1.2 / 5) * 5, hi: Math.ceil(Math.max(hi * 1.2, lo * 1.2 * (1 + up)) / 5) * 5, panels: priced.length };
+    return { lo: Math.floor(lo * 1.2 / 5) * 5, hi: Math.ceil(Math.max(hi * 1.2, lo * 1.2 * (1 + up)) / 5) * 5, panels: priced.length + (aLo ? 1 : 0) };
   }
 
   var Y = new Date().getFullYear();
@@ -87,7 +89,7 @@
     { name: '7-seater sliding door dent', vehicle: '2017 Volkswagen Sharan', size: 'large', year: 2017, complaint: 'Dent in the sliding door', want: [['sliding-door', 'dent']] },
     { name: 'Mixed: bumper scuff + service', vehicle: '2019 Volkswagen Golf 1.5 TSI', size: 'small', year: 2019, complaint: 'Rear bumper scuffed and it is also due a full service', want: [['rear-bumper', 'scratch']], mechanical: true },
     { name: 'Door mirror cover scratched', vehicle: '2019 Audi A4', size: 'small', year: 2019, complaint: 'Wing mirror cover is scratched', want: 'any', note: 'Not on the panel table — should be trim or left for the estimator' },
-    { name: 'Four alloys scuffed', vehicle: '2019 BMW 1 Series', size: 'small', year: 2019, complaint: 'All 4 alloy wheels are scuffed and need refurbishing', want: 'none', note: 'Alloys are £80–£120 each (fixed price), not a body panel — must not be priced as a panel' },
+    { name: 'Four alloys scuffed', vehicle: '2019 BMW 1 Series', size: 'small', year: 2019, complaint: 'All 4 alloy wheels are scuffed and need refurbishing', want: [['alloy', 'scratch'], ['alloy', 'scratch'], ['alloy', 'scratch'], ['alloy', 'scratch']], note: 'Alloys are £80–£120 + VAT each, not a body panel' },
     { name: 'Full respray / colour change', vehicle: '2019 Volkswagen Golf', size: 'small', year: 2019, complaint: 'I want a full respray of the whole car, colour change', want: 'repaint', note: 'SOP has a full-repaint table (small car £1,650–£2,460) — should not be added up panel by panel' },
     { name: 'Cracked headlight', vehicle: '2018 Ford Focus', size: 'small', year: 2018, complaint: 'Headlight lens is cracked', want: 'none', note: 'A part, not paintwork' },
     { name: 'Sprinter rear door scuff', vehicle: '2020 Mercedes Sprinter van', size: 'van', year: 2020, complaint: 'Rear door of my van is scuffed', want: [['door', 'scratch']] }
