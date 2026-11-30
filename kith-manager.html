@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>KITH Manager</title>
+<title>Joseph &amp; Aisha · KITH</title>
 <meta name="theme-color" content="#14161A">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,6 +34,7 @@ nav .n{font-family:"IBM Plex Mono",monospace;font-size:12px;margin-left:4px;colo
 .act:last-child{border-bottom:0}
 .act .t{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-3)}
 .act .reg{font-family:"IBM Plex Mono",monospace;background:var(--card-2);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;margin-right:6px}
+.act a.reg{color:var(--ink);text-decoration:none}
 .act .test{color:var(--warn);font-size:11px;margin-left:6px}
 .act pre{white-space:pre-wrap;font:12px "IBM Plex Mono",monospace;background:var(--bg-2);padding:8px;border-radius:6px;margin:6px 0 0;color:var(--ink-2)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
@@ -61,7 +62,7 @@ td input{width:100%}
 <body>
 <header>
   <a href="index.html" class="pill" style="text-decoration:none">← CRM</a>
-  <h1>KITH <b>Manager</b></h1>
+  <h1>Joseph <b>&amp;</b> Aisha</h1>
   <span class="sp"></span>
   <span id="mode" class="pill">…</span>
   <span id="me" class="pill" hidden></span>
@@ -89,20 +90,22 @@ td input{width:100%}
       <select id="fKind">
         <option value="">Everything</option><option value="chase">Chases</option><option value="reply">Replies</option>
         <option value="escalate">Escalations</option><option value="ask">Asked Logan</option><option value="done">Signed off</option>
-        <option value="lead">Lead pings</option><option value="report">Reports</option>
+        <option value="lead">Lead pings</option><option value="move">Moved on</option><option value="signoff">Sign-offs</option>
+        <option value="sub">Subcontractors</option><option value="credit">Returns / credit</option><option value="report">Reports</option>
       </select>
+      <select id="fAgent"><option value="">Joseph &amp; Aisha</option><option>Joseph</option><option>Aisha</option></select>
       <select id="fWho"><option value="">Anyone</option></select>
     </div>
     <div class="card" id="actList"></div>
   </section>
 
   <section id="t-waiting" hidden>
-    <div class="card"><h2>"Is this job done?" — waiting for your YES / NO</h2><div id="pending"></div></div>
+    <div class="card"><h2>Waiting for a YES / NO (sign-offs and "is it done?")</h2><div id="pending"></div></div>
     <div class="card"><h2>No reply after chasing</h2><div id="escal"></div></div>
   </section>
 
   <section id="t-staff" hidden>
-    <div class="note warn">The manager only messages people <b>during their hours</b>, in their own time zone. Anyone without a WhatsApp number can't be chased — they show on Logan's reports.</div>
+    <div class="note warn">Joseph and Aisha only message people <b>during their hours</b>, in their own time zone. Workshop and accounts questions go to whoever has that role and is on shift — Sudha 08:00–14:00, then Logan 14:00–20:00. The <b>director</b> gets reports and sign-offs at any time. Anyone without a WhatsApp number can't be asked; they show on Logan's reports.</div>
     <div class="card"><table><thead><tr><th>Name</th><th>WhatsApp (with country code)</th><th>Roles</th><th>Days</th><th>Hours</th><th>Time zone</th><th>Off (dates)</th><th></th></tr></thead><tbody id="staffRows"></tbody></table>
       <div style="margin-top:10px;display:flex;gap:8px"><button class="btn ghost" id="addStaff">+ Add person</button><span class="sp"></span><button class="btn" id="saveStaff">Save staff</button></div></div>
   </section>
@@ -110,7 +113,7 @@ td input{width:100%}
   <section id="t-settings" hidden>
     <div class="card"><h2>Chasing</h2><div class="grid2" id="setMain"></div></div>
     <div class="card"><h2>How long a job can sit in each stage (minutes) before the owner is chased</h2><div class="grid2" id="setLimits"></div></div>
-    <div class="card"><h2>Switching it on</h2><p class="muted">The manager runs inside the Autopilot (Apps Script). Script property <b>MANAGER</b> = <code>test</code> (works it all out, sends nothing — default), <code>on</code>, or <code>off</code>. <b>AUTOPILOT</b> must also be <code>on</code> for anything to send.</p></div>
+    <div class="card"><h2>Switching it on</h2><p class="muted">Joseph and Aisha run inside the Autopilot (Apps Script). Script property <b>MANAGER</b> = <code>test</code> (works it all out, sends nothing — default), <code>on</code>, or <code>off</code>. <b>AUTOPILOT</b> must also be <code>on</code> for anything to send.</p></div>
     <button class="btn" id="saveSet">Save settings</button>
   </section>
 </main>
@@ -123,20 +126,18 @@ const HDR = { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY, 'Co
 const REST = KithCore.URL.replace(/\/$/, '') + '/rest/v1/';
 const ROLES = ['director', 'adviser', 'estimator', 'parts', 'workshop', 'accounts'];
 const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-const ICON = { chase: '📲', chase2: '📲', reply: '💬', escalate: '🔴', ask: '❓', done: '✅', notdone: '↩', lead: '📥', report: '📋', 'no-number': '⚠' };
+const ICON = { chase: '📲', chase2: '📲', reply: '💬', escalate: '🔴', ask: '❓', done: '✅', notdone: '↩', lead: '📥', report: '📋', 'no-number': '⚠', move: '➡', signoff: '🖊', approve: '✅', reject: '↩', noshow: '🚗', sub: '🔧', credit: '💷', paylist: '💷', daily: '🗓', answer: '💬', note: '📝' };
 // Same as MG_STAFF_DEFAULT / MG_STAGE_RULES / MG_SETTINGS_DEFAULT in kith-manager.gs
 const DEF_STAFF = [
-  { name: 'Logan', wa: '', roles: ['director'], always: true },
-  { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
-  { name: 'Elvis', wa: '', roles: ['adviser', 'estimator', 'parts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
-  { name: 'Paul', wa: '', roles: ['parts', 'estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
-  { name: 'Joel', wa: '', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '12:00', end: '17:00', tz: 'Europe/London' },
-  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
+  { name: 'Logan', wa: '', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'] },
+  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '14:00', tz: 'Europe/London' },
+  { name: 'Elvis', wa: '', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
 ];
-const DEF_LIMITS = { booked: 60, po: 120, raised: 1440, so: 120, soraised: 1440, checkin: 30, authwait: 60, inprog: 240 };
-const STAGE_NAME = { booked: 'Booked (after the car\'s time)', po: 'POs to raise', raised: 'POs raised', so: 'SOs to raise', soraised: 'SOs raised', checkin: 'Vehicle check-in', authwait: 'Awaiting authority', inprog: 'In progress' };
-const DEF_SET = { chaseAgainMin: 20, escalateMin: 20, leadPingMin: 5, leadEscalateMin: 15, reports: ['10:00', '13:00', '17:00'], instant: false };
-const SET_LABEL = { chaseAgainMin: 'No reply → chase again after (min)', escalateMin: 'Still no reply → Logan\'s report after (min)', leadPingMin: 'Customer waiting → ping adviser after (min)', leadEscalateMin: 'Still waiting → Logan\'s report after (min)' };
+const DEF_LIMITS = { intake: 60, range: 60, labour: 60, parts: 60, signoff: 1, contacted: 30, waiting: 1440, waiting2: 1440, ready: 1440, booked: 60, po: 120, raised: 1440, so: 120, soraised: 1440, checkin: 30, authwait: 60, inprog: 240, done: 60, accounts: 1440, receivable: 10080, review: 1440, followup: 2880 };
+const STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', signoff: 'Sign-off (sends you the job)', contacted: 'Quote not sent after approval', waiting: 'Awaiting day 1', waiting2: 'Awaiting day 2', ready: 'Deposit & T&Cs', booked: 'Booked (after the car\'s time)', po: 'POs to raise', raised: 'POs raised', so: 'SOs to raise', soraised: 'SOs raised', checkin: 'Vehicle check-in', authwait: 'Awaiting authority', inprog: 'In progress', done: 'Work complete (paperwork)', accounts: 'Accounts — Aisha', receivable: 'Unpaid invoice — Aisha', review: 'Review / referral', followup: 'Follow-up call' };
+const DEF_SET = { chaseAgainMin: 20, escalateMin: 20, leadPingMin: 5, jobReplyMin: 60, leadEscalateMin: 15, returnDays: 3, reports: ['10:00', '13:00', '17:00'], daily: ['08:10', '12:00', '13:45'], payList: '09:00', instant: false };
+const SET_LABEL = { chaseAgainMin: 'No reply → ask again after (min)', escalateMin: 'Still no reply → Logan\'s report after (min)', leadPingMin: 'New enquiry waiting → ping adviser after (min)', jobReplyMin: 'Customer on a live job waiting → ping adviser after (min)', leadEscalateMin: 'Still waiting → Logan\'s report after a further (min)', returnDays: 'Aisha: refund / credit expected within (days)' };
 
 let ROW = null, STAMP = null, ME = null, PICK = null, STAFF = [];
 
@@ -193,12 +194,12 @@ function render(quiet) {
   const hb = ROW.heartbeat || {}, age = hb.at ? (Date.now() - Date.parse(hb.at)) / 60000 : 1e9;
   const m = $('mode');
   if (age > 10) { m.className = 'pill dead'; m.textContent = hb.at ? 'Not running (last ' + Math.round(age) + ' min ago)' : 'Not running yet'; }
-  else { m.className = 'pill ' + hb.mode; m.textContent = hb.mode === 'on' ? 'Manager is on' : hb.mode === 'test' ? 'Test mode — sends nothing' : 'Off'; }
+  else { m.className = 'pill ' + hb.mode; m.textContent = hb.mode === 'on' ? 'Joseph & Aisha are on' : hb.mode === 'test' ? 'Test mode — sends nothing' : 'Off'; }
   const pend = (ROW.pending || []).filter(q => !q.answer), esc_ = (ROW.escalations || []);
   $('nWait').textContent = pend.length || '';
   renderActivity();
   $('pending').innerHTML = pend.length ? pend.map(q => '<div class="act"><span class="t">' + esc(q.at) + '</span><span>❓</span><span><span class="reg">' + esc(q.reg) +
-    '</span>' + esc(q.who) + ' said: "' + esc(q.said) + '"' + (q.unsent ? ' <span class="test">— your number is not on Staff &amp; hours, so the question was not sent</span>' : '') +
+    '</span>' + (q.type === 'signoff' ? 'Sign-off sent to ' + esc(q.to) : esc(q.who) + ' said: "' + esc(q.said) + '" — asked ' + esc(q.to)) + (q.unsent ? ' <span class="test">— your number is not on Staff &amp; hours, so the question was not sent</span>' : '') +
     '<br><span class="muted">Reply YES ' + esc(q.reg) + ' or NO ' + esc(q.reg) + ' to Sarah\'s WhatsApp.</span></span></div>').join('') : '<span class="muted">Nothing waiting.</span>';
   $('escal').innerHTML = esc_.length ? esc_.slice(0, 50).map(e => '<div class="act"><span class="t">' + esc(e.at) + '</span><span>🔴</span><span>' + esc(e.text) + (e.reportedAt ? ' <span class="muted">· on the ' + esc(e.reportedAt.slice(-5)) + ' report</span>' : '') + '</span></div>').join('') : '<span class="muted">Nobody has ignored a chase.</span>';
   if (!quiet) { renderStaff(); renderSettings(); }
@@ -208,16 +209,16 @@ function renderActivity() {
   const names = [...new Set(all.map(a => a.name).filter(Boolean))].sort();
   const sel = $('fWho'), keep = sel.value;
   sel.innerHTML = '<option value="">Anyone</option>' + names.map(n => '<option' + (n === keep ? ' selected' : '') + '>' + esc(n) + '</option>').join('');
-  const q = $('fText').value.trim().toLowerCase(), k = $('fKind').value, w = sel.value;
-  const list = all.filter(a => (!k || a.kind === k || (k === 'chase' && a.kind === 'chase2')) && (!w || a.name === w) &&
+  const q = $('fText').value.trim().toLowerCase(), k = $('fKind').value, w = sel.value, ag = $('fAgent').value;
+  const list = all.filter(a => (!ag || (a.agent || 'Joseph') === ag) && (!k || a.kind === k || (k === 'chase' && a.kind === 'chase2')) && (!w || a.name === w) &&
     (!q || (a.text + ' ' + (a.reg || '') + ' ' + a.name).toLowerCase().includes(q))).slice(0, 300);
-  $('actList').innerHTML = list.length ? list.map(a => '<div class="act"><span class="t">' + esc(a.at) + '</span><span>' + (ICON[a.kind] || '·') + '</span><span>' +
+  $('actList').innerHTML = list.length ? list.map(a => '<div class="act"><span class="t">' + esc(a.at) + '</span><span>' + (ICON[a.kind] || '·') + '</span><span>' + '<b style="color:' + ((a.agent || 'Joseph') === 'Aisha' ? 'var(--go)' : 'var(--gold)') + '">' + esc(a.agent || 'Joseph') + '</b> · ' +
     (a.reg ? (a.jobId ? '<a class="reg" href="index.html?job=' + encodeURIComponent(a.jobId) + '">' + esc(a.reg) + '</a>' : '<span class="reg">' + esc(a.reg) + '</span>') : '') +
     esc(a.text.replace(/^\(test[^)]*\)\s*/, '')) + (a.test ? '<span class="test">TEST — not sent</span>' : '') +
     (a.body ? '<details><summary class="muted">Show report</summary><pre>' + esc(a.body) + '</pre></details>' : '') + '</span></div>').join('')
-    : '<span class="muted">Nothing yet. Once the Autopilot has the manager in it, every chase, reply and report shows here.</span>';
+    : '<span class="muted">Nothing yet. Once the Autopilot has Joseph and Aisha in it, every question, answer and report shows here.</span>';
 }
-['fText', 'fKind', 'fWho'].forEach(id => $(id).oninput = renderActivity);
+['fText', 'fKind', 'fWho', 'fAgent'].forEach(id => $(id).oninput = renderActivity);
 
 function renderStaff() {
   STAFF = JSON.parse(JSON.stringify((ROW.staff && ROW.staff.length) ? ROW.staff : DEF_STAFF));
@@ -261,7 +262,9 @@ $('saveStaff').onclick = async () => {
 function renderSettings() {
   const s = Object.assign({}, DEF_SET, ROW.settings || {}), lim = Object.assign({}, DEF_LIMITS, (ROW.settings || {}).limits || {});
   $('setMain').innerHTML = Object.keys(SET_LABEL).map(k => '<label>' + SET_LABEL[k] + '<input type="number" min="1" data-s="' + k + '" value="' + esc(s[k]) + '"></label>').join('') +
-    '<label>Report times (24 h, comma separated)<input data-s="reports" value="' + esc((s.reports || []).join(', ')) + '"></label>' +
+    '<label>Reports to Logan (24 h, comma separated)<input data-s="reports" value="' + esc((s.reports || []).join(', ')) + '"></label>' +
+    '<label>Sudha\'s "anything not on the CRM?" checks<input data-s="daily" value="' + esc((s.daily || []).join(', ')) + '"></label>' +
+    '<label>Aisha: suppliers-to-pay list at<input data-s="payList" value="' + esc(s.payList || '09:00') + '"></label>' +
     '<label>Escalations<select data-s="instant"><option value="false"' + (s.instant ? '' : ' selected') + '>On the next report only</option><option value="true"' + (s.instant ? ' selected' : '') + '>Also WhatsApp Logan straight away</option></select></label>';
   $('setLimits').innerHTML = Object.keys(DEF_LIMITS).map(k => '<label>' + STAGE_NAME[k] + '<input type="number" min="5" data-l="' + k + '" value="' + esc(lim[k]) + '"></label>').join('');
 }
@@ -269,7 +272,7 @@ $('saveSet').onclick = async () => {
   const s = {}, lim = {};
   $('setMain').querySelectorAll('[data-s]').forEach(i => {
     const k = i.dataset.s;
-    s[k] = k === 'reports' ? i.value.split(/[\s,]+/).filter(t => /^\d{1,2}:\d{2}$/.test(t)).map(t => t.padStart(5, '0')) : k === 'instant' ? i.value === 'true' : Math.max(1, +i.value || DEF_SET[k]);
+    s[k] = k === 'payList' ? (/^\d{1,2}:\d{2}$/.test(i.value.trim()) ? i.value.trim().padStart(5, '0') : '09:00') : (k === 'reports' || k === 'daily') ? i.value.split(/[\s,]+/).filter(t => /^\d{1,2}:\d{2}$/.test(t)).map(t => t.padStart(5, '0')) : k === 'instant' ? i.value === 'true' : Math.max(1, +i.value || DEF_SET[k]);
   });
   $('setLimits').querySelectorAll('[data-l]').forEach(i => lim[i.dataset.l] = Math.max(5, +i.value || DEF_LIMITS[i.dataset.l]));
   s.limits = lim;
