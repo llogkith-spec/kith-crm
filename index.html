@@ -13950,11 +13950,13 @@ function motToSignOff(j){
   j.labourCost=m.price;j.labourDesc='MOT Class '+m.cls+' \u2014 \u00a3'+m.price.toFixed(2)+' (no VAT)';
   j.parts=[];j.noParts=true;j.soNeeded=true;j.twoPrice=false;j.vatExempt=true;
   j.quote=m.price;j.finalEst=m.price;
-  j.stage='signoff';j.stageAt=Date.now();
-  try{stampStage(j,'signoff');}catch(e){}
+  // 30 Nov 2026 (Logan): MOT-only jobs don't need his sign-off — fixed price, straight to booking
+  j.signedOff=true;j.signedOffAt=ts2();j.signedOffBy='Auto \u2014 MOT fixed price (no sign-off needed)';j.signedOffAmount=m.price;
+  j.stage='ready';j.stageAt=Date.now();
+  try{stampStage(j,'ready');}catch(e){}
   j.log=j.log||[];
-  j.log.push({t:ts2(),s:'\ud83d\udccb MOT Class '+m.cls+' \u2014 fixed \u00a3'+m.price.toFixed(2)+', no VAT. It is an SO (subcontracted), so no labour or parts estimate \u2014 straight to sign-off.'});
-  try{stageMoved(j,from,'signoff');}catch(e){}
+  j.log.push({t:ts2(),s:'\ud83d\udccb MOT Class '+m.cls+' \u2014 fixed \u00a3'+m.price.toFixed(2)+', no VAT. It is an SO (subcontracted): no estimate and no sign-off needed \u2014 straight to booking. Book a day the test centre has a slot, then raise the SO.'});
+  try{stageMoved(j,from,'ready');}catch(e){}
   return true;
 }
 function motSoNoteH(j){
@@ -15941,6 +15943,8 @@ function autoPilot(){
     save(j);});}catch(e){}
   // v16.5: an MOT is subcontracted (SO) at a fixed price — no labour or parts estimate, straight to sign-off
   try{jobs.forEach(j=>{if(j&&!j.mergedInto&&!j.motRouted&&!comebackJob(j)&&['intake','range','labour','parts'].includes(j.stage)&&motOnlyJob(j)){if(motToSignOff(j))save(j);}});}catch(e){}
+  // 30 Nov 2026: MOTs already sitting in sign-off skip it too
+  try{jobs.forEach(j=>{if(j&&!j.mergedInto&&j.motRouted&&j.stage==='signoff'&&!j.signedOff&&motOnlyJob(j)){if(motToSignOff(j))save(j);}});}catch(e){}
   // v16.5: comebacks go straight into Booked — move any left in Deposit & T&Cs
   try{jobs.forEach(j=>{if(j&&!j.mergedInto&&j.comebackNoCharge&&j.stage==='ready'){if(comebackToBook(j,'comebacks skip deposit and T&Cs'))save(j);}});}catch(e){}
   try{autoSplitJobs();}catch(e){console.warn('split',e);}
