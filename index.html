@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v26.2 \u00b7 30 Nov';
+const BUILD='v26.3 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -17394,7 +17394,34 @@ function checkInH(j){
     (pics.length?'<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">'+pics.slice(0,8).map(u=>'<a href="'+escHtml(u)+'" target="_blank" rel="noopener"><img src="'+escHtml(u)+'" style="width:54px;height:40px;object-fit:cover;border-radius:4px"></a>').join('')+'</div>':'')+
     '<a class="btn btn-ghost btn-xs" style="margin-top:5px" href="'+url+'" target="_blank" rel="noopener">Open intake / job card</a></div>');
 }
-function healthCheckH(j){return checkInH(j)+healthCheckOnlyH(j);}
+// 30 Nov 2026 (Logan): the job sheet the mechanic fills in on the phone (j.jobSheet),
+// and the office part of it (j.jobSheetOffice) — oil capacity & spec, torque, intervals
+function setJSO(id,k,v){const j=jobs.find(x=>x.id===id);if(!j)return;j.jobSheetOffice=Object.assign({},j.jobSheetOffice||{});j.jobSheetOffice[k]=v;save(j);}
+function jobSheetCrmH(j){
+  const x=j.jobSheet||{},of=j.jobSheetOffice||{};
+  const oil=(Array.isArray(j.parts)?j.parts:[]).find(p=>p&&(p.oilGrade||/\boil\b/i.test(p.name||''))&&!/filter/i.test(p.name||''));
+  const oilHint=oil?((parseFloat(oil.qty)||'')+(oil.qty?'L ':'')+(oil.oilGrade||'')+' '+(oil.brand||'')).trim():'';
+  const fi=(k,ph)=>'<input class="fi2" style="width:100%;font-size:11px" value="'+escHtml(of[k]||'')+'" placeholder="'+escHtml(ph||'')+'" onchange="setJSO(\''+j.id+'\',\''+k+'\',this.value.trim())">';
+  const dc=k=>'<label style="font-size:10px;white-space:nowrap"><input type="checkbox" '+(of[k]?'checked':'')+' onchange="setJSO(\''+j.id+'\',\''+k+'\',this.checked)"> Due?</label>';
+  const kv=(l,v)=>v?'<span style="margin-right:10px"><span style="color:var(--faint)">'+l+'</span> '+escHtml(v)+'</span>':'';
+  const tread=['tNSF','tOSF','tNSR','tOSR'].map(k=>x[k]).some(Boolean)?'NSF '+(x.tNSF||'–')+' · OSF '+(x.tOSF||'–')+' · NSR '+(x.tNSR||'–')+' · OSR '+(x.tOSR||'–')+(x.tSpare?' · spare '+x.tSpare:''):'';
+  const filled=Object.keys(x).filter(k=>!['by','at'].includes(k)&&x[k]!==''&&x[k]!=null&&x[k]!==false).length;
+  return '<div style="margin-top:8px;background:var(--surface2);border-radius:var(--rs);padding:8px 10px;font-size:11px;line-height:1.6">'+
+    '<div style="font-weight:800;margin-bottom:3px">📝 Job sheet '+(filled?'<span style="color:var(--green);font-weight:600">· filled in by '+escHtml(x.by||x.tech||'')+'</span>':'<span style="color:var(--faint);font-weight:600">· not filled in yet</span>')+'</div>'+
+    (filled?'<div>'+kv('Mileage',x.mileage)+kv('Tech',x.tech)+kv('Last service',(x.lastService||'')+(x.lastServiceDue?' (due)':''))+kv('Timing belt',(x.tbInterval||'')+(x.tbDue?' (due)':''))+kv('Locker',x.locker)+kv('Brake fluid',x.bfMoisture?x.bfMoisture+'%':'')+'</div>'+
+      '<div>'+kv('Tyres F/R',[x.tyreF,x.tyreR].filter(Boolean).join(' / '))+kv('Tread',tread)+kv('Repair kit',x.kit?(x.kit+(x.kitExpiry?' exp '+x.kitExpiry:'')):'')+kv('A/C',(x.acTemp?x.acTemp+'°C ':'')+(x.acState||''))+'</div>'+
+      '<div>'+kv('Wipers',x.wipers)+kv('Headlights',x.headlights)+kv('Screen chips',x.chips==='yes'?'YES ('+(x.chipPos||[]).length+' marked)':x.chips)+'</div>'+
+      (x.extraParts?'<div><span style="color:var(--amber)">Extra parts used:</span> '+escHtml(x.extraParts)+'</div>':''):'')+
+    '<div style="margin-top:6px;font-weight:700">For the mechanic (office fills in)</div>'+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:3px">'+
+      '<div>Oil capacity &amp; spec'+fi('oilSpec',oilHint||'e.g. 4.25L 5W-30 C2')+'</div>'+
+      '<div>Torque settings'+fi('torque','e.g. wheel nuts 100Nm')+'</div>'+
+      '<div>Brake fluid interval'+fi('bfInterval','e.g. 2 years')+dc('bfDue')+'</div>'+
+      '<div>Spark plug interval'+fi('plugInterval','e.g. 60k / 4 yrs')+dc('plugDue')+'</div>'+
+      '<div>Timing belt interval'+fi('tbInterval','e.g. 100k / 6 yrs')+dc('tbDue')+'</div>'+
+    '</div></div>';
+}
+function healthCheckH(j){return checkInH(j)+'<div style="padding:0 0 4px">'+jobSheetCrmH(j)+'</div>'+healthCheckOnlyH(j);}
 function healthCheckOnlyH(j){
   const h=j.healthCheck;
   const url='kith-healthcheck.html?job='+encodeURIComponent(j.id);
@@ -18098,7 +18125,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1850';
+const CRM_BUILD='2026-11-30-2350';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
