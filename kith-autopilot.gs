@@ -653,11 +653,25 @@ function apStepRange(out, now) {
   if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('could not read jobs: ' + res.code); return; }
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   var mode = apMode() === 'on' && !apWhatsAppReady() ? 'test' : apMode();   // no Meta details yet: draft only
-  var done = 0;
+  var done = 0, noteWrites = 0;
   res.data.forEach(function (row) {
     if (done >= AP_LIMIT.range) return;
     var j = row.data || {}; j.id = j.id || row.id;
-    if (apRangeWhyNot(j, leads, now)) return;
+    var whyNot = apRangeWhyNot(j, leads, now), viaSms = false;
+    // 30 Nov 2026: no WhatsApp → the range goes by text when Twilio is set up
+    if (whyNot === 'customer has no WhatsApp' && apSmsReady() && /^447\d{9}$/.test(apJobNumber(j))) { whyNot = ''; viaSms = true; }
+    if (whyNot) {
+      // Say on the job WHY it was not sent, so nobody waits for it (once per reason)
+      if (!/^(closed|not at intake|range already dealt with)$/.test(whyNot) && (j.autopilotRange || {}).waiting !== whyNot && noteWrites < 10) {
+        noteWrites++;
+        apCasJob(j.id, function (x) {
+          x.autopilotRange = Object.assign({}, x.autopilotRange || {}, { waiting: whyNot, waitingAt: apTs() });
+          x.log = (x.log || []).concat([{ t: apTs(), s: '🤖 Range not sent automatically — ' + whyNot + '. Send it from the job (or call).' }]);
+          return x;
+        });
+      }
+      return;
+    }
     if (mode === 'test' && j.autopilotDraft) return;          // already drafted in test mode
     done++;
     var b = apBrain({ customer_type: 'retail', vehicle: apBrainVeh(j), reg: j.reg || '', complaint: j.work || '' });
@@ -696,7 +710,10 @@ function apStepRange(out, now) {
     }
 
     var to = apJobNumber(j);
-    var r = apSendWA(to, text, ['kith_price_range', [apFirst(j.name), String(lo), String(hi)]]);
+    var r = viaSms ? apSendSms(to, text) : apSendWA(to, text, ['kith_price_range', [apFirst(j.name), String(lo), String(hi)]]);
+    if (!r.ok && !viaSms && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
+      var rs = apSendSms(to, text); if (rs.ok) { r = rs; viaSms = true; }
+    }
     if (!r.ok) {
       apCasJob(j.id, function (x) {
         x.autopilotRange = { skipped: 'WhatsApp: ' + r.error, at: apTs(), tries: ((x.autopilotRange || {}).tries || 0) + 1 };
@@ -710,7 +727,8 @@ function apStepRange(out, now) {
       if (x.rangeSentAt) return x;                              // a person sent one in the meantime
       var nowMs = Date.now();
       x.rangeLow = lo; x.rangeHigh = hi;
-      x.rangeVia = 'whatsapp'; x.rangeSource = 'autopilot_brain';
+      x.rangeVia = viaSms ? 'sms' : 'whatsapp'; x.rangeSource = 'autopilot_brain';
+      if (x.autopilotRange && x.autopilotRange.waiting) delete x.autopilotRange.waiting;
       x.rangeSentAt = apTs(); x.rangeSentMs = nowMs; x.rangeSentBy = 'Autopilot';
       x.rangeConfidence = d.confidence || 'low';
       if (!x.brainAI) x.brainAI = brainAI;
