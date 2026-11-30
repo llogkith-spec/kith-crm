@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.6 \u00b7 29 Nov';
+const BUILD='v24.7 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -5560,6 +5560,7 @@ function cardH(j){
     (realParts(j).some(p=>p.returnedFrom&&!p.poNum)?'<div style="font-size:9px;font-weight:800;color:var(--amber);margin-bottom:4px">\u21a9 PART SENT BACK \u2014 REORDER</div>':'')+
     (j.additionalWork?'<div style="font-size:9px;font-weight:800;color:var(--blue);margin-bottom:4px">\u2795 ADDITIONAL WORK</div>':'')+
     (j.stage==='range'?(j.rangeSentAt?'<div style="font-size:9px;font-weight:800;color:var(--green);margin-bottom:4px">\ud83d\udcb7 \u00a3'+j.rangeLow+'\u2013\u00a3'+j.rangeHigh+' SENT \u00b7 WAITING</div>':'<div style="font-size:9px;font-weight:800;color:var(--gold);margin-bottom:4px">\ud83d\udcb7 RANGE TO SEND</div>'):'')+
+    (function(){try{const w=j.stage==='range'&&!j.rangeSentAt&&!j.rangeSkipped&&((j.autopilotRange||{}).waiting||(j.autopilotRange||{}).skipped);return w?'<div style="font-size:9px;font-weight:800;color:var(--amber);margin-bottom:4px">\u26a0 NOT SENT AUTOMATICALLY \u2014 '+escHtml(String(w).slice(0,80))+' \u00b7 send it from the job</div>':'';}catch(e){return '';}})()+
     (j.skipOrders&&['signoff','contact','contacted','waiting','waiting2','ready','booked'].includes(j.stage)?'<div style="font-size:9px;font-weight:800;color:var(--gold);margin-bottom:4px">\u23ed NO PO / SO</div>':'')+
     (['booked','po','so','raised','soraised'].includes(j.stage)&&jobNeedsSO(j)&&!soRaised(j)?'<div style="font-size:9px;font-weight:800;color:var(--teal);margin-bottom:4px">\ud83d\udd27 SO NEEDED</div>':'')+
     (j.declined&&!j.declined.closed?'<div style="font-size:9px;font-weight:800;color:var(--red);margin-bottom:4px">\ud83d\udeab WE CAN\u2019T DO IT \u2014 TELL THE CUSTOMER</div>':'')+
@@ -17793,7 +17794,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-29-2330';
+const CRM_BUILD='2026-11-30-1030';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
