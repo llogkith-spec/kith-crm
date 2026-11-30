@@ -66,10 +66,11 @@ function mgMode() {
 // The roster saved on the manager page (__manager__.staff) replaces this.
 // days: 0 = Sunday … 6 = Saturday. Times are in the person's own time zone.
 // alwaysFor: roles they cover at any hour (Logan: sign-offs and reports).
-var MG_STAFF_DEFAULT = [
-  { name: 'Logan', wa: '', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'] },
-  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '14:00', tz: 'Europe/London' },
-  { name: 'Elvis', wa: '', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+var MG_STAFF_DEFAULT = [                                    // numbers 30 Nov 2026 (Logan); answers to the 100 questions
+  { name: 'Logan', wa: '447470114333', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', tz: 'Europe/London', alwaysFor: ['director'], coverFrom: '08:00' },
+  { name: 'Sudha', wa: '447514422991', roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5], start: '08:00', end: '14:00', tz: 'Europe/London' },
+  { name: 'Elvis', wa: '254791757606', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
+  { name: 'Paul',  wa: '2347069265766', roles: ['estimator', 'parts', 'adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' },
   { name: 'Ali',   wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00', tz: 'Europe/London' }
 ];
 
@@ -160,6 +161,12 @@ function mgOnShift(p, now, role) {
   var mins = parseInt(Utilities.formatDate(d, tz, 'H'), 10) * 60 + parseInt(Utilities.formatDate(d, tz, 'm'), 10);
   return mins >= mgMins(p.start || '08:00') && mins < mgMins(p.end || '17:00');
 }
+// coverFrom: steps in from this time (to their normal end) when nobody else with the role is on shift
+function mgCovers(p, now) {
+  if (!p || !p.coverFrom) return false;
+  var x = JSON.parse(JSON.stringify(p)); x.start = p.coverFrom; x.alwaysFor = [];
+  return mgOnShift(x, now, null);
+}
 function mgMins(hm) { var m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : 0; }
 function mgOwners(j, rule, staff) {
   var named = rule.who ? j[rule.who] : '';
@@ -169,6 +176,7 @@ function mgOwners(j, rule, staff) {
 }
 function mgPick(owners, now, role) {
   var on = owners.filter(function (p) { return mgOnShift(p, now, role); });
+  if (!on.length) on = owners.filter(function (p) { return mgCovers(p, now); });   // e.g. Logan mornings when Sudha's off
   return on.filter(function (p) { return p.wa; })[0] || on[0] || null;
 }
 function mgPickRole(R, role, notName) {
@@ -203,15 +211,22 @@ function mgrStep(out, now) {
 
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
-            lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
             sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []) };
   R.inbox = mgInbound(leads, cfg.lastAsk || {});
   jobs.forEach(function (j) { R.jobsById[j.id] = j; });
-  R.say = function (p, text, j, agent, kind) {
+  // R.sayNow: answers, warnings and reports — never held. R.say: chases and pings — capped per person.
+  R.sayNow = function (p, text, j, agent, kind) { return R.say(p, text, j, agent, kind, true); };
+  R.say = function (p, text, j, agent, kind, now_) {
     agent = agent || 'Joseph';
     if (!p || !p.wa || R.msgs.length >= MG_LIMIT.msgs) return false;
+    if (now_) {
+      R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
+      R.lastAsk[p.wa] = { agent: agent, t: now };
+      return true;
+    }
     var hour = (R.sentLog[p.wa] || []).filter(function (t) { return t > now - 3600e3; });
     if ((R.sentRun[p.wa] || 0) >= MG_LIMIT.perPersonRun || hour.length >= MG_LIMIT.perPersonHour) { R.held++; return false; }
     R.sentRun[p.wa] = (R.sentRun[p.wa] || 0) + 1;
@@ -230,9 +245,11 @@ function mgrStep(out, now) {
   aiReturns(R);                                         // 4. Aisha: return orders
   aiPayList(R);                                         // 5. Aisha: suppliers to pay
   mgLeads(R, leads);                                    // 6. customers waiting
+  mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
   mgQuestions(R, cfg);                                  // 8. Logan asking Joseph / Aisha
   mgReports(R, cfg, jobs, limits);                      // 9. Logan's reports
+  mgWarn(R, cfg);                                       // 10. warn anyone who keeps ignoring messages
 
   var real = R.msgs.filter(Boolean);
   if (real.length) apQueue(real);
@@ -243,7 +260,7 @@ function mgrStep(out, now) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled;
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled; data.chatPings = R.chatPings; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -475,7 +492,7 @@ function mgSignoffAnswer(R, j, yes, note, by, said) {
     if (!amt || !num) {
       var why = !amt ? 'there is no total on the job' : 'there is no mobile number on the job';
       mgAct(R, 'note', j, by, by + ' approved, but ' + why + ' — approve it in the CRM');
-      if (R.logan && R.logan.wa) R.say(R.logan, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
+      if (R.logan && R.logan.wa) R.sayNow(R.logan, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
       return;
     }
     var msg = apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-q' + j.id,
@@ -506,7 +523,7 @@ function mgSignoffAnswer(R, j, yes, note, by, said) {
     return x;
   });
   var est = R.staff.filter(function (p) { return j.assignedEstimator && p.name.toLowerCase() === String(j.assignedEstimator).toLowerCase(); })[0] || mgPickRole(R, 'estimator', by);
-  if (est && est.wa && est.name !== by) R.say(est, '🧭 ' + est.name + ', ' + by + ' sent ' + mgVehLine(j) + ' back: "' + apOneLine(note || said, 200) + '". Please redo it and put it back to sign-off.', j);
+  if (est && est.wa && est.name !== by) R.sayNow(est, '🧭 ' + est.name + ', ' + by + ' sent ' + mgVehLine(j) + ' back: "' + apOneLine(note || said, 200) + '". Please redo it and put it back to sign-off.', j);
   mgAct(R, 'reject', j, by, by + ' said NO — back to ' + (est ? est.name : 'the estimator') + ': "' + apOneLine(note || said, 80) + '"');
 }
 
@@ -640,6 +657,41 @@ function mgLeads(R, leads) {
   Object.keys(R.leadPings).forEach(function (k) { if (now - R.leadPings[k].at > 3 * 864e5) delete R.leadPings[k]; });
 }
 
+/* ------------------------------------------- KITH Chats "Needs you" → Logan */
+// The same test as kith-chats.html: a customer is waiting and Sarah has handed
+// over, a person took the chat over, it isn't WhatsApp, or 5 min have passed.
+// Logan gets each one once per customer message, with a link straight to the chat.
+var MG_CLOSER = /^(thanks?|thank you|thankyou|thanx|thx|ty|cheers|ta|ok|okay|k|kk|cool|great|perfect|lovely|nice|brilliant|sound|noted|appreciated|bless|ace|safe|👍|🙏|👌|❤️)([\s!.,]+(thanks?|you|so much|very much|mate|bro|boss|sir|👍|🙏))*[\s!.]*$/i;
+function mgChats(R, leads) {
+  if (!R.logan || !R.logan.wa) return;
+  var now = R.now, staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean), sent = 0;
+  leads.forEach(function (l) {
+    if (!l || !l.id || l.deleted || l.junk || l.closed) return;
+    if (staffNums.indexOf(apIntl(l.phone)) >= 0) return;
+    var a = l.agent || {};
+    if (a.optedOut) return;
+    var msgs = (l.messages || []).filter(function (m) { return m && m.text; });
+    var last = msgs[msgs.length - 1];
+    if (!last || last.dir !== 'in' || !last.t) return;
+    var wait = now - last.t;
+    if (wait > 3 * 864e5 || MG_CLOSER.test(String(last.text).trim())) return;
+    var why = a.handedOverAt ? 'Sarah handed it over' + (a.handover && a.handover.reason ? ': ' + apOneLine(a.handover.reason, 80) : '')
+      : a.paused ? 'a person took it over' : l.channel !== 'whatsapp' ? 'Sarah can\'t reply on ' + apChannelLabel(l.channel)
+      : wait > 5 * 60e3 ? 'no reply for ' + mgAge(wait) : '';
+    if (!why) return;
+    if ((R.chatPings[l.id] || {}).t === last.t) return;                   // already told about this message
+    if (sent >= 6) return;                                                // a burst waits for the next minute
+    var who = l.name && /[a-z]/i.test(l.name) ? l.name : (l.phone || l.handle || 'A customer');
+    var ok = R.say(R.logan, '💬 Needs you: ' + who + ' (' + apChannelLabel(l.channel) + (l.jobId ? ', live job' : '') + ') — ' + why + ', waiting ' + mgAge(wait) + '.\n"' +
+      apOneLine(last.text, 200) + '"\nOpen the chat: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'kith-chats.html?chat=' + encodeURIComponent(l.id), null);
+    if (!ok) return;
+    sent++;
+    R.chatPings[l.id] = { t: last.t, at: now };
+    mgAct(R, 'chat', null, 'Logan', mgT(R) + 'Told Logan: ' + who + ' needs a reply (' + why + ')', l.id);
+  });
+  Object.keys(R.chatPings).forEach(function (k) { if (now - R.chatPings[k].at > 7 * 864e5) delete R.chatPings[k]; });
+}
+
 /* -------------------------------------------------- Sudha's daily checks */
 function mgDaily(R) {
   var now = R.now, today = apLondon(new Date(now), 'yyyy-MM-dd');
@@ -678,7 +730,7 @@ function mgQuestions(R, cfg) {
       if (/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text)) return;
       var reply = agent === 'Aisha' ? aiAnswer(R, m.text) : mgAnswer(R, cfg, m.text);
       if (!reply) return;
-      R.say(R.logan, reply, null, agent);
+      R.sayNow(R.logan, reply, null, agent);
       mgAct(R, 'answer', null, 'Logan', mgT(R) + agent + ' answered Logan: "' + apOneLine(m.text, 60) + '"', null, reply, agent);
     });
   });
@@ -744,6 +796,24 @@ function aiAnswer(R, q) {
   return '💷 Ask me "what do we owe?", "who owes us?" or "returns".';
 }
 
+/* ------------------------------------------- repeat no-replies get a warning */
+// Every 3rd time someone is escalated for not replying in a week, Joseph tells them himself.
+function mgWarn(R, cfg) {
+  if (!R.escal.length) return;
+  var week = R.now - 7 * 864e5, all = (cfg.escalations || []).concat(R.escal).filter(function (e) { return e && e.t >= week && e.name && e.name !== 'Logan'; });
+  R.warned = mgCopy(cfg.warned, {});
+  var names = {}; R.escal.forEach(function (e) { if (e.name && e.name !== 'Logan') names[e.name] = 1; });
+  Object.keys(names).forEach(function (name) {
+    var n = all.filter(function (e) { return e.name === name; }).length;
+    var w = R.warned[name] || {}; if (w.t && w.t < week) w = {};
+    if (n < 3 || n < (w.at || 0) + 3) return;
+    var p = R.staff.filter(function (x) { return x.name === name; })[0];
+    var ok = p ? R.sayNow(p, '⚠️ ' + name + ', you\'ve missed ' + n + ' of my messages this week without replying. Logan can see this on his reports. Please answer within 20 minutes.', null) : false;
+    R.warned[name] = { at: n, t: R.now };
+    mgAct(R, 'warning', null, name, mgT(R) + (ok ? 'Warned ' : 'Wanted to warn ') + name + ': ' + n + ' messages ignored this week (Logan can see this)');
+  });
+}
+
 /* ---------------------------------------------------------------- reports */
 function mgReports(R, cfg, jobs, limits) {
   var now = R.now, today = apLondon(new Date(now), 'yyyy-MM-dd');
@@ -753,7 +823,7 @@ function mgReports(R, cfg, jobs, limits) {
   if (!slot) return;
   R.reportKey = today + ' ' + slot; R.reportAt = apTs(new Date(now));
   var text = mgReportText(R, cfg, jobs, limits, slot);
-  var ok = R.logan && R.logan.wa ? R.say(R.logan, text, null) : false;
+  var ok = R.logan && R.logan.wa ? R.sayNow(R.logan, text, null) : false;
   mgAct(R, 'report', null, 'Logan', (ok ? '' : '(not sent) ') + slot + ' report', null, text);
 }
 function mgReportText(R, cfg, jobs, limits, slot) {

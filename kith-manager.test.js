@@ -251,7 +251,7 @@ console.log('13. Leads: 5 min for new enquiries, 60 min on live jobs');
   w.run('2026-11-30T10:30:00Z'); ok(to(w, ALI).length === 1, 'live-job customer not yet');
   w.run('2026-11-30T11:01:00Z'); ok(to(w, ALI).length === 2 && /Kim .*live job/.test(to(w, ALI)[0].text), 'live-job customer at 60 min');
   const w3 = world({ leads: [{ id: 'LD3', name: 'Night', phone: '447700933333', channel: 'whatsapp', messages: [{ dir: 'in', t: T('2026-11-30T22:00:00Z'), text: 'hi' }] }] });
-  w3.run('2026-11-30T22:10:00Z'); ok(w3.outbox().length === 0, 'out of hours: Sarah holds the fort');
+  w3.run('2026-11-30T22:10:00Z'); ok(!to(w3, ALI).length && to(w3, L).length === 1, 'out of hours: no adviser pinged, only Logan (no quiet hours)');
 }
 
 console.log('14. Sudha\'s daily checks and Logan\'s reports');
@@ -295,7 +295,49 @@ console.log('16. Reads every job, past the 1000-row cap');
   ok(w.mgr().activity.filter(a => a.kind === 'chase').length === 5, 'all 5 jobs chased with a 2-row page cap');
 }
 
-console.log('17. Stress: a full board does not flood anyone');
+console.log('17. Logan covers mornings when Sudha is off; repeat no-replies get warned');
+{
+  const staff = [
+    { name: 'Logan', wa: L, roles: ['director', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', alwaysFor: ['director'], coverFrom: '08:00' },
+    { name: 'Sudha', wa: SU, roles: ['workshop', 'accounts'], days: [1, 2, 3, 4, 5], start: '08:00', end: '14:00' },
+    { name: 'Paul', wa: P, roles: ['parts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' }];
+  const w = world({ staff, jobs: [{ id: 'C1', reg: 'SAT1', stage: 'checkin', stageAt: T('2026-12-05T08:00:00Z') }] });   // Saturday
+  w.run('2026-12-05T09:00:00Z'); ok(to(w, L).length === 1 && !to(w, SU).length, 'Saturday morning: Logan asked, Sudha off');
+  const w2 = world({ staff, jobs: [{ id: 'C2', reg: 'MON1', stage: 'checkin', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w2.run('2026-11-30T09:00:00Z'); ok(to(w2, SU).length === 1 && !to(w2, L).length, 'weekday morning: Sudha, not Logan');
+  const jobs = [1, 2, 3].map(i => ({ id: 'W' + i, reg: 'WN' + i, stage: 'po', stageAt: T('2026-11-30T07:00:00Z') }));
+  const w3 = world({ staff, jobs });
+  w3.run('2026-11-30T09:00:00Z'); w3.run('2026-11-30T09:01:00Z');   // max 2 chases a minute per person
+  w3.run('2026-11-30T09:21:00Z'); w3.run('2026-11-30T09:22:00Z');
+  ok(!to(w3, P).some(m => /missed/.test(m.text)), 'no warning before the escalations');
+  w3.run('2026-11-30T09:42:00Z'); w3.run('2026-11-30T09:43:00Z');
+  const warn = to(w3, P).find(m => /missed 3 of my messages this week/.test(m.text));
+  ok(warn && /Logan can see this/.test(warn.text), 'Paul warned after 3 ignored chases');
+  w3.run('2026-11-30T10:30:00Z'); ok(to(w3, P).filter(m => /missed/.test(m.text)).length === 1, 'warned once');
+}
+
+console.log('18. Every "Needs you" chat is pinged to Logan, once per customer message');
+{
+  const leads = [
+    { id: 'H1', name: 'Hand Over', phone: '447700981111', channel: 'whatsapp', agent: { handedOverAt: '2026-11-30T09:59:00Z', handover: { reason: 'wants to book' } }, messages: [{ dir: 'in', t: T('2026-11-30T10:00:00Z'), text: 'can I come Friday?' }] },
+    { id: 'H2', name: 'Insta Ian', handle: 'ian', channel: 'instagram', messages: [{ dir: 'in', t: T('2026-11-30T10:00:00Z'), text: 'price for a bumper?' }] },
+    { id: 'H3', name: 'Slow Sam', phone: '447700983333', channel: 'whatsapp', messages: [{ dir: 'in', t: T('2026-11-30T10:00:00Z'), text: 'hello?' }] },
+    { id: 'H4', name: 'Thanks Tom', phone: '447700984444', channel: 'whatsapp', agent: { handedOverAt: '2026-11-30T09:00:00Z' }, messages: [{ dir: 'in', t: T('2026-11-30T10:00:00Z'), text: 'Thanks mate 👍' }] },
+    { id: 'H5', name: 'Sarah Has', phone: '447700985555', channel: 'whatsapp', messages: [{ dir: 'in', t: T('2026-11-30T10:00:00Z'), text: 'hi' }, { dir: 'out', t: T('2026-11-30T10:00:30Z'), text: 'Hi!', by: 'ai', status: 'sent' }] }];
+  const w = world({ leads });
+  w.run('2026-11-30T10:01:00Z');
+  const pings = () => to(w, L).filter(m => /Needs you/.test(m.text));
+  ok(pings().length === 2 && pings().some(m => /Hand Over.*Sarah handed it over: wants to book/.test(m.text) && /kith-chats\.html\?chat=H1/.test(m.text)), 'handover and Instagram pinged at once, with a link to the chat');
+  ok(!pings().some(m => /Slow Sam/.test(m.text)), 'WhatsApp chat Sarah can answer: not yet');
+  w.run('2026-11-30T10:06:00Z');
+  ok(pings().some(m => /Slow Sam.*no reply for 6 min/.test(m.text)), 'after 5 minutes with no reply');
+  ok(!pings().some(m => /Thanks Tom|Sarah Has/.test(m.text)), '"thanks" and chats Sarah has answered are left alone');
+  w.run('2026-11-30T10:20:00Z'); ok(pings().length === 3, 'once per message');
+  const l1 = w.rows.__leads__.data.leads[0]; l1.messages.push({ dir: 'in', t: T('2026-11-30T10:25:00Z'), text: 'hello??' });
+  w.run('2026-11-30T10:26:00Z'); ok(pings().length === 4 && /hello\?\?/.test(pings()[0].text), 'a new message from the same customer pings again');
+}
+
+console.log('19. Stress: a full board does not flood anyone');
 {
   const jobs = []; for (let i = 0; i < 60; i++) jobs.push({ id: 'F' + i, reg: 'FL' + i, stage: 'po', stageAt: T('2026-11-30T05:00:00Z') - i * 60e3 });
   const w = world({ jobs });

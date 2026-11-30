@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Brain — bodywork stress test</title>
+<style>
+body{font:14px/1.45 -apple-system,system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:20px}
+h1{font-size:20px;margin:0 0 4px}p{color:#aaa;margin:0 0 14px}
+button{background:#c9a646;color:#111;border:0;border-radius:6px;padding:10px 18px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5}
+#sum{margin:14px 0;font-weight:700}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #333;padding:7px 6px;text-align:left;vertical-align:top}
+th{color:#999;font-size:12px;text-transform:uppercase}
+.ok{color:#4caf50;font-weight:700}.bad{color:#ef5350;font-weight:700}.dim{color:#888;font-size:12px}
+</style></head><body>
+<h1>KITH Brain — bodywork stress test</h1>
+<p>A = panels given (website diagram / CRM damage picker) — must match the SOP to the pound. B = written the way a customer would — the AI must pick the right panels, and the price must match the SOP. About 2 minutes; the B cases use the AI (a few pence).</p>
+<button id="go">Run the test</button>
+<div id="sum"></div>
+<table><thead><tr><th></th><th>Case</th><th>Expected</th><th>Brain gave</th><th>Why / detail</th></tr></thead><tbody id="rows"></tbody></table>
+<script src="kith-core.js"></script>
+<script src="kith-brain-test.js"></script>
+<script>
+var go = document.getElementById('go'), rows = document.getElementById('rows'), sum = document.getElementById('sum');
+function esc(s){return String(s==null?'':s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}
+go.onclick = async function () {
+  go.disabled = true; rows.innerHTML = ''; var pass = 0, n = 0;
+  sum.textContent = 'Running…';
+  try {
+    await KithBrainTest.run({ url: KithCore.URL, key: KithCore.KEY, onResult: function (r) {
+      n++; if (r.ok) pass++;
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td class="' + (r.ok ? 'ok">PASS' : 'bad">FAIL') + '</td><td>' + r.kind + ' · ' + esc(r.name) + '</td><td>' + esc(r.expected) + '</td><td>' + esc(r.got) + '</td><td>' +
+        (r.why ? '<b>' + esc(r.why) + '</b><br>' : '') + (r.note ? esc(r.note) + '<br>' : '') + '<span class="dim">' + esc(r.detail) + '</span></td>';
+      rows.appendChild(tr); sum.textContent = pass + ' / ' + n + ' passed so far…';
+    } });
+    sum.textContent = pass + ' / ' + n + ' passed';
+  } catch (e) { sum.textContent = 'Error: ' + e.message; }
+  go.disabled = false;
+};
+</script></body></html>

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KITH Photo Quote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#14161A;--bg-2:#1B1E24;--card:#20242B;--card-2:#262B33;
+  --line:#333A44;--line-soft:#2A2F37;
+  --ink:#EDEFF2;--ink-2:#A8B1BD;--ink-3:#6E7885;
+  --gold:#D8A32B;--gold-bg:rgba(216,163,43,.10);
+  --go:#3FB07A;--warn:#E0A030;--warn-bg:rgba(224,160,48,.12);
+  --stop:#E05A4C;--stop-bg:rgba(224,90,76,.12);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:15px;line-height:1.55}
+h1,h2{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin:0}
+.mono{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.top{position:sticky;top:0;z-index:5;background:var(--bg-2);border-bottom:1px solid var(--line);padding:.7rem 1rem;display:flex;align-items:center;gap:.75rem}
+.top h1{font-size:1.3rem;letter-spacing:.06em}
+.tag{font-family:"IBM Plex Mono",monospace;font-size:.66rem;background:var(--gold);color:var(--bg);padding:.1rem .4rem;border-radius:2px;font-weight:600}
+.top a{margin-left:auto;color:var(--ink-2);font-size:.85rem;text-decoration:none}
+main{max-width:860px;margin:0 auto;padding:1rem}
+.rule{border:1px solid var(--stop);background:var(--stop-bg);border-radius:6px;padding:.7rem .9rem;margin-bottom:1rem;font-size:.92rem}
+.rule b{color:var(--stop)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1rem;margin-bottom:1rem}
+.card h2{font-size:1.05rem;margin-bottom:.7rem;color:var(--gold)}
+label{display:block;font-size:.78rem;color:var(--ink-2);margin:.6rem 0 .2rem;text-transform:uppercase;letter-spacing:.05em}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--bg-2);border:1px solid var(--line);border-radius:5px;padding:.55rem .65rem}
+textarea{min-height:64px;resize:vertical}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem}
+.drop{border:2px dashed var(--line);border-radius:8px;padding:1.4rem;text-align:center;cursor:pointer;color:var(--ink-2)}
+.drop.on{border-color:var(--gold);color:var(--gold)}
+.thumbs{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.7rem}
+.thumb{position:relative;width:92px;height:92px;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb button{position:absolute;top:2px;right:2px;background:rgba(0,0,0,.7);border:0;border-radius:3px;width:22px;height:22px;cursor:pointer}
+.go{width:100%;margin-top:1rem;background:var(--gold);color:var(--bg);border:0;border-radius:6px;padding:.85rem;font-weight:600;font-size:1rem;cursor:pointer}
+.go:disabled{opacity:.5;cursor:wait}
+.ghost{background:transparent;border:1px solid var(--line);color:var(--ink-2);border-radius:5px;padding:.45rem .8rem;cursor:pointer}
+.err{color:var(--stop);margin-top:.6rem}
+.total{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;flex-wrap:wrap}
+.total .big{font-family:"Barlow Condensed";font-size:2.1rem;color:var(--gold)}
+.small{font-size:.82rem;color:var(--ink-3)}
+.line{border-top:1px solid var(--line-soft);padding:.7rem 0;display:grid;grid-template-columns:1fr auto;gap:.3rem 1rem}
+.line:first-child{border-top:0}
+.line .name{font-weight:600}
+.line .price{text-align:right}
+.line .seen{grid-column:1/-1;color:var(--ink-2);font-size:.88rem}
+.line .work{grid-column:1/-1;font-size:.76rem;color:var(--ink-3)}
+.chip{display:inline-block;font-size:.7rem;font-family:"IBM Plex Mono";padding:.05rem .4rem;border-radius:99px;border:1px solid var(--line);color:var(--ink-2);margin-left:.35rem}
+.chip.warn{border-color:var(--warn);color:var(--warn)}
+.chip.stop{border-color:var(--stop);color:var(--stop)}
+.warnbox{border:1px solid var(--warn);background:var(--warn-bg);border-radius:6px;padding:.6rem .8rem;margin-bottom:.7rem}
+.stopbox{border:1px solid var(--stop);background:var(--stop-bg);border-radius:6px;padding:.6rem .8rem;margin-bottom:.7rem}
+ul{margin:.3rem 0 0;padding-left:1.2rem}
+.checks label{display:flex;gap:.5rem;align-items:flex-start;text-transform:none;letter-spacing:0;font-size:.92rem;color:var(--ink);margin:.35rem 0}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="top"><h1>Photo quote</h1><span class="tag">INTERNAL</span><a href="./">← CRM</a></div>
+<main>
+  <div class="rule"><b>Staff only.</b> This price is a guide for us. It never goes to the customer from photos. Call them in, strip the car, then give the final estimate.</div>
+
+  <div class="card">
+    <h2>1 · Photos</h2>
+    <div class="drop" id="drop" tabindex="0" role="button">Tap to take or choose photos<br><span class="small">Up to 8. One close-up per damaged panel, plus one from a few steps back.</span></div>
+    <input type="file" id="file" accept="image/*" multiple class="hidden">
+    <div class="thumbs" id="thumbs"></div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Vehicle (optional, makes it more accurate)</h2>
+    <div class="row">
+      <div><label for="reg">Reg</label><input type="text" id="reg" autocomplete="off" style="text-transform:uppercase"></div>
+      <div><label for="veh">Make and model</label><input type="text" id="veh" placeholder="e.g. VW Golf"></div>
+      <div><label for="year">Year</label><input type="number" id="year" min="1960" max="2030" placeholder="for the 10-year discount"></div>
+      <div><label for="size">Size</label>
+        <select id="size"><option value="">Let the Brain decide</option><option value="medium">Car (5-seater)</option><option value="large">SUV / 7-seater</option><option value="9-seater">9-seater van</option><option value="van">Large van</option></select></div>
+    </div>
+    <label for="notes">Anything the customer said</label>
+    <textarea id="notes" placeholder="e.g. reversed into a bollard, rear bumper and boot"></textarea>
+    <button class="go" id="go">Work out the price</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div id="out" class="hidden"></div>
+</main>
+
+<script src="kith-core.js?v=20261130b"></script>
+<script>
+const BRAIN = KithCore.URL + '/functions/v1/brain';
+const HDR = { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY, 'Content-Type': 'application/json', 'x-caller': 'photo-desk' };
+const MAX = 8, EDGE = 1568;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const gbp = (n) => '£' + Number(n || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const gbp0 = (n) => '£' + Math.round(Number(n || 0)).toLocaleString('en-GB');
+let shots = [];   // { url, data }
+let last = null;
+
+// shrink every photo to 1568px on the long edge — what the AI reads best, and it keeps uploads small
+function shrink(file) {
+  return new Promise((ok, bad) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, EDGE / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.85);
+      URL.revokeObjectURL(img.src);
+      ok({ url, data: url.split(',')[1] });
+    };
+    img.onerror = () => bad(new Error(file.name + ' is not a photo this browser can open'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function addFiles(list) {
+  $('err').textContent = '';
+  for (const f of list) {
+    if (shots.length >= MAX) { $('err').textContent = 'Eight photos is the most it can read at once.'; break; }
+    if (!/^image\//.test(f.type)) { $('err').textContent = f.name + ' is not a photo, so it was left out.'; continue; }
+    try { shots.push(await shrink(f)); } catch (e) { $('err').textContent = e.message; }
+  }
+  drawThumbs();
+}
+function drawThumbs() {
+  $('thumbs').innerHTML = shots.map((s, i) => `<div class="thumb"><img src="${s.url}" alt="photo ${i + 1}"><button aria-label="remove" data-i="${i}">✕</button></div>`).join('');
+}
+$('thumbs').onclick = (e) => { const i = e.target.dataset.i; if (i != null) { shots.splice(+i, 1); drawThumbs(); } };
+$('drop').onclick = () => $('file').click();
+$('drop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') $('file').click(); };
+$('file').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+['dragover', 'dragenter'].forEach((t) => $('drop').addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.add('on'); }));
+['dragleave', 'drop'].forEach((t) => $('drop').addEventListener(t, () => $('drop').classList.remove('on')));
+$('drop').addEventListener('drop', (e) => { e.preventDefault(); addFiles([...e.dataTransfer.files]); });
+
+$('go').onclick = async () => {
+  $('err').textContent = '';
+  if (!shots.length) { $('err').textContent = 'Add at least one photo.'; return; }
+  const btn = $('go'); btn.disabled = true; btn.textContent = 'Reading the photos…';
+  try {
+    const res = await fetch(BRAIN, { method: 'POST', headers: HDR, body: JSON.stringify({
+      photos: shots.map((s) => ({ media_type: 'image/jpeg', data: s.data })),
+      reg: $('reg').value.trim().toUpperCase(), vehicle: $('veh').value.trim(),
+      year: Number($('year').value) || null, size: $('size').value || null, notes: $('notes').value.trim(),
+    }) });
+    let d = {}; try { d = await res.json(); } catch { d = { error: 'no readable answer (HTTP ' + res.status + ')' }; }
+    if (!res.ok || d.error) throw new Error(friendly(res.status, d.error));
+    if (d.kind !== 'bodywork_photos') throw new Error('The Brain answered, but not with a photo read. It probably needs redeploying with the photo update.');
+    last = d; render(d);
+  } catch (e) {
+    $('err').textContent = 'Could not price it: ' + (e instanceof TypeError ? 'no connection to the Brain. Check the wi-fi and try again.' : e.message);
+  } finally { btn.disabled = false; btn.textContent = 'Work out the price'; }
+};
+
+// plain-English errors for the workshop; the technical bit stays in brackets for Logan
+function friendly(status, msg) {
+  msg = String(msg || '');
+  if (status === 403) return 'this page is not allowed to send photos to the Brain (' + msg + ')';
+  if (status === 413) return 'the photos are too big together. Send fewer photos.';
+  if (status === 400) return msg || 'the Brain could not read the request.';
+  if (/cut off/.test(msg)) return 'too much in one go. Send fewer photos.';
+  if (status === 502 || /Anthropic|photo read/.test(msg)) return 'the AI is busy or could not read the photos. Try again in a minute. (' + msg + ')';
+  if (status >= 500) return 'the Brain is down or still deploying. Try again shortly. (HTTP ' + status + ')';
+  return msg || ('HTTP ' + status);
+}
+
+function render(d) {
+  const v = d.vehicle || {};
+  const priced = (d.jobs || []).filter((j) => !j.unpriced);
+  const sizeName = { small: 'car', medium: 'car', large: 'SUV / 7-seater', van: 'large van', '9-seater': '9-seater van' }[v.size_used] || v.size_used || 'car';
+  let h = '';
+  if (d.structural_concern) h += `<div class="stopbox"><b>Possible structural damage:</b> ${esc(d.structural_concern)}. Treat this price as a floor only. Logan to see it.</div>`;
+  if ((d.photo_problems || []).length || (d.more_photos_needed || []).length) {
+    h += `<div class="warnbox"><b>Photos:</b>${d.photo_problems.length ? '<ul>' + d.photo_problems.map((x) => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}${d.more_photos_needed.length ? `<div style="margin-top:.4rem">Ask for: ${d.more_photos_needed.map(esc).join(' · ')}</div>` : ''}</div>`;
+  }
+  h += `<div class="card"><div class="total"><div><h2>Guide price (inc VAT)</h2><div class="big mono">${priced.length ? gbp0(d.total_range.lo) + ' – ' + gbp0(d.total_range.hi) : 'Nothing priceable seen'}</div>
+    <div class="small">${esc([v.colour, v.make, v.model].filter(Boolean).join(' ') || 'Vehicle not recognised')} · priced as ${esc(sizeName)}${v.year_used ? ' · ' + v.year_used : ' · no year given, so no age discount'} · confidence ${esc(d.confidence)} · SOP v${esc(d.sop_version)}</div></div>
+    <button class="ghost" id="copy">Copy for the job card</button></div></div>`;
+  h += `<div class="card"><h2>Panel by panel (ex VAT)</h2>${(d.jobs || []).map((j) => `<div class="line">
+    <div class="name">${esc(j.job_label)}${j.replace_likely ? '<span class="chip stop">may need replacing</span>' : ''}${j.confidence === 'low' ? '<span class="chip warn">low confidence</span>' : ''}${j.severity ? `<span class="chip">${esc(j.severity)}</span>` : ''}</div>
+    <div class="price mono">${j.unpriced ? '<span class="chip warn">not on rate card</span>' : (j.lo_ex_vat === j.hi_ex_vat ? gbp(j.lo_ex_vat) : gbp(j.lo_ex_vat) + ' – ' + gbp(j.hi_ex_vat))}</div>
+    ${j.what_you_see ? `<div class="seen">${esc(j.what_you_see)}</div>` : ''}
+    ${j.working ? `<div class="work mono">${esc(j.working)}</div>` : ''}</div>`).join('') || '<div class="small">No damaged panels found in these photos.</div>'}</div>`;
+  if ((d.not_on_rate_card || []).length) h += `<div class="card"><h2>Not in this price</h2><ul>${d.not_on_rate_card.map((x) => `<li><b>${esc(x.item)}</b> — ${esc(x.why)}</li>`).join('')}</ul><div class="small" style="margin-top:.4rem">Parts, glass and lights need pricing separately.</div></div>`;
+  if ((d.strip_down_checks || []).length) h += `<div class="card checks"><h2>Check on strip-down</h2>${d.strip_down_checks.map((x, i) => `<label><input type="checkbox" id="sc${i}"> ${esc(x)}</label>`).join('')}</div>`;
+  h += `<div class="rule"><b>Next step:</b> call the customer in for a strip-down. Don't give them this figure.</div>`;
+  $('out').innerHTML = h; $('out').classList.remove('hidden');
+  $('copy').onclick = copyText;
+  $('out').scrollIntoView({ behavior: 'smooth' });
+}
+
+function copyText() {
+  const d = last; if (!d) return;
+  const t = [
+    'PHOTO GUIDE PRICE — INTERNAL, NOT FOR THE CUSTOMER',
+    `${$('reg').value.trim().toUpperCase()} ${[d.vehicle.make, d.vehicle.model].filter(Boolean).join(' ')}`.trim(),
+    ...(d.jobs || []).map((j) => `- ${j.job_label}: ${j.unpriced ? 'not on rate card' : (j.lo_ex_vat === j.hi_ex_vat ? gbp(j.lo_ex_vat) : gbp(j.lo_ex_vat) + '–' + gbp(j.hi_ex_vat))} ex VAT`),
+    `Guide total inc VAT: ${gbp0(d.total_range.lo)}–${gbp0(d.total_range.hi)}`,
+    (d.not_on_rate_card || []).length ? 'Not included: ' + d.not_on_rate_card.map((x) => x.item).join(', ') : '',
+    (d.strip_down_checks || []).length ? 'Check on strip-down: ' + d.strip_down_checks.join('; ') : '',
+    d.structural_concern ? 'STRUCTURAL: ' + d.structural_concern : '',
+    'Customer to be called in for strip-down before any price is given.',
+  ].filter(Boolean).join('\n');
+  navigator.clipboard.writeText(t).then(() => { $('copy').textContent = 'Copied'; setTimeout(() => $('copy').textContent = 'Copy for the job card', 1500); });
+}
+</script>
+</body>
+</html>

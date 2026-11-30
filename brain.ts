@@ -1,5 +1,6 @@
 // =============================================================================
-// KITH BRAIN — main endpoint (v4 — bodywork priced per panel from the SOP; v3 read SOP from kith_sop_config)
+// KITH BRAIN — main endpoint (v5 — photos → panels → SOP bodywork price, internal only;
+//   v4 bodywork priced per panel from the SOP; v3 read SOP from kith_sop_config)
 // =============================================================================
 // Takes: { customer_type, vehicle, complaint, reg? }
 // Returns: priced jobs with real SRTs from cache + AI estimates where cache missed
@@ -161,8 +162,42 @@ function panelBaseFor(bw: any, panel: string): number | null {
   const k = Object.keys(table).find((x) => x.toLowerCase().startsWith(String(name).toLowerCase().split(" (")[0]));
   return k ? Number(table[k]) : null;
 }
-function bodyworkLines(sop: any, panels: any[], size: string, year: number | null) {
+// The AI doesn't always give body_size; vans and SUVs must still get their uplift
+const VAN_RE = /\b(van|transit|sprinter|vivaro|trafic|transporter|caddy|berlingo|partner|vito|crafter|ducato|boxer|relay|movano|master|proace|dispatch|doblo|combo|nv200|nv300|primastar|expert|hiace|pickup|pick-up|hilux|ranger|navara|l200|amarok|d-max)\b/i;
+const LARGE_RE = /\b(suv|4x4|crossover|7[- ]?seat\w*|mpv|qashqai|sportage|tucson|kuga|tiguan|touareg|x1|x3|x5|x6|x7|q3|q5|q7|q8|xc40|xc60|xc90|rav4|cr-v|crv|santa fe|sorento|kodiaq|karoq|ateca|tarraco|evoque|discovery|range rover|velar|defender|freelander|sharan|alhambra|galaxy|s-max|touran|zafira|grand c4|c4 picasso|5008|3008|2008|juke|x-trail|outlander|cx-5|cx-30|cx-60|glc|gle|gla|glb|ml|gl|macan|cayenne|f-pace|e-pace|model x|model y|kona|niro|ev6|ioniq 5|enyaq|id\.4|id4|mokka|grandland|crossland|duster|captur|kadjar|arkana|puma|ecosport|tiguan|t-roc|t-cross|yeti|c-hr|chr|land cruiser|jeep|wrangler|compass|renegade)\b/i;
+function bodySize(aiSize: string, vehicle: string): string {
+  const v = String(vehicle || "");
+  if (VAN_RE.test(v)) return "van";
+  if (LARGE_RE.test(v)) return "large";
+  const a = String(aiSize || "").toLowerCase();
+  return SIZE_UPLIFT[a] ? a : "medium";
+}
+function normDamage(d: string): string {
+  const x = String(d || "scuff").toLowerCase();
+  if (/crack|split|hole|crease|tear|dent|ding|buckle/.test(x)) return "dent";
+  if (/scratch|scuff|smart|chip|key/.test(x)) return x.includes("chip") ? "respray" : "scratch";
+  return x;
+}
+function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | null) {
   const bw = sop.bodywork || {};
+  const alloy = bw.alloy || { min: 80, max: 120 };
+  const special: any[] = [];
+  // Whole-car respray: the SOP repaint table (Budget to Premium for the car's size), never panel by panel
+  const full = panelsIn.find((p) => /^(full|full-car|whole|whole-car|car)$/i.test(String(p.panel)));
+  if (full) {
+    const key = size === "van" || size === "9-seater" ? "Large (9-seater +)" : size === "large" ? "Medium (7-seater)" : "Small (5-seater)";
+    const t = (bw.repaint || {})[key] || {};
+    if (t.Budget && t.Premium) special.push({ job_normalised: "body_full_respray", job_label: String(full.label || "Full respray"), tier: "BODY", panel: "full-car", damage: "respray",
+      lo_ex_vat: Number(t.Budget), hi_ex_vat: Number(t.Premium), working: `Full repaint ${key}: Budget £${t.Budget} – Standard £${t.Standard} – Premium £${t.Premium}` });
+    else special.push({ job_label: String(full.label || "Full respray"), tier: "BODY", unpriced: true, reason: "no full-repaint price on the SOP" });
+    return special;
+  }
+  // Alloy wheels: fixed price per wheel, no panel discounts
+  for (const p of panelsIn.filter((x) => /alloy|wheel/i.test(String(x.panel)))) {
+    special.push({ job_normalised: "body_alloy_refurb", job_label: String(p.label || "Alloy wheel refurbishment"), tier: "BODY", panel: "alloy", damage: "scratch",
+      lo_ex_vat: Number(alloy.min ?? 80), hi_ex_vat: Number(alloy.max ?? 120), working: `Alloy refurb £${alloy.min ?? 80}–£${alloy.max ?? 120} per wheel` });
+  }
+  const panels = panelsIn.filter((x) => !/alloy|wheel/i.test(String(x.panel))).map((x) => ({ ...x, damage: normDamage(x.damage) }));
   const scratchPct = Number.isFinite(Number(bw.scratchPct)) ? Number(bw.scratchPct) : 0.9;
   const upliftKey = SIZE_UPLIFT[size] || size || "5-seater";
   const uplift = Number((bw.panelUplift || {})[upliftKey]) || 0;
@@ -198,7 +233,7 @@ function bodyworkLines(sop: any, panels: any[], size: string, year: number | nul
                 p.blend === true ? `+£${blendCost} blend` : p.blend == null ? `up to +£${blendCost} blend` : ""].filter(Boolean).join(", "),
     });
   }
-  return out;
+  return special.concat(out);
 }
 function roundDown5(n: number) { return Math.floor(n / 5) * 5; }
 function roundUp5(n: number) { return Math.ceil(n / 5) * 5; }
@@ -234,7 +269,7 @@ KITH SERVICE DEFINITIONS (follow exactly — 18 Nov 2026):
 
 TURBO: a turbocharger replacement ALWAYS comes with an oil and filter change — list it as its own job ("Oil and filter change", tier LOW) with engine oil, oil filter and sump plug washer.
 
-BODYWORK: bodywork is NEVER hours. It is priced per panel from the SOP (ex VAT), so for any paint / respray / dent / scratch / scuff / blend job give ONE job per panel, named by the panel ("Rear bumper respray", "Nearside rear door dent and paint", "Rear panel repaint"), tier "BODY", srt_hours 0. Never invent SRT hours for bodywork. For every BODY job also give "panel" (one of: front-bumper, rear-bumper, bonnet, roof, boot, door, sliding-door, front-wing, rear-quarter, trim) and "damage" (scratch for any scratch or scuff, dent for a dent, crack or crease, respray for a full repaint of the panel), and give "body_size" on the vehicle (small, medium, large for SUV / 7-seater, van).
+BODYWORK: bodywork is NEVER hours. It is priced per panel from the SOP (ex VAT), so for any paint / respray / dent / scratch / scuff / blend job give ONE job per panel, named by the panel ("Rear bumper respray", "Nearside rear door dent and paint", "Rear panel repaint"), tier "BODY", srt_hours 0. Never invent SRT hours for bodywork. For every BODY job also give "panel" (one of: front-bumper, rear-bumper, bonnet, roof, boot, door, sliding-door, front-wing, rear-quarter, trim) and "damage" (scratch for any scratch or scuff, dent for a dent, crack or crease, respray for a full repaint of the panel), and ALWAYS give "body_size" on the vehicle (small, medium, large for any SUV / crossover / 4x4 / 7-seater / MPV, van for any panel van or pickup). Alloy wheel refurbishment is BODY with panel "alloy" (one job per wheel, damage "scratch"). A full respray / colour change of the whole car is ONE BODY job with panel "full-car", damage "respray" — never panel by panel. A crack, split, hole or crease is damage "dent".
 BRAKES: never split a brake job into left and right. Pads, discs and shoes are one job per axle ("Rear brake pads replacement"), never "rear left" + "rear right".
 
 For each job, also list the main parts needed with normalised keys (e.g. front_brake_pads, front_brake_discs). The brain will look up prices separately.
@@ -347,8 +382,163 @@ async function callClaude(prompt: string, maxTokens = 1500): Promise<string> {
   return data.content.map((i: any) => i.text || "").join("");
 }
 
+// ─── PHOTOS → PANELS (v5, 30 Nov 2026) ────────────────────────────────────────
+// Staff send photos; Claude reads the damage panel by panel; the SOP prices it with
+// bodyworkLines() exactly as the website's car diagram does. The AI never sets a price.
+// RULE (Logan, 29 Nov 2026): no price goes to a customer from photos. The customer is
+// called in and the car is stripped first. So this answer is INTERNAL and PROVISIONAL.
+const PHOTO_MAX = 8;
+const PHOTO_MAX_B64 = 2_000_000;            // per photo, after the page has shrunk it
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const PANEL_KEYS = Object.keys(PANEL_NAMES);
+
+const PHOTO_PROMPT = (vehicle: string, notes: string) => `You are the bodywork assessor for KITH Cars, a UK body shop. Look at the photos of ONE vehicle and list the visible damage panel by panel. You do NOT price anything — the shop's rate card does that from your list.
+
+VEHICLE (from staff, may be blank): ${vehicle || "not given"}
+STAFF NOTES (may be blank): ${notes || "none"}
+
+RULES:
+- One entry per damaged panel. Each door is its own entry. Say which side (nearside = passenger/left, offside = driver/right on a UK car) and front/rear where it matters.
+- "panel" must be one of: ${PANEL_KEYS.join(", ")}. A front wing is "front-wing"; a rear wing / quarter is "rear-quarter"; a tailgate is "boot"; mirrors, sills trims and mouldings are "trim". Anything else (glass, lights, wheels, mirrors glass, grilles, sensors) goes in not_on_rate_card, not in panels.
+- "damage": "scratch" for any scratch, scuff or paint chip that has not deformed the metal/plastic; "dent" for a dent, crease, crack, split or any deformation; "respray" only where the whole panel needs refinishing with no deformation (e.g. peeling lacquer, fade).
+- KITH does NOT do paintless dent removal. Never suggest it.
+- "replace_likely": true if the panel looks beyond repair (torn, heavily creased, split bumper with missing pieces).
+- "blend_likely": true if the damage runs to the panel edge so the next panel will need blending, false if it is clearly central, null if you can't tell.
+- Only list what you can actually see. If a photo is too dark, too far, blurred or the panel is out of shot, say so in photo_problems and list the angles you need in more_photos_needed.
+- strip_down_checks: hidden damage the workshop must check when the car is stripped, based on where it was hit (e.g. front hit → bumper reinforcement/crash bar, brackets, radiator and condenser, parking sensors, headlamp mounts, chassis legs). Be thorough — this list is what stops us under-quoting.
+- If the damage looks structural (pillars, sills, chassis legs, airbags deployed, wheel out of line), set structural_concern with a short reason.
+
+Return ONLY JSON, no fences:
+{
+  "vehicle": { "make": "", "model": "", "colour": "", "body_size": "small|medium|large|van", "year_guess": null },
+  "panels": [
+    { "panel": "door", "position": "nearside rear", "damage": "dent", "severity": "light|moderate|heavy", "replace_likely": false, "blend_likely": true, "what_you_see": "crease along the swage line, paint cracked", "confidence": "high|medium|low" }
+  ],
+  "not_on_rate_card": [ { "item": "nearside headlamp", "why": "lens cracked" } ],
+  "strip_down_checks": [ "" ],
+  "structural_concern": "",
+  "photo_problems": [ "" ],
+  "more_photos_needed": [ "" ],
+  "confidence": "high|medium|low"
+}`;
+
+async function callClaudeVision(prompt: string, photos: any[], maxTokens = 3000): Promise<string> {
+  const content: any[] = photos.map((p) => ({ type: "image", source: { type: "base64", media_type: p.media_type, data: p.data } }));
+  content.push({ type: "text", text: prompt });
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, messages: [{ role: "user", content }] }),
+  });
+  if (!res.ok) throw new Error(`Anthropic API ${res.status}`);
+  const data = await res.json();
+  if (data.stop_reason === "max_tokens") throw new Error("the photo read was cut off — try fewer photos");
+  return data.content.map((i: any) => i.text || "").join("");
+}
+
+function cleanPhotos(raw: any): { photos: any[]; error?: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { photos: [], error: "no photos" };
+  if (raw.length > PHOTO_MAX) return { photos: [], error: `send ${PHOTO_MAX} photos or fewer` };
+  const photos: any[] = [];
+  for (const p of raw) {
+    const mt = String(p?.media_type || "");
+    const data = String(p?.data || "").replace(/^data:[^,]+,/, "");
+    if (!PHOTO_TYPES.includes(mt)) return { photos: [], error: "photos must be JPEG, PNG or WebP" };
+    if (!data || data.length > PHOTO_MAX_B64) return { photos: [], error: "a photo is empty or too big — the page shrinks them, so send from the photo page" };
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return { photos: [], error: "a photo is not valid image data" };
+    photos.push({ media_type: mt, data });
+  }
+  return { photos };
+}
+
+// ── Cleaning what the AI wrote ──
+// Its words go on a staff page, so: plain text only, short, no money, no PDR.
+// A sentence carrying a price is dropped (the rate card is the only thing that prices);
+// a sentence suggesting PDR is dropped (KITH does not do it).
+const MONEY_RE = /£\s?\d|\$\s?\d|\b\d[\d,.]*\s?(gbp|pounds?|quid|k)\b|\bcost(s|ing)?\b[^.]*\d/i;
+const PDR_RE = /paintless|\bPDR\b|dent remov/i;
+function aiText(s: any, max = 300): string {
+  if (typeof s !== "string" && typeof s !== "number") return "";
+  const kept = String(s).replace(/[\u0000-\u001f]+/g, " ").split(/(?<=[.!?;])\s+|\s+[—–-]\s+/)
+    .filter((x) => !MONEY_RE.test(x) && !PDR_RE.test(x)).join(" ").replace(/\s+/g, " ").trim();
+  return kept.length > max ? kept.slice(0, max - 1).trimEnd() + "…" : kept;
+}
+function aiList(a: any, max = 20, len = 200): string[] {
+  const arr = Array.isArray(a) ? a : (typeof a === "string" ? [a] : []);
+  return [...new Set(arr.map((x) => aiText(x, len)).filter(Boolean))].slice(0, max);
+}
+function aiItems(a: any, max = 20): { item: string; why: string }[] {
+  const arr = Array.isArray(a) ? a : (typeof a === "string" ? [a] : []);
+  return arr.map((x) => typeof x === "string" ? { item: aiText(x, 120), why: "" }
+      : x && typeof x === "object" ? { item: aiText(x.item, 120), why: aiText(x.why, 200) } : { item: "", why: "" })
+    .filter((x) => x.item).slice(0, max);
+}
+function aiConfidence(c: any): "high" | "medium" | "low" {
+  const s = String(typeof c === "string" ? c : "").toLowerCase().trim();
+  return s === "high" || s === "low" ? s : "medium";
+}
+// Takes the JSON out of whatever the AI wrote, even with chat round it.
+function parseLooseJson(text: string): any {
+  const s = String(text || "").replace(/```json/gi, "").replace(/```/g, "");
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new Error("the photo read came back without an answer");
+  const v = JSON.parse(s.slice(a, b + 1));
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("the photo read came back in the wrong shape");
+  return v;
+}
+
+// Turns the photo read into the panel list bodyworkLines() takes. Exported shape is
+// tested in brain-photos.test.ts. Staff-entered year / size always beat the AI's guess.
+function panelsFromRead(read: any, given: { size?: string; year?: number | null }) {
+  const panels: any[] = [];
+  const skipped: any[] = [];
+  for (const p of Array.isArray(read?.panels) ? read.panels.slice(0, 20) : []) {
+    if (!p || typeof p !== "object") continue;                 // junk entry: nothing to price, nothing to list
+    const key = String(typeof p.panel === "string" ? p.panel : "").toLowerCase().trim();
+    if (!PANEL_KEYS.includes(key)) {
+      const item = aiText([p.position, p.panel].filter((x) => typeof x === "string").join(" "), 120);
+      if (item) skipped.push({ item, why: "not a panel on the rate card" });
+      continue;
+    }
+    let dmg = String(p?.damage || "").toLowerCase().trim();
+    if (["scuff", "chip", "scratch"].includes(dmg)) dmg = "scratch";
+    else if (["crack", "crease", "split", "dent"].includes(dmg)) dmg = "dent";
+    else if (dmg !== "respray") dmg = "dent";                 // unknown → the dearer reading, never the cheaper
+    const name = (PANEL_NAMES[key]?.replace(" (each)", "") || key).toLowerCase();
+    // drop words the panel name already says ("rear" + "rear bumper" → "rear bumper")
+    const pos = aiText(p.position, 40).replace(/[^a-z \-]/gi, "").trim().split(/\s+/).filter((w) => w && !name.split(/[\s/]+/).includes(w.toLowerCase())).join(" ");
+    const label = [pos, name].filter(Boolean).join(" ");
+    panels.push({
+      panel: key, damage: dmg, label: label.charAt(0).toUpperCase() + label.slice(1),
+      blend: p?.blend_likely === true ? true : p?.blend_likely === false ? false : null,
+      _seen: aiText(p.what_you_see, 300),
+      _severity: ["light", "moderate", "heavy"].includes(String(p.severity).toLowerCase()) ? String(p.severity).toLowerCase() : "",
+      _replace: p.replace_likely === true, _confidence: aiConfidence(p.confidence),
+    });
+  }
+  const sizeIn = String(given.size || "").toLowerCase();
+  const size = ["small", "medium", "large", "van", "9-seater", "prestige"].includes(sizeIn) ? sizeIn
+    : ["small", "medium", "large", "van"].includes(String(read?.vehicle?.body_size || "")) ? String(read.vehicle.body_size) : "medium";
+  const yearIn = Number(given.year);
+  // never take an age discount off an AI guess; a year in the future is a typo, so ignore it
+  const year = Number.isInteger(yearIn) && yearIn > 1950 && yearIn <= new Date().getFullYear() + 1 ? yearIn : null;
+  return { panels, skipped, size, year };
+}
+
 function parseJson(text: string): any {
-  return JSON.parse(text.replace(/```json/gi, "").replace(/```/g, "").trim());
+  const t = text.replace(/```json/gi, "").replace(/```/g, "").trim();
+  try { return JSON.parse(t); } catch { /* fall through: take the first complete {...} */ }
+  const start = t.indexOf("{");
+  if (start < 0) throw new Error("no JSON in the answer");
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < t.length; i++) {
+    const c = t[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return JSON.parse(t.slice(start, i + 1));
+  }
+  throw new Error("answer was cut off before the JSON finished");
 }
 
 // ─── HANDLER ──────────────────────────────────────────────────────────────────
@@ -358,10 +548,13 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
   const len = Number(req.headers.get("content-length") || 0);
-  if (len > 20000) return json({ error: "too large" }, 413);
+  // photo requests are big; everything else stays capped at 20 KB
+  if (len > PHOTO_MAX * PHOTO_MAX_B64 + 20000) return json({ error: "too large" }, 413);
   let body: any;
   try { body = await req.json(); } catch { return json({ error: "invalid JSON" }, 400); }
+  if (!body?.photos && len > 20000) return json({ error: "too large" }, 413);
   const { customer_type = "retail", vehicle = "", complaint, reg = "", ramp_exempt = false, bodywork = null } = body;
+  if (body?.photos) return photoQuote(req, body);
   const ramp = !!ramp_exempt;
   // Structured bodywork (the website's car diagram): panels are already known, so this is
   // pure SOP arithmetic — no AI call, no cost, answers in well under a second.
@@ -387,7 +580,7 @@ Deno.serve(async (req) => {
   const sop = sopEntry.data;
 
   if (bwPanels) {
-    const lines = bodyworkLines(sop, bwPanels, String(bodywork.size || "medium"), Number(bodywork.year) || null);
+    const lines = bodyworkLines(sop, bwPanels, bodywork.size ? String(bodywork.size) : bodySize("", String(vehicle)), Number(bodywork.year) || null);
     const priced = lines.filter((l) => !l.unpriced);
     const r = bodyworkRange(priced, sop);
     const mid = priced.reduce((s, l) => s + (l.lo_ex_vat || 0), 0) * 1.2;
@@ -410,8 +603,8 @@ Deno.serve(async (req) => {
   // ─── Step 1: identify jobs from the complaint ───────────────────────────────
   let identified: any;
   try {
-    const identText = await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type));
-    identified = parseJson(identText);
+    try { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type), 3000)); }
+    catch { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type) + "\n\nReturn ONE JSON object only, nothing after it.", 3000)); }
   } catch (e) {
     return json({ error: `identify failed: ${(e as Error).message}` }, 502);
   }
@@ -442,7 +635,8 @@ Deno.serve(async (req) => {
 
   const bodyJobs = identified.jobs.filter((j: any) => String(j.tier).toUpperCase() === "BODY");
   const bodyPriced = bodyJobs.length
-    ? bodyworkLines(sop, bodyJobs.map((j: any) => ({ panel: j.panel, damage: j.damage, label: j.job_label, blend: null })), String(v.body_size || "medium"), Number(v.year) || null)
+    ? bodyworkLines(sop, bodyJobs.map((j: any) => ({ panel: j.panel, damage: j.damage, label: j.job_label, blend: null })),
+        bodySize(v.body_size, `${vehicle} ${v.make || ""} ${v.model || ""}`), Number(v.year) || null)
     : [];
   for (const job of identified.jobs) {
     if (String(job.tier).toUpperCase() === "BODY") continue;   // priced per panel below, never by hours
@@ -623,6 +817,67 @@ Deno.serve(async (req) => {
     all_firm: pricedJobs.every(j => j.is_firm),
   });
 });
+
+// ─── PHOTO QUOTE HANDLER ──────────────────────────────────────────────────────
+async function photoQuote(req: Request, body: any) {
+  const caller = req.headers.get("x-caller") || "unknown";
+  // Internal pages only. (x-caller is a label, not a lock — the website never sends photos.)
+  if (!["photo-desk", "crm", "estimator"].includes(caller)) return json({ error: "photo pricing is for KITH staff pages only" }, 403);
+  const { photos, error } = cleanPhotos(body.photos);
+  if (error) return json({ error }, 400);
+  const vehicle = String(body.vehicle || "").slice(0, 200);
+  const notes = String(body.notes || "").slice(0, 1000);
+  const reg = String(body.reg || "").slice(0, 20);
+
+  let sopEntry;
+  try { sopEntry = await loadSop(); } catch (e) { return json({ error: `sop load failed: ${(e as Error).message}` }, 500); }
+  const sop = sopEntry.data;
+
+  let read: any;
+  try { read = parseLooseJson(await callClaudeVision(PHOTO_PROMPT(vehicle, notes), photos)); }
+  catch (e) { return json({ error: `photo read failed: ${(e as Error).message}` }, 502); }
+
+  const { panels, skipped, size, year } = panelsFromRead(read, { size: body.size, year: body.year });
+  const lines = bodyworkLines(sop, panels, size, year).map((l, i) => ({
+    ...l, what_you_see: panels[i]._seen, severity: panels[i]._severity,
+    replace_likely: panels[i]._replace, confidence: panels[i]._confidence,
+  }));
+  const priced = lines.filter((l) => !l.unpriced);
+  const r = priced.length ? bodyworkRange(priced, sop) : { lo: 0, hi: 0 };
+  const notOnCard = [...aiItems(read.not_on_rate_card), ...skipped]
+    .concat(lines.filter((l) => l.replace_likely).map((l) => ({ item: l.job_label, why: "may need replacing — part price not included" })))
+    .slice(0, 30);
+  const structural = aiText(read.structural_concern, 300);
+  const v = read.vehicle && typeof read.vehicle === "object" ? read.vehicle : {};
+
+  // A failed log write must never lose the quote the estimator is waiting for.
+  try {
+    await sb.from("kith_brain_queries").insert({
+      caller, customer_type: "retail", reg, vehicle: vehicle || [aiText(v.make, 40), aiText(v.model, 40)].filter(Boolean).join(" "),
+      complaint: `photos (${photos.length}): ` + priced.map((l) => l.job_label).join(", "),
+      jobs_requested: panels.map(({ _seen, _severity, _replace, _confidence, ...p }) => p),
+      srt_hits: 0, srt_misses: 0, parts_hits: 0, parts_misses: 0, total_quoted_lo: r.lo, total_quoted_hi: r.hi,
+    });
+  } catch (e) { console.error("photo log failed:", (e as Error).message); }
+
+  return json({
+    kind: "bodywork_photos",
+    internal_only: true, provisional: true,
+    rule: "No price from photos goes to the customer. Call them in, strip the car, then give the final estimate.",
+    vehicle: { make: aiText(v.make, 40), model: aiText(v.model, 60), colour: aiText(v.colour, 30), size_used: size, year_used: year },
+    jobs: lines,
+    not_on_rate_card: notOnCard,
+    strip_down_checks: aiList(read.strip_down_checks, 25),
+    structural_concern: structural,
+    photo_problems: aiList(read.photo_problems, 10),
+    more_photos_needed: aiList(read.more_photos_needed, 10),
+    confidence: structural ? "low" : aiConfidence(read.confidence),
+    total_ex_vat: Math.round(priced.reduce((s, l) => s + l.lo_ex_vat, 0) * 100) / 100,
+    total_range: r,
+    sop_version: sopEntry.version,
+    all_firm: false,
+  });
+}
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
