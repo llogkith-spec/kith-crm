@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v25.1 \u00b7 30 Nov';
+const BUILD='v25.4 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -8168,7 +8168,7 @@ function invDocHTML(j){
 function invFileName(j){return 'KITH Cars invoice '+invNo(j)+(j.reg?' '+String(j.reg).replace(/\s+/g,'').toUpperCase():'')+'.pdf';}
 function invSig(j){const d=invDocData(j);return d.total.toFixed(2)+'/'+d.paid.toFixed(2)+'/'+invNo(j)+'/'+(j.invNote||'').length+'/'+invMileage(j);}
 // 25 Nov 2026 (Logan): the car's mileage always goes on the invoice
-function invMileage(j){const m=j.mileageOut||j.mileage||(j.healthCheck&&j.healthCheck.mileage)||'';return String(m).replace(/[^0-9]/g,'')?Number(String(m).replace(/[^0-9]/g,'')).toLocaleString('en-GB'):'';}
+function invMileage(j){const m=j.mileageOut||j.mileage||(j.checkIn&&j.checkIn.mileage)||(j.healthCheck&&j.healthCheck.mileage)||'';return String(m).replace(/[^0-9]/g,'')?Number(String(m).replace(/[^0-9]/g,'')).toLocaleString('en-GB'):'';}
 function invLast(j){const a=j.invoiceDocs||[];return a[a.length-1]||null;}
 function printInvDoc(id){
   const j=jobs.find(x=>x.id===id)||gj();if(!j)return;
@@ -8506,7 +8506,7 @@ function sendEstBtnH(j){
 }
 function estDocPanelH(j,open){
   // 30 Nov 2026 (Sudha / Logan): once a job is in Accounts it is an INVOICE — show the invoice, not the estimate
-  if(['accounts','receivable','review','followup'].includes(j.stage)&&typeof invDocHTML==='function'){
+  if((['done','accounts','receivable','review','followup'].includes(j.stage)||j.invDocAt||j.invoiceNo)&&typeof invDocHTML==='function'){
     let d=null;try{d=invDocData(j);}catch(e){}
     if(d)return '<details'+(open?' open':'')+' style="margin-bottom:12px;border:1px solid var(--green);border-radius:var(--r);padding:8px 10px;background:var(--surface2)">'+
       '<summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:13px">\ud83e\uddfe KITH Cars invoice \u2014 '+escHtml(invNo(j))+' \u00b7 \u00a3'+(+d.total).toFixed(2)+' inc VAT'+(invMileage(j)?' \u00b7 '+invMileage(j)+' miles':' \u00b7 \u26a0 no mileage')+'</summary>'+
@@ -8515,8 +8515,25 @@ function estDocPanelH(j,open){
       '<div style="overflow:auto;max-height:70vh;border-radius:6px">'+invDocHTML(j)+'</div>'+
     '</details>';
   }
-  if(estTwo(j))return estDocPanelTwoH(j,open);
-  return estDocPanelOneH(j,open);
+  // 30 Nov 2026 (Logan): work already done but the job never moved on (still in a sales stage) — one tap makes the invoice
+  const mk='<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;padding:7px 10px;border:1px dashed var(--green);border-radius:var(--r)">'+
+    '<span style="font-size:11px;color:var(--dim);flex:1;min-width:160px">Work already done on this car? Turn this estimate into the invoice.</span>'+
+    '<button class="btn btn-green btn-sm" onclick="makeInvoiceNow(\''+j.id+'\')">🧾 Make the invoice</button></div>';
+  if(estTwo(j))return mk+estDocPanelTwoH(j,open);
+  return mk+estDocPanelOneH(j,open);
+}
+function makeInvoiceNow(id){
+  const j=jobs.find(x=>x.id===id)||gj();if(!j)return;
+  if(estTwo(j)&&!j.twoPriceChoice){alert('This job has two prices (main dealer and non-dealer). Pick the one the customer went with first, then make the invoice.');return;}
+  if(!confirm('Make the invoice for '+(j.reg||'this car')+'?\n\nThe estimate becomes invoice '+invNo(j)+' and the job moves to 18 · Accounts.'))return;
+  if(!j.invoiceNo)j.invoiceNo=invNo(j);
+  if(!j.invDocAt)j.invDocAt=Date.now();
+  if(!j.completedAt)j.completedAt=Date.now();
+  j.log=j.log||[];j.log.push({t:ts(),s:'🧾 Invoice '+j.invoiceNo+' made from the estimate'+(currentUser?' ['+currentUser.name+']':'')});
+  save(j);
+  moveToStage(j.id,'accounts');
+  forceRenderDetail();
+  if(typeof toast==='function')toast('✓ Invoice '+j.invoiceNo+' made — job in Accounts');
 }
 function estDocPanelTwoH(j,open){
   const a=estDocData(j,'md'),b=estDocData(j,'af');
@@ -17143,7 +17160,28 @@ function vehicleCheckH(j){
 
 // ── HEALTH CHECK (20/40/60 point, done on the mechanic's phone) ────
 // The check lives on j.healthCheck, written by kith-healthcheck.html.
-function healthCheckH(j){
+// 30 Nov 2026 (Logan): the mechanic's intake (check-in) from the Workshop app — jobs.data.checkIn
+function checkInH(j){
+  const c=j.checkIn,url='kith-healthcheck.html?job='+encodeURIComponent(j.id);
+  const box=inner=>'<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">'+
+    '<div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--faint);margin-bottom:6px">Intake · job card · workshop</div>'+inner+'</div>';
+  if(!c||!c.done)return box('<div style="font-size:11px;color:var(--dim);margin-bottom:6px">Car not checked in on the Workshop app yet.</div>'+
+    '<a class="btn btn-ghost btn-sm btn-full" href="'+url+'" target="_blank" rel="noopener">🚗 Open intake / job card</a>');
+  const D={eml:'Engine',abs:'ABS',srs:'Airbag',oil:'Oil',batt:'Battery',tpms:'Tyre pressure',glow:'Glow/DPF',brake:'Brake',service:'Service due',other:'Other'};
+  const lights=(c.dash||[]).filter(x=>x!=='none').map(x=>D[x]||x);
+  const ph=c.photos||{},pics=[].concat(...Object.values(ph));
+  return box('<div style="background:var(--surface2);border-left:3px solid var(--green);border-radius:var(--rs);padding:8px 10px;font-size:11px;line-height:1.6">'+
+    '<strong style="color:var(--green)">✓ Checked in</strong> · '+escHtml((c.by||'')+' · '+(c.at||''))+'<br>'+
+    escHtml((c.mileage?Number(c.mileage).toLocaleString('en-GB')+' miles':'')+(c.fuel?' · fuel '+c.fuel:'')+(c.keys?' · keys '+c.keys:'')+(c.lwn?' · locking nut: '+({car:'in car',given:'given',none:'none',missing:'NO KEY'}[c.lwn]||c.lwn):''))+
+    (lights.length?'<br><span style="color:var(--amber)">⚠ Dash lights: '+escHtml(lights.join(', '))+'</span>':'')+
+    (c.damage?'<br>Damage noted: '+escHtml(c.damage):'')+(c.valuables?'<br>Left in car: '+escHtml(c.valuables):'')+
+    (c.concern?'<br>Customer says: '+escHtml(c.concern):'')+
+    (j.mechNotes?'<br>📝 Mechanic: '+escHtml(String(j.mechNotes).slice(0,300)):'')+
+    (pics.length?'<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">'+pics.slice(0,8).map(u=>'<a href="'+escHtml(u)+'" target="_blank" rel="noopener"><img src="'+escHtml(u)+'" style="width:54px;height:40px;object-fit:cover;border-radius:4px"></a>').join('')+'</div>':'')+
+    '<a class="btn btn-ghost btn-xs" style="margin-top:5px" href="'+url+'" target="_blank" rel="noopener">Open intake / job card</a></div>');
+}
+function healthCheckH(j){return checkInH(j)+healthCheckOnlyH(j);}
+function healthCheckOnlyH(j){
   const h=j.healthCheck;
   const url='kith-healthcheck.html?job='+encodeURIComponent(j.id);
   const box=inner=>'<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">'+
@@ -17846,7 +17884,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1120';
+const CRM_BUILD='2026-11-30-1615';
 let _updateShown=false;
 async function checkForUpdate(){
   try{

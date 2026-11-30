@@ -45,7 +45,7 @@ function world(opts) {
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id];
         return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
       if (/^eq\./.test(q.get('data->>bookedFor') || '')) { const d = q.get('data->>bookedFor').slice(3);
-        return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.bookedFor === d && rows[id].data.stage === 'booked')
+        return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.bookedFor === d && ['booked','po','raised','so','soraised','ready','signoff','contact','contacted','waiting','waiting2'].includes(rows[id].data.stage))
           .map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }))); }
       if (q.get('data->>bookedFor')) { const from = q.get('data->>bookedFor').replace(/^gte\./, '');
         return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.bookedFor >= from)
@@ -521,8 +521,7 @@ console.log('10. Sarah books into the CRM calendar');
     ok(l.jobId === 'JLW1' && l.state === 'job', 'lead linked to the job');
     const box = w.get('__outbox__').msgs;
     ok(box.some(m => m.kind === 'staff_ping' && /Sarah booked/.test(m.text) && /Exact price still to confirm/.test(m.text)), 'adviser told about the booking');
-    const rem = box.find(m => m.kind === 'booking_reminder');
-    ok(!rem || (rem.status === 'queued' && rem.notBefore > Date.now()), 'reminder held until the evening before');
+    ok(!box.some(m => m.kind === 'booking_reminder' && m.notBefore), 'no separate held reminder — the 6pm sweep sends it');
   }
   {
     // a day that's full is refused and Sarah offers others
@@ -632,6 +631,47 @@ console.log('14. Sarah sets the customer type');
   const j = w.get('JLW1');
   ok(j && j.custType === 'Fleet' && j.fleetAccount === true && j.custTypeBy === 'Sarah (AI)', 'job made by Sarah has her customer type');
   ok(w.get('__leads__').leads[0].agent.custType === 'Fleet', 'kept on the chat');
+}
+
+console.log('15. Booked but not arrived 30 min after the time');
+{
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+  const lond = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Europe/London' }, o)).format(new Date());
+  const hNow = parseInt(lond({ hour: '2-digit', hour12: false }), 10) % 24, mNow = parseInt(lond({ minute: '2-digit' }), 10);
+  const t = hNow * 60 + mNow - 60; const hm = String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+  if (hNow >= 8 && hNow < 21) {
+    const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900123'] });
+    w.put('__leads__', { leads: [] }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', { workshopDayList: today });
+    w.put('JN1', job({ id: 'JN1', stage: 'booked', bookedFor: today, bookedTime: hm, onWayAsked: today, phone: '07700 900123', name: 'Sam Jones', reg: 'AB12CDE' }));
+    w.put('JN2', job({ id: 'JN2', stage: 'checkin', bookedFor: today, bookedTime: hm, onWayAsked: today, phone: '07700 900777' }));   // arrived
+    w.run();
+    const box = w.get('__outbox__').msgs;
+    ok(box.some(m => m.kind === 'late' && m.to === '447700900123' && /still coming/.test(m.text)), 'customer nudged');
+    ok(box.some(m => m.kind === 'staff_ping' && m.to === '447514422991' && /Not arrived/.test(m.text)), 'workshop manager told');
+    ok(!box.some(m => m.jobId === 'JN2' && m.kind === 'late'), 'checked-in car left alone');
+    w.put('JN3', job({ id: 'JN3', stage: 'signoff', bookedFor: today, bookedTime: hm, phone: '07700 900555', name: 'Kim' }));   // never asked "on your way"
+    w.run();
+    ok(w.get('__outbox__').msgs.filter(m => m.kind === 'late' && m.jobId === 'JN1').length === 1, 'nudged once only');
+    ok(w.get('__outbox__').msgs.some(m => m.kind === 'late' && m.jobId === 'JN3'), 'late car nudged even if it was never asked "on your way"');
+  } else ok(true, 'outside hours: skipped');
+}
+
+console.log('16. Day-before reminder for every car on tomorrow’s calendar (6pm–9pm)');
+{
+  const lond = o => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Europe/London' }, o)).format(new Date());
+  const hNow = parseInt(lond({ hour: '2-digit', hour12: false }), 10) % 24;
+  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date(Date.now() + 864e5));
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900123'] });
+  w.put('__leads__', { leads: [] }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.put('JT1', job({ id: 'JT1', stage: 'signoff', bookedFor: tomorrow, bookedTime: '09:30', phone: '07700 900123', name: 'Kevi Adu', reg: 'GH06BOY' }));
+  w.put('JT2', job({ id: 'JT2', stage: 'inprog', bookedFor: tomorrow, phone: '07700 900777' }));   // already in
+  w.run();
+  const box = w.get('__outbox__').msgs;
+  if (process.env.FORCE_REMIND || (hNow >= 18 && hNow < 21)) {
+    ok(box.some(m => m.kind === 'booking_reminder' && m.to === '447700900123' && /tomorrow at 9:30am/.test(m.text) && /GH06BOY/.test(m.text)), 'reminder sent');
+    ok(!box.some(m => m.kind === 'booking_reminder' && m.jobId === 'JT2'), 'car already in the workshop skipped');
+    w.run(); ok(w.get('__outbox__').msgs.filter(m => m.kind === 'booking_reminder').length === 1, 'once only');
+  } else ok(!box.some(m => m.kind === 'booking_reminder'), 'outside 6pm–9pm: no reminder yet');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
