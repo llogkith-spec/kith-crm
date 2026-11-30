@@ -208,7 +208,7 @@ function mgrStep(out, now) {
 
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
-            lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []) };
   R.inbox = mgInbound(leads, cfg.lastAsk || {});
@@ -230,6 +230,7 @@ function mgrStep(out, now) {
   aiReturns(R);                                         // 4. Aisha: return orders
   aiPayList(R);                                         // 5. Aisha: suppliers to pay
   mgLeads(R, leads);                                    // 6. customers waiting
+  mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
   mgQuestions(R, cfg);                                  // 8. Logan asking Joseph / Aisha
   mgReports(R, cfg, jobs, limits);                      // 9. Logan's reports
@@ -243,7 +244,7 @@ function mgrStep(out, now) {
   apCasRow('__manager__', function (data) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled; data.chatPings = R.chatPings; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -637,6 +638,41 @@ function mgLeads(R, leads) {
     }
   });
   Object.keys(R.leadPings).forEach(function (k) { if (now - R.leadPings[k].at > 3 * 864e5) delete R.leadPings[k]; });
+}
+
+/* ------------------------------------------- KITH Chats "Needs you" → Logan */
+// The same test as kith-chats.html: a customer is waiting and Sarah has handed
+// over, a person took the chat over, it isn't WhatsApp, or 5 min have passed.
+// Logan gets each one once per customer message, with a link straight to the chat.
+var MG_CLOSER = /^(thanks?|thank you|thankyou|thanx|thx|ty|cheers|ta|ok|okay|k|kk|cool|great|perfect|lovely|nice|brilliant|sound|noted|appreciated|bless|ace|safe|👍|🙏|👌|❤️)([\s!.,]+(thanks?|you|so much|very much|mate|bro|boss|sir|👍|🙏))*[\s!.]*$/i;
+function mgChats(R, leads) {
+  if (!R.logan || !R.logan.wa) return;
+  var now = R.now, staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean), sent = 0;
+  leads.forEach(function (l) {
+    if (!l || !l.id || l.deleted || l.junk || l.closed) return;
+    if (staffNums.indexOf(apIntl(l.phone)) >= 0) return;
+    var a = l.agent || {};
+    if (a.optedOut) return;
+    var msgs = (l.messages || []).filter(function (m) { return m && m.text; });
+    var last = msgs[msgs.length - 1];
+    if (!last || last.dir !== 'in' || !last.t) return;
+    var wait = now - last.t;
+    if (wait > 3 * 864e5 || MG_CLOSER.test(String(last.text).trim())) return;
+    var why = a.handedOverAt ? 'Sarah handed it over' + (a.handover && a.handover.reason ? ': ' + apOneLine(a.handover.reason, 80) : '')
+      : a.paused ? 'a person took it over' : l.channel !== 'whatsapp' ? 'Sarah can\'t reply on ' + apChannelLabel(l.channel)
+      : wait > 5 * 60e3 ? 'no reply for ' + mgAge(wait) : '';
+    if (!why) return;
+    if ((R.chatPings[l.id] || {}).t === last.t) return;                   // already told about this message
+    if (sent >= 6) return;                                                // a burst waits for the next minute
+    var who = l.name && /[a-z]/i.test(l.name) ? l.name : (l.phone || l.handle || 'A customer');
+    var ok = R.say(R.logan, '💬 Needs you: ' + who + ' (' + apChannelLabel(l.channel) + (l.jobId ? ', live job' : '') + ') — ' + why + ', waiting ' + mgAge(wait) + '.\n"' +
+      apOneLine(last.text, 200) + '"\nOpen the chat: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'kith-chats.html?chat=' + encodeURIComponent(l.id), null);
+    if (!ok) return;
+    sent++;
+    R.chatPings[l.id] = { t: last.t, at: now };
+    mgAct(R, 'chat', null, 'Logan', mgT(R) + 'Told Logan: ' + who + ' needs a reply (' + why + ')', l.id);
+  });
+  Object.keys(R.chatPings).forEach(function (k) { if (now - R.chatPings[k].at > 7 * 864e5) delete R.chatPings[k]; });
 }
 
 /* -------------------------------------------------- Sudha's daily checks */
