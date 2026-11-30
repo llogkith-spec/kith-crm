@@ -882,7 +882,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v25.0 \u00b7 30 Nov';
+const BUILD='v25.1 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -17845,7 +17845,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1110';
+const CRM_BUILD='2026-11-30-1120';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
@@ -19747,35 +19747,52 @@ function renderStatements(){
             '<td style="text-align:right;color:'+(r.days>30&&r.bal>0.005?'var(--red)':'var(--faint)')+'">'+r.days+'</td></tr>').join('')+
         '</table></div>'+
         '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">'+
-          '<button class="btn btn-gold btn-sm" onclick="printStatement('+ai+')">🖨 Print / save statement as PDF</button>'+
-          '<button class="btn btn-green btn-sm" onclick="waStatement('+ai+')">💬 WhatsApp the statement</button>'+
-          '<button class="btn btn-ghost btn-sm" onclick="emailStatement('+ai+',this)">✉ Email the statement</button>'+
+          '<button class="btn btn-gold btn-sm" onclick="printStatement('+ai+')">🖨 Pending payment invoice (print / PDF)</button>'+
+          '<button class="btn btn-green btn-sm" onclick="waStatement('+ai+')">💬 WhatsApp it</button>'+
+          '<button class="btn btn-ghost btn-sm" onclick="emailStatement('+ai+',this)">✉ Email it</button>'+
         '</div></details>';
     }).join(''):'<div class="empty">No B2B money outstanding 🎉</div>');
 }
 function stmtOpenRows(a){return a.rows.filter(r=>r.raised&&r.bal>0.005);}
 function stmtText(a){
-  const rows=stmtOpenRows(a),b=invBank();
-  return 'Hi '+a.name+', here is your KITH Cars account statement ('+new Date().toLocaleDateString('en-GB')+'):\n\n'+
-    rows.map(r=>'• '+invNo(r.j)+' · '+(r.j.reg||'')+' · '+new Date(r.ms).toLocaleDateString('en-GB')+' · £'+r.bal.toFixed(2)+(r.days>30?' (over 30 days)':'')).join('\n')+
-    '\n\nTotal owed: £'+rows.reduce((s,r)=>s+r.bal,0).toFixed(2)+
-    '\n\nPay by bank transfer: '+b.name+' · '+b.bank+' · sort code '+b.sort+' · account '+b.acc+' — please use the invoice numbers as the reference.\n\nThank you — KITH Cars';
+  const rows=stmtOpenRows(a),b=invBank(),tot=rows.reduce((s,r)=>s+r.bal,0);
+  return 'Hi '+a.name+', here is your KITH Cars pending payment invoice ('+stmtRef(a)+', '+new Date().toLocaleDateString('en-GB')+'):\n\n'+
+    rows.map(r=>'• '+invNo(r.j)+' — '+(r.j.reg||'')+' — £'+r.bal.toFixed(2)).join('\n')+
+    '\n\nGRAND TOTAL DUE: £'+tot.toFixed(2)+' ('+rows.length+' invoice'+(rows.length===1?'':'s')+')'+
+    '\n\nBank transfer: '+b.name+' · '+b.bank+' · sort code '+b.sort+' · account '+b.acc+' · reference '+stmtRef(a)+'\n\nThank you — KITH Cars';
 }
+function stmtRef(a){const d=new Date();return 'ST-'+String(a.key||'').replace(/[^a-z0-9]/g,'').slice(0,6).toUpperCase()+'-'+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');}
+// 30 Nov 2026 (Logan): a PENDING PAYMENT invoice — every invoice number, its price, and one grand total to pay
 function stmtHTML(a){
-  const rows=stmtOpenRows(a),b=invBank(),f=n=>'£'+(+n).toFixed(2),tot=rows.reduce((s,r)=>s+r.bal,0);
-  return '<div style="font-family:Arial,sans-serif;color:#111;max-width:780px;margin:0 auto;padding:28px">'+
-    '<div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:26px;font-weight:800">Statement</div><div>Account: <strong>'+escHtml(a.name)+'</strong></div><div>Date: '+new Date().toLocaleDateString('en-GB')+'</div></div>'+
-      '<div style="text-align:right"><div style="font-size:26px;font-weight:900;letter-spacing:3px">KITH CARS</div><div style="font-size:11px">'+escHtml(KITH_CO.name)+'<br>'+escHtml(KITH_CO.addr)+'<br>'+escHtml(KITH_CO.tel)+' · '+escHtml(KITH_CO.email)+'<br>VAT '+KITH_CO.vat+' · Co. '+KITH_CO.co+'</div></div></div>'+
-    '<table style="width:100%;border-collapse:collapse;margin-top:22px;font-size:12px"><tr style="background:#eee;text-align:left"><th style="padding:6px">Date</th><th>Invoice</th><th>Reg</th><th>Work</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right;padding-right:6px">Owed</th></tr>'+
-      rows.map(r=>'<tr style="border-bottom:1px solid #ddd"><td style="padding:6px">'+new Date(r.ms).toLocaleDateString('en-GB')+'</td><td>'+escHtml(invNo(r.j))+'</td><td>'+escHtml(r.j.reg||'')+'</td><td>'+escHtml(String(r.j.work||'').slice(0,60))+'</td><td style="text-align:right">'+f(r.tot)+'</td><td style="text-align:right">'+f(r.paid)+'</td><td style="text-align:right;padding-right:6px;font-weight:700">'+f(r.bal)+(r.days>30?' *':'')+'</td></tr>').join('')+
-      '<tr><td colspan="6" style="text-align:right;padding:10px 6px;font-weight:800">Total owed</td><td style="text-align:right;padding:10px 6px;font-weight:900;font-size:15px">'+f(tot)+'</td></tr></table>'+
-    (rows.some(r=>r.days>30)?'<div style="font-size:11px;margin-top:4px">* over 30 days</div>':'')+
-    '<div style="margin-top:20px;font-size:12px;border-top:2px solid #111;padding-top:10px"><strong>Pay by bank transfer</strong><br>'+escHtml(b.name)+' · '+escHtml(b.bank)+' · Sort code '+escHtml(b.sort)+' · Account '+escHtml(b.acc)+(b.iban?'<br>IBAN '+escHtml(b.iban)+' · SWIFT '+escHtml(b.bic||''):'')+'<br>Please use the invoice numbers as the reference.</div></div>';
+  const rows=stmtOpenRows(a),b=invBank(),f=n=>'£'+(+n).toFixed(2);
+  const vatOf=r=>{try{const d=invDocData(r.j);return d.vatExempt?0:(+d.vat||0)*(r.bal/(d.total||r.bal||1));}catch(e){return r.bal-r.bal/1.2;}};
+  const tot=rows.reduce((s,r)=>s+r.bal,0),vat=rows.reduce((s,r)=>s+vatOf(r),0),net=tot-vat;
+  const td='padding:7px 6px;border-bottom:1px solid #ddd';
+  return '<div style="font-family:Arial,sans-serif;color:#111;max-width:800px;margin:0 auto;padding:28px">'+
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start"><div>'+
+      '<div style="font-size:26px;font-weight:800">Pending Payment Invoice</div>'+
+      '<div style="letter-spacing:.5px">Reference: '+stmtRef(a)+'</div><div>Date: '+new Date().toLocaleDateString('en-GB')+'</div>'+
+      '<div style="margin-top:10px;font-size:15px">To: <strong>'+escHtml(a.name)+'</strong></div></div>'+
+      '<div style="text-align:right"><div style="font-size:26px;font-weight:900;letter-spacing:3px">KITH CARS</div><div style="font-size:11px;line-height:1.5">'+escHtml(KITH_CO.name)+'<br>'+escHtml(KITH_CO.addr)+'<br>'+escHtml(KITH_CO.tel)+' · '+escHtml(KITH_CO.email)+'<br>'+escHtml(KITH_CO.web)+'<br>VAT No '+KITH_CO.vat+' · Company No '+KITH_CO.co+'</div></div></div>'+
+    '<div style="margin-top:16px;font-size:12px">The following invoices are awaiting payment:</div>'+
+    '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px"><tr style="background:#111;color:#fff;text-align:left">'+
+      '<th style="padding:7px 6px">Invoice No</th><th>Invoice date</th><th>Vehicle</th><th>Work</th><th style="text-align:right;padding-right:6px">Amount due</th></tr>'+
+      rows.map(r=>'<tr><td style="'+td+';font-weight:700">'+escHtml(invNo(r.j))+'</td><td style="'+td+'">'+new Date(r.ms).toLocaleDateString('en-GB')+(r.days>30?' <span style="color:#b00;font-size:10px">('+r.days+' days)</span>':'')+'</td>'+
+        '<td style="'+td+'">'+escHtml(r.j.reg||'')+'</td><td style="'+td+'">'+escHtml(String(r.j.work||'').slice(0,60))+'</td>'+
+        '<td style="'+td+';text-align:right;font-weight:700">'+f(r.bal)+(r.paid>0.005?'<div style="font-size:10px;font-weight:400;color:#555">of '+f(r.tot)+', '+f(r.paid)+' paid</div>':'')+'</td></tr>').join('')+
+    '</table>'+
+    '<table style="margin-left:auto;margin-top:12px;font-size:13px;border-collapse:collapse">'+
+      '<tr><td style="padding:4px 14px">Invoices</td><td style="text-align:right;padding:4px 6px">'+rows.length+'</td></tr>'+
+      '<tr><td style="padding:4px 14px">Sub total (ex VAT)</td><td style="text-align:right;padding:4px 6px">'+f(net)+'</td></tr>'+
+      '<tr><td style="padding:4px 14px">VAT</td><td style="text-align:right;padding:4px 6px">'+f(vat)+'</td></tr>'+
+      '<tr style="border-top:2px solid #111"><td style="padding:8px 14px;font-weight:900;font-size:16px">GRAND TOTAL DUE</td><td style="text-align:right;padding:8px 6px;font-weight:900;font-size:18px">'+f(tot)+'</td></tr></table>'+
+    '<div style="margin-top:22px;font-size:12px;border-top:2px solid #111;padding-top:10px;line-height:1.6"><strong>Please pay by bank transfer</strong><br>'+escHtml(b.name)+' · '+escHtml(b.bank)+'<br>Sort code <strong>'+escHtml(b.sort)+'</strong> · Account <strong>'+escHtml(b.acc)+'</strong>'+(b.iban?'<br>IBAN '+escHtml(b.iban)+' · SWIFT '+escHtml(b.bic||''):'')+'<br>Reference: <strong>'+stmtRef(a)+'</strong> (or the invoice numbers)</div>'+
+    '<div style="margin-top:14px;font-size:11px;color:#555">Thank you for your business. Questions about any invoice: '+escHtml(KITH_CO.tel)+' · '+escHtml(KITH_CO.email)+'</div></div>';
 }
 function printStatement(i){
   const a=(window._stmt||[])[i];if(!a)return;
   const w=window.open('','_blank');if(!w){alert('Allow pop-ups for the CRM to print the statement.');return;}
-  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Statement — '+escHtml(a.name)+'</title></head><body>'+stmtHTML(a)+'<script>setTimeout(()=>print(),400)<\/script></body></html>');w.document.close();
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Pending payment invoice '+stmtRef(a)+' — '+escHtml(a.name)+'</title></head><body>'+stmtHTML(a)+'<script>setTimeout(()=>print(),400)<\/script></body></html>');w.document.close();
 }
 function stmtPhone(a){const j=a.rows.map(r=>r.j).find(j=>j.phone);return j?String(j.phone).replace(/\D/g,'').replace(/^0/,'44'):'';}
 function stmtEmail(a){const j=a.rows.map(r=>r.j).find(j=>(typeof estEmailTo==='function'&&estEmailTo(j))||j.email);return j?((typeof estEmailTo==='function'&&estEmailTo(j))||j.email):'';}
@@ -19793,12 +19810,12 @@ async function emailStatement(i,btn){
   if(btn){btn.disabled=true;btn.textContent='Emailing…';}
   try{
     const res=await fetch(relayUrl(),{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'email',secret:relaySecret(),to,
-      subject:'KITH Cars account statement — '+a.name,text:stmtText(a),html:stmtHTML(a),fromName:'KITH Cars',replyTo:KITH_CO.email})});
+      subject:'KITH Cars pending payment invoice '+stmtRef(a)+' — '+a.name,text:stmtText(a),html:stmtHTML(a),fromName:'KITH Cars',replyTo:KITH_CO.email})});
     const r=await res.json();
     if(r&&r.ok){toast('✓ Statement emailed to '+to);a.rows.forEach(x=>{x.j.log=x.j.log||[];x.j.log.push({t:ts(),s:'🏢 Statement emailed to '+to+(currentUser?' ['+currentUser.name+']':'')});save(x.j);});}
     else alert('The email did not go: '+((r&&r.error)||''));
   }catch(e){alert('The email did not go: '+e.message);}
-  finally{if(btn){btn.disabled=false;btn.textContent='✉ Email the statement';}}
+  finally{if(btn){btn.disabled=false;btn.textContent='✉ Email it';}}
 }
 function openAccountsView(){
   const ov=document.getElementById('ov-accounts');
