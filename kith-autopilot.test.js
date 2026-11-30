@@ -135,7 +135,7 @@ console.log('2. Ambiguous, STOP and ack routes');
   const box = w.get('__outbox__').msgs;
   ok(L('A').triage && !box.some(m => m.leadId === 'A'), 'ambiguous: triaged, nothing queued');
   ok(box.some(m => m.leadId === 'B' && m.kind === 'triage_ack'), 'parts enquiry gets the ack');
-  ok(box.filter(m => m.leadId === 'B' && m.kind === 'staff_ping').length === 2, 'parts staff with numbers pinged');
+  ok(box.filter(m => m.leadId === 'B' && m.kind === 'staff_ping').length === 3, 'parts staff with numbers pinged (Harith, Paul, Sudha)');
   ok(L('C').triage && L('C').triage.optedOut && !box.some(m => m.leadId === 'C'), 'STOP: opted out, nothing queued');
   ok(!L('OLD').triage, 'leads with nothing new in 24h are left alone');
 }
@@ -367,11 +367,11 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   L.leads[0].messages.push({ dir: 'in', text: 'what time?', t: NOW - 50e3 }); w.put('__leads__', L);
   w.run();
   ok(w.calls.adviser.length === 1, 'after handover the AI does not reply');
-  // estimator with no numbers falls back to the adviser
+  // estimator handover goes to the estimators with numbers (Elvis, Paul)
   const w2 = world({ adviser: () => ({ reply: 'Thanks for the photos — our estimator will price it up.', fields: {}, handover: { to: 'estimator', reason: 'bodywork photos', summary: 'scratch rear bumper' } }) });
   w2.put('__leads__', { leads: [waLead()] }); w2.put('__outbox__', { msgs: [] });
   w2.run();
-  ok(w2.get('__outbox__').msgs.some(m => m.kind === 'staff_ping' && m.to === '2348126024190' && /ESTIMATOR/.test(m.text)), 'role with no numbers → adviser pinged');
+  ok(['254791757606', '2347069265766'].every(n => w2.get('__outbox__').msgs.some(m => m.kind === 'staff_ping' && m.to === n)), 'estimators Elvis + Paul pinged');
 }
 {
   // Take over / STOP / not WhatsApp
