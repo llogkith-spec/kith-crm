@@ -368,6 +368,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
   <button class="tab" onclick="openTimings()">⏱ Timings</button>
   <button class="tab" onclick="openBulkStage()">⚡ Bulk Update</button>
   <button class="tab" onclick="openAccountsView()">&#128202; Accounts</button>
+  <button class="tab" onclick="openStatements()">🏢 B2B Statements</button>
   <button class="tab" onclick="openSettings()">⚙ Settings</button>
   <button class="tab" onclick="openActivityFeed()" id="tab-activity" style="display:none">📊 Activity</button>
   <button class="tab" onclick="openMgmtDash()" id="tab-mgmt" style="display:none">🎯 Dashboard</button>
@@ -881,7 +882,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.9 \u00b7 30 Nov';
+const BUILD='v25.0 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -17844,7 +17845,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1050';
+const CRM_BUILD='2026-11-30-1110';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
@@ -19680,6 +19681,125 @@ function lostFromDash(id){
   renderAwaitingDash();
 }
 
+// ── B2B ACCOUNT STATEMENTS (30 Nov 2026, Logan / Sudha) ──────────────
+// One line per trade customer (Wallington Cars, Nava, STJ…): every invoice,
+// what's been paid, what's owed and how old it is. Print as a statement on
+// KITH paper (bank details included), WhatsApp or email the summary.
+const STMT_STAGES=['accounts','receivable','review','followup'];
+function stmtKey(j){
+  let n=String(j.company||j.fleetName||j.name||'').toLowerCase().replace(/\b(mr|mrs|ms|miss|dr)\b\.?/g,' ').replace(/\b(ltd|limited|plc|llp)\b\.?/g,' ').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+  return n||'(no name)';
+}
+function stmtName(list){
+  const c={};list.forEach(j=>{const n=String(j.company||j.name||'').trim();if(n)c[n]=(c[n]||0)+1;});
+  return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]||'Account';
+}
+function stmtInvMs(j){return j.invDocAt||(typeof parseLogTime==='function'&&parseLogTime(j.invoicedAt))||j.stageAt||0;}
+function stmtRows(list){
+  return list.map(j=>{
+    let tot=0;try{tot=invDocData(j).total;}catch(e){tot=parseFloat(j.quote)||0;}
+    const paid=jobPaid(j),bal=Math.round((tot-paid)*100)/100,ms=stmtInvMs(j);
+    return {j,tot,paid,bal,ms,days:ms?Math.floor((Date.now()-ms)/864e5):0,raised:j.stage!=='accounts'||!!j.invDocAt};
+  }).sort((a,b)=>a.ms-b.ms);
+}
+function stmtAccounts(){
+  const g={};
+  jobs.filter(j=>j&&!j.mergedInto&&STMT_STAGES.includes(j.stage)&&isTradeCustomer(j)).forEach(j=>{(g[stmtKey(j)]=g[stmtKey(j)]||[]).push(j);});
+  return Object.keys(g).map(k=>{const rows=stmtRows(g[k]);
+    return {key:k,name:stmtName(g[k]),rows,owed:rows.reduce((a,r)=>a+Math.max(0,r.bal),0),over30:rows.filter(r=>r.bal>0.005&&r.days>30).reduce((a,r)=>a+r.bal,0),
+      toInvoice:rows.filter(r=>!r.raised).length};
+  }).sort((a,b)=>b.owed-a.owed);
+}
+function openStatements(){
+  let ov=document.getElementById('ov-stmt');
+  if(!ov){ov=document.createElement('div');ov.id='ov-stmt';ov.className='overlay';
+    ov.innerHTML='<div class="panel" style="max-width:980px;width:100%;max-height:94vh;overflow:auto"><div class="pb">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div style="font-weight:800;font-size:16px">🏢 B2B account statements</div>'+
+      '<div style="display:flex;gap:6px"><label style="font-size:11px;color:var(--dim)"><input type="checkbox" id="stmt-paid" onchange="renderStatements()"> show paid too</label>'+
+      '<button class="btn btn-ghost btn-sm" onclick="cx(\'ov-stmt\')">✕</button></div></div><div id="stmt-body"></div></div></div>';
+    document.body.appendChild(ov);}
+  ov.classList.add('open');renderStatements();
+}
+function renderStatements(){
+  const el=document.getElementById('stmt-body');if(!el)return;
+  const showPaid=!!(document.getElementById('stmt-paid')||{}).checked;
+  const acc=stmtAccounts().filter(a=>showPaid||a.owed>0.005||a.toInvoice);
+  const tot=acc.reduce((s,a)=>s+a.owed,0);
+  window._stmt=acc;
+  el.innerHTML='<div style="font-size:12px;color:var(--dim);margin-bottom:10px">'+acc.length+' account'+(acc.length===1?'':'s')+' · <strong style="color:var(--gold)">£'+tot.toFixed(2)+'</strong> owed in total. Jobs counted: B2B / fleet / trade customers in Accounts, Receivable, Review and Follow-up.</div>'+
+    (acc.length?acc.map((a,ai)=>{
+      const rows=a.rows.filter(r=>showPaid||r.bal>0.005||!r.raised);
+      return '<details '+(ai<3?'open':'')+' style="border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;margin-bottom:10px;background:var(--surface2)">'+
+        '<summary style="cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><strong style="font-size:14px">'+escHtml(a.name)+'</strong>'+
+          '<span style="font-size:12px;color:var(--gold);font-weight:800">£'+a.owed.toFixed(2)+' owed</span>'+
+          (a.over30>0.005?'<span style="font-size:11px;color:var(--red);font-weight:800">£'+a.over30.toFixed(2)+' over 30 days</span>':'')+
+          (a.toInvoice?'<span style="font-size:11px;color:var(--amber)">'+a.toInvoice+' not invoiced yet</span>':'')+
+          '<span style="font-size:11px;color:var(--faint)">'+a.rows.length+' job'+(a.rows.length===1?'':'s')+'</span></summary>'+
+        '<div style="overflow:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:12px">'+
+          '<tr style="color:var(--faint);text-align:left;font-size:10px;text-transform:uppercase"><th style="padding:4px">Date</th><th>Invoice</th><th>Reg</th><th>Work</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right">Owed</th><th style="text-align:right">Days</th></tr>'+
+          rows.map(r=>'<tr style="border-top:1px solid var(--border);cursor:pointer" onclick="cx(\'ov-stmt\');openJob(\''+r.j.id+'\')">'+
+            '<td style="padding:5px 4px">'+(r.ms?new Date(r.ms).toLocaleDateString('en-GB'):'—')+'</td>'+
+            '<td>'+(r.raised?escHtml(invNo(r.j)):'<span style="color:var(--amber)">not invoiced</span>')+'</td>'+
+            '<td style="font-weight:700;color:var(--gold)">'+escHtml(r.j.reg||'')+'</td>'+
+            '<td style="color:var(--dim)">'+escHtml(String(r.j.work||'').slice(0,50))+'</td>'+
+            '<td style="text-align:right">£'+r.tot.toFixed(2)+'</td><td style="text-align:right;color:var(--green)">£'+r.paid.toFixed(2)+'</td>'+
+            '<td style="text-align:right;font-weight:800;color:'+(r.bal<=0.005?'var(--green)':r.days>30?'var(--red)':'var(--fg)')+'">'+(r.bal<=0.005?'Paid':'£'+r.bal.toFixed(2))+'</td>'+
+            '<td style="text-align:right;color:'+(r.days>30&&r.bal>0.005?'var(--red)':'var(--faint)')+'">'+r.days+'</td></tr>').join('')+
+        '</table></div>'+
+        '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">'+
+          '<button class="btn btn-gold btn-sm" onclick="printStatement('+ai+')">🖨 Print / save statement as PDF</button>'+
+          '<button class="btn btn-green btn-sm" onclick="waStatement('+ai+')">💬 WhatsApp the statement</button>'+
+          '<button class="btn btn-ghost btn-sm" onclick="emailStatement('+ai+',this)">✉ Email the statement</button>'+
+        '</div></details>';
+    }).join(''):'<div class="empty">No B2B money outstanding 🎉</div>');
+}
+function stmtOpenRows(a){return a.rows.filter(r=>r.raised&&r.bal>0.005);}
+function stmtText(a){
+  const rows=stmtOpenRows(a),b=invBank();
+  return 'Hi '+a.name+', here is your KITH Cars account statement ('+new Date().toLocaleDateString('en-GB')+'):\n\n'+
+    rows.map(r=>'• '+invNo(r.j)+' · '+(r.j.reg||'')+' · '+new Date(r.ms).toLocaleDateString('en-GB')+' · £'+r.bal.toFixed(2)+(r.days>30?' (over 30 days)':'')).join('\n')+
+    '\n\nTotal owed: £'+rows.reduce((s,r)=>s+r.bal,0).toFixed(2)+
+    '\n\nPay by bank transfer: '+b.name+' · '+b.bank+' · sort code '+b.sort+' · account '+b.acc+' — please use the invoice numbers as the reference.\n\nThank you — KITH Cars';
+}
+function stmtHTML(a){
+  const rows=stmtOpenRows(a),b=invBank(),f=n=>'£'+(+n).toFixed(2),tot=rows.reduce((s,r)=>s+r.bal,0);
+  return '<div style="font-family:Arial,sans-serif;color:#111;max-width:780px;margin:0 auto;padding:28px">'+
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:26px;font-weight:800">Statement</div><div>Account: <strong>'+escHtml(a.name)+'</strong></div><div>Date: '+new Date().toLocaleDateString('en-GB')+'</div></div>'+
+      '<div style="text-align:right"><div style="font-size:26px;font-weight:900;letter-spacing:3px">KITH CARS</div><div style="font-size:11px">'+escHtml(KITH_CO.name)+'<br>'+escHtml(KITH_CO.addr)+'<br>'+escHtml(KITH_CO.tel)+' · '+escHtml(KITH_CO.email)+'<br>VAT '+KITH_CO.vat+' · Co. '+KITH_CO.co+'</div></div></div>'+
+    '<table style="width:100%;border-collapse:collapse;margin-top:22px;font-size:12px"><tr style="background:#eee;text-align:left"><th style="padding:6px">Date</th><th>Invoice</th><th>Reg</th><th>Work</th><th style="text-align:right">Total</th><th style="text-align:right">Paid</th><th style="text-align:right;padding-right:6px">Owed</th></tr>'+
+      rows.map(r=>'<tr style="border-bottom:1px solid #ddd"><td style="padding:6px">'+new Date(r.ms).toLocaleDateString('en-GB')+'</td><td>'+escHtml(invNo(r.j))+'</td><td>'+escHtml(r.j.reg||'')+'</td><td>'+escHtml(String(r.j.work||'').slice(0,60))+'</td><td style="text-align:right">'+f(r.tot)+'</td><td style="text-align:right">'+f(r.paid)+'</td><td style="text-align:right;padding-right:6px;font-weight:700">'+f(r.bal)+(r.days>30?' *':'')+'</td></tr>').join('')+
+      '<tr><td colspan="6" style="text-align:right;padding:10px 6px;font-weight:800">Total owed</td><td style="text-align:right;padding:10px 6px;font-weight:900;font-size:15px">'+f(tot)+'</td></tr></table>'+
+    (rows.some(r=>r.days>30)?'<div style="font-size:11px;margin-top:4px">* over 30 days</div>':'')+
+    '<div style="margin-top:20px;font-size:12px;border-top:2px solid #111;padding-top:10px"><strong>Pay by bank transfer</strong><br>'+escHtml(b.name)+' · '+escHtml(b.bank)+' · Sort code '+escHtml(b.sort)+' · Account '+escHtml(b.acc)+(b.iban?'<br>IBAN '+escHtml(b.iban)+' · SWIFT '+escHtml(b.bic||''):'')+'<br>Please use the invoice numbers as the reference.</div></div>';
+}
+function printStatement(i){
+  const a=(window._stmt||[])[i];if(!a)return;
+  const w=window.open('','_blank');if(!w){alert('Allow pop-ups for the CRM to print the statement.');return;}
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Statement — '+escHtml(a.name)+'</title></head><body>'+stmtHTML(a)+'<script>setTimeout(()=>print(),400)<\/script></body></html>');w.document.close();
+}
+function stmtPhone(a){const j=a.rows.map(r=>r.j).find(j=>j.phone);return j?String(j.phone).replace(/\D/g,'').replace(/^0/,'44'):'';}
+function stmtEmail(a){const j=a.rows.map(r=>r.j).find(j=>(typeof estEmailTo==='function'&&estEmailTo(j))||j.email);return j?((typeof estEmailTo==='function'&&estEmailTo(j))||j.email):'';}
+async function waStatement(i){
+  const a=(window._stmt||[])[i];if(!a)return;const num=stmtPhone(a);
+  if(!num){alert('No phone number on this account’s jobs.');return;}
+  const r=await waSend(num,stmtText(a));
+  if(r&&r.ok)a.rows.forEach(x=>{x.j.log=x.j.log||[];x.j.log.push({t:ts(),s:'🏢 Statement sent on WhatsApp'+(currentUser?' ['+currentUser.name+']':'')});save(x.j);});
+  else alert('Did not send: '+((r&&r.error)||''));
+}
+async function emailStatement(i,btn){
+  const a=(window._stmt||[])[i];if(!a)return;const to=stmtEmail(a);
+  if(!to){alert('No email address on this account’s jobs — add one with Edit on a job.');return;}
+  if(!relayConnected()){location.href='mailto:'+encodeURIComponent(to)+'?subject='+encodeURIComponent('KITH Cars statement — '+a.name)+'&body='+encodeURIComponent(stmtText(a));return;}
+  if(btn){btn.disabled=true;btn.textContent='Emailing…';}
+  try{
+    const res=await fetch(relayUrl(),{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'email',secret:relaySecret(),to,
+      subject:'KITH Cars account statement — '+a.name,text:stmtText(a),html:stmtHTML(a),fromName:'KITH Cars',replyTo:KITH_CO.email})});
+    const r=await res.json();
+    if(r&&r.ok){toast('✓ Statement emailed to '+to);a.rows.forEach(x=>{x.j.log=x.j.log||[];x.j.log.push({t:ts(),s:'🏢 Statement emailed to '+to+(currentUser?' ['+currentUser.name+']':'')});save(x.j);});}
+    else alert('The email did not go: '+((r&&r.error)||''));
+  }catch(e){alert('The email did not go: '+e.message);}
+  finally{if(btn){btn.disabled=false;btn.textContent='✉ Email the statement';}}
+}
 function openAccountsView(){
   const ov=document.getElementById('ov-accounts');
   ov.classList.add('open');
