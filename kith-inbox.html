@@ -420,6 +420,8 @@ async function fireTriageActions(l) {
   const t = l.triage;
   if (t.is_ambiguous) return;                             // Logan handles ambiguous
   if (l.noAuto) return;                                   // taken in by staff, or moved from the old inbox
+  // 30 Nov 2026: a range fires ONCE — Sarah or the bot already sent one → no rapid fire
+  if (!t.rapidFireSentAt && ((B.leadRange && B.leadRange(l)) || (l.bot && l.bot.rangeAt))) { t.rapidFireSkippedReason = 'range already sent'; return; }
   if (t.is_rapid_fire && !t.rapidFireSentAt) {
     await sendRapidFire(l);                               // range replaces the ack
   } else if (!t.rapidFireSentAt) {

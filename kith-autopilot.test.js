@@ -44,6 +44,9 @@ function world(opts) {
     if (method === 'get') {
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id];
         return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
+      if (/^eq\./.test(q.get('data->>bookedFor') || '')) { const d = q.get('data->>bookedFor').slice(3);
+        return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.bookedFor === d && rows[id].data.stage === 'booked')
+          .map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }))); }
       if (q.get('data->>bookedFor')) { const from = q.get('data->>bookedFor').replace(/^gte\./, '');
         return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.bookedFor >= from)
           .map(id => { const d = rows[id].data; return { id, stage: d.stage, bookedFor: d.bookedFor, bookedUntil: d.bookedUntil || null,
@@ -73,6 +76,7 @@ function world(opts) {
       if (f === 'yyyy-MM-dd') return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(d);
       if (f === 'u') return String(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p({ weekday: 'short' })) + 1);
       if (f === 'H') return String(parseInt(p({ hour: '2-digit', hour12: false }), 10) % 24);
+      if (f === 'm') return String(parseInt(p({ minute: '2-digit' }), 10));
       if (f === 'EEE d MMM') return p({ weekday: 'short' }) + ' ' + parseInt(p({ day: 'numeric' }), 10) + ' ' + p({ month: 'short' });
       return d.toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); } },
     CacheService: { getScriptCache: () => cache },
@@ -527,7 +531,7 @@ console.log('10. Sarah books into the CRM calendar');
     w.run();
     ok(!w.get('JLW1'), 'no job for a full day');
     const sent = w.calls.meta.find(m => m.to === '447706941991');
-    ok(sent && /just filled up/.test(sent.text.body), 'customer offered other days');
+    ok(sent && /just been taken/.test(sent.text.body), 'customer offered other days');
   }
   {
     // no reg → never books
@@ -552,6 +556,70 @@ console.log('10. Sarah books into the CRM calendar');
     ok(box.find(m => m.id === 'R1').status === 'queued', 'future reminder not sent yet');
     ok(box.find(m => m.id === 'R2').status !== 'sent', 'reminder for a moved booking not sent');
   }
+}
+
+console.log('11. No second voice: intake range skips chats Sarah is in');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'] });
+  w.put('__leads__', { leads: [waLead({ id: 'S1', reg: 'PO13VFL', agent: { hash: 'h', lastReplyAt: 'x', handedOverAt: 'y', paused: true } })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.put('JLS1', job({ id: 'JLS1', phone: '+447706941991', reg: 'PO13VFL', work: 'Full service', by: 'AI adviser', leadId: 'S1', source: 'WhatsApp' }));
+  w.put('J55', job({ id: 'J55', phone: '+447706941991', reg: 'PO13VFL', work: 'Full service', leadId: '' }));
+  w.run();
+  ok(!w.calls.meta.some(m => m.to === '447706941991' && /thanks for (getting in touch|your enquiry)/.test(JSON.stringify(m))), 'no rapid-fire range to a customer Sarah is talking to');
+  ok(/Sarah/.test(w.ctx.apRangeWhyNot(w.get('JLS1'), [waLead({ id: 'S1', agent: { handedOverAt: 'y' } })], Date.now())), 'Sarah-made job never gets the old range text');
+  ok(/Sarah/.test(w.ctx.apRangeWhyNot(w.get('J55'), [waLead({ id: 'S1', agent: { lastReplyAt: 'y' } })], Date.now())), 'any job for a customer Sarah is talking to is skipped');
+}
+
+console.log('12. Booked today: "are you on your way?" + the workshop manager list');
+{
+  const lond = (ms, o) => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Europe/London' }, o)).format(new Date(ms));
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
+  const hNow = parseInt(lond(Date.now(), { hour: '2-digit', hour12: false }), 10) % 24, mNow = parseInt(lond(Date.now(), { minute: '2-digit' }), 10);
+  const hm = (mins) => { const t = Math.max(0, Math.min(23 * 60 + 59, hNow * 60 + mNow + mins)); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900123'] });
+  w.put('__leads__', { leads: [lead({ id: 'LB', phone: '07700 900123', channel: 'whatsapp', messages: [] })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.put('JB1', job({ id: 'JB1', stage: 'booked', bookedFor: today, bookedTime: hm(30), phone: '07700 900123', name: 'Sam Jones', reg: 'AB12CDE', make: 'Ford', model: 'Focus' }));
+  w.put('JB2', job({ id: 'JB2', stage: 'booked', bookedFor: today, bookedTime: hm(180), phone: '07700 900777' }));   // too early to ask
+  w.run();
+  const box = w.get('__outbox__').msgs;
+  if (hNow >= 7 && hNow < 21) {
+    ok(box.some(m => m.kind === 'on_way' && m.to === '447700900123' && /on your way/.test(m.text) && /AB12CDE/.test(m.text)), 'customer asked if they are on their way');
+    ok(!box.some(m => m.kind === 'on_way' && m.jobId === 'JB2'), 'not asked hours early');
+    ok(w.get('JB1').onWayAsked === today && w.get('JB1').log.some(x => /on their way/.test(x.s)), 'job marked + logged');
+    ok(w.get('__leads__').leads[0].messages.some(m => /on your way/.test(m.text)), 'question shows in the customer chat');
+    if (hNow * 60 + mNow >= 450) ok(box.some(m => m.kind === 'staff_ping' && m.to === '447514422991' && /Booked in today \(2\)/.test(m.text)), 'workshop manager gets the day list');
+    w.run();
+    ok(w.get('__outbox__').msgs.filter(m => m.kind === 'on_way').length === 1, 'asked once only');
+    // their reply goes straight to Sarah
+    const l = w.get('__leads__').leads[0];
+    l.messages.push({ dir: 'in', text: 'yes on my way', t: Date.now() - 60e3 }); l.jobId = 'JB1';
+    ok(w.ctx.apAgentWhyNot(l, Date.now()) === '', 'Sarah answers the reply straight away');
+  } else ok(true, 'outside 7am–9pm: skipped');
+}
+
+console.log('13. A range fires once — carried onto the job, never sent again');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900123'] });
+  const sentAt = new Date(Date.now() - 3600e3).toISOString();
+  w.put('__leads__', { leads: [
+    lead({ id: 'LR', channel: 'whatsapp', jobId: 'JR1', agent: { brain: { lo: 236, hi: 328, conf: 'medium' }, rangeSent: '£236–£328', rangeAt: sentAt, hash: 'x' } }),
+    lead({ id: 'LB2', phone: '07700 900888', range: { low: 120, high: 160, basis: 'brakes' }, bot: { rangeAt: Date.now() - 7200e3 } })
+  ] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.put('JR1', job({ id: 'JR1', phone: '07700 900123', leadId: 'LR', work: 'Full service' }));
+  w.put('JR2', job({ id: 'JR2', phone: '07700 900888', fromLead: 'LB2', work: 'Front brakes' }));
+  w.put('JR3', job({ id: 'JR3', phone: '07700 900999', work: 'Rear brakes' }));        // walk-in style: no lead range
+  w.run();
+  const j1 = w.get('JR1'), j2 = w.get('JR2');
+  ok(j1.rangeSentAt === sentAt && j1.rangeLow === 236 && j1.rangeHigh === 328 && j1.rangeSentBy === 'Sarah (AI)', 'Sarah’s range carried onto the job');
+  ok(j2.rangeSentAt && j2.rangeLow === 120 && j2.rangeSentBy === 'Bot', 'inbox bot range carried onto the job');
+  ok(j1.log.some(x => /no second range/.test(x.s)), 'logged on the job');
+  ok(!w.calls.meta.some(m => /thanks for getting in touch/.test(JSON.stringify(m)) && (m.to === '447700900123' || m.to === '447700900888')), 'no second range sent');
+  ok(!/Sarah|Bot|Triage/.test(w.get('JR3').rangeSentBy || ''), 'job with no lead range is priced the normal way');
+  w.run();
+  ok(w.get('JR1').log.filter(x => /no second range/.test(x.s)).length === 1, 'carried once');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');

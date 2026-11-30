@@ -288,6 +288,21 @@
   // and the inferred customer type — so the estimator opens the job and
   // can cross-check the detailed estimate against what the customer was
   // already promised.
+  // The range this lead was already sent, whoever sent it (Sarah, triage rapid
+  // fire or the inbox bot) — 30 Nov 2026: a range fires ONCE; the job carries it.
+  function leadRange(lead) {
+    if (!lead) return null;
+    const t = lead.triage || {}, rf = t.rapidFireRange || {}, a = lead.agent || {}, r = lead.range || {}, bot = lead.bot || {};
+    const iso = v => { const ms = typeof v === 'number' ? v : Date.parse(v); return isNaN(ms) ? '' : new Date(ms).toISOString(); };
+    if (a.brain && a.brain.lo && a.brain.hi && a.rangeSent)
+      return { lo: Math.round(a.brain.lo), hi: Math.round(a.brain.hi), at: iso(a.rangeAt || a.lastReplyAt), by: 'Sarah (AI)', source: 'sarah', conf: a.brain.conf || '', sop: a.brain.sop || null };
+    if (t.rapidFireSentAt && rf.lo && rf.hi)
+      return { lo: Math.round(rf.lo), hi: Math.round(rf.hi), at: iso(t.rapidFireSentAt), by: 'Triage AI', source: 'brain_rapid_fire', conf: t.rapidFireBrainConfidence || '', sop: t.rapidFireSopVersion || null };
+    if (r.low && r.high && (bot.rangeAt || r.sentAt))
+      return { lo: Math.round(r.low), hi: Math.round(r.high), at: iso(bot.rangeAt || r.sentAt), by: r.by || 'Bot', source: 'inbox_bot', basis: r.basis || '' };
+    return null;
+  }
+
   function leadToJob(lead, by, now) {
     now = now || new Date();
     if (lead.linkedJob && lead.jobId) throw new Error('Already in the CRM as ' + lead.jobId + ' — open it there.');
@@ -307,7 +322,8 @@
       log.push({ t: m.at, s: '💬 ' + channelLabel(m.channel || lead.channel) + ': ' + shorten(m.text, 200) }));
     // Carry the triage decision + the rapid-fire action, if any
     if (t.category) log.push({ t: ts(now), s: '🧠 Triage: ' + t.category + (t.is_rapid_fire ? ' · ⚡ rapid fire' : '') + (t.reasoning ? ' — ' + t.reasoning : '') });
-    if (t.rapidFireSentAt && rf.lo && rf.hi) log.push({ t: t.rapidFireSentAt, s: '📤 Range £' + Math.round(rf.lo) + '–£' + Math.round(rf.hi) + ' sent to customer' + (t.rapidFireBrainConfidence ? ' (brain confidence ' + t.rapidFireBrainConfidence + ')' : '') });
+    const rg = leadRange(lead);
+    if (rg) log.push({ t: rg.at || ts(now), s: '📏 Range £' + rg.lo + '–£' + rg.hi + ' already sent to the customer by ' + rg.by + (rg.conf ? ' (brain confidence ' + rg.conf + ')' : '') + ' — no second range; 1b is skipped, straight to the full estimate' });
 
     const job = {
       id, reg: cleanReg(lead.reg), name: str(lead.name), phone: str(lead.phone), email: str(lead.email),
@@ -318,16 +334,14 @@
     if (custType) job.custType = custType;
     // The range that was sent via rapid fire — Range stage sees this as
     // already-sent and lets adviser move straight to Labour on YES.
-    if (t.rapidFireSentAt && rf.lo && rf.hi) {
-      job.rangeLow = Math.round(rf.lo);
-      job.rangeHigh = Math.round(rf.hi);
-      job.rangeSentAt = t.rapidFireSentAt;
-      job.rangeSentMs = new Date(t.rapidFireSentAt).getTime();
-      job.rangeSentBy = 'Triage AI';
-      job.rangeSentVia = 'whatsapp';
-      job.rangeSource = 'brain_rapid_fire';
-      if (t.rapidFireBrainConfidence) job.rangeConfidence = t.rapidFireBrainConfidence;
-      if (t.rapidFireSopVersion) job.rangeSopVersion = t.rapidFireSopVersion;
+    if (rg) {
+      job.rangeLow = rg.lo; job.rangeHigh = rg.hi;
+      job.rangeSentAt = rg.at || now.toISOString();
+      job.rangeSentMs = Date.parse(job.rangeSentAt) || now.getTime();
+      job.rangeSentBy = rg.by; job.rangeSentVia = 'whatsapp'; job.rangeSource = rg.source; job.rangeCarried = true;
+      if (rg.basis) job.rangeBasis = rg.basis;
+      if (rg.conf) job.rangeConfidence = rg.conf;
+      if (rg.sop) job.rangeSopVersion = rg.sop;
     }
     // The Brain's priced jobs — the Labour and Parts pre-fill panels pick
     // this up immediately so the estimator doesn't wait for a re-call.
@@ -354,7 +368,7 @@
   return {
     VERSION, SHOP, CHANNELS, channelLabel, isByHand, NEEDED, QUOTE_ROUTE, LEAD_STATES, MESSAGES,
     intlPhone, looksLikePhone, looksLikeEmail, cleanReg, firstName, parseLine, vehicle,
-    makeLead, leadState, hasAll, missing, findLead, addMessage, updateLead, leadToJob,
+    makeLead, leadState, hasAll, missing, findLead, addMessage, updateLead, leadToJob, leadRange,
     queue, sendableOn, isQueued, markSent, markFailed, waLink, smsLink, mailLink,
     approveAndSend, customerReplied, ts
   };
