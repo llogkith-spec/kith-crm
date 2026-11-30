@@ -150,7 +150,7 @@
     'Kit expiry': ['கிட் காலாவதி', 'Kit කල් ඉකුත්වන දිනය'],
     'A/C temperature (°C)': ['A/C வெப்பநிலை (°C)', 'A/C උෂ්ණත්වය (°C)'],
     'Fault': ['கோளாறு', 'දෝෂයක්'],
-    'N/A': ['பொருந்தாது', 'අදාළ නැත'],
+    'N/A': ['N/A', 'N/A'],
     'Wipers condition': ['வைப்பர் நிலை', 'Wipers තත්ත්වය'],
     'Headlight condition': ['ஹெட்லைட் நிலை', 'Headlight තත්ත්වය'],
     'As original': ['ஒரிஜினல் போல', 'Original වගේ'],

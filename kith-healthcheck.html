@@ -229,7 +229,7 @@ label.lbl{display:block;font-size:.78rem;color:var(--ink-2);margin:.7rem 0 .3rem
 
 <script src="kith-core.js?v=20261129"></script>
 <script src="kith-hc.js"></script>
-<script src="kith-ws-lang.js?v=20261130"></script>
+<script src="kith-ws-lang.js?v=20261130b"></script>
 <script>
 'use strict';
 /* ===========================================================================
@@ -796,7 +796,7 @@ let PICK_LEVEL = 20;
 function renderStart() {
   $('jobView').innerHTML = jobHead() +
     '<h2 class="sec">Which check?</h2><div class="levels">' + H.LEVELS.map(l => '<button class="lvl ' + (PICK_LEVEL === l ? 'on' : '') + '" data-l="' + l + '"><span class="big">' + l + '</span><span><div class="t">' + LEVEL_TEXT[l][0] + '</div><div class="d">' + LEVEL_TEXT[l][1] + '</div></span></button>').join('') + '</div>' +
-    '<label class="lbl" for="mileIn">Mileage on the clock</label><input class="field mono" id="mileIn" inputmode="numeric" placeholder="e.g. 84210" value="' + esc(JOB.mileage || '') + '">';
+    '<label class="lbl" for="mileIn">Mileage on the clock</label><input class="field mono" id="mileIn" inputmode="numeric" placeholder="e.g. 84210" value="' + esc(JOB.mileage || (JOB.checkIn || {}).mileage || (JOB.jobSheet || {}).mileage || '') + '">';
   $('jobView').querySelectorAll('[data-l]').forEach(b => b.onclick = () => { PICK_LEVEL = +b.dataset.l; renderStart(); });
   $('dockIn').innerHTML = '<button class="btn gold wide" id="btnStart">Start ' + PICK_LEVEL + '-point check</button>';
   $('btnStart').onclick = () => {
