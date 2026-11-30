@@ -389,6 +389,9 @@ async function load() {
     if (!r.ok) throw new Error('CRM returned ' + r.status);
     const rows = await r.json(), sys = k => ((rows.find(x => x.id === k) || {}).data) || {};
     LEADS = sys('__leads__').leads || []; LEADS_BASE = clone(LEADS);
+    // ?chat=<id> (Joseph's "Needs you" link) opens that chat straight away
+    const want = new URLSearchParams(location.search).get('chat');
+    if (want && !SEL && LEADS.some(x => x.id === want)) { SEL = want; $('app').classList.add('chat'); history.replaceState(null, '', location.pathname); }
     OUT = sys('__outbox__').msgs || []; OUT_BASE = clone(OUT);
     $('sync').className = 'dot ok'; $('sync').title = 'Up to date ' + new Date().toLocaleTimeString('en-GB');
     render(false);
