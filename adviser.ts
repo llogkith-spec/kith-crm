@@ -154,8 +154,10 @@ Return ONLY one JSON object, no code fences:
   "fields": { "name": "", "reg": "", "what": "" },
   "handover": null | { "to": "adviser" | "estimator" | "parts" | "accounts" | "director", "reason": "short", "summary": "one or two lines for staff: who, car, what they want, where the chat got to", "priority": "normal" | "urgent" },
   "booking": null | { "date": "YYYY-MM-DD from FREE DAYS", "time": "HH:MM 24h drop-off", "job": "what we're doing", "fixed_price": true if the job has a fixed price in the facts },
+  "customer_type": "Retail" | "B2B / Trade" | "Fleet" | "Garage / Dealer" | "AA" | "Insurance" | "Warranty",
   "intent": "enquiry" | "question" | "go_ahead" | "booking" | "bodywork" | "complaint" | "out_of_scope" | "other"
 }
+"customer_type": who pays and how we price. A private person for their own car → "Retail" (the usual answer). A business, company car, taxi/PCO firm or anyone asking for an account or invoice to a company → "B2B / Trade". Several company vehicles → "Fleet". Another garage, dealer or car trader → "Garage / Dealer". AA job → "AA". Insurer paying → "Insurance". Warranty company paying → "Warranty". Decide from the chat; never ask the customer.
 "fields" holds only details the CUSTOMER gave in this conversation (name they told you, reg they typed, what they want in a few words). Leave a field "" if they didn't give it.`;
 
 async function callClaude(system: string, user: string): Promise<string> {
@@ -282,6 +284,7 @@ Deno.serve(async (req) => {
     fields: { name: cut(f.name, 60), reg: REG_RE.test(reg) ? reg : "", what: cut(f.what, 200) },
     handover,
     booking: handover ? null : booking,
+    customer_type: CUST_TYPES.has(String(r.customer_type)) ? String(r.customer_type) : "Retail",
     intent: cut(r.intent, 20) || "other",
     model: MODEL,
     at: new Date().toISOString(),
@@ -303,6 +306,8 @@ function workingDays(n: number) {
   }
   return out;
 }
+
+const CUST_TYPES = new Set(["Retail", "B2B / Trade", "Fleet", "Garage / Dealer", "AA", "Insurance", "Warranty"]);
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { headers: { ...CORS, "Content-Type": "application/json" }, status });

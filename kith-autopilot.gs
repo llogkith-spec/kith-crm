@@ -390,6 +390,7 @@ function apStepAgent(out, now) {
           plan.agent.replies = (a.replies || 0) + 1;
         }
         plan.agent.intent = d.intent || '';
+        if (d.customer_type) plan.agent.custType = d.customer_type;
         plan.agent.lastReplyAt = new Date().toISOString();
         if (!test && d.booking && d.booking.date && !d.handover) {
           var free = apSafe(function () { return apFreeDays('mechanical', 14, now, l.jobId); }, []);
@@ -485,6 +486,12 @@ function apStepAgent(out, now) {
       if (extra.length) apQueue(extra);
     } catch (e) { out.notes.push('booking failed for ' + id + ': ' + e.message); }
   });
+  // A customer already on a job: Sarah's retail / trade call fills a blank customer type
+  Object.keys(applied).forEach(function (id) {
+    var p = patches[id], jid = p.lead && p.lead.jobId;
+    if (!jid || !(p.agent && p.agent.custType)) return;
+    apSafe(function () { apCasJob(jid, function (x) { return apSetCustType(x, p.agent) ? x : null; }); });
+  });
   Object.keys(applied).forEach(function (id) {
     var p = patches[id]; if (!p.crm || p.booking) return;
     try { apAgentToCrm(p.lead, p.crm, p.fields, p.agent); out.crm = (out.crm || 0) + 1; }
@@ -501,6 +508,7 @@ function apAgentToCrm(l, crm, fields, agent) {
       job.log = (job.log || []).concat([{ t: apTs(now), s: crm.note }]);
       job.aiHandover = { at: now.toISOString(), note: crm.note };
       apCarryRange(job, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
+      apSetCustType(job, agent || l.agent);
       job.updatedAt = now.toISOString();
       return job;
     }
@@ -515,8 +523,20 @@ function apAgentToCrm(l, crm, fields, agent) {
       source: 'WhatsApp', leadId: l.id, enquiredAt: l.at || '', wa: true, by: 'AI adviser', parts: [], payments: [], log: log,
       aiHandover: { at: now.toISOString(), note: crm.note }, createdAt: now.toISOString(), updatedAt: now.toISOString() };
     apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
+    apSetCustType(j, agent || l.agent);
     return j;
   });
+}
+
+// 30 Nov 2026 (Logan): Sarah decides retail / trade / third party from the chat —
+// the jobs she makes never show "Customer type not set".
+var AP_TRADE_TYPES = ['B2B / Trade', 'Fleet', 'Garage / Dealer'];
+function apSetCustType(j, agent) {
+  var ct = agent && agent.custType; if (!j || !ct || j.custType) return false;
+  j.custType = ct; j.custTypeBy = 'Sarah (AI)';
+  if (AP_TRADE_TYPES.indexOf(ct) >= 0) { j.fleetAccount = true; if (!j.payTerms) j.payTerms = '30 days'; }
+  j.log = (j.log || []).concat([{ t: apTs(), s: 'Customer type set: ' + ct + ' [Sarah (AI), from the WhatsApp chat]' }]);
+  return true;
 }
 
 /* ------------------------------------------- the range a lead already has */
@@ -630,6 +650,7 @@ function apAgentBook(l, bk, fields, agent) {
       log: (l.messages || []).filter(function (m) { return m.dir === 'in'; }).slice(-6).map(function (m) { return { t: m.at || apTs(now), s: '💬 WhatsApp: ' + apOneLine(m.text, 200) }; }) };
     if (!j.reg && reg) j.reg = reg;
     apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
+    apSetCustType(j, agent || l.agent);
     j.stage = 'booked'; j.stageAt = now.getTime(); j.bookSide = 'mechanical';
     j.bookedFor = bk.date; j.bookedUntil = bk.date; j.bookedTime = bk.time || ''; j.bookUnit = 'hours'; j.bookLen = j.bookLen || '';
     j.bookedBy = 'Sarah (AI)'; j.updatedAt = now.toISOString();

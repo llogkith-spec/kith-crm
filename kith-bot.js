@@ -314,7 +314,7 @@
 
     // Customer type — triage knows if it's AA / warranty / insurance /
     // trade / fleet / retail. Default retail.
-    const custType = t.suggestedCustType || (t.category === 'adviser' && t.is_work_enquiry ? 'retail' : '');
+    const custType = (lead.agent && lead.agent.custType) || t.suggestedCustType || (t.category === 'adviser' && t.is_work_enquiry ? 'retail' : '');
 
     const log = [{ t: ts(now), s: 'Taken in from ' + channelLabel(lead.channel) + (lead.handle ? ' (' + lead.handle + ')' : '') + (by ? ' [' + by + ']' : '') }];
     // Carry inbound messages so the estimator sees the customer's words
