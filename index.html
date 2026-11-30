@@ -881,7 +881,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v24.7 \u00b7 30 Nov';
+const BUILD='v24.8 \u00b7 30 Nov';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -8471,6 +8471,16 @@ function sendEstBtnH(j){
     '<div class="est-send-st" data-id="'+escHtml(j.id)+'" style="font-size:11px;margin-bottom:8px"></div>';
 }
 function estDocPanelH(j,open){
+  // 30 Nov 2026 (Sudha / Logan): once a job is in Accounts it is an INVOICE — show the invoice, not the estimate
+  if(['accounts','receivable','review','followup'].includes(j.stage)&&typeof invDocHTML==='function'){
+    let d=null;try{d=invDocData(j);}catch(e){}
+    if(d)return '<details'+(open?' open':'')+' style="margin-bottom:12px;border:1px solid var(--green);border-radius:var(--r);padding:8px 10px;background:var(--surface2)">'+
+      '<summary style="cursor:pointer;font-weight:800;color:var(--green);font-size:13px">\ud83e\uddfe KITH Cars invoice \u2014 '+escHtml(invNo(j))+' \u00b7 \u00a3'+(+d.total).toFixed(2)+' inc VAT'+(invMileage(j)?' \u00b7 '+invMileage(j)+' miles':' \u00b7 \u26a0 no mileage')+'</summary>'+
+      '<div style="display:flex;gap:6px;margin:8px 0;flex-wrap:wrap"><button class="btn btn-gold btn-sm" onclick="printInvDoc(\''+j.id+'\')">\ud83d\udda8 Print / save the invoice as PDF</button>'+
+        '<span style="font-size:11px;color:var(--dim);align-self:center">Send it from the Invoice box (Send PDF / Email it).</span></div>'+
+      '<div style="overflow:auto;max-height:70vh;border-radius:6px">'+invDocHTML(j)+'</div>'+
+    '</details>';
+  }
   if(estTwo(j))return estDocPanelTwoH(j,open);
   return estDocPanelOneH(j,open);
 }
@@ -17794,7 +17804,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-11-30-1030';
+const CRM_BUILD='2026-11-30-1040';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
