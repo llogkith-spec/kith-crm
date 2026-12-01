@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v26.8 \u00b7 1 Dec';
+const BUILD='v26.9 \u00b7 1 Dec';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -12531,6 +12531,33 @@ function brainFixBulbs(j){
   }
   return ch;
 }
+// ── ROCKERS: ONE LINE, 4 HOURS, FULL STOP (1 Dec 2026, Logan) ────────
+// Rockers, rocker arms, rocker shaft, lifters / lash adjusters / cam
+// followers go together as ONE line charged 4 hours at the line's rate —
+// no minimum, no multiplier, whatever the book time says. Their parts stay.
+const ROCKER_RX=/\brocker(?:s|\s*arms?|\s*shafts?)?\b|lash adjusters?|hydraulic (?:lifters?|tappets?)|\btappets?\b|cam followers?/i;
+const ROCKER_NOT_RX=/rocker cover|cam cover|cover gasket|rocker panel|sill/i;
+const ROCKER_HOURS=4;
+function brainFixRockers(j){
+  const ai=j&&j.brainAI;if(!ai||!Array.isArray(ai.jobs))return false;
+  const hits=ai.jobs.filter(b=>!b.excluded&&!b.labourManual&&ROCKER_RX.test(String(b.job_label||b.job_normalised||''))&&!ROCKER_NOT_RX.test(String(b.job_label||b.job_normalised||'')));
+  if(!hits.length)return false;
+  const main=hits.find(b=>b.fixedRocker)||hits[0];
+  let ch=false;
+  hits.filter(b=>b!==main).forEach(b=>{
+    main.parts_lines=(main.parts_lines||[]).concat(b.parts_lines||[]);
+    main.mergedLabels=(main.mergedLabels||[main.job_label]).concat(b.job_label||'');
+    ai.jobs.splice(ai.jobs.indexOf(b),1);ch=true;
+  });
+  const rate=brainRate(main), want=Math.round(ROCKER_HOURS*rate*100)/100;
+  if(!main.fixedRocker||main.labour_ex_vat!==want||ch){
+    main.fixedRocker=true;main.srt_hours=ROCKER_HOURS;main.labour_ex_vat=want;
+    if(main.mergedLabels&&main.mergedLabels.length>1)main.job_label='Rocker arms — '+main.mergedLabels.filter(Boolean).join(' + ');
+    main.srt_source='Rockers / rocker arms: one line, '+ROCKER_HOURS+' hours (SOP, 1 Dec 2026) — no minimum, no multiplier.';
+    ch=true;
+  }
+  return ch;
+}
 function brainFixTyres(j){
   const ai=j&&j.brainAI;if(!ai||!Array.isArray(ai.jobs))return false;
   let ch=false;
@@ -12704,6 +12731,7 @@ function brainMinExempt(bj){let ex=['bulb','tyre','wiper'];try{const e=KITH_SOP&
 function sopRates(){try{return (KITH_SOP&&KITH_SOP.rates)||{LOW:50,MED:60,TOP:70,BODY:90};}catch(e){return {LOW:50,MED:60,TOP:70,BODY:90};}}
 // the working behind a line: book hours (after the minimum) × multiplier × rate
 function brainCalc(j,bj){
+  if(bj&&bj.fixedRocker){const rate=brainRate(bj);return {h:ROCKER_HOURS,hh:ROCKER_HOURS,mult:1,rate,charged:ROCKER_HOURS,tier:bj.tier||'TOP'};}
   const h=parseFloat(bj.srt_hours)||0;
   let lower=2,upper=1.5,threshold=2;
   try{const M=KITH_SOP&&KITH_SOP.multiplier&&KITH_SOP.multiplier.normal;if(M){lower=M.lower||2;upper=M.upper||1.5;}
@@ -12733,7 +12761,8 @@ function brainSetTier(id,i,tier){
   save(j);renderDetail();
 }
 function brainRecalc(j,bj){
-  if(bj.labourManual)return;                       // £ typed by hand — keep it
+  if(bj.labourManual)return;
+  if(bj.fixedRocker){bj.labour_ex_vat=Math.round(ROCKER_HOURS*brainRate(bj)*100)/100;return;}                       // £ typed by hand — keep it
   const h=parseFloat(bj.srt_hours)||0;if(h<=0)return;
   let lower=2,upper=1.5,threshold=2;
   try{const M=KITH_SOP&&KITH_SOP.multiplier&&KITH_SOP.multiplier.normal;if(M){lower=M.lower||2;upper=M.upper||1.5;}
@@ -13347,7 +13376,7 @@ async function brainAskLine(j,desc){
     j.brainAI.jobs=j.brainAI.jobs||[];
     const added=d.jobs.map(x=>Object.assign({},x,{manual:true,askedFor:desc}));
     j.brainAI.jobs.push(...added);
-    try{brainFixTyres(j);brainFixBulbs(j);brainFixDiag(j);brainFixSop(j);brainMergeSides(j);brainFixService(j);brainTurboOil(j);brainPairRule(j);brainRecalcAll(j);}catch(e){}
+    try{brainFixTyres(j);brainFixBulbs(j);brainFixRockers(j);brainFixDiag(j);brainFixSop(j);brainMergeSides(j);brainFixService(j);brainTurboOil(j);brainPairRule(j);brainRecalcAll(j);}catch(e){}
     delete j.brainPrefillDismissedAt;
     j.log=j.log||[];j.log.push({t:ts(),s:'\ud83e\udde0 Brain priced \u201c'+desc+'\u201d: '+added.map(x=>(x.job_label||x.job_normalised)+' \u00a3'+(parseFloat(x.labour_ex_vat)||0).toFixed(2)).join(', ')+(currentUser?' ['+currentUser.name+']':'')});
     BRAIN_ADD_OPEN[j.id]=true;
@@ -13415,7 +13444,7 @@ function brainPrefillH(j){
       '<div style="font-size:11.5px;color:var(--dim);margin:4px 0 8px">Price it by hand below (+ Add an operation), or try again. It retries by itself every few minutes.</div>'+
       '<button class="btn btn-ghost btn-sm" onclick="brainRetry(\''+j.id+'\')">\u21bb Try the Brain again</button>'+brainTellMoreH(j)+'</div>';
   }
-  if(brainFixTyres(j)|brainFixBulbs(j)|brainFixDiag(j)|brainFixSop(j)|brainMergeSides(j)|brainFixService(j)|brainTurboOil(j)|brainPairRule(j)|brainRecalcAll(j)|brainFixAlloy(j)|brainFixBody(j)|brainApplyLessons(j)){try{save(j);}catch(e){}}
+  if(brainFixTyres(j)|brainFixBulbs(j)|brainFixRockers(j)|brainFixDiag(j)|brainFixSop(j)|brainMergeSides(j)|brainFixService(j)|brainTurboOil(j)|brainPairRule(j)|brainRecalcAll(j)|brainFixAlloy(j)|brainFixBody(j)|brainApplyLessons(j)){try{save(j);}catch(e){}}
   const applied = !!j.brainAppliedAt;
   const firmN = ai.jobs.filter(b=>b.is_firm).length;
   const totN = ai.jobs.length;
@@ -13718,7 +13747,7 @@ window.brainAutoPartsNow=function(id){
 // Roll up the pre-fill to the job's single labour fields
 window.brainApplyToJob = function(jobId){
   const j = _brainJob(jobId); if(!j||!j.brainAI)return;
-  try{brainFixTyres(j);brainFixBulbs(j);brainFixDiag(j);brainFixSop(j);brainMergeSides(j);brainFixService(j);brainTurboOil(j);brainPairRule(j);brainRecalcAll(j);brainFixAlloy(j);brainFixBody(j);brainApplyLessons(j);}catch(e){}
+  try{brainFixTyres(j);brainFixBulbs(j);brainFixRockers(j);brainFixDiag(j);brainFixSop(j);brainMergeSides(j);brainFixService(j);brainTurboOil(j);brainPairRule(j);brainRecalcAll(j);brainFixAlloy(j);brainFixBody(j);brainApplyLessons(j);}catch(e){}
   const inc = j.brainAI.jobs.filter(b=>!b.excluded&&!(b.fixedDiag&&b.diagIncluded&&!(parseFloat(b.labour_ex_vat)>0)));
   const totSrt = inc.reduce((s,b)=>s+(parseFloat(b.srt_hours)||0),0);
   const totLabour = inc.reduce((s,b)=>s+(parseFloat(b.labour_ex_vat)||0),0);
@@ -18296,7 +18325,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-12-01-1530';
+const CRM_BUILD='2026-12-01-1610';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
