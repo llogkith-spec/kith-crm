@@ -266,3 +266,9 @@ Tests: `node kith-manager.test.js`.
 - **Reports:** reports go out at 10:00, 13:00, 17:00 and **19:30**, each with a booked-labour line. Logan gets a **19:30 end-of-day check**. **Monday 09:00 scorecards** cover each person (asked, replied, ignored) and each estimator (jobs priced, average time, sent back).
 - All of these settings are on **Joseph & Aisha → Settings**.
 
+
+### Joseph & Aisha talk like real managers (1 Dec 2026)
+- Add Script property `ANTHROPIC_API_KEY` (same key as Sarah's). Optional `JOSEPH_MODEL` (default `claude-sonnet-4-6`).
+- Any WhatsApp message from staff/Logan to Sarah's number goes to whoever they last spoke to (Joseph or Aisha) — no need to start with "Joseph". Messages used by sign-off YES/NO or a chase reply are not answered twice.
+- The AI gets the live CRM (every job, what's stuck, what's waiting, the chat so far) and replies like a person. It can note things on jobs and message staff (e.g. ask Paul for an ETA), and passes the answer back to whoever asked. It can't move stages, approve, mark done, pay, or message customers.
+- No key or an AI error → the old keyword replies. Max 4 AI replies a minute.
