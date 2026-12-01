@@ -539,5 +539,13 @@ console.log('30. Customer messages switched off (the default)');
   ok(w2.outbox().some(m => m.kind === 'noshow'), 'no-shows always go');
 }
 
+console.log('31. A blank number on the page falls back to the code');
+{
+  const w = world({ staff: [{ name: 'Elvis', wa: '', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' }, { name: 'Logan', wa: '', roles: ['director'], always: true }],
+    jobs: [{ id: 'EL1', reg: 'ELV1', stage: 'labour', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w.run('2026-11-30T09:05:00Z');
+  ok(w.outbox().some(m => m.to === '254791757606' && /ELV1/.test(m.text)), 'Elvis chased on 254791757606');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

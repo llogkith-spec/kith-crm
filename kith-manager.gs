@@ -165,7 +165,11 @@ var MG_PAGE = 1000;                   // Supabase's max rows per request
 function mgStaff(cfg) {
   var list = cfg && Array.isArray(cfg.staff) && cfg.staff.length ? cfg.staff : MG_STAFF_DEFAULT;
   return list.filter(function (p) { return p && p.name && !p.left; }).map(function (p) {
-    var x = JSON.parse(JSON.stringify(p)); x.wa = apIntl(x.wa); x.roles = x.roles || []; x.alwaysFor = x.alwaysFor || [];
+    var x = JSON.parse(JSON.stringify(p)); x.wa = apIntl(x.wa);
+    if (!x.wa) {                                         // a blank number on the page falls back to the one in the code
+      var d = MG_STAFF_DEFAULT.filter(function (q) { return q.name.toLowerCase() === String(x.name).toLowerCase(); })[0];
+      if (d && d.wa) x.wa = apIntl(d.wa);
+    } x.roles = x.roles || []; x.alwaysFor = x.alwaysFor || [];
     // 1 Dec 2026 (Logan): remote staff are only chased while they're actually logged into the CRM
     if (x.crmOnline == null) x.crmOnline = !!x.wa && x.wa.indexOf('44') !== 0;
     return x;
