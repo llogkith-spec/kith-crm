@@ -707,17 +707,21 @@ function apBookedList(cal, side, ds, exceptId) {
     return j.bookedFor <= ds && until >= ds;
   });
 }
-// The next n days with space: [{ date: 'yyyy-MM-dd', label: 'Tue 1 Dec', today: bool }]
+// The next n working days Sarah can offer: [{ date: 'yyyy-MM-dd', label: 'Tue 1 Dec', today: bool, full: bool }]
+// 1 Dec 2026 (Logan): "we can book more — Sarah needs to book as many as possible". The daily car
+// limit no longer blocks a day: days under the limit come first (spreads the work), then the busier
+// days — so Sarah always has days to offer. Joseph warns Logan if a day goes over its labour hours.
 function apFreeDays(side, n, now, exceptId) {
-  var cal = apCalendar(now), cap = cal.cap[side] || 99, out = [];
+  var cal = apSafe(function () { return apCalendar(now); }, null) || { jobs: [], cap: {} };
+  var cap = cal.cap[side] || 99, out = [];
   var days = AP_SCHED_DAYS[side] || [1, 2, 3, 4, 5, 6];
   for (var i = 0; i < 21 && out.length < n; i++) {
     var d = new Date(now + i * 864e5), ds = apLondon(d, 'yyyy-MM-dd');
     var wd = parseInt(apLondon(d, 'u'), 10) % 7;                       // u: 1=Mon..7=Sun
     if (days.indexOf(wd) < 0) continue;
     if (i === 0 && parseInt(apLondon(d, 'H'), 10) >= 15) continue;      // too late for today
-    if (apBookedOn(cal, side, ds, exceptId) >= cap) continue;
-    out.push({ date: ds, label: (i === 0 ? 'today, ' : i === 1 ? 'tomorrow, ' : '') + apLondon(d, 'EEE d MMM'), today: i === 0 });
+    var full = apSafe(function () { return apBookedOn(cal, side, ds, exceptId) >= cap; }, false);
+    out.push({ date: ds, label: (i === 0 ? 'today, ' : i === 1 ? 'tomorrow, ' : '') + apLondon(d, 'EEE d MMM'), today: i === 0, full: full });
   }
   return out;
 }
