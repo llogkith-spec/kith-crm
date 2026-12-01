@@ -3,9 +3,10 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **KITH Chats:** press "🤝 Trade contact" on the Wallington Cars manager's chat (and any other trade contacts).
 - [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
       into the Apps Script file **kith-autopilot.gs** (line 1 must say AUTOPILOT), Save — Sarah stops when
-      someone types on the phone. Works once the relay v7 steps below are done too.
+      someone types on the phone, and trade contacts get no automatic messages. Works once the relay v7 steps below are done too.
 - [ ] **Messages you type on the KITH WhatsApp app → KITH Chats** (2 steps):
       1. Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
          into the Apps Script file **KITH WhatsApp relay.gs**, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.
@@ -39,6 +40,10 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec: **Trade / known contacts aren't over-contacted** (e.g. another garage's manager). KITH Chats →
+  "🤝 Trade contact" on the chat: Sarah never replies to that number and no automatic messages
+  (acks, ranges, reminders, car ready, progress…) go to it — only messages a person sends and
+  approved quotes/estimates/invoices.
 - 1 Dec: **Anyone typing on the KITH phone's WhatsApp app = a person has that chat.** Sarah
   stays out of it for good (no 10-min step-back) until "Let Sarah reply" is pressed in KITH
   Chats; a Sarah reply already queued is cancelled if the team replied from the phone first.
@@ -74,6 +79,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 18:45 "🤝 Trade contact" switch in KITH Chats (`kith-chats.html`, live) + autopilot respects it (`kith-autopilot.gs`, needs the paste).
 - 18:35 Sarah no longer talks over the team: phone-typed messages stop her on that chat (`kith-autopilot.gs`). Cause of the 18:18 clash: relay v7 / echoes not live yet, so Sarah couldn't see Logan's phone replies.
 - 17:5x Relay v7: messages sent from the WhatsApp Business app on the KITH phone (Meta
   `smb_message_echoes`) are saved into that customer's chat as staff messages (`fromPhone`),

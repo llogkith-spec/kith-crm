@@ -732,5 +732,21 @@ console.log('19. Someone types on the KITH phone → Sarah stays out of that cha
   ok(!w.calls.meta.some(m => m.to === '447706941991' && /estimator/.test(JSON.stringify(m))), 'queued Sarah message not sent');
 }
 
+console.log('20. Trade contact: Sarah stays out, no automatic messages, quotes still go');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'] });
+  w.put('__leads__', { leads: [waLead({ quiet: { by: 'Logan' } })] });
+  w.put('__outbox__', { msgs: [
+    { id: 'q-ai1', kind: 'agent_reply', leadId: 'W1', to: '447706941991', route: ['whatsapp'], status: 'queued', text: 'auto hello', t: NOW - 60e3 },
+    { id: 'q-rdy', kind: 'car_ready', to: '447706941991', route: ['whatsapp'], status: 'queued', text: 'car ready', t: NOW - 60e3 },
+    { id: 'q-msg', kind: 'message', to: '447706941991', route: ['whatsapp'], status: 'queued', text: 'from Logan by hand', t: NOW - 60e3 }] });
+  w.put('__msgcfg__', {});
+  w.run();
+  ok(w.calls.adviser.length === 0, 'Sarah does not answer a trade contact');
+  const sent = JSON.stringify(w.calls.meta.filter(m => m.to === '447706941991'));
+  ok(!/auto hello|car ready/.test(sent), 'automatic messages cancelled');
+  ok(/from Logan by hand/.test(sent), 'a message a person sends still goes');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

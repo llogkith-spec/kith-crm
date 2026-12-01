@@ -318,7 +318,7 @@ function renderList() {
     return '<div class="row ' + (SEL === l.id ? 'on' : '') + '" data-id="' + esc(l.id) + '"><div class="av">' + esc(nm.replace(/[^A-Za-z0-9]/g, '').slice(0, 1).toUpperCase() || '#') + '</div>' +
       '<div class="m"><div class="l1"><span class="nm">' + esc(nm) + '</span><span class="tm">' + clock(tOf(last)) + '</span></div>' +
       '<div class="pv">' + esc(who + showText(last.text).replace(/\s+/g, ' ')) + '</div>' +
-      '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') +
+      '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') + (l.quiet ? '<span class="st wait">Trade</span>' : '') +
       (l.jobId ? '<span class="st job">In CRM</span>' : '<span class="st need">Not in CRM</span>') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
       (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' : '') + '</div></div>';
   }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : TAB === 'fresh' ? 'Every chat has been contacted. 👍' : 'No chats.') + '</div>';
@@ -337,7 +337,8 @@ function renderChat(scroll) {
     '<button class="btn ' + (s.contacted || CALLBOX === l.id ? '' : 'gold') + '" id="callBtn" title="Log a call, a message or a note">📞 Log call / notes</button>' +
     (l.jobId ? '<a class="btn" href="index.html?job=' + encodeURIComponent(l.jobId) + '" target="_blank" rel="noopener" style="text-decoration:none">Open in CRM</a>'
       : '<button class="btn grn" id="toCrm">→ Put in CRM</button><button class="btn" id="junk" title="Staff, spam or not a customer">Not a job</button>') +
-    (l.channel === 'whatsapp' ? (a.paused ? '<button class="btn grn" id="aiOn">Let Sarah reply</button>' : '<button class="btn red" id="aiOff">Take over</button>') : '') + '</div>';
+    (l.channel === 'whatsapp' && !l.quiet ? (a.paused ? '<button class="btn grn" id="aiOn">Let Sarah reply</button>' : '<button class="btn red" id="aiOff">Take over</button>') : '') +
+    '<button class="btn' + (l.quiet ? ' grn' : '') + '" id="quiet" title="Trade / known contact: Sarah never replies and no automatic messages go to this number — people only">' + (l.quiet ? '🤝 Trade contact ✓' : '🤝 Trade contact') + '</button></div>';
   const td = todo(l), gal = photosOf(l);
   h += '<div class="todo' + (td.done ? ' done' : '') + '"><span class="tw">To do · ' + esc(td.who) + '</span>' + esc(td.what) +
     (td.note ? '<div class="tn">' + esc(td.note) + '</div>' : '') +
@@ -390,6 +391,7 @@ function renderChat(scroll) {
   $('back').onclick = () => { $('app').classList.remove('chat'); SEL = null; render(); };
   if ($('aiOff')) $('aiOff').onclick = () => setAi(l.id, false);
   if ($('aiOn')) $('aiOn').onclick = () => setAi(l.id, true);
+  if ($('quiet')) $('quiet').onclick = () => setQuiet(l.id, !l.quiet);
   $('callBtn').onclick = () => { CALLBOX = CALLBOX === l.id ? null : l.id; if (CALLBOX && l.jobId) delete JOBC[l.jobId]; renderChat(false); if ($('cnote')) $('cnote').focus(); };
   if (keepNote && $('cnote')) $('cnote').value = keepNote;
   $('main').querySelectorAll('[data-call]').forEach(b => b.onclick = () => logCall(l.id, b.dataset.call));
@@ -442,6 +444,22 @@ function setAi(cid, on) {
       return Object.assign({}, x, { agent: a });
     });
   }, on ? 'Sarah will answer their next message' : 'You have this chat — Sarah is off');
+}
+
+// 1 Dec 2026 (Logan): trade / known contacts (e.g. another garage's manager) — don't over-contact.
+// Every chat with the same number gets it; Sarah stops and no automatic messages go to them.
+function setQuiet(cid, on) {
+  const c = chatOf(cid), dg = v => { let d = String(v || '').replace(/\D/g, ''); if (d.slice(0, 2) === '00') d = d.slice(2); else if (d[0] === '0') d = '44' + d.slice(1); return d; };
+  const ph = dg(c && c.phone), same = x => x.id === (c && c.id) || (ph && dg(x.phone) === ph);
+  act(() => {
+    LEADS = LEADS.map(x => {
+      if (!same(x)) return x;
+      const y = Object.assign({}, x, { agent: Object.assign({}, x.agent || {}) });
+      if (on) { y.quiet = { by: ME, at: new Date().toISOString() }; y.agent.paused = ME; y.agent.pausedAt = new Date().toISOString(); }
+      else { delete y.quiet; }
+      return y;
+    });
+  }, on ? 'Trade contact — Sarah and the automatic messages leave this number alone' : 'Normal customer again');
 }
 
 /* ---------- into the CRM ----------
