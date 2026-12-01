@@ -67,7 +67,7 @@
      on    for real (AUTOPILOT must be on too)
    ============================================================================= */
 
-var MG_VERSION = '3.0';
+var MG_VERSION = '3.1';
 var MG_AGENTS = { Joseph: '\n— Joseph, KITH Manager', Aisha: '\n— Aisha, KITH Accounts' };
 
 function mgMode() {
@@ -175,7 +175,7 @@ function mgrStaffNumbers() {
 }
 function mgLogan(staff) { return staff.filter(function (p) { return p.roles.indexOf('director') >= 0; })[0] || null; }
 function mgHas(p, role) { return !!p && p.roles.indexOf(role) >= 0; }
-var MG_SEEN = null, MG_ONLINE_MIN = 30;
+var MG_SEEN = null, MG_ONLINE_MIN = 30, MG_BUDGET_MS = 150e3;
 // Who has had the CRM open recently (rows __seen__<name>, written by the CRM every 2 min)
 function mgLoadSeen() {
   var r = apSb('jobs?select=id,data&id=like.__seen__*&limit=100');
@@ -280,12 +280,18 @@ function mgrStep(out, now) {
   };
 
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
+  // 1 Dec 2026: Apps Script stops a run at 6 min. Past 2½ min Joseph leaves the rest of the jobs
+  // for the next minute, so the run still finishes, sends, and writes its heartbeat.
+  var t0 = Date.now(), skipped = 0;
   jobs.slice().sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }).forEach(function (j) {   // 2. every stage, longest stuck first
     var rule = MG_STAGE_RULES[j.stage]; if (!rule) return;
+    if (Date.now() - t0 > MG_BUDGET_MS) { skipped++; return; }
     var dyn = rule.dyn ? rule.dyn(j) : 0;                 // e.g. In progress: checked when its labour hours are up
     mgJob(R, j, rule, (dyn || parseFloat(limits[j.stage]) || rule.min) * 60e3);
   });
-  mgPdfWaiters(R);                                      // 2b. approved quotes waiting for their PDF
+  if (skipped) out.notes.push('manager: ' + skipped + ' jobs left for the next run (time)');
+  var late = function () { return Date.now() - t0 > MG_BUDGET_MS + 60e3; };
+  if (!late()) mgPdfWaiters(R);                                      // 2b. approved quotes waiting for their PDF
   mgSafety(R);                                          // 2c. safety items → Logan straight away
   mgPoChecks(R);                                        // 2d. POs: ETA missing, parts late
   mgCapacity(R);                                        // 2e. day over its labour hours
@@ -318,7 +324,7 @@ function mgrStep(out, now) {
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
-    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length, held: R.held };
+    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length, held: R.held, secs: Math.round((Date.now() - t0) / 1000), skippedJobs: skipped };
     return data;
   });
   out.manager = { mode: mode, messages: real.length, events: R.acts.length };
