@@ -1,4 +1,4 @@
-/* MANAGER · kith-manager.gs · Joseph v3.2 · goes in the "KITH whatsapp" project ==========================
+/* MANAGER · kith-manager.gs · Joseph v3.3 · goes in the "KITH whatsapp" project ==========================
    JOSEPH (manager) + AISHA (accounts)  ·  kith-manager.gs  ·  v3.2 (1 Dec 2026)
    =============================================================================
    KITH's two staff-facing AI agents. They run inside the autopilot, once a
@@ -67,7 +67,7 @@
      on    for real (AUTOPILOT must be on too)
    ============================================================================= */
 
-var MG_VERSION = '3.2';
+var MG_VERSION = '3.3';
 var MG_AGENTS = { Joseph: '\n— Joseph, KITH Manager', Aisha: '\n— Aisha, KITH Accounts', Sarah: '\n— Sarah, KITH Cars' };
 
 function mgMode() {
@@ -319,6 +319,7 @@ function mgrStep(out, now, fast) {
 
   if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });
   apSafe(function () { alStep(R, leads, cfg, live); });
+  apSafe(function () { ciStep(R, jobs, cfg, live); });   // 0d. Logan tells Joseph which old check-in cars are really still here
   apSafe(function () { mgInvoiceNews(R, jobs, live); });   // 0c. invoice changes the CRM made for Logan/Sudha → tell them   // 0b. customer chats that need Logan → his WhatsApp; his reply → Sarah words it and sends it   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
   ['Joseph', 'Aisha'].forEach(function (ag) { Object.keys(R.inbox[ag]).forEach(function (wa) { R.inbox[ag][wa].forEach(function (m) { if (/\b(sop|rate ?card|price ?list)\b/i.test(m.text) && R.logan && wa === R.logan.wa) m.used = true; }); }); });   // SOP messages never answer a sign-off
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
@@ -373,7 +374,7 @@ function mgrStep(out, now, fast) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; if (R.ciTidy) data.ciTidy = R.ciTidy; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -1925,3 +1926,95 @@ function mgFastReply(from) {
   return out;
 }
 
+
+
+/* ------------------------------ Check-in tidy, via Joseph (1 Dec 2026, Logan) */
+// 71 cars were sitting in Vehicle check-in (old TechMan jobs), so the mechanics' app listed
+// cars that left long ago. Joseph sends Logan the old check-in cars 10 at a time, lettered A–J:
+//   "all gone" · "A C here, rest gone" · "B lost" · "all here"
+// gone → Work complete (Sudha invoices it; no "car ready" message to the customer — old jobs)
+// here → stays in check-in and is never asked about again · lost → Lost.
+// Only cars that were already in check-in before 2 Dec 2026. Nothing new ever gets asked.
+var CI_START = Date.parse('2026-12-01T23:30:00Z'), CI_BEFORE = Date.parse('2026-12-02T00:00:00Z'), CI_BATCH = 10, CI_LETTERS = 'ABCDEFGHIJ', CI_REMIND_H = 20;
+function ciCar(j) { return j && j.stage === 'checkin' && !/^stock$/i.test(String(j.reg || '').replace(/\s+/g, '')) && !/consumables/i.test(String(j.name || '')); }
+function ciTodo(R, jobs, st) {
+  return (jobs || []).filter(function (j) { var s = mgStageSince(j); return ciCar(j) && !j.onSiteConfirmedAt && !st.done[j.id] && (!s || s < CI_BEFORE); })
+    .sort(function (a, b) { return mgStageSince(a) - mgStageSince(b) || String(a.id).localeCompare(String(b.id)); });
+}
+// Logan's words → { A: 'here', B: 'gone', … } for the letters in this batch
+function ciParse(text, letters) {
+  var t = ' ' + String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+  var word = function (c) { return /\b(lost|cancel+ed|cancel|not coming|no show)\b/.test(c) ? 'lost' : /\b(here|still here|on site|onsite|in the garage|still in|staying|keep)\b/.test(c) ? 'here' : /\b(gone|left|collected|picked up|done|finished|out|went)\b/.test(c) ? 'gone' : ''; };
+  if (!word(t)) return null;
+  var res = {}, rest = '';
+  // clauses: "a c here, rest gone" / "all gone except b" / "b lost"
+  String(text).toLowerCase().split(/[,;\n.]+|\band\b|\bbut\b/).forEach(function (c) {
+    c = ' ' + c.replace(/[^a-z0-9]+/g, ' ') + ' ';
+    var ex = c.split(/\bexcept\b|\bapart from\b|\bnot\b/);
+    var w = word(ex[0]) || word(c); if (!w) return;
+    var picked = function (part) { return (part.match(/\b[a-j]\b/g) || []).map(function (x) { return x.toUpperCase(); }).filter(function (x) { return letters.indexOf(x) >= 0; }); };
+    var main = picked(ex[0].replace(/\b(all|rest|others|other|everything|else|the)\b/g, ' '));
+    var other = (ex.length > 1 && word(ex.slice(1).join(' '))) || (w === 'here' ? 'gone' : 'here');
+    if (/\b(all|rest|others|everything|every)\b/.test(ex[0])) rest = w;
+    main.forEach(function (x) { res[x] = w; });
+    if (ex.length > 1) picked(ex.slice(1).join(' ')).forEach(function (x) { res[x] = other; });
+  });
+  if (!Object.keys(res).length && !rest) { var w0 = word(t); if (w0) rest = w0; }   // "gone" on its own = all of them
+  letters.split('').forEach(function (x) { if (!res[x] && rest) res[x] = rest; });
+  return res;
+}
+function ciLine(j) {
+  var v = [j.make, j.model].filter(Boolean).join(' ');
+  return mgReg(j) + (v ? ' ' + v : '') + (j.name ? ' · ' + apOneLine(j.name, 30) : '') + (j.tmJob ? ' · TM ' + j.tmJob : '');
+}
+function ciStep(R, jobs, cfg, live) {
+  var L = R.logan; if (!L || !L.wa || R.now < CI_START || R.now > Date.parse('2026-12-20T00:00:00Z')) return;
+  var st = R.ciTidy = mgCopy(cfg.ciTidy, { open: null, done: {}, counts: { here: 0, gone: 0, lost: 0 }, handled: 0 });
+  st.done = st.done || {}; st.counts = st.counts || { here: 0, gone: 0, lost: 0 };
+  var head = '';
+  // 1. Logan's answer to the open batch
+  if (st.open) {
+    var mine = (R.inbox.Joseph[L.wa] || []).concat(R.inbox.Aisha[L.wa] || []).filter(function (m) { return !m.used && m.t > st.open.sentAt && m.t > (st.handled || 0); }).sort(function (a, b) { return a.t - b.t; });
+    var batch = st.open, letters = Object.keys(batch.ids).join(''), ans = null, msg = null;
+    mine.forEach(function (m) { if (ans) return; var r = ciParse(m.text, letters); if (r && Object.keys(r).length) { ans = r; msg = m; } });
+    if (ans) {
+      msg.used = true; st.handled = msg.t;
+      var n = { here: 0, gone: 0, lost: 0 }, left = [];
+      Object.keys(batch.ids).forEach(function (x) {
+        var id = batch.ids[x], what = ans[x], j = R.jobsById[id];
+        if (!what) { left.push(x); return; }
+        n[what]++; st.counts[what]++; st.done[id] = what;
+        if (!j || j.stage !== 'checkin') return;
+        var note = 'Logan told Joseph (check-in tidy): ' + (what === 'here' ? 'still at the garage' : what === 'gone' ? 'car has gone — Work complete, ready to invoice' : 'lost');
+        mgAct(R, 'move', j, 'Logan', mgT(R) + mgReg(j) + ': ' + note, null, null, 'Joseph');
+        if (live) apSafe(function () { apCasJob(id, function (x) {
+          if (x.stage !== 'checkin') return x;
+          var t = Date.now();
+          x.log = (x.log || []).concat([{ t: apTs(), s: note }]);
+          if (what === 'here') { x.onSiteConfirmedAt = apTs(); return x; }
+          x.stageHistory = x.stageHistory || []; var l = x.stageHistory[x.stageHistory.length - 1]; if (l && !l.left) l.left = t;
+          x.stageHistory.push({ stage: what === 'gone' ? 'done' : 'lost', at: t, by: 'Joseph (AI manager) — Logan: check-in tidy' });
+          x.stage = what === 'gone' ? 'done' : 'lost'; x.stageAt = t; x.noCustomerMsg = true;
+          return x;
+        }); });
+      });
+      head = '✓ ' + [n.gone ? n.gone + ' → Work complete' : '', n.here ? n.here + ' kept in check-in' : '', n.lost ? n.lost + ' → Lost' : ''].filter(Boolean).join(' · ') +
+        (left.length ? ' · didn\'t catch ' + left.join(' ') + ' — they\'ll come again' : '') + '\n\n';
+      st.open = null;
+    } else if (R.now - batch.sentAt < CI_REMIND_H * 3600e3) return;   // still waiting for his answer
+    else st.open = null;                                              // no answer for a day → send it again
+  }
+  // 2. The next 10
+  var todo = ciTodo(R, jobs, st);
+  if (!todo.length) {
+    if (head && !st.finished) { st.finished = R.now; R.sayNow(L, head + 'That\'s all the old check-in cars done ✅ (' + st.counts.gone + ' → Work complete, ' + st.counts.here + ' still here, ' + st.counts.lost + ' lost). Sudha can invoice the Work complete ones.', null, 'Joseph'); }
+    return;
+  }
+  var pick = todo.slice(0, CI_BATCH), ids = {};
+  pick.forEach(function (j, i) { ids[CI_LETTERS.charAt(i)] = j.id; });
+  var text = head + '🚗 Check-in tidy — ' + todo.length + ' old cars still show as "in the garage". Are these still here?\n\n' +
+    pick.map(function (j, i) { return CI_LETTERS.charAt(i) + ' · ' + ciLine(j); }).join('\n') +
+    '\n\nReply like: "all gone" · "A C here, rest gone" · "B lost". Gone = Work complete for Sudha to invoice (the customer isn\'t messaged).';
+  if (!R.sayNow(L, text, null, 'Joseph')) return;
+  st.open = { sentAt: R.now, ids: ids };
+}
