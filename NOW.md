@@ -15,6 +15,12 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number (opens their window),
       and refresh the CRM page so it shows them as logged in.
 
+## Requests waiting for a chat
+- **Joseph/Aisha chat (1 Dec, Logan):** every chase/invoice message should say what the job
+  *is* (the work lines, e.g. "front pads + discs, service"), not just reg + model.
+- **Joseph/Aisha chat (1 Dec 16:13):** autopilot runs stopped at 16:13 after the paste +
+  API key — check Apps Script Executions for the error before changing anything else.
+
 ## Decisions (standing rules)
 - 1 Dec: **Percentage discounts over 5% are bodywork only** (the 30% offer). The CRM now
   only takes them off bodywork lines. A % discount Logan approves on a mechanical job is
