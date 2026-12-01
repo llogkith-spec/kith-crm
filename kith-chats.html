@@ -664,9 +664,13 @@ async function load() {
 // A WhatsApp photo that arrived with no photo info at all means the relay that
 // receives WhatsApps is older than v6 and is throwing the pictures away.
 function relayBanner() {
-  const since = Date.now() - DAY;
-  const lost = LEADS.reduce((n, l) => n + ((l && l.messages) || []).filter(m => m && m.dir === 'in' && tOf(m) > since && !m.media &&
-    /^\s*\[(image|video|audio|document|sticker)\]/i.test(String(m.text || ''))).length, 0);
+  // Only photos that came in AFTER the last one that did save count — once the relay
+  // is fixed, the old lost ones stop setting the banner off.
+  const isPic = m => m && m.dir === 'in' && /^\s*\[(image|video|audio|document|sticker)\]/i.test(String(m.text || ''));
+  const all = [].concat(...LEADS.map(l => ((l && l.messages) || []).filter(isPic)));
+  const lastSaved = all.filter(m => m.media && m.media.url).reduce((t, m) => Math.max(t, tOf(m)), 0);
+  const since = Math.max(Date.now() - DAY, lastSaved);
+  const lost = all.filter(m => tOf(m) > since && !m.media).length;
   let b = $('relayWarn');
   if (!lost) { if (b) b.remove(); return; }
   if (!b) { b = document.createElement('div'); b.id = 'relayWarn'; b.className = 'relaywarn'; document.querySelector('.top').after(b); }
