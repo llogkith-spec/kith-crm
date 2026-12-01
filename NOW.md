@@ -8,7 +8,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       into the Apps Script file **kith-autopilot.gs** (line 1 must say AUTOPILOT), Save — Sarah stops when
       someone types on the phone, and trade contacts get no automatic messages. Works once the relay v7 steps below are done too.
 - [ ] **Messages you type on the KITH WhatsApp app → KITH Chats** (2 steps):
-      1. Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
+      1. ~~Paste the latest `kith-relay.gs`~~ — **done 20:35** (pasted + new version deployed). Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
          into the Apps Script file **KITH WhatsApp relay.gs**, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.
       2. ~~Subscribe `smb_message_echoes`~~ — **done 20:33** (direct link: developers.facebook.com/apps/2123525568265806/webhooks/).
       Check: reply to a customer from the phone → it shows in KITH Chats within a minute.
@@ -86,6 +86,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 20:35 Logan pasted relay v7 and deployed a new version — phone sync should be live; waiting on his test (reply from the phone → shows in KITH Chats).
 - 20:33 Logan subscribed `smb_message_echoes` in Meta (phone-typed messages now sent to the relay).
 - 19:00 KITH Chats: "📱 Answered on the phone" on every Needs-you chat — clears chats the team already answered on the phone before the phone sync (Meta never sends old phone messages). Marks contacted + Sarah off that chat.
 - 18:55 Sarah applied the mechanical 3pm rule to a bodywork customer — fixed in `adviser.ts` (same Supabase paste).
