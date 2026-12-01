@@ -101,6 +101,8 @@ var MG_SETTINGS_DEFAULT = {
   progressEveryH: 3,          // Sarah's progress updates while the car is in
   collectGraceDays: 1,        // then parking applies
   parkingPerDay: 20,          // £ a day
+  customerMsgs: false,        // 1 Dec 2026 (Logan): Sarah sends NO automatic customer messages for Joseph/Aisha
+                              // (progress, payment, collection, no-show, car ready) until switched on — the CRM is full of old jobs
   capacityHours: 24,          // mechanical labour hours a day
   scorecard: '09:00',         // Monday scorecards
   returnDays: 3,              // Aisha: refund / credit expected within this many days of a return
@@ -455,12 +457,14 @@ function mgMoveTo(R, j, to, why, extra) {
 }
 // Sarah tells the customer their car is ready (she owns customer messages)
 function mgCarReady(R, j) {
+  if (!R.S.customerMsgs) return;
   var num = apJobNumber(j); if (!num || j.readyMsgSent) return;
   R.msgs.push(apMsg({ kind: 'car_ready', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-rdy' + j.id,
     text: 'Hi ' + apFirst(j.name) + ', good news — your ' + apVeh(j) + ' is ready to collect. — Sarah, KITH Cars' }));
   apCasJob(j.id, function (x) { x.readyMsgSent = apTs(); x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah told the customer the car is ready (Joseph asked her)' }]); return x; });
 }
 function mgNoShow(R, j, who) {
+  if (!R.S.customerMsgs) { mgAct(R, 'note', j, who, who + ' says the car isn\'t here (customer messages are off, so Sarah didn\'t message them)'); return; }
   var num = apJobNumber(j);
   if (!num) { mgAct(R, 'note', j, who, who + ' says the car isn\'t here — no customer number on the job, so Sarah can\'t ask them'); return; }
   var hm = apOnWayTime(j, j.bookedFor || apLondon(new Date(R.now), 'yyyy-MM-dd'));
@@ -1073,6 +1077,7 @@ function mgNiceDate(t) {
 function mgLondonMins(now) { var d = new Date(now); return parseInt(apLondon(d, 'H'), 10) * 60 + parseInt(apLondon(d, 'm'), 10); }
 // A message from Sarah to the customer (Joseph never talks to customers himself)
 function mgCustomer(R, j, kind, text, why) {
+  if (!R.S.customerMsgs) return false;                  // switched off on the Settings tab
   var num = apJobNumber(j);
   if (!num) {
     // once a day per job and message — not every minute (1 Dec 2026: 490 repeats in a morning)
