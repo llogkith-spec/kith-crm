@@ -3,15 +3,6 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Apps Script — paste and redeploy.** In the Apps Script project paste the latest
-      `kith-relay.gs`, `kith-autopilot.gs` and `kith-manager.gs` from this repo, Save, then
-      Deploy → Manage deployments → ✏ → Version: New version → Deploy (same /exec address).
-      Fixes: WhatsApp photos not saving (old relay drops them — 40+ lost on 1 Dec),
-      every WhatsApp customer going into the CRM, Joseph/Aisha answering properly.
-      Check: CRM ⚙ Settings → Channels → Test the connection → "Customer photos saved" green;
-      the red banner in KITH Chats goes.
-- [ ] **Apps Script → Project Settings → Script properties → add `ANTHROPIC_API_KEY`**
-      (same key Sarah uses in Supabase). Without it Joseph and Aisha only use fixed rules.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
 - [ ] **Supabase:** paste the updated `adviser.ts` (Sarah) if not done yet (from the
@@ -40,6 +31,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 16:17 Logan pasted the latest kith-relay / kith-autopilot / kith-manager, redeployed, and added ANTHROPIC_API_KEY — Joseph & Aisha AI replies and photo saving should now be live.
 - Joseph/Aisha (Workshop-manager chat, #274–#282): template first when a staff window is
   closed (and the refusal reason saved on the outbox message); remote (non-UK) staff only
   chased while the CRM shows them logged in (CRM writes `__seen__<name>` every 2 min);
