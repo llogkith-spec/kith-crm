@@ -294,7 +294,7 @@ function mgrStep(out, now) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.handled = R.handled; data.chatPings = R.chatPings; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -1017,7 +1017,12 @@ function mgLondonMins(now) { var d = new Date(now); return parseInt(apLondon(d, 
 // A message from Sarah to the customer (Joseph never talks to customers himself)
 function mgCustomer(R, j, kind, text, why) {
   var num = apJobNumber(j);
-  if (!num) { mgAct(R, 'note', j, '', 'Wanted Sarah to message the customer (' + why + ') — no mobile number on the job'); return false; }
+  if (!num) {
+    // once a day per job and message — not every minute (1 Dec 2026: 490 repeats in a morning)
+    var nk = 'nonum:' + j.id + ':' + kind + ':' + apLondon(new Date(R.now), 'yyyy-MM-dd');
+    if (!R.handled[nk]) { R.handled[nk] = R.now; mgAct(R, 'note', j, '', 'Wanted Sarah to message the customer (' + why + ') — no mobile number on the job. Add the number to the job and it goes next time.'); }
+    return false;
+  }
   if (R.live) R.msgs.push(apMsg({ kind: kind, jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-' + kind + R.msgs.length + j.id, text: text + '\n— Sarah, KITH Cars' }));
   mgAct(R, 'customer', j, 'Sarah', mgT(R) + 'Sarah messaged the customer: ' + why);
   if (R.live) apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah messaged the customer (Joseph asked): ' + why }]); return x; });
