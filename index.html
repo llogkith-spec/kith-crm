@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v26.6 \u00b7 1 Dec';
+const BUILD='v26.7 \u00b7 1 Dec';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -8097,6 +8097,7 @@ function estDocData(j,opt){
     const oc=opt?_twoMoney(opt==='md'?p.mdCost:p.afCost):null;
     const cost=opt?(oc||0):(parseFloat(p.price)||parseFloat(p.price1)||parseFloat(p.price2)||parseFloat(p.price3)||0);
     if(!(cost>0))return;
+    if(p.inFixedPrice)return;                       // in a fixed price line — not charged twice
     const q=partQty(p), unit=applyMarkup(partCostEach(p,cost),p,j);
     const mot=/\bmot\b/i.test(String(p.name||''));
     // brand the customer is getting (manufacturer), never the shop we buy from
@@ -10527,6 +10528,7 @@ function partsToEscalate(j){
   return (j&&j.parts||[]).filter(p=>{const c=parseFloat(p.price)||parseFloat(p.price1)||parseFloat(p.price2)||parseFloat(p.price3)||0;return c>lim;});
 }
 function applyMarkup(costPrice,part,job){
+  if(part&&typeof part==='object'&&part.inFixedPrice) return 0; // 1 Dec 2026: already in a fixed price (e.g. £20 bulb supply & fit)
   const c=parseFloat(costPrice)||0;
   if(c<=0) return 0;
   if(part&&typeof part==='object'&&part.noMarkup) return c; // switched off by hand
@@ -12484,10 +12486,9 @@ function brainFixBulbs(j){
     bj.srt_source='Fixed bulb price \u2014 \u00a320 inc VAT each, supply and fit (SOP), \u00d7 '+q+'. No separate bulb part.';
     ch=true;
   });
-  // the bulb is in the £20 — take any bulb the Brain put on the parts list off again (if nobody has priced it)
+  // the bulb is in the £20 — it stays on the parts list so parts can order it, but it is not charged again
   if(ai.jobs.some(b=>b.fixedBulb&&!b.excluded)&&Array.isArray(j.parts)){
-    const keep=j.parts.filter(p=>!(p&&p.fromBrain&&/\bbulb/i.test(String(p.name||''))&&!BULB_NOT_RX.test(String(p.name||''))&&!p.po&&!p.poId));
-    if(keep.length!==j.parts.length){j.parts=keep;ch=true;}
+    j.parts.forEach(p=>{if(p&&/\bbulb/i.test(String(p.name||''))&&!BULB_NOT_RX.test(String(p.name||''))&&!p.inFixedPrice){p.inFixedPrice=true;p.inFixedWhy='In the £20 bulb supply & fit price';ch=true;}});
   }
   return ch;
 }
@@ -18256,7 +18257,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-12-01-1500';
+const CRM_BUILD='2026-12-01-1515';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
