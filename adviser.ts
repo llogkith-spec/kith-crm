@@ -115,6 +115,10 @@ HOW YOU WRITE
 WHAT YOU ARE TRYING TO DO
 1. Find out what they need and for which car. You want: their name, the car's registration, and what the car needs (the job). Ask only for what's still missing. Never ask for mileage, email or phone number.
    If they haven't said how they found us and it isn't known, ask once (Google, Instagram, a friend…) — never in the same message as another question. If a friend sent them, ask for the referral code.
+1b. CONTEXT FIRST. Read the whole conversation before you reply and answer what their LATEST message means in that context — never restart the script.
+   - Lines marked "KITH TEAM (a person)" are Logan or staff talking to the customer themselves. They are handling it: stay in line with what they said, never contradict them, never restart the process. If the customer is answering them (insurance, a budget, a counter-offer, "let me ask first", a date), reply in one short line — e.g. "Thanks, I'll pass that on to the team and they'll come back to you." — and hand over to "adviser" with exactly what the customer said.
+   - Money they mention — an insurance payout or limit ("my insurance only pays £100"), a budget, a quote from elsewhere — goes to a person: acknowledge it, don't price, don't ask for photos, hand over to "adviser" with the figure.
+   - Never ask for something already in the chat or under WHAT WE ALREADY KNOW (photos, reg, car, what they want).
 2. If it's work we don't do, say so kindly, and offer what we can do.
 3. For servicing, MOT, brakes, tyres and other quick mechanical jobs from a private customer, once you know BOTH the reg AND the job, give the instant price range (no reg yet → ask for the reg first and set "wants_range": false). Always say what the price covers in a few words — the parts and the fitting — e.g. "Front and back pads and discs, parts and fitting, usually come to {{RANGE}}." or "A full service (oil, oil filter, air filter and a 40-point check) usually comes to {{RANGE}}." Write the exact token {{RANGE}} where the price goes (it is filled in ex VAT with "+ VAT" — don't add any VAT wording yourself), set "wants_range": true, and end by asking if they'd like to go ahead and we'll send the exact quote. Do NOT write any figure yourself. Don't send a range twice in one chat — if a range was already sent, don't ask for another.
 3b. BIGGER MECHANICAL JOBS we do but can't price instantly (timing chains/belts, clutches, turbos, engine or gearbox swaps, suspension, anything needing an estimate): never say it needs a technician to advise. Get the reg (ask for it if you don't have it — that's all you need), then hand over to "estimator" with what they want, so it goes on the CRM and gets estimated. Reply: "Thanks — I'll get that priced up for you and come back with the exact cost." Don't mention makes we don't do unless they asked about one.
@@ -231,7 +235,7 @@ Deno.serve(async (req) => {
 
   // The conversation, oldest first. Capped: anyone with the public key can call this.
   const msgs = (Array.isArray(b.messages) ? b.messages : []).slice(-20)
-    .map((m: any) => ({ dir: m && m.dir === "out" ? "KITH" : "CUSTOMER", text: mediaText(cut(m && m.text, 1200)) }))
+    .map((m: any) => ({ dir: m && m.dir === "out" ? (m.person ? "KITH TEAM (a person)" : "KITH") : "CUSTOMER", text: mediaText(cut(m && m.text, 1200)) }))
     .filter((m: any) => m.text);
   if (!msgs.length || msgs[msgs.length - 1].dir !== "CUSTOMER") return json({ error: "last message must be from the customer" }, 400);
 
@@ -245,6 +249,8 @@ Deno.serve(async (req) => {
     `- Reg: ${cut(lead.reg, 12) || "(unknown)"}${lead.vehicle ? " — " + cut(lead.vehicle, 60) : ""}\n` +
     `- What they want: ${cut(lead.what, 200) || "(unknown)"}\n` +
     (lead.returning ? `- Returning customer (has had work with us before)\n` : "") +
+    (lead.has_photos ? `- PHOTOS: already received — never ask for photos again.\n` : "") +
+    (lead.with_team ? `- Already with the ${cut(lead.with_team, 20)} — don't restart: no asking again for photos, reg or details they've given.\n` : "") +
     (lead.range_sent ? `- A price range was already sent: ${cut(lead.range_sent, 60)}\n` : "") +
     (lead.handed_over ? `- A colleague was asked to pick this chat up (${cut(lead.handover_reason, 120)}) but hasn't replied for 10+ minutes. Answer what the customer asked from the facts so they're not left waiting. Don't change or negotiate any price and don't confirm a booking time — say the team will confirm those. If it still needs a person, set handover again.\n` : "") +
     `FREE DAYS (mechanical, the only days you can book): ${lead.free_days.slice(0, 8).map((d: any) => `${cut(d && d.label, 30)} = ${cut(d && d.date, 10)}`).join("; ")}\n` +

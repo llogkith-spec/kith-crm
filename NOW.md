@@ -49,6 +49,10 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec: **Sarah reads the chat in context.** Messages a person typed (phone, inbox, CRM) are shown to
+  her as "KITH TEAM (a person)" — she follows their lead and never restarts the script; a customer
+  answering a person, or any money figure (insurance payout, budget), → one-line "I'll pass that on" +
+  hand to adviser. Never re-asks for photos/reg already given.
 - 1 Dec: **Bodywork rulebook (Logan).** Panels £250 + VAT; bonnet, roof, boot/tailgate, rear quarter £300. SUV +£20,
   small van +£50, large van +£100. Trade/fleet £50 less a panel. Scratches FULL price (tell them it's a full respray,
   not a smart repair). Dent on top: soft / repairable bumper crack +£100, crease / edge / body line +£250. Blends £50
@@ -105,6 +109,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 21:10 Sarah asked a customer for photos again after Logan had replied from the phone (20:34, a minute before relay v7 went live). Fixed: `adviser.ts` context rules + `kith-autopilot.gs` tells her which lines a person wrote and whether photos are in. Needs: Supabase paste of `adviser.ts` + Apps Script paste of `kith-autopilot.gs`.
 - Pricing brain (`brain.ts`, waiting for upload): bodywork rulebook above (dent soft/crease, trade, small vans, pearl,
   small parts, paint per job, part fitting, multiple blends per panel, retail offer + terms on photo quotes);
   `sop_change` action (words/pictures → checked SOP edits, never saves itself). Tests: brain-photos.test.mjs (61),
