@@ -26,6 +26,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 ## Decisions (standing rules)
 - 1 Dec (Elvis/Logan): **Sarah never makes a second job for a customer who already has an open one.**
   Handover/booking looks up an open job by the same mobile (or the lead's returning job) and adds the note there.
+  Same in KITH Chats ("Put in CRM", Log call) and the old inbox: same mobile + open job → linked, no new card.
 - 1 Dec 22:55: **Sarah never chases STJ's bills** (Logan's own company) — no payment reminders for STJ / Mrs Nava jobs.
 - 1 Dec (Logan): **Chats that need a person come to Logan on WhatsApp**, one at a time, 07:00–23:00:
   "📨 #12 name · reg · waiting … They said … Why it's with you …". He replies "12 what to tell them" →
@@ -101,6 +102,8 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:1x KITH Chats + old inbox: "Put in CRM" / Log call link to the customer's open job (same mobile)
+  instead of making a new card. Live on GitHub Pages.
 - 23:0x Autopilot: `apOpenJobFor()` — handovers and bookings use the customer's open job (same mobile,
   not done/lost/merged) instead of a new reg-less `JL…` job. Tests 151 pass. Needs autopilot paste.
 - 22:55 Pricing brain + bodywork rulebook deployed by Logan. STJ no-chase rule in `kith-manager.gs` (pasted 22:57). Tests 174 ✓.

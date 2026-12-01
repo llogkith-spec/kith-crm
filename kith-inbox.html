@@ -999,6 +999,19 @@ async function toCRM(id) {
   const l = leadOf(id); if (!l || BUSY) return;
   let job;
   try { job = B.leadToJob(l, ME); } catch (e) { return toast('⚠ ' + e.message, 5000); }
+  // 1 Dec 2026 (Logan): never a second card for a customer who already has an open job on that mobile
+  try {
+    const d = String(l.phone || '').replace(/\D/g, '').slice(-10);
+    if (d.length === 10) {
+      const r = await fetch(REST() + 'jobs?select=id,stage:data->>stage,merged:data->>mergedInto&or=(data->>phone.ilike.*' + d + '*,data->>waNumber.ilike.*' + d + '*)&limit=20', { headers: HDR() });
+      const open = r.ok ? (await r.json()).filter(x => x.id && x.id.indexOf('__') !== 0 && x.stage && !['lost', 'done', 'accounts', 'receivable', 'review', 'followup', 'junk'].includes(x.stage) && !x.merged)[0] : null;
+      if (open) {
+        if (!confirm(job.reg + ' — this customer already has an open CRM job (' + open.id + ', stage ' + open.stage + ').\n\nOK = link this enquiry to that job (no new card).\nCancel = do nothing.')) return;
+        LEADS = LEADS.map(x => x.id === id ? Object.assign({}, x, { state: 'job', jobId: open.id, jobAt: B.ts(), jobBy: ME }) : x);
+        await saveLeads(); render(); return toast('✓ Linked to ' + open.id + ' — no new card', 5000);
+      }
+    }
+  } catch (e) {}
   if (!confirm('Put ' + job.reg + ' into the CRM?\n\n' + (job.name || '') + ' · ' + (job.work || 'no description') + '\n\nIt lands at 1 · Intake for the estimator.')) return;
   BUSY = true;
   try {
