@@ -42,6 +42,9 @@ function world(opts) {
     const u = new URL(url); const q = u.searchParams;
     if (!u.pathname.endsWith('/rest/v1/jobs')) return resp(404, null);
     if (method === 'get') {
+      if (q.get('or') && /phone\.ilike/.test(q.get('or'))) { const last = (q.get('or').match(/ilike\.\*(\d+)\*/) || [])[1] || '';
+        return resp(200, Object.keys(rows).filter(id => { const d = rows[id].data || {}; return String(d.phone || '').replace(/\D/g, '').endsWith(last) || String(d.waNumber || '').replace(/\D/g, '').endsWith(last); })
+          .map(id => { const d = rows[id].data; return { id, stage: d.stage, merged: d.mergedInto || null, del: d.deleted ? 'true' : null, up: d.updatedAt || '' }; })); }
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id];
         return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
       if (/^eq\./.test(q.get('data->>bookedFor') || '')) { const d = q.get('data->>bookedFor').slice(3);
@@ -499,6 +502,13 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   w4.put('__leads__', { leads: [waLead({ id: 'LP', reg: 'AB12CDE' })] }); w4.put('__outbox__', { msgs: [] });
   w4.run();
   ok(!w4.get('JLLP') && !w4.get('__leads__').leads[0].jobId, 'parts handover: no CRM job');
+  // 1 Dec 2026 (Elvis): the customer already has an open job on the same mobile → no reg-less copy
+  const w5 = world({ adviser: () => ({ reply: 'ok', fields: {}, handover: { to: 'adviser', reason: 'asking about the estimate' } }) });
+  const lead5 = waLead({ id: 'LM' });
+  w5.put('J77', job({ id: 'J77', stage: 'signoff', reg: 'WM17VJU', phone: '0' + String(lead5.phone).replace(/\D/g, '').slice(-10), log: [] }));
+  w5.put('__leads__', { leads: [lead5] }); w5.put('__outbox__', { msgs: [] });
+  w5.run();
+  ok(!w5.get('JLLM') && /handed over to adviser/.test(JSON.stringify(w5.get('J77').log)), 'existing open job by phone gets the note — no duplicate');
 }
 console.log('10. Sarah books into the CRM calendar');
 {

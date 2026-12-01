@@ -695,6 +695,25 @@ function apStepAgent(out, now) {
   if (newMsgs.length) apQueue(newMsgs);
 }
 
+// 1 Dec 2026 (Elvis/Logan): a customer who already has an open job (same mobile) gets
+// the note on THAT job — Sarah never makes a second, reg-less copy of it.
+function apOpenJobFor(l) {
+  return apSafe(function () {
+    var ok = function (id, st, merged) { return id && String(id).indexOf('__') !== 0 && !merged && st && AP_DONE_STAGES.indexOf(st) < 0 && st !== 'lost' && st !== 'junk'; };
+    if (l.returningJobId) {
+      var rj = apGetRow(l.returningJobId).data;
+      if (rj && ok(l.returningJobId, rj.stage, rj.mergedInto || rj.deleted)) return l.returningJobId;
+    }
+    var n = apIntl(l.phone); if (!n || n.length < 10) return '';
+    var last = n.slice(-10);
+    var r = apSb('jobs?select=id,stage:data->>stage,merged:data->>mergedInto,del:data->>deleted,up:data->>updatedAt&or=(data->>phone.ilike.*' + last + '*,data->>waNumber.ilike.*' + last + '*)&limit=20');
+    if (r.code >= 300 || !Array.isArray(r.data)) return '';
+    var hit = r.data.filter(function (x) { return ok(x.id, x.stage, x.merged || (x.del && x.del !== 'false')); })
+      .sort(function (a, b) { return String(b.up || '').localeCompare(String(a.up || '')); })[0];
+    return hit ? hit.id : '';
+  }, '');
+}
+
 // Put the handover on the CRM card. A new job is shaped like kith-bot.js leadToJob()
 function apAgentToCrm(l, crm, fields, agent) {
   var now = new Date();
@@ -847,7 +866,7 @@ function apNiceTime(t) {
 }
 // Put the booking on the CRM calendar (new job, or the customer's open job)
 function apAgentBook(l, bk, fields, agent) {
-  var now = new Date(), jobId = l.jobId || 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '');
+  var now = new Date(), jobId = l.jobId || apOpenJobFor(l) || 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '');
   var reg = String(l.reg || fields.reg || '').toUpperCase().replace(/\s+/g, '');
   var note = '📅 Sarah (AI) booked this in on WhatsApp for ' + apLondon(new Date(bk.date + 'T12:00:00Z'), 'EEE d MMM') +
     (bk.time ? ' at ' + apNiceTime(bk.time) : '') + ' · ' + apOneLine(bk.job || fields.what || l.what || '', 120) +
@@ -897,7 +916,8 @@ function apAgentHandover(l, plan, h, prev) {
   // 1 Dec 2026 (Logan): every WhatsApp CUSTOMER goes into the CRM — no reg needed
   // (the job says to get it). Parts / accounts / director handovers (staff,
   // suppliers, trade admin) stay out.
-  var jobId = l.jobId || ((h.to === 'adviser' || h.to === 'estimator') && !apIsStaff(l.phone) ? 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '') : '');
+  var open = !l.jobId && !apIsStaff(l.phone) ? apOpenJobFor(l) : '';
+  var jobId = l.jobId || open || ((h.to === 'adviser' || h.to === 'estimator') && !apIsStaff(l.phone) ? 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '') : '');
   if (jobId) plan.crm = { jobId: jobId, isNew: !l.jobId, reg: reg, note: '🤖 AI (WhatsApp) handed over to ' + (h.to || role) +
     (targets.length ? ' — pinged ' + targets.map(function (p) { return p.name; }).join(', ') : '') + ' · ' + apOneLine(h.reason || 'needs a person', 120) +
     (h.summary ? ' · ' + apOneLine(h.summary, 300) : '') };
