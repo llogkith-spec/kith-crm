@@ -107,7 +107,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   and the jobs in it, so "make this clearer / what does each involve" is answered about those jobs, never "which job?".
   **Invoice changes on WhatsApp** (Sudha/Logan → Joseph/Aisha) are saved as `accountsNotes` on the job and show under
   "🧭 Ask Joseph to change the invoice" in the CRM with **Use this** (fills + previews → one-tap change, marked done) or
-  Dismiss. `kith-manager.gs` (needs the paste) + `index.html` (live). Tests: manager 163 ✓.
+  Dismiss. `kith-manager.gs` (pasted by Logan 22:50, running clean) + `index.html` (live). Tests: manager 163 ✓.
 - 22:40 Sarah replied over Logan's phone message because the customer had **two chat records** for one number (echo saved on one, the customer's reply on the other). `kith-autopilot.gs`: Sarah now reads all records for a number as one conversation (phone stop, staff check and her context). Needs the autopilot paste.
 - 22:35 `kith-autopilot.gs`: Sarah's 2-day / +5-day follow-ups on quiet priced chats; suppliers never get a Sarah reply. Needs the autopilot paste + the Meta template.
 - 22:20 Trade contacts set in KITH Chats (the B2B garage manager, a supplier, the STJ contact) — Sarah and the
