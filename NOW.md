@@ -8,12 +8,6 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
       into the **kith-manager.gs** file in Apps Script and Save (no new deployment needed). Joseph/Aisha then follow
       the conversation (see their own messages) and WhatsApp invoice changes wait on the job for one tap.
-- [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
-      into **kith-autopilot.gs** (line 1 AUTOPILOT), Save — Sarah's follow-ups + no replies to suppliers.
-- [ ] **Meta → WhatsApp Manager → Message templates → Create:** name `kith_quote_follow_up`, category **Utility**,
-      language **English (UK)**, body:
-      `Hi {{1}}, this is a follow-up on the quote we sent for your {{2}}. If you have any questions or would like to book in, just reply here. — KITH Cars`
-      (samples: John / BMW X3). Until approved, follow-ups only reach customers who messaged in the last 24 h.
 - [ ] **KITH Chats:** "📱 Answered on the phone" on chats already handled on the phone (trade contacts done 22:20).
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** 32 jobs waiting for Logan's sign-off (YES/NO).
 - [ ] **STJ payment reminders:** 2 of Joseph's "no mobile" jobs are STJ's own bills — Logan to say whether Sarah
@@ -111,6 +105,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 22:48 Logan pasted the latest `kith-autopilot.gs` + `kith-manager.gs` and submitted the Meta template `kith_quote_follow_up` (Utility, English UK) — follow-ups, no supplier replies, one conversation per number now live; follow-ups outside 24h start once Meta approves.
 - 22:45 **Website (kithcars-v2) PR 12 + 13 merged.** Accident claim form → CRM job at 1 · Intake + Qdos PDF from the claim email. Bodywork quote asks about the next panel and charges blends; website fallback prices set to the 1 Dec rulebook (panels £250, bonnet/roof/boot/rear quarter £300, scratches full price, dents +£50/+£100, SUV +£20, trim £100, blends £50). Website tests pass. kith-crm PR #222 (Meta lead emails) is superseded — main's kith-feeds.gs already reads Meta alerts.
 - 22:5x Joseph/manager: "Sarah asks Logan" (`alStep` at the end of kith-manager.gs). Tests 170 pass. Needs manager paste.
 - 22:55 **Joseph/Aisha follow the conversation:** the AI now sees what Joseph/Aisha last sent that person (outbox, 48 h)
