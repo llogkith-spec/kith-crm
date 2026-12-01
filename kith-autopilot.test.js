@@ -748,5 +748,30 @@ console.log('20. Trade contact: Sarah stays out, no automatic messages, quotes s
   ok(/from Logan by hand/.test(sent), 'a message a person sends still goes');
 }
 
+console.log('21. Suppliers: Sarah never replies');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'] });
+  w.put('__leads__', { leads: [waLead({ name: 'Reliance Automotive Ltd', messages: [{ dir: 'in', channel: 'whatsapp', text: 'ANY UPDATE ON PAYMENT ?', t: NOW - 20 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  ok(w.calls.adviser.length === 0, 'no Sarah reply to a supplier');
+}
+
+console.log('22. Follow-ups: a priced chat that went quiet gets a nudge after 2 days, then one more');
+{
+  const ctx = world({}).ctx, so = () => '';
+  const base = { id: 'F1', phone: '07706941991', name: 'Quaco Smith', make: 'BMW', model: 'X3', channel: 'whatsapp', agent: {},
+    messages: [{ dir: 'out', text: 'It comes to £350 + VAT', t: NOW - 3 * 864e5 }, { dir: 'in', text: 'Thanks for the quote I\'ll get back to you', t: NOW - 3 * 864e5 + 60e3 }] };
+  ok(ctx.apFollowWhyNot(base, NOW, so) === '', 'due after 2 quiet days with a price given');
+  ok(ctx.apFollowWhyNot(Object.assign({}, base, { messages: [base.messages[1]] }), NOW, so) === 'no price given yet', 'no price → no follow-up');
+  ok(ctx.apFollowWhyNot(Object.assign({}, base, { messages: [base.messages[0], { dir: 'in', text: 'How much for MOT too?', t: NOW - 3 * 864e5 }] }), NOW, so) === 'their question is waiting on us', 'unanswered question → not a follow-up');
+  ok(ctx.apFollowWhyNot(Object.assign({}, base, { quiet: { by: 'L' } }), NOW, so) === 'skip', 'trade contact skipped');
+  ok(ctx.apFollowWhyNot(Object.assign({}, base, { jobId: 'J9' }), NOW, () => 'booked') === 'booked or done', 'booked job skipped');
+  ok(ctx.apFollowWhyNot(Object.assign({}, base, { agent: { outcome: 'lost', outcomeAt: NOW - 864e5 } }), NOW, so) === 'won/lost', 'won/lost skipped');
+  const one = Object.assign({}, base, { agent: { followUps: [{ t: NOW - 3 * 864e5 + 2 * 60e3 }] } });
+  ok(ctx.apFollowWhyNot(one, NOW, so) === 'not quiet long enough', 'second waits 5 days');
+  ok(ctx.apFollowWhyNot(Object.assign({}, base, { agent: { followUps: [{}, {}] } }), NOW, so) === 'already followed up twice', 'stops after two');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

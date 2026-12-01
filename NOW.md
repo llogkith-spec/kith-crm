@@ -3,6 +3,12 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
+      into **kith-autopilot.gs** (line 1 AUTOPILOT), Save — Sarah's follow-ups + no replies to suppliers.
+- [ ] **Meta → WhatsApp Manager → Message templates → Create:** name `kith_quote_follow_up`, category **Utility**,
+      language **English (UK)**, body:
+      `Hi {{1}}, just checking in about the price we sent for {{2}}. Any questions, or would you like us to get you booked in? Reply here any time. — KITH Cars`
+      (samples: John / BMW X3). Until approved, follow-ups only reach customers who messaged in the last 24 h.
 - [ ] **KITH Chats:** "📱 Answered on the phone" on chats already handled on the phone (trade contacts done 22:20).
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** 32 jobs waiting for Logan's sign-off (YES/NO).
 - [ ] **STJ payment reminders:** 2 of Joseph's "no mobile" jobs are STJ's own bills — Logan to say whether Sarah
@@ -26,6 +32,13 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec (Logan): **Sarah follows up quiet quotes.** A customer given a price (range/quote/estimate) who goes quiet
+  gets a WhatsApp nudge from Sarah after **2 days**, and a last one **5 days later** — then stops. Never: trade
+  contacts, suppliers, opted out, won/lost, booked-or-later jobs, or a chat with their question still waiting.
+  Mon–Sat 9am–6pm. Outside the 24h window it uses template `kith_quote_follow_up` (Logan to create in Meta).
+- 1 Dec (Logan): **No replies to suppliers** (Reliance, Croydon Autocolours, Capital Colour, Recovery Uncle,
+  Croydon & Purley Tyres, or anyone marked Trade contact / customer type Supplier): Sarah says nothing and no
+  automatic messages go; the chat still goes to accounts / adviser.
 - 1 Dec (Logan): **KITH Chats has a Closing tab.** "✓ Spoken to them" (calls, KITH phone) takes a chat
   off Needs you and puts it in Closing. Closing = spoken to, not won or lost yet. ✅ Won / ❌ Lost takes
   it off every list until the customer writes again; ⏰ Chase in 2 days puts it back on top then.
@@ -89,6 +102,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 22:35 `kith-autopilot.gs`: Sarah's 2-day / +5-day follow-ups on quiet priced chats; suppliers never get a Sarah reply. Needs the autopilot paste + the Meta template.
 - 22:20 Trade contacts set in KITH Chats (the B2B garage manager, a supplier, the STJ contact) — Sarah and the
   automatic messages stay out. Mobiles added to 2 of the 4 "no mobile" jobs from those customers' earlier jobs.
   Relay v8 pasted by Logan.
