@@ -39,8 +39,8 @@ const CORS = {
 // We cache it for 60s so a burst of quotes doesn't hammer the DB, but a
 // director save propagates within a minute.
 let _sopCache: { data: any; version: number; at: number } | null = null;
-async function loadSop() {
-  if (_sopCache && Date.now() - _sopCache.at < 60_000) return _sopCache;
+async function loadSop(fresh = false) {
+  if (!fresh && _sopCache && Date.now() - _sopCache.at < 60_000) return _sopCache;
   const { data, error } = await sb
     .from("kith_sop_config")
     .select("data,version")
@@ -151,7 +151,7 @@ const PANEL_NAMES: Record<string, string> = {
 };
 const SIZE_UPLIFT: Record<string, string> = {
   small: "5-seater", medium: "5-seater", prestige: "5-seater",
-  large: "7-seater / SUV", "9-seater": "9-seater van", van: "Large van",
+  large: "7-seater / SUV", smallvan: "Small van", "9-seater": "9-seater van", van: "Large van",
 };
 const SCRATCH_DAMAGE = ["smart", "scuff", "scratch"];
 function panelBaseFor(bw: any, panel: string): number | null {
@@ -165,8 +165,11 @@ function panelBaseFor(bw: any, panel: string): number | null {
 // The AI doesn't always give body_size; vans and SUVs must still get their uplift
 const VAN_RE = /\b(van|transit|sprinter|vivaro|trafic|transporter|caddy|berlingo|partner|vito|crafter|ducato|boxer|relay|movano|master|proace|dispatch|doblo|combo|nv200|nv300|primastar|expert|hiace|pickup|pick-up|hilux|ranger|navara|l200|amarok|d-max)\b/i;
 const LARGE_RE = /\b(suv|4x4|crossover|7[- ]?seat\w*|mpv|qashqai|sportage|tucson|kuga|tiguan|touareg|x1|x3|x5|x6|x7|q3|q5|q7|q8|xc40|xc60|xc90|rav4|cr-v|crv|santa fe|sorento|kodiaq|karoq|ateca|tarraco|evoque|discovery|range rover|velar|defender|freelander|sharan|alhambra|galaxy|s-max|touran|zafira|grand c4|c4 picasso|5008|3008|2008|juke|x-trail|outlander|cx-5|cx-30|cx-60|glc|gle|gla|glb|ml|gl|macan|cayenne|f-pace|e-pace|model x|model y|kona|niro|ev6|ioniq 5|enyaq|id\.4|id4|mokka|grandland|crossland|duster|captur|kadjar|arkana|puma|ecosport|tiguan|t-roc|t-cross|yeti|c-hr|chr|land cruiser|jeep|wrangler|compass|renegade)\b/i;
+// Small vans (car-derived): £300 a panel, not the large-van £350 (Logan, 1 Dec 2026)
+const SMALL_VAN_RE = /\b(caddy|berlingo|partner|combo|kangoo|citan|doblo|transit connect|connect|courier|proace city|townstar|nv200|rifter|tourneo connect|bipper|nemo|fiorino)\b/i;
 function bodySize(aiSize: string, vehicle: string): string {
   const v = String(vehicle || "");
+  if (SMALL_VAN_RE.test(v)) return "smallvan";
   if (VAN_RE.test(v)) return "van";
   if (LARGE_RE.test(v)) return "large";
   const a = String(aiSize || "").toLowerCase();
@@ -178,14 +181,22 @@ function normDamage(d: string): string {
   if (/scratch|scuff|smart|chip|key/.test(x)) return x.includes("chip") ? "respray" : "scratch";
   return x;
 }
-function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | null) {
+// Bodywork rulebook (Logan, 1 Dec 2026) — every figure comes from the SOP; these are only the
+// fall-backs for settings an older SOP doesn't have yet:
+//   dent on top of the panel: soft £100, crease / edge / body line £250 (bodywork.dent.soft / .crease)
+//   trade: £50 off every panel (bodywork.trade.panelOff) · small painted parts £100 (bodywork.smallPart)
+//   pearl / 3-coat +£50 a panel (bodywork.specialPaint) · paint & materials £30 a job (bodywork.paintPerJob)
+//   broken part: £100 fitting each (bodywork.partFitting), part at cost +20% (bodywork.partsMarkup)
+const BW_DEFAULTS = { dentSoft: 100, dentCrease: 250, tradeOff: 50, smallPart: 100, specialPaint: 50, paintPerJob: 30, partFitting: 100, partsMarkup: 0.2 };
+function bwNum(v: any, d: number) { const n = Number(v); return v !== undefined && v !== null && v !== "" && Number.isFinite(n) ? n : d; }
+function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | null, opts: { trade?: boolean; special?: boolean } = {}) {
   const bw = sop.bodywork || {};
   const alloy = bw.alloy || { min: 80, max: 120 };
   const special: any[] = [];
   // Whole-car respray: the SOP repaint table (Budget to Premium for the car's size), never panel by panel
   const full = panelsIn.find((p) => /^(full|full-car|whole|whole-car|car)$/i.test(String(p.panel)));
   if (full) {
-    const key = size === "van" || size === "9-seater" ? "Large (9-seater +)" : size === "large" ? "Medium (7-seater)" : "Small (5-seater)";
+    const key = size === "van" || size === "9-seater" ? "Large (9-seater +)" : size === "large" || size === "smallvan" ? "Medium (7-seater)" : "Small (5-seater)";
     const t = (bw.repaint || {})[key] || {};
     if (t.Budget && t.Premium) special.push({ job_normalised: "body_full_respray", job_label: String(full.label || "Full respray"), tier: "BODY", panel: "full-car", damage: "respray",
       lo_ex_vat: Number(t.Budget), hi_ex_vat: Number(t.Premium), working: `Full repaint ${key}: Budget £${t.Budget} – Standard £${t.Standard} – Premium £${t.Premium}` });
@@ -198,41 +209,59 @@ function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | n
       lo_ex_vat: Number(alloy.min ?? 80), hi_ex_vat: Number(alloy.max ?? 120), working: `Alloy refurb £${alloy.min ?? 80}–£${alloy.max ?? 120} per wheel` });
   }
   const panels = panelsIn.filter((x) => !/alloy|wheel/i.test(String(x.panel))).map((x) => ({ ...x, damage: normDamage(x.damage) }));
-  const scratchPct = Number.isFinite(Number(bw.scratchPct)) ? Number(bw.scratchPct) : 0.9;
+  const scratchPct = Number.isFinite(Number(bw.scratchPct)) ? Number(bw.scratchPct) : 1;   // 1 Dec: scratches are full price
   const upliftKey = SIZE_UPLIFT[size] || size || "5-seater";
   const uplift = Number((bw.panelUplift || {})[upliftKey]) || 0;
   const age = bw.vehicleAgeDiscount || { overYears: 10, pct: 0.25 };
   const thisYear = new Date().getFullYear();
   const old = Number.isFinite(Number(year)) && Number(year) > 1950 && (thisYear - Number(year)) > Number(age.overYears ?? 10);
-  const straight = bw.straightening || { shallowMin: 70, badMax: 300 };
-  const blend = bw.blend || { panel: 50, door: 100 };
+  const dentCfg = bw.dent || {};
+  const dentSoft = bwNum(dentCfg.soft, BW_DEFAULTS.dentSoft), dentCrease = bwNum(dentCfg.crease, BW_DEFAULTS.dentCrease);
+  const tradeOff = opts.trade ? bwNum(bw.trade?.panelOff, BW_DEFAULTS.tradeOff) : 0;
+  const smallPart = bwNum(bw.smallPart, BW_DEFAULTS.smallPart);
+  const specialPaint = opts.special ? bwNum(bw.specialPaint, BW_DEFAULTS.specialPaint) : 0;
+  const blend = bw.blend || { panel: 50, door: 50 };
   const painted = panels.filter((p) => panelBaseFor(bw, p.panel) != null).length;
   const multi = painted > 2 ? (Number(bw.multiPanelDiscount) || 0) : 0;
   const out: any[] = [];
   for (const p of panels) {
-    const base = panelBaseFor(bw, p.panel);
+    const base = p.panel === "trim" ? smallPart : panelBaseFor(bw, p.panel);   // mirror covers, spoilers, sills, trims, handles
     const label = String(p.label || PANEL_NAMES[p.panel] || p.panel);
     if (base == null) { out.push({ job_label: label, tier: "BODY", unpriced: true, reason: "panel not on the SOP table" }); continue; }
-    let paint = (base + uplift) * (old ? 1 - Number(age.pct ?? 0.25) : 1);
+    const small = p.panel === "trim";
+    let paint = small ? base : Math.max(0, base + uplift - tradeOff) + specialPaint;
+    paint *= old ? 1 - Number(age.pct ?? 0) : 1;
     paint *= 1 - multi;
     const dmg = String(p.damage || "scuff").toLowerCase();
     let lo: number, hi: number, what: string;
     if (SCRATCH_DAMAGE.includes(dmg)) { lo = hi = paint * scratchPct; what = "scratch / scuff repair"; }
-    else if (dmg === "dent") { lo = paint + Number(straight.shallowMin ?? 70); hi = paint + Number(straight.badMax ?? 300); what = "dent straightened and painted"; }
+    else if (dmg === "dent") {
+      // soft dent / repairable crack £100; crease, edge or body line £250; not known → both ends
+      const kind = String(p.dent_kind || "").toLowerCase();
+      lo = paint + (kind === "crease" ? dentCrease : dentSoft);
+      hi = paint + (kind === "soft" ? dentSoft : dentCrease);
+      what = kind === "crease" ? "creased dent straightened and painted" : "dent straightened and painted";
+    }
     else { lo = hi = paint; what = "respray"; }
-    const blendCost = p.panel === "door" || p.panel === "sliding-door" ? Number(blend.door ?? 100) : Number(blend.panel ?? 50);
-    if (p.blend === true) { lo += blendCost; hi += blendCost; }
+    const blendCost = p.panel === "door" || p.panel === "sliding-door" ? Number(blend.door ?? 50) : Number(blend.panel ?? 50);
+    const nBlends = p.blend === true ? Math.min(4, Math.max(1, Math.round(Number(p.blends) || 1))) : 1;
+    if (p.blend === true) { lo += blendCost * nBlends; hi += blendCost * nBlends; }
     else if (p.blend == null) hi += blendCost;         // not known: allow for it at the top only
     out.push({
       job_normalised: `body_${p.panel}_${dmg}`.replace(/[^a-z0-9_]/gi, "_"),
       job_label: `${label}: ${what}`, tier: "BODY", panel: p.panel, damage: dmg,
       lo_ex_vat: Math.round(lo * 100) / 100, hi_ex_vat: Math.round(hi * 100) / 100,
-      working: [`${PANEL_NAMES[p.panel] || p.panel} £${base}`, uplift ? `+£${uplift} ${upliftKey}` : "", old ? `-${Math.round(Number(age.pct ?? 0.25) * 100)}% over ${age.overYears ?? 10} years` : "",
+      working: [small ? `small part £${base}` : `${PANEL_NAMES[p.panel] || p.panel} £${base}`, !small && uplift ? `+£${uplift} ${upliftKey}` : "", !small && tradeOff ? `-£${tradeOff} trade` : "",
+                !small && specialPaint ? `+£${specialPaint} pearl / 3-coat` : "", old ? `-${Math.round(Number(age.pct ?? 0) * 100)}% over ${age.overYears ?? 10} years` : "",
                 multi ? `-${Math.round(multi * 100)}% multi-panel` : "", SCRATCH_DAMAGE.includes(dmg) ? `x${scratchPct} scratch` : "",
-                dmg === "dent" ? `+£${straight.shallowMin ?? 70}-£${straight.badMax ?? 300} straightening` : "",
-                p.blend === true ? `+£${blendCost} blend` : p.blend == null ? `up to +£${blendCost} blend` : ""].filter(Boolean).join(", "),
+                dmg === "dent" ? (String(p.dent_kind) === "crease" ? `+£${dentCrease} crease / edge` : String(p.dent_kind) === "soft" ? `+£${dentSoft} dent` : `+£${dentSoft}–£${dentCrease} dent (soft to crease)`) : "",
+                p.blend === true ? `+£${blendCost * nBlends} blend${nBlends > 1 ? ` (${nBlends} panels)` : ""}` : p.blend == null ? `up to +£${blendCost} blend` : ""].filter(Boolean).join(", "),
     });
   }
+  // paint & materials: once per job that has any painting
+  const paintPerJob = bwNum(bw.paintPerJob, BW_DEFAULTS.paintPerJob);
+  if (paintPerJob > 0 && out.some((l) => !l.unpriced)) out.push({ job_normalised: "body_paint_materials", job_label: "Paint & materials", tier: "BODY", panel: "paint", damage: "",
+    lo_ex_vat: paintPerJob, hi_ex_vat: paintPerJob, working: `£${paintPerJob} per job` });
   return special.concat(out);
 }
 function roundDown5(n: number) { return Math.floor(n / 5) * 5; }
@@ -397,13 +426,19 @@ const PHOTO_PROMPT = (vehicle: string, notes: string) => `You are the bodywork a
 VEHICLE (from staff, may be blank): ${vehicle || "not given"}
 STAFF NOTES (may be blank): ${notes || "none"}
 
+WORK IN THIS ORDER (Logan's rule):
+STEP 1 — BROKEN PARTS AND SHARP EDGES FIRST. Before anything else, go over every photo for anything broken: cracked, split, torn, snapped or missing pieces, hanging or loose parts, broken clips, and any jagged or sharp edge (split plastic, torn metal, broken lamp lenses, snapped trims). Lights, light bars, grilles, badges, mirrors, sensors, cameras, trims and mouldings all count. List each one in broken_parts. "sharp_edge": true if someone could cut themselves on it. "action": "replace" if it is broken, cracked through or has a piece missing; "repair" only if it is intact and just scuffed or bent. A broken part is never just paint.
+STEP 2 — THEN COUNT THE PANELS. List every painted panel that needs work, one entry per panel. A panel that also has a broken part on it is still listed here for its paint.
+
 RULES:
 - One entry per damaged panel. Each door is its own entry. Say which side (nearside = passenger/left, offside = driver/right on a UK car) and front/rear where it matters.
-- "panel" must be one of: ${PANEL_KEYS.join(", ")}. A front wing is "front-wing"; a rear wing / quarter is "rear-quarter"; a tailgate is "boot"; mirrors, sills trims and mouldings are "trim". Anything else (glass, lights, wheels, mirrors glass, grilles, sensors) goes in not_on_rate_card, not in panels.
+- "panel" must be one of: ${PANEL_KEYS.join(", ")}. A front wing is "front-wing"; a rear wing / quarter is "rear-quarter"; a tailgate is "boot"; mirrors, sills trims and mouldings are "trim". Anything else (glass, lights, wheels, mirror glass, grilles, sensors) is not a panel: if it is broken it goes in broken_parts, otherwise in not_on_rate_card.
 - "damage": "scratch" for any scratch, scuff or paint chip that has not deformed the metal/plastic; "dent" for a dent, crease, crack, split or any deformation; "respray" only where the whole panel needs refinishing with no deformation (e.g. peeling lacquer, fade).
 - KITH does NOT do paintless dent removal. Never suggest it.
+- For a dent, "dent_kind": "soft" for a soft, rounded dent away from edges, or a crack in a plastic bumper that can be repaired; "crease" for a sharp crease, or any dent on an edge, a swage / body line or a panel join. Leave it out if you can't tell.
+- Rust or holes needing welding: put them in not_on_rate_card ("rust — priced by the hour after a look"), not in panels.
 - "replace_likely": true if the panel looks beyond repair (torn, heavily creased, split bumper with missing pieces).
-- "blend_likely": true if the damage runs to the panel edge so the next panel will need blending, false if it is clearly central, null if you can't tell.
+- "blend_likely": true if the damage runs to the panel edge so the next panel will need blending, false if it is clearly central, null if you can't tell. "blends": how many neighbouring panels need blending (e.g. 2 for a bumper damaged at both corners), when blend_likely is true.
 - Only list what you can actually see. If a photo is too dark, too far, blurred or the panel is out of shot, say so in photo_problems and list the angles you need in more_photos_needed.
 - strip_down_checks: hidden damage the workshop must check when the car is stripped, based on where it was hit (e.g. front hit → bumper reinforcement/crash bar, brackets, radiator and condenser, parking sensors, headlamp mounts, chassis legs). Be thorough — this list is what stops us under-quoting.
 - If the damage looks structural (pillars, sills, chassis legs, airbags deployed, wheel out of line), set structural_concern with a short reason.
@@ -411,8 +446,11 @@ RULES:
 Return ONLY JSON, no fences:
 {
   "vehicle": { "make": "", "model": "", "colour": "", "body_size": "small|medium|large|van", "year_guess": null },
+  "broken_parts": [
+    { "part": "rear light bar", "position": "tailgate centre", "what_you_see": "cracked through, piece missing at the nearside end", "sharp_edge": true, "action": "replace" }
+  ],
   "panels": [
-    { "panel": "door", "position": "nearside rear", "damage": "dent", "severity": "light|moderate|heavy", "replace_likely": false, "blend_likely": true, "what_you_see": "crease along the swage line, paint cracked", "confidence": "high|medium|low" }
+    { "panel": "door", "position": "nearside rear", "damage": "dent", "dent_kind": "crease", "severity": "light|moderate|heavy", "replace_likely": false, "blend_likely": true, "what_you_see": "crease along the swage line, paint cracked", "confidence": "high|medium|low" }
   ],
   "not_on_rate_card": [ { "item": "nearside headlamp", "why": "lens cracked" } ],
   "strip_down_checks": [ "" ],
@@ -489,7 +527,19 @@ function parseLooseJson(text: string): any {
 
 // Turns the photo read into the panel list bodyworkLines() takes. Exported shape is
 // tested in brain-photos.test.ts. Staff-entered year / size always beat the AI's guess.
-function panelsFromRead(read: any, given: { size?: string; year?: number | null }) {
+// Step 1 of the photo read: broken parts and sharp edges, cleaned for the staff page.
+function brokenParts(read: any) {
+  const arr = Array.isArray(read?.broken_parts) ? read.broken_parts : [];
+  return arr.filter((b: any) => b && typeof b === "object").map((b: any) => ({
+    part: aiText(b.part, 80),
+    position: aiText(b.position, 60),
+    what_you_see: aiText(b.what_you_see, 200),
+    sharp_edge: b.sharp_edge === true,
+    action: String(b.action).toLowerCase().trim() === "repair" ? "repair" : "replace",   // unsure → replace, the dearer reading
+  })).filter((b: any) => b.part).slice(0, 20);
+}
+
+function panelsFromRead(read: any, given: { size?: string; year?: number | null; vehicle?: string }) {
   const panels: any[] = [];
   const skipped: any[] = [];
   for (const p of Array.isArray(read?.panels) ? read.panels.slice(0, 20) : []) {
@@ -511,6 +561,8 @@ function panelsFromRead(read: any, given: { size?: string; year?: number | null 
     panels.push({
       panel: key, damage: dmg, label: label.charAt(0).toUpperCase() + label.slice(1),
       blend: p?.blend_likely === true ? true : p?.blend_likely === false ? false : null,
+      blends: Number.isFinite(Number(p.blends)) && Number(p.blends) > 0 ? Math.min(4, Math.round(Number(p.blends))) : undefined,
+      dent_kind: ["soft", "crease"].includes(String(p.dent_kind).toLowerCase()) ? String(p.dent_kind).toLowerCase() : undefined,
       _seen: aiText(p.what_you_see, 300),
       _severity: ["light", "moderate", "heavy"].includes(String(p.severity).toLowerCase()) ? String(p.severity).toLowerCase() : "",
       _replace: p.replace_likely === true, _confidence: aiConfidence(p.confidence),
@@ -518,7 +570,8 @@ function panelsFromRead(read: any, given: { size?: string; year?: number | null 
   }
   const sizeIn = String(given.size || "").toLowerCase();
   const size = ["small", "medium", "large", "van", "9-seater", "prestige"].includes(sizeIn) ? sizeIn
-    : ["small", "medium", "large", "van"].includes(String(read?.vehicle?.body_size || "")) ? String(read.vehicle.body_size) : "medium";
+    // no size from staff: the model name decides (an EV6 is an SUV) before the AI's guess
+    : bodySize(String(read?.vehicle?.body_size || ""), [given.vehicle, read?.vehicle?.make, read?.vehicle?.model].filter((x) => typeof x === "string").join(" "));
   const yearIn = Number(given.year);
   // never take an age discount off an AI guess; a year in the future is a typo, so ignore it
   const year = Number.isInteger(yearIn) && yearIn > 1950 && yearIn <= new Date().getFullYear() + 1 ? yearIn : null;
@@ -552,7 +605,8 @@ Deno.serve(async (req) => {
   if (len > PHOTO_MAX * PHOTO_MAX_B64 + 20000) return json({ error: "too large" }, 413);
   let body: any;
   try { body = await req.json(); } catch { return json({ error: "invalid JSON" }, 400); }
-  if (!body?.photos && len > 20000) return json({ error: "too large" }, 413);
+  if (!body?.photos && !body?.sop_change?.images && len > 20000) return json({ error: "too large" }, 413);
+  if (body?.sop_change) return sopChange(req, body.sop_change);
   const { customer_type = "retail", vehicle = "", complaint, reg = "", ramp_exempt = false, bodywork = null } = body;
   if (body?.photos) return photoQuote(req, body);
   const ramp = !!ramp_exempt;
@@ -580,7 +634,8 @@ Deno.serve(async (req) => {
   const sop = sopEntry.data;
 
   if (bwPanels) {
-    const lines = bodyworkLines(sop, bwPanels, bodywork.size ? String(bodywork.size) : bodySize("", String(vehicle)), Number(bodywork.year) || null);
+    const lines = bodyworkLines(sop, bwPanels, bodywork.size ? String(bodywork.size) : bodySize("", String(vehicle)), Number(bodywork.year) || null,
+      { trade: customer_type === "trade", special: bodywork.special_paint === true });
     const priced = lines.filter((l) => !l.unpriced);
     const r = bodyworkRange(priced, sop);
     const mid = priced.reduce((s, l) => s + (l.lo_ex_vat || 0), 0) * 1.2;
@@ -636,7 +691,7 @@ Deno.serve(async (req) => {
   const bodyJobs = identified.jobs.filter((j: any) => String(j.tier).toUpperCase() === "BODY");
   const bodyPriced = bodyJobs.length
     ? bodyworkLines(sop, bodyJobs.map((j: any) => ({ panel: j.panel, damage: j.damage, label: j.job_label, blend: null })),
-        bodySize(v.body_size, `${vehicle} ${v.make || ""} ${v.model || ""}`), Number(v.year) || null)
+        bodySize(v.body_size, `${vehicle} ${v.make || ""} ${v.model || ""}`), Number(v.year) || null, { trade: customer_type === "trade" })
     : [];
   for (const job of identified.jobs) {
     if (String(job.tier).toUpperCase() === "BODY") continue;   // priced per panel below, never by hours
@@ -818,6 +873,137 @@ Deno.serve(async (req) => {
   });
 });
 
+// ─── SOP CHANGES IN PLAIN WORDS (1 Dec 2026) ──────────────────────────────────
+// Logan says what to change (typed, a screenshot, or a WhatsApp to Joseph). The AI turns it
+// into exact edits; this code checks every edit against the LIVE SOP; nothing is saved here.
+// The SOP editor saves after Logan ticks and presses Save; Joseph saves after "YES SOP".
+const SOP_CALLERS = ["sop-editor", "autopilot"];
+const SOP_PROMPT = (sopJson: string, instruction: string) => `You keep KITH Cars' pricing SOP up to date. The SOP is the JSON below. Logan (the owner) has said what to change, in his own words — maybe with a screenshot. Turn it into exact edits.
+
+RULES:
+- Change ONLY what he asked. Never touch anything else.
+- Each edit: "path" = the list of keys from the top of the JSON down to the value, spelt EXACTLY as in the JSON (spaces, brackets and all; a number for a list position). "new" = the new value. "why" = a few words quoting what he said.
+- Prices in the SOP are ex VAT. "+ VAT" or "plus VAT" means ex VAT: use the number as it is. If he says "inc VAT" or "including VAT", divide by 1.2, round to the penny, and say so in "why".
+- If he names a group ("every panel", "all blends", "the rest"), give one edit per matching key.
+- An extra per vehicle size (e.g. "SUVs are 270 a panel" when panels are 250) is the size extra, not every panel price: change the extra (20).
+- You may add a NEW price only inside an existing list of prices (e.g. a new fixed price): set "new_item": true.
+- Unsure what he means (which item, ex or inc VAT, which vehicle size, a number missing)? Do NOT guess: ask in "questions" and leave that edit out.
+- If the SOP has no setting for what he describes, put it in "not_possible" with a short reason.
+
+Return ONLY JSON, no fences:
+{"edits":[{"path":["bodywork","panelBase","Bonnet"],"new":300,"why":"bonnets 300 + VAT"}],"questions":[],"not_possible":[],"summary":"one short line"}
+
+THE SOP NOW:
+${sopJson}
+
+WHAT LOGAN SAID:
+${instruction || "(see the screenshot)"}`;
+
+// "bodywork › panelBase › Roof" → "Roof — panel price": what Logan reads on the page and on WhatsApp
+const SOP_GROUP_NAMES: Record<string, string> = {
+  panelBase: "panel price", panelUplift: "size extra", blend: "blend", straightening: "dent straightening", vehicleAgeDiscount: "age discount",
+  rates: "labour rate", mot: "MOT", diagnostics: "diagnostic", inspections: "inspection", tuning: "tuning price", recovery: "recovery",
+  collection: "collection", fluids: "fluid price", instantRange: "instant range", minimums: "minimum", multiplier: "multiplier", repaint: "full repaint",
+  alloy: "alloy refurb", customers: "customer type", partsLadder: "parts ladder",
+};
+function sopLabel(path: any[]): string {
+  const last = String(path[path.length - 1]);
+  const group = path.slice(0, -1).reverse().map((k) => SOP_GROUP_NAMES[String(k)]).find(Boolean);
+  if (path.length === 2 && path[0] === "bodywork") return { multiPanelDiscount: "Multi-panel discount", scratchPct: "Scratch / scuff (× panel price)" }[last] || last;
+  return group ? `${last} — ${group}` : path.join(" › ");
+}
+
+function sopGet(obj: any, path: any[]): { parent: any; key: any; exists: boolean; value: any } | null {
+  let cur = obj;
+  for (let i = 0; i < path.length - 1; i++) {
+    if (cur == null || typeof cur !== "object") return null;
+    cur = cur[path[i]];
+  }
+  if (cur == null || typeof cur !== "object") return null;
+  const key = path[path.length - 1];
+  if (Array.isArray(cur) && (typeof key !== "number" || key < 0 || key >= cur.length)) return null;
+  return { parent: cur, key, exists: Object.prototype.hasOwnProperty.call(cur, key), value: cur[key] };
+}
+
+// Every edit is checked against the live SOP: the path must exist (or be a new price inside an
+// existing price list), the type must match, prices can't go negative or silly. Big jumps are flagged.
+function checkSopEdits(sop: any, edits: any): { changes: any[]; rejected: any[] } {
+  const changes: any[] = [], rejected: any[] = [], seen = new Set<string>();
+  for (const e of Array.isArray(edits) ? edits.slice(0, 80) : []) {
+    if (!e || typeof e !== "object" || !Array.isArray(e.path) || e.path.length < 1 || e.path.length > 6) { rejected.push({ path: "?", why: "could not read that change" }); continue; }
+    const path = e.path.map((k: any) => (typeof k === "number" ? k : String(k)));
+    const label = sopLabel(path);
+    if (path.some((k: any) => typeof k === "string" && (k === "__proto__" || k === "constructor" || k === "prototype" || !k.length || k.length > 120))) { rejected.push({ path: label, why: "not a real setting" }); continue; }
+    const pkey = JSON.stringify(path);
+    if (seen.has(pkey)) continue;
+    const at = sopGet(sop, path);
+    if (!at) { rejected.push({ path: label, why: "no such setting in the SOP" }); continue; }
+    let nv = e.new;
+    if (typeof nv === "string" && /^\s*£?\s*-?[\d,]+(\.\d+)?\s*$/.test(nv)) nv = Number(nv.replace(/[£,\s]/g, ""));
+    if (at.exists) {
+      const ov = at.value;
+      if (ov !== null && typeof ov === "object") { rejected.push({ path: label, why: "that is a group, not a single value — name the item" }); continue; }
+      if (typeof ov === "number") {
+        if (typeof nv !== "number" || !Number.isFinite(nv)) { rejected.push({ path: label, why: "needs a number" }); continue; }
+        if (nv < 0 || nv > 100000) { rejected.push({ path: label, why: "number out of range" }); continue; }
+        nv = Math.round(nv * 10000) / 10000;
+      } else if (typeof ov === "string") {
+        if (typeof nv !== "string" || nv.length > 300) { rejected.push({ path: label, why: "needs text" }); continue; }
+      } else if (typeof ov === "boolean") {
+        if (typeof nv !== "boolean") { rejected.push({ path: label, why: "needs yes or no" }); continue; }
+      } else { rejected.push({ path: label, why: "that setting can't be changed here" }); continue; }
+      if (nv === ov) continue;
+      const big = typeof ov === "number" && ov > 0 && (nv / ov > 3 || nv / ov < 1 / 3);
+      changes.push({ path, label, old: ov, new: nv, why: aiText(e.why, 160), new_item: false,
+        warning: big ? `big change: ${ov} → ${nv}` : "" });
+    } else {
+      // a new price, only inside an existing list of prices
+      const vals = Object.values(at.parent);
+      const priceList = !Array.isArray(at.parent) && vals.length > 0 && vals.filter((v) => typeof v === "number").length >= vals.length / 2;
+      if (e.new_item !== true || !priceList || typeof nv !== "number" || !Number.isFinite(nv) || nv < 0 || nv > 100000 || typeof at.key !== "string") {
+        rejected.push({ path: label, why: "no such setting in the SOP" }); continue;
+      }
+      changes.push({ path, label, old: null, new: Math.round(nv * 10000) / 10000, why: aiText(e.why, 160), new_item: true, warning: "new item" });
+    }
+    seen.add(pkey);
+  }
+  return { changes, rejected };
+}
+
+async function sopChange(req: Request, sc: any) {
+  const caller = req.headers.get("x-caller") || "unknown";
+  if (!SOP_CALLERS.includes(caller)) return json({ error: "SOP changes are for the SOP editor and Joseph only" }, 403);
+  const instruction = String(sc?.instruction || "").slice(0, 3000).trim();
+  let images: any[] = [];
+  if (sc?.images) {
+    const c = cleanPhotos(sc.images);
+    if (c.error) return json({ error: c.error }, 400);
+    images = c.photos;
+  }
+  if (!instruction && !images.length) return json({ error: "say what to change, or add a screenshot" }, 400);
+
+  let sopEntry;
+  try { sopEntry = await loadSop(true); } catch (e) { return json({ error: `sop load failed: ${(e as Error).message}` }, 500); }
+  const prompt = SOP_PROMPT(JSON.stringify(sopEntry.data), instruction);
+  let out: any;
+  try {
+    const text = images.length ? await callClaudeVision(prompt, images, 4000) : await callClaude(prompt, 4000);
+    out = parseLooseJson(text);
+  } catch (e) { return json({ error: `could not work out the change: ${(e as Error).message}` }, 502); }
+
+  const { changes, rejected } = checkSopEdits(sopEntry.data, out.edits);
+  return json({
+    kind: "sop_change",
+    base_version: sopEntry.version,
+    summary: aiText(out.summary, 200),
+    changes,
+    rejected,
+    questions: aiList(out.questions, 8, 200),
+    not_possible: aiList(out.not_possible, 8, 200),
+    saved: false,   // this endpoint never saves — the editor or Joseph does, after Logan says yes
+  });
+}
+
 // ─── PHOTO QUOTE HANDLER ──────────────────────────────────────────────────────
 async function photoQuote(req: Request, body: any) {
   const caller = req.headers.get("x-caller") || "unknown";
@@ -837,24 +1023,41 @@ async function photoQuote(req: Request, body: any) {
   try { read = parseLooseJson(await callClaudeVision(PHOTO_PROMPT(vehicle, notes), photos)); }
   catch (e) { return json({ error: `photo read failed: ${(e as Error).message}` }, 502); }
 
-  const { panels, skipped, size, year } = panelsFromRead(read, { size: body.size, year: body.year });
-  const lines = bodyworkLines(sop, panels, size, year).map((l, i) => ({
-    ...l, what_you_see: panels[i]._seen, severity: panels[i]._severity,
-    replace_likely: panels[i]._replace, confidence: panels[i]._confidence,
-  }));
+  const { panels, skipped, size, year } = panelsFromRead(read, { size: body.size, year: body.year, vehicle });
+  const broken = brokenParts(read);
+  const trade = String(body.customer_type || "").toLowerCase() === "trade";
+  const bw = sop.bodywork || {};
+  const panelLines = bodyworkLines(sop, panels, size, year, { trade, special: body.special_paint === true });
+  // panel lines come back in the same order as the panels (paint & materials is added at the end)
+  let pi = 0;
+  const lines: any[] = panelLines.map((l) => {
+    if (l.panel === "paint" || pi >= panels.length) return l;
+    const p = panels[pi++];
+    return { ...l, what_you_see: p._seen, severity: p._severity, replace_likely: p._replace, confidence: p._confidence };
+  });
+  // Broken parts to replace: £100 fitting each (part priced separately at cost + markup). A panel that
+  // looks beyond repair gets the same, unless it's already in the broken list.
+  const fit = bwNum(bw.partFitting, BW_DEFAULTS.partFitting), markup = bwNum(bw.partsMarkup, BW_DEFAULTS.partsMarkup);
+  const toFit = broken.filter((b: any) => b.action === "replace").map((b: any) => b.part);
+  for (const l of lines) if (l.replace_likely && !toFit.some((n: string) => l.panel && n.toLowerCase().includes(String(PANEL_NAMES[l.panel] || l.panel).toLowerCase().split(" ")[0]))) toFit.push(String(l.job_label).split(":")[0]);
+  for (const name of toFit.slice(0, 15)) lines.push({ job_normalised: "body_part_fitting", job_label: `Fit new ${name}`, tier: "BODY", panel: "fitting", damage: "",
+    lo_ex_vat: fit, hi_ex_vat: fit, working: `£${fit} fitting · part extra at cost +${Math.round(markup * 100)}%` });
   const priced = lines.filter((l) => !l.unpriced);
   const r = priced.length ? bodyworkRange(priced, sop) : { lo: 0, hi: 0 };
   const notOnCard = [...aiItems(read.not_on_rate_card), ...skipped]
-    .concat(lines.filter((l) => l.replace_likely).map((l) => ({ item: l.job_label, why: "may need replacing — part price not included" })))
+    .concat(toFit.map((n: string) => ({ item: n, why: `part to price — cost +${Math.round(markup * 100)}%` })))
     .slice(0, 30);
+  // Retail offer (Black Friday: 30% off the whole bodywork bill, retail only, to 7 Dec 2026)
+  const offerCfg = bw.offer && typeof bw.offer === "object" ? bw.offer : { pct: 0.3, until: "2026-12-07", name: "Black Friday" };
+  const offerOn = !trade && Number(offerCfg.pct) > 0 && (!offerCfg.until || new Date().toISOString().slice(0, 10) <= String(offerCfg.until));
   const structural = aiText(read.structural_concern, 300);
   const v = read.vehicle && typeof read.vehicle === "object" ? read.vehicle : {};
 
   // A failed log write must never lose the quote the estimator is waiting for.
   try {
     await sb.from("kith_brain_queries").insert({
-      caller, customer_type: "retail", reg, vehicle: vehicle || [aiText(v.make, 40), aiText(v.model, 40)].filter(Boolean).join(" "),
-      complaint: `photos (${photos.length}): ` + priced.map((l) => l.job_label).join(", "),
+      caller, customer_type: trade ? "trade" : "retail", reg, vehicle: vehicle || [aiText(v.make, 40), aiText(v.model, 40)].filter(Boolean).join(" "),
+      complaint: `photos (${photos.length}): ` + priced.map((l) => l.job_label).join(", ") + (broken.length ? ` | broken: ${broken.map((b: any) => b.part).join(", ")}` : ""),
       jobs_requested: panels.map(({ _seen, _severity, _replace, _confidence, ...p }) => p),
       srt_hits: 0, srt_misses: 0, parts_hits: 0, parts_misses: 0, total_quoted_lo: r.lo, total_quoted_hi: r.hi,
     });
@@ -865,6 +1068,15 @@ async function photoQuote(req: Request, body: any) {
     internal_only: true, provisional: true,
     rule: "No price from photos goes to the customer. Call them in, strip the car, then give the final estimate.",
     vehicle: { make: aiText(v.make, 40), model: aiText(v.model, 60), colour: aiText(v.colour, 30), size_used: size, year_used: year },
+    // the order Logan works in: broken parts and sharp edges first, then the panel count, then the price
+    broken_parts: broken,
+    sharp_edges: broken.filter((b: any) => b.sharp_edge).length,
+    panel_count: { painted: priced.filter((l) => l.panel && !["paint", "fitting"].includes(l.panel)).length, blends: panels.filter((p) => p.blend === true).length, blends_possible: panels.filter((p) => p.blend == null).length },
+    customer_type: trade ? "trade" : "retail",
+    offer: offerOn ? { name: String(offerCfg.name || "Offer"), pct: Number(offerCfg.pct), until: String(offerCfg.until || ""),
+      range_after: { lo: roundDown5(r.lo * (1 - Number(offerCfg.pct))), hi: roundUp5(r.hi * (1 - Number(offerCfg.pct))) } } : null,
+    terms: ["Strip-down is part of the job. Hidden damage found once stripped is extra, at the same prices, and the customer approves it first.",
+            "Deposit: 50% of the parts when we order them.", "Quote valid 14 days.", "We don't fit customer-supplied parts."],
     jobs: lines,
     not_on_rate_card: notOnCard,
     strip_down_checks: aiList(read.strip_down_checks, 25),

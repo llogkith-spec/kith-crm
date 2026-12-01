@@ -8,9 +8,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       into the Apps Script file **kith-autopilot.gs** (line 1 must say AUTOPILOT), Save — Sarah stops when
       someone types on the phone, and trade contacts get no automatic messages. Works once the relay v7 steps below are done too.
 - [ ] **Messages you type on the KITH WhatsApp app → KITH Chats** (2 steps):
-      1. ~~Paste the latest `kith-relay.gs`~~ — **done 20:35** (pasted + new version deployed). Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
+      1. Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
          into the Apps Script file **KITH WhatsApp relay.gs**, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.
-      2. ~~Subscribe `smb_message_echoes`~~ — **done 20:33** (direct link: developers.facebook.com/apps/2123525568265806/webhooks/).
+      2. developers.facebook.com → your app → WhatsApp → Configuration → Webhook fields → **Subscribe `smb_message_echoes`**.
       Check: reply to a customer from the phone → it shows in KITH Chats within a minute.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
       into the Apps Script file **kith-manager.gs** (check line 1 says MANAGER, not RELAY), Save.
@@ -34,9 +34,32 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - [ ] **Bulb re-pricing:** decide the bulb invoices that would go *up* to £20 (old ones
       charged less) and the bulb parts sitting inside bigger jobs — list is in that chat.
 
+- [ ] **Pricing brain + bodywork rulebook ("Uploading photos for pricing" chat, 1 Dec evening).** Files sent in that chat:
+      upload `brain.ts`, `kith-sop.html`, `kith-photo-quote.html`, `kith-sop-joseph.gs`, `kith-manager.gs`, the test files
+      and this NOW.md to GitHub. Supabase → Edge Functions → brain → paste `brain.ts` → Deploy. Apps Script: paste
+      `kith-manager.gs`; + → Script → `kith-sop-joseph` → paste; Save; New version → Deploy.
+      Then SOP editor → Bodywork → **"Set the 1 Dec rulebook prices"** → Save & publish.
+- [ ] **Courtesy car is £40 + VAT a day** (Logan, 1 Dec). Sarah told a customer "£40 a day" and the business terms
+      still say £30 + VAT — KITH Chats / Sarah chat to fix.
+
 ## Requests waiting for a chat
+- **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
+  Apps Script file `kith-autopilot.gs` contains the **relay** code (line 1 "KITH WHATSAPP … RELAY v6"),
+  so `autopilotRun` no longer exists and the 1-minute trigger fails. **FIXED 17:32** (re-pasted + autopilotSetup). Sarah, triage and Joseph/Aisha
+  are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec: **Bodywork rulebook (Logan).** Panels £250 + VAT; bonnet, roof, boot/tailgate, rear quarter £300. SUV +£20,
+  small van +£50, large van +£100. Trade/fleet £50 less a panel. Scratches FULL price (tell them it's a full respray,
+  not a smart repair). Dent on top: soft / repairable bumper crack +£100, crease / edge / body line +£250. Blends £50
+  (doors too). Paint & materials £30 a job. Small painted parts £100. Pearl/3-coat +£50 a panel. Broken parts: £100
+  fitting each, part at cost +20%. No multi-panel or age discount. Full respray £2,050. Alloys £90–£120. Rust: hours ×
+  body rate. Black Friday 30% off the whole bodywork bill, retail only, to 7 Dec. Brain shows the exact sum; Logan rounds.
+  Strip-down is part of the job; hidden damage extra at the same prices with customer approval. Deposit 50% of parts.
+  Quotes valid 14 days. No customer-supplied parts. No price from photos to the customer.
+- 1 Dec: **SOP changes in plain words** — SOP editor "Update the SOP" box (pictures + words → Save), or WhatsApp Joseph
+  "SOP: …" then "YES SOP". Only Logan. SOP messages are taken before sign-offs, so "YES SOP" never approves a quote.
+- 1 Dec: **Photo quotes** check broken parts / sharp edges first, then count panels, then price. Internal only.
 - 1 Dec: **The 3pm same-day cut-off is mechanical only.** Bodywork drop-off any time we're open
   (Mon–Fri to 8pm, Sat 9–5). Sarah never turns a bodywork date/time down: she notes it and hands to
   the adviser to confirm. "Will the price/offer still stand later?" → handed to a person, no promise.
@@ -82,10 +105,14 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
-- 20:37 **Apps Script fixed:** Logan re-pasted `kith-autopilot.gs` and ran `autopilotSetup`; runs every minute
-  again (all Completed), 78 messages sent 17:30–20:37 with no errors, photos saving.
-- 20:35 Logan pasted relay v7 and deployed a new version — phone sync should be live; waiting on his test (reply from the phone → shows in KITH Chats).
-- 20:33 Logan subscribed `smb_message_echoes` in Meta (phone-typed messages now sent to the relay).
+- Pricing brain (`brain.ts`, waiting for upload): bodywork rulebook above (dent soft/crease, trade, small vans, pearl,
+  small parts, paint per job, part fitting, multiple blends per panel, retail offer + terms on photo quotes);
+  `sop_change` action (words/pictures → checked SOP edits, never saves itself). Tests: brain-photos.test.mjs (61),
+  brain-photos.stress.mjs (294), brain-sop.stress.mjs (31).
+- SOP editor (`kith-sop.html`): "Update the SOP" box; Bodywork tab shows the new settings + one-tap rulebook button;
+  fixed: refresh after PIN broke the page.
+- Joseph (`kith-sop-joseph.gs` + 2 lines in `kith-manager.gs`): "SOP: …" → list → YES SOP saves a new version.
+  Tests: kith-sop-joseph.test.js (29), kith-manager.test.js (159).
 - 19:00 KITH Chats: "📱 Answered on the phone" on every Needs-you chat — clears chats the team already answered on the phone before the phone sync (Meta never sends old phone messages). Marks contacted + Sarah off that chat.
 - 18:55 Sarah applied the mechanical 3pm rule to a bodywork customer — fixed in `adviser.ts` (same Supabase paste).
 - 18:50 Sarah wrongly told a customer (30 Nov) we don't do suspension. `adviser.ts`: suspension spelled out as work we do; never turn away anything not on the "don't do" list.
@@ -99,10 +126,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 17:32 Logan re-pasted `kith-autopilot.gs` (latest) and ran autopilotSetup: trigger back (every minute, mode on, all properties). Sarah/Joseph/Aisha running again; Sarah's "book as many as possible" now live.
 - 17:25 **WhatsApp photos now save** (relay v6 live — first saved 17:05). Photos before the fix are
   lost. KITH Chats banner now only counts unsaved photos newer than the last saved one.
-- 20:35 Open bulb jobs/invoices that come *down* re-priced to the £20 bulb price — 16 jobs,
-  all saved and checked on the server (each has a "💡 Re-priced to the fixed bulb price"
-  log line; invoice PDFs need making again before sending). Ones that would go up are held
-  for Logan.
+- 16:30 Open bulb jobs/invoices that come *down* re-priced to the £20 bulb price (16 jobs,
+  run from the CRM page; the laptop dropped off mid-run — check each has a "💡 Re-priced
+  to the fixed bulb price" log line). Ones that would go up are held for Logan.
 - 16:30 Sarah always has days to offer: soonest working days, no daily car limit (was showing "none — the calendar looks full").
 - 16:17 Logan pasted the latest kith-relay / kith-autopilot / kith-manager, redeployed, and added ANTHROPIC_API_KEY — Joseph & Aisha AI replies and photo saving should now be live.
 - Joseph/Aisha (Workshop-manager chat, #274–#282): template first when a staff window is

@@ -292,6 +292,8 @@ function mgrStep(out, now) {
     return true;
   };
 
+  if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
+  ['Joseph', 'Aisha'].forEach(function (ag) { Object.keys(R.inbox[ag]).forEach(function (wa) { R.inbox[ag][wa].forEach(function (m) { if (/\b(sop|rate ?card|price ?list)\b/i.test(m.text) && R.logan && wa === R.logan.wa) m.used = true; }); }); });   // SOP messages never answer a sign-off
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
   // 1 Dec 2026: Apps Script stops a run at 6 min. Past 2½ min Joseph leaves the rest of the jobs
   // for the next minute, so the run still finishes, sends, and writes its heartbeat.

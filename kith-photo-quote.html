@@ -83,8 +83,11 @@ ul{margin:.3rem 0 0;padding-left:1.2rem}
       <div><label for="veh">Make and model</label><input type="text" id="veh" placeholder="e.g. VW Golf"></div>
       <div><label for="year">Year</label><input type="number" id="year" min="1960" max="2030" placeholder="for the 10-year discount"></div>
       <div><label for="size">Size</label>
-        <select id="size"><option value="">Let the Brain decide</option><option value="medium">Car (5-seater)</option><option value="large">SUV / 7-seater</option><option value="9-seater">9-seater van</option><option value="van">Large van</option></select></div>
+        <select id="size"><option value="">Let the Brain decide</option><option value="medium">Car (5-seater)</option><option value="large">SUV / 7-seater</option><option value="smallvan">Small van</option><option value="van">Large van</option></select></div>
+      <div><label for="ctype">Customer</label>
+        <select id="ctype"><option value="retail">Retail</option><option value="trade">Trade / fleet</option></select></div>
     </div>
+    <label style="display:flex;gap:.5rem;align-items:center;text-transform:none;letter-spacing:0;font-size:.92rem;color:var(--ink);margin-top:.8rem"><input type="checkbox" id="pearl" style="width:18px;height:18px;accent-color:var(--gold)"> Pearl, 3-coat or special paint (+£50 a panel)</label>
     <label for="notes">Anything the customer said</label>
     <textarea id="notes" placeholder="e.g. reversed into a bollard, rear bumper and boot"></textarea>
     <button class="go" id="go">Work out the price</button>
@@ -94,7 +97,7 @@ ul{margin:.3rem 0 0;padding-left:1.2rem}
   <div id="out" class="hidden"></div>
 </main>
 
-<script src="kith-core.js?v=20261130b"></script>
+<script src="kith-core.js?v=20261201b"></script>
 <script>
 const BRAIN = KithCore.URL + '/functions/v1/brain';
 const HDR = { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY, 'Content-Type': 'application/json', 'x-caller': 'photo-desk' };
@@ -152,6 +155,7 @@ $('go').onclick = async () => {
       photos: shots.map((s) => ({ media_type: 'image/jpeg', data: s.data })),
       reg: $('reg').value.trim().toUpperCase(), vehicle: $('veh').value.trim(),
       year: Number($('year').value) || null, size: $('size').value || null, notes: $('notes').value.trim(),
+      customer_type: $('ctype').value, special_paint: $('pearl').checked,
     }) });
     let d = {}; try { d = await res.json(); } catch { d = { error: 'no readable answer (HTTP ' + res.status + ')' }; }
     if (!res.ok || d.error) throw new Error(friendly(res.status, d.error));
@@ -177,14 +181,24 @@ function friendly(status, msg) {
 function render(d) {
   const v = d.vehicle || {};
   const priced = (d.jobs || []).filter((j) => !j.unpriced);
-  const sizeName = { small: 'car', medium: 'car', large: 'SUV / 7-seater', van: 'large van', '9-seater': '9-seater van' }[v.size_used] || v.size_used || 'car';
+  const sizeName = { small: 'car', medium: 'car', large: 'SUV / 7-seater', smallvan: 'small van', van: 'large van', '9-seater': '9-seater van' }[v.size_used] || v.size_used || 'car';
   let h = '';
   if (d.structural_concern) h += `<div class="stopbox"><b>Possible structural damage:</b> ${esc(d.structural_concern)}. Treat this price as a floor only. Logan to see it.</div>`;
   if ((d.photo_problems || []).length || (d.more_photos_needed || []).length) {
     h += `<div class="warnbox"><b>Photos:</b>${d.photo_problems.length ? '<ul>' + d.photo_problems.map((x) => `<li>${esc(x)}</li>`).join('') + '</ul>' : ''}${d.more_photos_needed.length ? `<div style="margin-top:.4rem">Ask for: ${d.more_photos_needed.map(esc).join(' · ')}</div>` : ''}</div>`;
   }
-  h += `<div class="card"><div class="total"><div><h2>Guide price (inc VAT)</h2><div class="big mono">${priced.length ? gbp0(d.total_range.lo) + ' – ' + gbp0(d.total_range.hi) : 'Nothing priceable seen'}</div>
-    <div class="small">${esc([v.colour, v.make, v.model].filter(Boolean).join(' ') || 'Vehicle not recognised')} · priced as ${esc(sizeName)}${v.year_used ? ' · ' + v.year_used : ' · no year given, so no age discount'} · confidence ${esc(d.confidence)} · SOP v${esc(d.sop_version)}</div></div>
+  const bp = d.broken_parts || [];
+  h += `<div class="card"><h2>1 · Broken parts and sharp edges</h2>${bp.length ? bp.map((b) => `<div class="line">
+    <div class="name">${esc(b.part)}${b.position ? ` <span class="small">${esc(b.position)}</span>` : ''}${b.sharp_edge ? '<span class="chip stop">sharp edge</span>' : ''}<span class="chip ${b.action === 'replace' ? 'warn' : ''}">${esc(b.action)}</span></div>
+    <div class="price small">parts to price</div>
+    ${b.what_you_see ? `<div class="seen">${esc(b.what_you_see)}</div>` : ''}</div>`).join('') : '<div class="small">Nothing broken seen in these photos.</div>'}
+    ${d.sharp_edges ? '<div class="stopbox" style="margin:.6rem 0 0">Sharp edge on the car. Tell the customer to take care, and tape or cover it when it comes in.</div>' : ''}</div>`;
+  const pc = d.panel_count || { painted: priced.length, blends: 0, blends_possible: 0 };
+  h += `<div class="card"><h2>2 · Panels</h2><div class="big mono" style="font-family:'Barlow Condensed';font-size:1.8rem">${pc.painted} panel${pc.painted === 1 ? '' : 's'} to paint</div>
+    <div class="small">${pc.blends} blend${pc.blends === 1 ? '' : 's'} needed${pc.blends_possible ? ` · ${pc.blends_possible} more possible` : ''}${pc.painted > 2 ? ' · multi-panel discount applies' : ''}</div></div>`;
+  h += `<div class="card"><div class="total"><div><h2>3 · Guide price (inc VAT)</h2><div class="big mono">${priced.length ? gbp0(d.total_range.lo) + ' – ' + gbp0(d.total_range.hi) : 'Nothing priceable seen'}</div>
+    ${d.offer ? `<div class="small" style="color:var(--go);margin:.2rem 0">${esc(d.offer.name)} ${Math.round(d.offer.pct * 100)}% off (retail, to ${esc(d.offer.until)}): <b class="mono">${gbp0(d.offer.range_after.lo)} – ${gbp0(d.offer.range_after.hi)}</b></div>` : ''}
+    <div class="small">${d.customer_type === 'trade' ? 'Trade prices · ' : ''}Parts on top at cost +20% · ${esc([v.colour, v.make, v.model].filter(Boolean).join(' ') || 'Vehicle not recognised')} · priced as ${esc(sizeName)}${v.year_used ? ' · ' + v.year_used : ' · no year given, so no age discount'} · confidence ${esc(d.confidence)} · SOP v${esc(d.sop_version)}</div></div>
     <button class="ghost" id="copy">Copy for the job card</button></div></div>`;
   h += `<div class="card"><h2>Panel by panel (ex VAT)</h2>${(d.jobs || []).map((j) => `<div class="line">
     <div class="name">${esc(j.job_label)}${j.replace_likely ? '<span class="chip stop">may need replacing</span>' : ''}${j.confidence === 'low' ? '<span class="chip warn">low confidence</span>' : ''}${j.severity ? `<span class="chip">${esc(j.severity)}</span>` : ''}</div>
@@ -193,6 +207,7 @@ function render(d) {
     ${j.working ? `<div class="work mono">${esc(j.working)}</div>` : ''}</div>`).join('') || '<div class="small">No damaged panels found in these photos.</div>'}</div>`;
   if ((d.not_on_rate_card || []).length) h += `<div class="card"><h2>Not in this price</h2><ul>${d.not_on_rate_card.map((x) => `<li><b>${esc(x.item)}</b> — ${esc(x.why)}</li>`).join('')}</ul><div class="small" style="margin-top:.4rem">Parts, glass and lights need pricing separately.</div></div>`;
   if ((d.strip_down_checks || []).length) h += `<div class="card checks"><h2>Check on strip-down</h2>${d.strip_down_checks.map((x, i) => `<label><input type="checkbox" id="sc${i}"> ${esc(x)}</label>`).join('')}</div>`;
+  if ((d.terms || []).length) h += `<div class="card"><h2>When you call them</h2><ul>${d.terms.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
   h += `<div class="rule"><b>Next step:</b> call the customer in for a strip-down. Don't give them this figure.</div>`;
   $('out').innerHTML = h; $('out').classList.remove('hidden');
   $('copy').onclick = copyText;
@@ -204,8 +219,11 @@ function copyText() {
   const t = [
     'PHOTO GUIDE PRICE — INTERNAL, NOT FOR THE CUSTOMER',
     `${$('reg').value.trim().toUpperCase()} ${[d.vehicle.make, d.vehicle.model].filter(Boolean).join(' ')}`.trim(),
+    ...(d.broken_parts || []).map((b) => `- BROKEN: ${b.part}${b.position ? ' (' + b.position + ')' : ''} — ${b.action}${b.sharp_edge ? ', SHARP EDGE' : ''}`),
+    `${(d.panel_count || {}).painted ?? 0} panels to paint, ${(d.panel_count || {}).blends ?? 0} blends`,
     ...(d.jobs || []).map((j) => `- ${j.job_label}: ${j.unpriced ? 'not on rate card' : (j.lo_ex_vat === j.hi_ex_vat ? gbp(j.lo_ex_vat) : gbp(j.lo_ex_vat) + '–' + gbp(j.hi_ex_vat))} ex VAT`),
-    `Guide total inc VAT: ${gbp0(d.total_range.lo)}–${gbp0(d.total_range.hi)}`,
+    `Guide total inc VAT (parts extra): ${gbp0(d.total_range.lo)}–${gbp0(d.total_range.hi)}`,
+    d.offer ? `${d.offer.name} ${Math.round(d.offer.pct * 100)}% off: ${gbp0(d.offer.range_after.lo)}–${gbp0(d.offer.range_after.hi)}` : '',
     (d.not_on_rate_card || []).length ? 'Not included: ' + d.not_on_rate_card.map((x) => x.item).join(', ') : '',
     (d.strip_down_checks || []).length ? 'Check on strip-down: ' + d.strip_down_checks.join('; ') : '',
     d.structural_concern ? 'STRUCTURAL: ' + d.structural_concern : '',

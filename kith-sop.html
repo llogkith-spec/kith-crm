@@ -127,6 +127,26 @@ a{color:var(--gold);text-decoration:none}
   h3{font-size:16px}
   body{padding-bottom:40px}
 }
+/* 1 Dec 2026: tell the SOP what to change */
+.ask{border-color:var(--gold-dim)}
+.ask textarea{width:100%;min-height:70px;background:var(--bg-2);border:1px solid var(--line);border-radius:5px;padding:10px;resize:vertical;font-size:15px}
+.ask-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.ask-shots{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ask-shot{position:relative;width:64px;height:64px;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.ask-shot img{width:100%;height:100%;object-fit:cover}
+.ask-shot button{position:absolute;top:1px;right:1px;background:rgba(0,0,0,.7);width:20px;height:20px;border-radius:3px;cursor:pointer;font-size:11px}
+.ask-out{margin-top:12px}
+.ask-ch{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line-soft)}
+.ask-ch:first-child{border-top:0}
+.ask-ch input{margin-top:4px;width:18px;height:18px;accent-color:var(--gold)}
+.ask-ch .nm{font-weight:600}
+.ask-ch .vals{font-family:"IBM Plex Mono",monospace;font-size:13px}
+.ask-ch .why{font-size:12px;color:var(--ink-3)}
+.ask-flag{display:inline-block;font-size:11px;padding:0 6px;border:1px solid var(--warn);color:var(--warn);border-radius:99px;margin-left:6px}
+.ask-note{border-radius:5px;padding:8px 10px;margin-top:8px;font-size:13px}
+.ask-note.q{background:var(--warn-bg);border:1px solid var(--warn)}
+.ask-note.no{background:var(--stop-bg);border:1px solid var(--stop)}
+.ask-err{color:var(--stop);margin-top:8px;min-height:1em}
 </style>
 </head>
 <body>
@@ -156,6 +176,20 @@ a{color:var(--gold);text-decoration:none}
 <div class="tabs" id="tabs"></div>
 
 <div class="wrap">
+  <div class="section ask" id="askBox">
+    <div class="section-h">Update the SOP</div>
+    <div style="font-size:13px;color:var(--ink-2)">Add pictures (a price list, a quote, a WhatsApp, anything) and tell it what to do, e.g. <i>"use these prices"</i> or <i>"bonnets 300 + VAT"</i>. It shows you the changes, you tap Save.</div>
+    <textarea id="askText" style="margin-top:10px" placeholder="What needs changing?"></textarea>
+    <div class="ask-shots" id="askShots"></div>
+    <div class="ask-row">
+      <button class="btn btn-ghost" onclick="document.getElementById('askFile').click()">+ Add pictures</button>
+      <button class="btn btn-primary" id="askGo" onclick="askSop()">Read it</button>
+      <input type="file" id="askFile" accept="image/*" multiple style="display:none">
+      <span style="font-size:12px;color:var(--ink-3)">Or paste a picture straight in.</span>
+    </div>
+    <div class="ask-err" id="askErr"></div>
+    <div class="ask-out" id="askOut"></div>
+  </div>
   <div class="panel active" data-panel="rates" id="p_rates"></div>
   <div class="panel" data-panel="customers" id="p_customers"></div>
   <div class="panel" data-panel="multipliers" id="p_multipliers"></div>
@@ -191,7 +225,7 @@ a{color:var(--gold);text-decoration:none}
 
 <div class="toast" id="toast"></div>
 
-<script src="kith-core.js?v=20261129"></script>
+<script src="kith-core.js?v=20261201"></script>
 <script>
 'use strict';
 
@@ -225,7 +259,7 @@ document.getElementById('pinInput').addEventListener('input', checkPin);
 if(sessionStorage.getItem('ksop')){
   document.getElementById('pinWall').style.display = 'none';
   document.getElementById('app').style.display = 'block';
-  start();
+  setTimeout(start, 0);   // after the whole script has loaded (TABS etc.), or a refresh breaks the page
 }
 
 // ── TABS ───────────────────────────────────────────────
@@ -260,6 +294,21 @@ async function loadSOP(){
   // 23 Nov 2026 (Logan): new fixed price — shows as a change to save
   SOP.tuning = SOP.tuning || {};
   if(!Object.keys(SOP.tuning).some(k=>/body\s*kit/i.test(k))) SOP.tuning['Body kit fitting (side skirts, spoiler, rear splitters)'] = 250;
+  // 1 Dec 2026 (Logan): bodywork rulebook settings — added if this SOP doesn't have them yet
+  const bw = SOP.bodywork = SOP.bodywork || {};
+  bw.dent = bw.dent || {};
+  if(bw.dent.soft == null) bw.dent.soft = 100;
+  if(bw.dent.crease == null) bw.dent.crease = 250;
+  bw.panelUplift = bw.panelUplift || {};
+  if(bw.panelUplift['Small van'] == null) bw.panelUplift['Small van'] = 50;
+  if(!bw.trade) bw.trade = { panelOff: 50 };
+  if(bw.smallPart == null) bw.smallPart = 100;
+  if(bw.specialPaint == null) bw.specialPaint = 50;
+  if(bw.paintPerJob == null) bw.paintPerJob = 30;
+  if(bw.partFitting == null) bw.partFitting = 100;
+  if(bw.partsMarkup == null) bw.partsMarkup = 0.2;
+  if(!bw.alloy) bw.alloy = { min: 90, max: 120 };
+  if(!bw.offer) bw.offer = { name: 'Black Friday', pct: 0.3, until: '2026-12-07' };
   SOP_VERSION = rows[0].version;
   document.getElementById('verPill').textContent = 'v'+SOP_VERSION+' · '+rows[0].updated_at.slice(0,10);
 }
@@ -496,7 +545,24 @@ function renderBodywork(){
     cellInput('Discount %', b.vehicleAgeDiscount.pct*100, 'bodywork.vehicleAgeDiscount.pct', '% (÷100)')+
   '</div></div>';
 
-  document.getElementById('p_bodywork').innerHTML = panels + uplift + blend + dent + age;
+  const textCell = (label, val, path) => '<div class="cell"><div class="cell-label">'+label+'</div><input type="text" value="'+esc(val||'')+'" data-path="'+path+'" style="width:100%;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:6px 8px;color:var(--ink)" onchange="setVal(\''+path+'\',this.value.trim(),this)"></div>';
+  let rule = '<div class="section"><div class="section-h">Bodywork rulebook (1 Dec)</div>'+
+    '<div class="section-sub">Scratches are full price (we tell them it\'s a full respray, not a smart repair). Strip-down is part of the job; hidden damage is extra at the same prices, customer approves first. Deposit 50% of parts. Quotes valid 14 days. No customer-supplied parts.</div>'+
+    '<div style="margin:6px 0 10px"><button class="btn btn-primary" onclick="applyRulebook()">Set the 1 Dec rulebook prices</button> <span style="font-size:12px;color:var(--ink-3)">Puts in every price below and above, then press Save.</span></div><div class="grid2">'+
+    cellInput('Dent — soft / repairable crack', b.dent.soft, 'bodywork.dent.soft', '+£')+
+    cellInput('Dent — crease / edge / body line', b.dent.crease, 'bodywork.dent.crease', '+£')+
+    cellInput('Trade / fleet — off each panel', b.trade.panelOff, 'bodywork.trade.panelOff', '−£')+
+    cellInput('Small painted part (mirror cover, spoiler, sill, trim, handle)', b.smallPart, 'bodywork.smallPart', '£')+
+    cellInput('Pearl / 3-coat — per panel', b.specialPaint, 'bodywork.specialPaint', '+£')+
+    cellInput('Paint & materials — per job', b.paintPerJob, 'bodywork.paintPerJob', '£')+
+    cellInput('Broken part — fitting each', b.partFitting, 'bodywork.partFitting', '£')+
+    cellInput('Body parts markup (0.2 = +20%)', b.partsMarkup, 'bodywork.partsMarkup', '×')+
+    cellInput('Alloy refurb — from', b.alloy.min, 'bodywork.alloy.min', '£')+
+    cellInput('Alloy refurb — to', b.alloy.max, 'bodywork.alloy.max', '£')+
+    cellInput('Offer — % off retail bodywork (0.3 = 30%)', b.offer.pct, 'bodywork.offer.pct', '×')+
+    textCell('Offer — last day (YYYY-MM-DD)', b.offer.until, 'bodywork.offer.until')+
+  '</div></div>';
+  document.getElementById('p_bodywork').innerHTML = rule + panels + uplift + blend + dent + age;
 }
 
 function renderFluids(){
@@ -524,6 +590,21 @@ window.parseRaw = function(ta){
 };
 
 // ── EDITS ───────────────────────────────────────────────
+// 1 Dec 2026 — Logan's bodywork rulebook in one tap (then Save & publish)
+window.applyRulebook = function(){
+  const b = SOP.bodywork;
+  Object.keys(b.panelBase).forEach(k => { b.panelBase[k] = /trim|moulding/i.test(k) ? 100 : /bonnet|roof|boot|tailgate|rear quarter/i.test(k) ? 300 : 250; });
+  Object.assign(b.panelUplift, { '5-seater': 0, '7-seater / SUV': 20, 'Small van': 50, 'Large van': 100 });
+  b.blend.panel = 50; b.blend.door = 50;
+  b.scratchPct = 1; b.multiPanelDiscount = 0; b.vehicleAgeDiscount.pct = 0;
+  Object.assign(b.dent, { soft: 100, crease: 250 });
+  b.trade = { panelOff: 50 }; b.smallPart = 100; b.specialPaint = 50; b.paintPerJob = 30; b.partFitting = 100; b.partsMarkup = 0.2;
+  b.alloy = { min: 90, max: 120 };
+  if((b.repaint||{})['Small (5-seater)']) b.repaint['Small (5-seater)'].Standard = 2050;
+  const note = document.getElementById('saveNote'); if(!note.value) note.value = '1 Dec bodywork rulebook';
+  renderAll(); toast('Rulebook prices in — press Save & publish.');
+};
+
 window.setVal = function(path, value, inputEl){
   const keys = path.split('.');
   let o = SOP;
@@ -602,6 +683,111 @@ window.openHistory = async function(){
 window.closeHistory = function(){ document.getElementById('historyPanel').classList.remove('open'); };
 
 function esc(s){ return String(s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// ── TELL THE SOP WHAT TO CHANGE (1 Dec 2026) ───────────
+// The Brain turns Logan's words / screenshot into exact edits and checks them against the live
+// SOP. Ticked edits go into the page as unsaved changes; Save & publish is still the only save.
+const BRAIN_URL = SB_URL + '/functions/v1/brain';
+let ASK_SHOTS = [], ASK = null;
+function askShrink(file){
+  return new Promise((ok, bad) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1568 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      const url = c.toDataURL('image/jpeg', 0.88); ok({ url, data: url.split(',')[1] });
+    };
+    img.onerror = () => bad(new Error((file.name||'that file')+' is not a picture'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function askAddFiles(files){
+  for(const f of files){
+    if(!/^image\//.test(f.type)) continue;
+    if(ASK_SHOTS.length >= 8){ document.getElementById('askErr').textContent = 'Eight pictures at most.'; break; }
+    try{ ASK_SHOTS.push(await askShrink(f)); }catch(e){ document.getElementById('askErr').textContent = e.message; }
+  }
+  askDrawShots();
+}
+function askDrawShots(){
+  document.getElementById('askShots').innerHTML = ASK_SHOTS.map((s,i) =>
+    '<div class="ask-shot"><img src="'+s.url+'" alt=""><button onclick="ASK_SHOTS.splice('+i+',1);askDrawShots()">✕</button></div>').join('');
+}
+document.getElementById('askFile').addEventListener('change', e => { askAddFiles([...e.target.files]); e.target.value=''; });
+document.addEventListener('paste', e => {
+  if(document.getElementById('app').style.display === 'none') return;
+  const files = [...(e.clipboardData?.files || [])].filter(f => /^image\//.test(f.type));
+  if(files.length){ e.preventDefault(); askAddFiles(files); }
+});
+function askVal(v){ return v == null ? '—' : typeof v === 'number' ? String(v) : String(v); }
+window.askSop = async function(){
+  const text = document.getElementById('askText').value.trim(), err = document.getElementById('askErr'), btn = document.getElementById('askGo');
+  err.textContent = ''; document.getElementById('askOut').innerHTML = '';
+  if(!text && !ASK_SHOTS.length){ err.textContent = 'Add a picture or type what to change.'; return; }
+  btn.disabled = true; btn.textContent = 'Reading…';
+  try{
+    const r = await fetch(BRAIN_URL, { method:'POST', headers:{ apikey:SB_KEY, Authorization:'Bearer '+SB_KEY, 'Content-Type':'application/json', 'x-caller':'sop-editor' },
+      body: JSON.stringify({ sop_change: { instruction: text, images: ASK_SHOTS.length ? ASK_SHOTS.map(s => ({ media_type:'image/jpeg', data:s.data })) : undefined } }) });
+    let d = {}; try{ d = await r.json(); }catch(_){ d = { error:'no answer from the Brain (HTTP '+r.status+')' }; }
+    if(!r.ok || d.error) throw new Error(d.error || ('HTTP '+r.status));
+    if(d.kind !== 'sop_change') throw new Error('the Brain needs redeploying with the SOP-change update');
+    if(d.base_version !== SOP_VERSION) throw new Error('the SOP was changed somewhere else (now v'+d.base_version+'). Refresh the page and try again.');
+    ASK = { text, d }; askRender();
+  }catch(e){ err.textContent = 'Could not work it out: '+e.message; }
+  finally{ btn.disabled = false; btn.textContent = 'Read it'; }
+};
+function askRender(){
+  const d = ASK.d; let h = '';
+  if(d.summary) h += '<div style="margin-bottom:6px">'+esc(d.summary)+'</div>';
+  if(d.changes.length){
+    h += '<div>'+d.changes.map((c,i) =>
+      '<label class="ask-ch"><input type="checkbox" id="askC'+i+'" checked><div><div class="nm">'+esc(c.label)+
+      (c.warning ? '<span class="ask-flag">'+esc(c.warning)+'</span>' : '')+'</div>'+
+      '<div class="vals">'+esc(askVal(c.old))+' → <b style="color:var(--gold)">'+esc(askVal(c.new))+'</b></div>'+
+      (c.why ? '<div class="why">'+esc(c.why)+'</div>' : '')+'</div></label>').join('')+'</div>';
+    h += '<div class="ask-row"><button class="btn btn-primary" id="askSave" onclick="askApply(true)">Save these changes</button><button class="btn btn-ghost" onclick="askClear()">Cancel</button></div><div style="font-size:12px;color:var(--ink-3);margin-top:6px">Untick anything that\'s wrong first. Saving makes a new SOP version — you can see and undo it in History.</div>';
+  } else h += '<div style="color:var(--ink-2)">No changes to make.</div>';
+  if(d.questions.length) h += '<div class="ask-note q"><b>Needs an answer first:</b><br>'+d.questions.map(esc).join('<br>')+'</div>';
+  if(d.not_possible.length) h += '<div class="ask-note no"><b>No setting for this yet:</b><br>'+d.not_possible.map(esc).join('<br>')+'</div>';
+  if(d.rejected.length) h += '<div class="ask-note no"><b>Left out (not safe to change):</b><br>'+d.rejected.map(x => esc(x.path)+' — '+esc(x.why)).join('<br>')+'</div>';
+  document.getElementById('askOut').innerHTML = h;
+}
+window.askClear = function(){ ASK = null; document.getElementById('askOut').innerHTML = ''; };
+window.askApply = async function(andSave){
+  if(!ASK) return;
+  let n = 0, skipped = [];
+  ASK.d.changes.forEach((c,i) => {
+    if(!document.getElementById('askC'+i).checked) return;
+    let o = SOP; for(let k=0;k<c.path.length-1;k++){ o = o == null ? null : o[c.path[k]]; }
+    const key = c.path[c.path.length-1];
+    if(o == null || typeof o !== 'object'){ skipped.push(c.label); return; }
+    const cur = Object.prototype.hasOwnProperty.call(o, key) ? o[key] : null;
+    if(cur !== c.old){ skipped.push(c.label); return; }          // changed since it was worked out
+    o[key] = c.new; n++;
+  });
+  const note = document.getElementById('saveNote');
+  if(n && !note.value) note.value = ('Asked: '+(ASK.text || 'from pictures')).slice(0, 200);
+  renderAll();
+  if(skipped.length) document.getElementById('askErr').textContent = 'Left out (changed since): '+skipped.join(', ');
+  if(!n){ askClear(); toast('Nothing to save.', true); return; }
+  if(andSave){
+    try{
+      document.getElementById('askSave').disabled = true;
+      await saveSOP(note.value.trim());
+      note.value = ''; updateSaveBar();
+      askClear(); document.getElementById('askText').value = ''; ASK_SHOTS = []; askDrawShots();
+      toast('Saved — SOP v'+SOP_VERSION+' ('+n+' change'+(n===1?'':'s')+'). Brain and CRM use it within a minute.');
+    }catch(e){
+      toast('Save failed: '+e.message, true);
+      document.getElementById('askSave').disabled = false;
+    }
+    return;
+  }
+  askClear();
+  toast(n+' change'+(n===1?'':'s')+' in. Press Save & publish.');
+};
 
 // ── START ───────────────────────────────────────────────
 async function start(){
