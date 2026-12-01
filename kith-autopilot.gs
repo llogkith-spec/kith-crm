@@ -1,4 +1,4 @@
-/* =============================================================================
+/* AUTOPILOT · kith-autopilot.gs · goes in the "KITH whatsapp" project ====================================
    KITH AUTOPILOT  ·  kith-autopilot.gs  ·  v1.0 (13 Nov 2026)
    =============================================================================
    The part that works when nobody has the CRM or the inbox open. It runs once

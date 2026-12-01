@@ -1,4 +1,4 @@
-/* =============================================================================
+/* SOP-JOSEPH · kith-sop-joseph.gs · goes in the "KITH whatsapp" project =================================
    JOSEPH — SOP CHANGES BY WHATSAPP  ·  kith-sop-joseph.gs  ·  v1.0 (1 Dec 2026)
    =============================================================================
    Logan WhatsApps Joseph a pricing change in his own words, with the word SOP:

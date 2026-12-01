@@ -1,4 +1,4 @@
-/* =============================================================================
+/* FEEDS · kith-feeds.gs · its OWN project — NEVER in "KITH whatsapp" (it crashes Sarah and Joseph) =======
    KITH FEEDS v2.0 — every channel in, and every campaign out
    =============================================================================
    Google Apps Script. Every enquiry it hears about goes in through the

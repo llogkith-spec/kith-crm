@@ -1,5 +1,5 @@
-/* =============================================================================
-   JOSEPH (manager) + AISHA (accounts)  ·  kith-manager.gs  ·  v2.0 (30 Nov 2026)
+/* MANAGER · kith-manager.gs · Joseph v3.2 · goes in the "KITH whatsapp" project ==========================
+   JOSEPH (manager) + AISHA (accounts)  ·  kith-manager.gs  ·  v3.2 (1 Dec 2026)
    =============================================================================
    KITH's two staff-facing AI agents. They run inside the autopilot, once a
    minute, in the SAME Apps Script project as kith-relay.gs and
