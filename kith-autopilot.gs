@@ -268,7 +268,7 @@ function apStepReminders(out, now) {
 // 2 days, and a last one 5 days after that. Never: trade contacts, opted out, won/lost, booked
 // or later jobs, junk, staff, or a chat with a question still waiting on us. A reply puts the
 // chat back to normal. Mon–Sat 9am–6pm only. Template outside the 24h window: kith_quote_follow_up.
-var AP_FOLLOWUP_DAYS = [2, 5];                 // first after 2 days quiet, second 5 days after the first
+var AP_FOLLOWUP_DAYS = [2, 5, 7];              // first after 2 days quiet, second 5 days later, third (win-back offer) 7 days after that = day 14
 var AP_FOLLOWUP_MAX = 8;                       // per run
 var AP_FOLLOWUP_PAST = ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog'].concat(AP_DONE_STAGES);
 function apFollowWhyNot(l, now, stageOf) {
@@ -283,7 +283,7 @@ function apFollowWhyNot(l, now, stageOf) {
   if (!priced) return 'no price given yet';
   if (last.dir === 'in' && /\?/.test(last.text)) return 'their question is waiting on us';
   var fu = a.followUps || [], lastFu = fu[fu.length - 1];
-  if (fu.length >= AP_FOLLOWUP_DAYS.length) return 'already followed up twice';
+  if (fu.length >= AP_FOLLOWUP_DAYS.length) return 'already followed up ' + AP_FOLLOWUP_DAYS.length + ' times';
   if (lastFu && (last.t || 0) > (lastFu.t || 0) + 60e3) {
     if (last.dir === 'in') return 'they replied after the follow-up';
   }
@@ -310,9 +310,15 @@ function apStepFollowUp(out, now) {
   due.forEach(function (l) {
     var n = ((l.agent || {}).followUps || []).length, fn = apFirst(l.name);
     var veh = [l.make, l.model].filter(Boolean).join(' ') || (l.reg ? String(l.reg).toUpperCase() : 'your car');
+    var acct = /trade|b2b|fleet|insur|warrant|account|supplier/i.test(String((l.agent || {}).custType || l.custType || ''));
     var text = n === 0
       ? 'Hi ' + fn + ', just checking in about the price we sent for ' + veh + '. Any questions, or would you like me to get you booked in? We\'ve got space this week. — Sarah, KITH Cars'
-      : 'Hi ' + fn + ', last nudge from me about ' + veh + ' — if you\'d like to go ahead just reply here and I\'ll get you booked in. If it\'s not for now, no problem at all. — Sarah, KITH Cars';
+      : n === 1
+      ? 'Hi ' + fn + ', a quick nudge about ' + veh + ' — if you\'d like to go ahead just reply here and I\'ll get you booked in. If it\'s not for now, no problem at all. — Sarah, KITH Cars'
+      // 1 Dec 2026 (Logan): day-14 win-back — the standing retail book-in offer, then Sarah stops
+      : acct
+      ? 'Hi ' + fn + ', last message from me about ' + veh + ' — if you still need it done, just reply here and I\'ll get it booked in. — Sarah, KITH Cars'
+      : 'Hi ' + fn + ', last message from me about ' + veh + ' — if you book in with us this week we\'ll take £50 off the final bill (£20 off if it\'s a service). Just reply here and I\'ll find you a slot. — Sarah, KITH Cars';
     var m = apMsg({ kind: 'follow_up', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp'], idSuffix: '-fu' + n + String(l.id).replace(/\W/g, ''), text: text });
     m.veh = veh;
     msgs.push(m); byLead[l.id] = { m: m, n: n };
@@ -333,7 +339,7 @@ function apStepFollowUp(out, now) {
   });
   var send = msgs.filter(function (m) { return done[m.leadId]; });
   send.forEach(function (m) {
-    if (m.jobId) apSafe(function () { apCasJob(m.jobId, function (j) { j.log = (j.log || []).concat([{ t: apTs(), s: '⏰ Sarah followed up (no reply for ' + (byLead[m.leadId].n ? '5 more' : '2') + ' days)' }]); return j; }); });
+    if (m.jobId) apSafe(function () { apCasJob(m.jobId, function (j) { j.log = (j.log || []).concat([{ t: apTs(), s: '⏰ Sarah followed up (no reply for ' + ['2', '5 more', '7 more — win-back offer'][byLead[m.leadId].n] + ' days)' }]); return j; }); });
   });
   if (send.length) apQueue(send);
   out.followUps = send.length;
