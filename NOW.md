@@ -6,10 +6,10 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - [ ] **KITH Chats:** press "🤝 Trade contact" on the Wallington Cars manager's chat (and any other trade contacts).
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
-- [ ] **Meta → WhatsApp Manager → Message templates → `kith_staff_alert`:** add an
-      **English (UK)** language version with the same wording (Meta error #132001 "Template
-      name does not exist in the translation" — the relay sends `en_GB`). Until then staff
-      only get Joseph's messages if they messaged the KITH number in the last 24 h.
+- [ ] **Paste the latest `kith-relay.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
+      into **KITH WhatsApp relay.gs** (line 1 says RELAY), Save, Deploy → Manage deployments → ✏ → New version → Deploy.
+      Relay v8: staff templates no longer fail on the language (no Meta change needed) → staff get
+      Joseph/Aisha even when they haven't messaged the KITH number in 24 h.
 - [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number (opens their window),
       and refresh the CRM page so it shows them as logged in.
 
@@ -94,6 +94,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 21:5x Relay v8: template language fallback — tries the saved code, then en_GB, en, en_US on Meta
+  error 132001 and remembers the one that works (Script property `TPL_LANG_<name>`). Fixes
+  `kith_staff_alert` "does not exist in the translation". Tests 29 pass. Needs relay paste + deploy.
 - 21:43 Logan says he pasted the latest `kith-autopilot.gs` and deployed the latest `adviser.ts` in Supabase — all of tonight's Sarah fixes (context, phone stop, suspension, bodywork times, trade contacts, warranty) should be live. Not yet confirmed by a test.
 - 21:40 Checked live: phone-typed messages reach KITH Chats (20:34, 21:02 saved); Joseph runs the
   one-job-at-a-time code (`openAsk` in `__manager__`). Restored NOW.md lines the 20:42 "Add files via

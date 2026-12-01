@@ -74,7 +74,7 @@ function doGet(e) {
     if (p['hub.verify_token'] === P('VERIFY_TOKEN')) return ContentService.createTextOutput(p['hub.challenge'] || '');
     return ContentService.createTextOutput('wrong verify token');
   }
-  return json({ ok: true, relay: 'kith', version: 7 });
+  return json({ ok: true, relay: 'kith', version: 8 });
 }
 
 /* --------------------------------------------------------------- POST ----- */
@@ -109,7 +109,7 @@ function doPost(e) {
   if (!P('SHARED_SECRET') || body.secret !== P('SHARED_SECRET')) return json({ ok: false, error: 'wrong secret' });
 
   if (body.action === 'ping') {
-    return json({ ok: true, version: 7, echoes: true, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
+    return json({ ok: true, version: 8, echoes: true, tplLangs: true, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
       ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
       sentThisHour: countThisHour(false) });
   }
@@ -226,8 +226,26 @@ function sendMessage(b) {
     // a template with a PDF header (kith_estimate) carries the document here
     if (b.document && b.document.link) comps.push({ type: 'header', parameters: [{ type: 'document', document: { link: b.document.link, filename: b.document.filename || 'estimate.pdf' } }] });
     if (b.params && b.params.length) comps.push({ type: 'body', parameters: b.params.map(function (x) { return { type: 'text', text: String(x) }; }) });
-    payload = { messaging_product: 'whatsapp', to: to, type: 'template',
-      template: { name: b.template, language: { code: 'en_GB' }, components: comps } };
+    // 1 Dec 2026: a template can be saved in Meta as English (UK), English or English (US).
+    // Use the one that worked last time; on "does not exist in the translation" (132001)
+    // try the next and remember the one Meta accepts.
+    var known = P('TPL_LANG_' + b.template), langs = [known, 'en_GB', 'en', 'en_US'].filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    for (var li = 0; li < langs.length; li++) {
+      var tp = { messaging_product: 'whatsapp', to: to, type: 'template',
+        template: { name: b.template, language: { code: langs[li] }, components: comps } };
+      var tr = UrlFetchApp.fetch(GRAPH + P('PHONE_ID') + '/messages', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { Authorization: 'Bearer ' + P('META_TOKEN') }, payload: JSON.stringify(tp) });
+      var to2 = {}; try { to2 = JSON.parse(tr.getContentText()); } catch (err) {}
+      if (tr.getResponseCode() < 300 && to2.messages && to2.messages[0]) {
+        if (langs[li] !== known) PropertiesService.getScriptProperties().setProperty('TPL_LANG_' + b.template, langs[li]);
+        countThisHour(true); saveStatus(to2.messages[0].id, 'accepted', Date.now(), to);
+        return { ok: true, id: to2.messages[0].id, lang: langs[li] };
+      }
+      var te = to2.error || {};
+      if (!(te.code === 132001 || /does not exist in the translation/i.test(te.message || ''))) return { ok: false, error: te.message || ('Meta said ' + tr.getResponseCode()) };
+    }
+    return { ok: false, error: 'Template ' + b.template + ' not found in English (UK), English or English (US) — check it is approved in Meta' };
   } else if (b.document && b.document.link) {
     payload = { messaging_product: 'whatsapp', to: to, type: 'document',
       document: { link: b.document.link, filename: b.document.filename || 'estimate.pdf', caption: String(b.text || '').slice(0, 1000) } };
