@@ -561,5 +561,41 @@ console.log('32. Talking to Joseph: hi, help, waiting, stuck, today, and anythin
   ok(/not sure what you mean by "fish".*You can ask me/s.test(say('2026-11-30T09:05:00Z', 'Joseph fish')), 'anything else: the menu, not "couldn\'t find"');
 }
 
+console.log('33. Joseph thinks: understands the issue, chases the right person, passes the answer back');
+{
+  const w = world({ jobs: [{ id: 'G1', reg: 'GF19ABC', make: 'VW', model: 'Golf', name: 'Mr Khan', stage: 'parts', stageAt: T('2026-11-30T07:00:00Z'), partsBy: 'Paul' }] });
+  const calls = [];
+  let answer = null;
+  w.ctx.mgLLM = (sys, user) => { calls.push({ sys, user }); return typeof answer === 'function' ? answer() : answer; };
+  w.staffSays(L, '2026-11-30T08:58:00Z', 'old message nobody should answer');
+  w.run('2026-11-30T09:00:00Z');
+  ok(calls.length === 0, 'first run: no answering the backlog');
+  answer = JSON.stringify({ reply: "Golf's still waiting on parts, Mr Khan's car. I'll ask Paul for an ETA and come back to you.", notes: [], messages: [{ to: 'Paul', reg: 'GF19ABC', text: "Paul, where are we with the parts for the Golf GF19ABC? Logan's asking — need an ETA." }] });
+  w.staffSays(L, '2026-11-30T09:10:00Z', "what's going on with the golf? customer keeps calling");
+  w.run('2026-11-30T09:10:30Z');
+  ok(calls.length === 1 && /JOBS THEIR MESSAGE SEEMS TO BE ABOUT:[\s\S]*GF19ABC/.test(calls[0].user), 'finds the Golf without a reg and gives the AI the whole job');
+  ok(/real, sharp UK workshop manager/.test(calls[0].sys) && /Never invent/.test(calls[0].sys), 'told to sound real and never make things up');
+  ok(/^🧭 Golf's still waiting on parts/.test(to(w, L)[0].text), 'Logan gets a human reply');
+  ok(/^🧭 Paul, where are we with the parts/.test(to(w, P)[0].text), 'Paul is chased for the ETA');
+  ok(w.mgr().relay[P] && w.mgr().relay[P].for === 'Logan', 'remembers it asked Paul for Logan');
+  answer = JSON.stringify({ reply: 'Cheers Paul, noted.', notes: [{ reg: 'GF19ABC', text: 'Parts due tomorrow 10am (Paul)' }], messages: [{ to: 'Logan', reg: 'GF19ABC', text: 'Paul says the Golf parts land tomorrow about 10am.' }] });
+  w.staffSays(P, '2026-11-30T09:20:00Z', 'tomorrow 10am from euro car parts');
+  w.run('2026-11-30T09:20:30Z');
+  console.log(w.mgr().dbg); console.log(JSON.stringify(w.mgr().handled), JSON.stringify(w.mgr().lastAsk), calls.length, JSON.stringify((w.mgr().acts||[]).slice(-4)));
+  ok(/YOU ASKED PAUL THIS FOR LOGAN/.test(calls[1].user), 'knows Paul is answering Logan\'s question');
+  ok(/Golf parts land tomorrow/.test(to(w, L)[0].text), 'answer passed back to Logan');
+  ok(w.job('G1').log.some(l => /Parts due tomorrow 10am/.test(l.s)), 'noted on the job');
+  ok(!w.mgr().relay[P], 'question closed');
+  answer = () => { throw new Error('Anthropic 529'); };
+  w.staffSays(L, '2026-11-30T09:30:00Z', 'Joseph hi');
+  w.run('2026-11-30T09:30:30Z');
+  ok(/^🧭 Hi Logan — I'm on it/.test(to(w, L)[0].text), 'AI down: falls back to the simple reply');
+  answer = JSON.stringify({ reply: 'x', notes: [], messages: [{ to: 'Mr Khan', text: 'hi' }, { to: 'Logan', text: 'self' }] });
+  const before = w.outbox().length;
+  w.staffSays(L, '2026-11-30T09:40:00Z', 'Joseph text the customer');
+  w.run('2026-11-30T09:40:30Z');
+  ok(w.outbox().length === before + 1, 'never messages customers or the person it is replying to');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

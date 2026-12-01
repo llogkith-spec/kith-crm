@@ -289,7 +289,7 @@ function mgrStep(out, now) {
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
   // 1 Dec 2026: Apps Script stops a run at 6 min. Past 2½ min Joseph leaves the rest of the jobs
   // for the next minute, so the run still finishes, sends, and writes its heartbeat.
-  var t0 = Date.now(), skipped = 0;
+  var t0 = Date.now(), skipped = 0; R.t0 = t0;
   jobs.slice().sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }).forEach(function (j) {   // 2. every stage, longest stuck first
     var rule = MG_STAGE_RULES[j.stage]; if (!rule) return;
     if (Date.now() - t0 > MG_BUDGET_MS) { skipped++; return; }
@@ -327,7 +327,7 @@ function mgrStep(out, now) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -861,22 +861,141 @@ function mgDaily(R) {
 // 1 Dec 2026 (Logan): Sudha (and any staff on the manager page) can message them, not just Logan.
 var MG_ASK_RE = /\?\s*$|^(what|whats|what's|where|who|whose|how|when|why|which|is|are|has|have|can|could|did|does|do|any|status|report|summary|update|owe|owed|returns?)\b/i;
 function mgQuestions(R, cfg) {
+  R.brainCalls = 0; R.relay = mgCopy(cfg.relay, {});
+  Object.keys(R.relay).forEach(function (k) { if (R.relay[k].t < R.now - 24 * 3600e3) delete R.relay[k]; });
   (R.staff || []).forEach(function (p) {
     if (!p || !p.wa) return;
     ['Joseph', 'Aisha'].forEach(function (agent) {
-      var hk = agent + ':' + p.wa, seen = R.handled[hk] || 0;
-      (R.inbox[agent][p.wa] || []).forEach(function (m) {
-        if (m.t <= seen || m.used || !m.named) return;   // only messages that start with the agent's name
-        R.handled[hk] = Math.max(R.handled[hk] || 0, m.t);
-        if (m.t < R.now - 6 * 3600e3) return;                 // don't answer old messages after a pause
-        if (/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text)) return;
-        var reply = mgIsAsk(R, m.text) ? (agent === 'Aisha' ? aiAnswer(R, m.text) : mgAnswer(R, cfg, m.text)) : mgNote(R, p, agent, m.text);
-        if (!reply) return;
-        R.sayNow(p, reply, null, agent);
-        mgAct(R, 'answer', null, p.name, mgT(R) + agent + ' answered ' + p.name + ': "' + apOneLine(m.text, 60) + '"', null, reply, agent);
+      var hk = agent + ':' + p.wa, seen = R.handled[hk] || 0, fk = 'free:' + hk;
+      // 1 Dec 2026 (Logan): talk like a real manager — answer anything sent to him, not only "Joseph, …".
+      // Messages without his name count only if he's the one they last spoke to and nothing else used them.
+      if (R.handled[fk] == null) R.handled[fk] = R.now;           // first run: don't answer the backlog
+      var la = R.lastAsk[p.wa] || {}, mine = (la.agent || 'Joseph') === agent;
+      var rel = R.relay[p.wa];
+      var batch = (R.inbox[agent][p.wa] || []).filter(function (m) {
+        if (m.t < R.now - 6 * 3600e3) return false;
+        // an answer to something asked for Logan still goes back to him, even if it also closed a chase
+        if (m.used) return !!(rel && m.t > rel.t && m.t > Math.max(seen, R.handled[fk]));
+        if (m.named) return m.t > seen;
+        return mine && m.t > Math.max(seen, R.handled[fk]);
       });
+      if (!batch.length) return;
+      batch.forEach(function (m) { R.handled[hk] = Math.max(R.handled[hk] || 0, m.t); R.handled[fk] = Math.max(R.handled[fk], m.t); });
+      batch = batch.filter(function (m) { return !/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text) || m.text.split(/\s+/).length > 6; });
+      if (!batch.length) return;
+      var text = batch.map(function (m) { return m.text; }).join('\n');
+      var b = mgBrain(R, cfg, p, agent, text);
+      var reply;
+      if (b) reply = mgBrainDo(R, p, agent, text, b);
+      else {
+        var named = batch.filter(function (m) { return m.named; });       // no AI: the old rules, named messages only
+        if (!named.length) return;
+        text = named.map(function (m) { return m.text; }).join(' ');
+        reply = mgIsAsk(R, text) ? (agent === 'Aisha' ? aiAnswer(R, text) : mgAnswer(R, cfg, text)) : mgNote(R, p, agent, text);
+      }
+      if (!reply) return;
+      R.sayNow(p, reply, null, agent);
+      mgAct(R, 'answer', null, p.name, mgT(R) + agent + ' answered ' + p.name + ': "' + apOneLine(text, 60) + '"', null, reply, agent);
     });
   });
+}
+
+/* ------------------------------------------- Joseph & Aisha's brain (Claude) */
+// Script property ANTHROPIC_API_KEY (the same key Sarah uses). No key or an error → the old rules.
+var MG_BRAIN_MAX = 4;   // AI replies per minute run
+function mgLLM(system, user) {
+  var key = apProp('ANTHROPIC_API_KEY'); if (!key) return null;
+  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    payload: JSON.stringify({ model: apProp('JOSEPH_MODEL', 'claude-sonnet-4-6'), max_tokens: 900, system: system, messages: [{ role: 'user', content: user }] }) });
+  if (res.getResponseCode() >= 300) throw new Error('Anthropic ' + res.getResponseCode() + ' ' + String(res.getContentText()).slice(0, 200));
+  return (JSON.parse(res.getContentText()).content || []).map(function (c) { return c.text || ''; }).join('');
+}
+function mgBrain(R, cfg, p, agent, text) {
+  if (R.brainCalls >= MG_BRAIN_MAX || (R.t0 && Date.now() - R.t0 > MG_BUDGET_MS + 90e3)) return null;
+  R.brainCalls++;
+  try {
+    var out = mgLLM(mgBrainSystem(R, agent), mgBrainContext(R, cfg, p, agent, text));
+    if (!out) return null;
+    var t = out.replace(/```json/gi, '').replace(/```/g, ''), a = t.indexOf('{'), z = t.lastIndexOf('}');
+    var b = JSON.parse(t.slice(a, z + 1));
+    return b && typeof b.reply === 'string' && b.reply.trim() ? b : null;
+  } catch (e) { mgAct(R, 'error', null, p.name, agent + ' AI reply failed — used the simple reply: ' + apOneLine(e && e.message, 120), null, null, agent); return null; }
+}
+function mgBrainSystem(R, agent) {
+  var me = agent === 'Aisha'
+    ? 'You are Aisha, the accounts manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You look after invoices, payments in and out, supplier bills, returns/refunds and warranty claims. You chase Sudha (on-site accounts) for anything needed.'
+    : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
+  return me + '\n\n' +
+    'You are chatting on WhatsApp with a member of the team. Sound like a real, sharp UK workshop manager texting: short, natural, direct, friendly, no corporate waffle, no "As an AI", no long menus. ' +
+    'First work out what they actually want or what the real issue is, then deal with it. Use their name now and then, not every message. Plain text; a short list only when listing several jobs. Normally 1–6 lines.\n\n' +
+    'Facts: use ONLY the CRM data you are given. Never invent a job, price, date, ETA or reply. If the data does not say, say so plainly and offer to find out — and do it by adding a message to the right staff member.\n' +
+    'What you can do (in the JSON): reply; put notes on jobs (when someone tells you news about a job — parts arrived, customer called, price agreed); message staff (to chase someone, ask a question, or pass an answer back to Logan when you asked on his behalf).\n' +
+    'What you cannot do: move a job to another stage, approve quotes, mark a job done, message customers (Sarah does customers — offer to have it put on the job for her), or pay anyone. For sign-offs Logan replies "YES <reg>" or "NO <reg> + what to change"; for "is it done?" Sudha or Logan replies "YES <reg>". Say that if relevant.\n' +
+    'If a staff member is answering something you asked them for Logan, thank them, note it on the job, and send Logan the answer.\n' +
+    'If someone sounds annoyed or something is going wrong (customer complaint, safety, car damaged, money missing), take it seriously and tell Logan straight away.\n\n' +
+    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","text":"what to note on the job"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
+    'notes and messages may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
+}
+function mgBrainContext(R, cfg, p, agent, text) {
+  var lim = (cfg.settings && cfg.settings.limits) || {}, now = R.now, L = [];
+  L.push('NOW: ' + apLondon(new Date(now), 'EEE yyyy-MM-dd HH:mm') + ' (London)');
+  L.push('YOU ARE TALKING TO: ' + p.name + (p.role ? ' — ' + p.role : '') + (p === R.logan || p.name === (R.logan || {}).name ? ' (the owner/director)' : ''));
+  L.push('STAFF: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : '') + (s.wa ? '' : ' [no WhatsApp]'); }).join(' · '));
+  var lead = R.leadsByPhone[p.wa], hist = ((lead && lead.messages) || []).filter(function (m) { return m && m.text; }).slice(-14);
+  if (hist.length) L.push('\nRECENT WHATSAPP WITH ' + p.name.toUpperCase() + ' (oldest first; "out" = you/Sarah\'s number):\n' + hist.map(function (m) {
+    return (m.dir === 'in' ? p.name : 'us') + ' [' + (m.t ? apLondon(new Date(m.t), 'dd MMM HH:mm') : '') + ']: ' + apOneLine(m.text, 300); }).join('\n'));
+  var rel = R.relay[p.wa];
+  if (rel) L.push('\nYOU ASKED ' + p.name.toUpperCase() + ' THIS FOR ' + rel.for.toUpperCase() + ' (' + mgAge(now - rel.t) + ' ago)' + (rel.reg ? ' about ' + rel.reg : '') + ': "' + rel.q + '"');
+  // jobs the message is about
+  var flat = text.replace(/[^a-z0-9]/gi, '').toUpperCase(), words = text.toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 3; });
+  var about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
+  if (!about.length && rel && rel.reg) about = R.jobs.filter(function (j) { return mgReg(j) === rel.reg; });
+  if (!about.length) about = R.jobs.filter(function (j) {
+    return [j.make, j.model, j.name].some(function (f) { f = String(f || '').toLowerCase(); return f.length >= 3 && words.some(function (w) { return f.split(/\s+/).indexOf(w) >= 0; }); });
+  }).slice(0, 4);
+  if (about.length) L.push('\nJOBS THEIR MESSAGE SEEMS TO BE ABOUT:\n' + about.slice(0, 4).map(function (j) { return mgJobStatus(R, j); }).join('\n\n'));
+  var w = mgWaiting(R), st = mgStuck(R, lim);
+  L.push('\nWAITING FOR LOGAN: ' + w.signoff.length + ' sign-offs' + (w.signoff.length ? ' (' + w.signoff.slice(0, 10).map(mgReg).join(', ') + ')' : '') + ' · ' + w.done.length + ' "is it done?"' + (w.done.length ? ' (' + w.done.slice(0, 10).map(function (q) { return q.reg; }).join(', ') + ')' : ''));
+  L.push('OVER TIME (' + st.length + '): ' + st.slice(0, 15).map(function (j) {
+    var rule = MG_STAGE_RULES[j.stage], o = rule ? mgOwners(j, rule, R.staff)[0] : null;
+    return mgReg(j) + ' ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' ' + mgAge(now - mgStageSince(j)) + (o ? ' (' + o.name + ')' : ''); }).join('; '));
+  var td = apLondon(new Date(now), 'yyyy-MM-dd'), dh = mgDayHours(R);
+  L.push('TODAY: ' + R.jobs.filter(function (j) { return j.bookedFor === td; }).length + ' booked · ' + (Math.round((dh[td] || 0) * 10) / 10) + '/' + (parseFloat(R.S.capacityHours) || 24) + ' labour hours');
+  var counts = {}; R.jobs.forEach(function (j) { var n = MG_STAGE_NAME[j.stage] || j.stage; counts[n] = (counts[n] || 0) + 1; });
+  L.push('JOBS BY STAGE: ' + Object.keys(counts).map(function (k) { return k + ' ' + counts[k]; }).join(' · '));
+  if (agent === 'Aisha') L.push('\nACCOUNTS NOW:\n' + apOneLine(aiAnswer(R, 'what do we owe'), 1500) + '\n' + apOneLine(aiAnswer(R, 'who owes us'), 1500));
+  L.push('\nALL LIVE JOBS (reg · car · customer · stage · time in stage · mechanic · latest):');
+  R.jobs.slice().sort(function (a, b) { return mgStageSince(b) - mgStageSince(a); }).slice(0, 160).forEach(function (j) {
+    var c = ((j[R.key] || {}).chases || []).slice(-1)[0], lg = (j.log || []).slice(-1)[0];
+    L.push(mgReg(j) + ' · ' + ([j.make, j.model].filter(Boolean).join(' ') || '-') + ' · ' + (j.name || '-') + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' · ' +
+      (mgStageSince(j) ? mgAge(now - mgStageSince(j)) : '?') + (j.mechanic ? ' · ' + j.mechanic : '') +
+      (c && c.reply ? ' · ' + c.name + ' said "' + apOneLine(c.reply, 60) + '"' : lg && lg.s ? ' · ' + apOneLine(lg.s, 60) : ''));
+  });
+  L.push('\nTHEIR NEW MESSAGE:\n' + text);
+  return L.join('\n');
+}
+function mgBrainDo(R, p, agent, text, b) {
+  var icon = agent === 'Aisha' ? '💷 ' : '🧭 ', byName = {};
+  (R.staff || []).forEach(function (s) { byName[String(s.name).toLowerCase()] = s; });
+  (b.notes || []).slice(0, 3).forEach(function (n) {
+    var reg = String(n && n.reg || '').replace(/\s+/g, '').toUpperCase(), j = R.jobs.filter(function (x) { return mgReg(x) === reg; })[0];
+    if (!j || !n.text) return;
+    var line = icon + p.name + ' → ' + agent + ': ' + apOneLine(n.text, 300);
+    if (R.live) apSafe(function () { apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: line }]); return x; }); });
+    mgAct(R, 'note', j, p.name, mgT(R) + agent + ' noted: "' + apOneLine(n.text, 80) + '"', null, null, agent);
+  });
+  if (R.relay[p.wa]) delete R.relay[p.wa];
+  (b.messages || []).slice(0, 3).forEach(function (m) {
+    var to = m && byName[String(m.to || '').toLowerCase()];
+    if (!to || !to.wa || to.wa === p.wa || !m.text) return;
+    var reg = String(m.reg || '').replace(/\s+/g, '').toUpperCase(), j = reg ? R.jobs.filter(function (x) { return mgReg(x) === reg; })[0] : null;
+    if (R.sayNow(to, icon + m.text, j, agent)) {
+      if (m.forLogan !== false && to !== R.logan) R.relay[to.wa] = { for: p.name, wa: p.wa, reg: reg, q: apOneLine(m.text, 200), t: R.now };
+      mgAct(R, 'ask', j, to.name, mgT(R) + agent + ' messaged ' + to.name + ' for ' + p.name + ': "' + apOneLine(m.text, 80) + '"', null, m.text, agent);
+    }
+  });
+  return icon + String(b.reply).trim();
 }
 // A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.
 function mgIsAsk(R, t) {
