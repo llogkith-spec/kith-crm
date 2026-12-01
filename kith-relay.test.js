@@ -98,5 +98,16 @@ const l=H.all()[0],last=l&&l.messages.slice(-1)[0];
 R('phone reply lands in the same chat as staff',H.all().length===1&&l.messages.length===2&&last.dir==='out'&&last.fromPhone&&/120/.test(last.text),JSON.stringify(l&&l.messages));
 echo('447700900088','hello new',2);R('phone message to someone new starts a chat',H.all().length===2);}
 
+console.log('4. Template language falls back (132001)');
+{const H=make({props:{META_TOKEN:'t',PHONE_ID:'1'}});const tried=[];const f0=H.ctx.UrlFetchApp.fetch;
+H.ctx.UrlFetchApp.fetch=(u,o={})=>{if(/\/messages$/.test(u)){const p=JSON.parse(o.payload);tried.push(p.template.language.code);
+ if(p.template.language.code!=='en')return {getResponseCode:()=>404,getContentText:()=>JSON.stringify({error:{code:132001,message:'(#132001) Template name does not exist in the translation'}})};
+ return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({messages:[{id:'wamid.ok'}]})};}return f0(u,o);};
+H.ctx.saveStatus=()=>{};
+const r=H.ctx.sendMessage({to:'447700900001',useTemplate:true,template:'kith_staff_alert',params:['hi']});
+R('falls back to English when en_GB is missing',r.ok&&tried.join()==='en_GB,en',tried.join()+' '+JSON.stringify(r));
+tried.length=0;const r2=H.ctx.sendMessage({to:'447700900001',useTemplate:true,template:'kith_staff_alert',params:['hi']});
+R('remembers the language that worked',r2.ok&&tried.join()==='en',tried.join());}
+
 console.log('\n'+(FAILN?'✗ ':'✓ ')+PASSN+' passed, '+FAILN+' failed');
 if(FAILN)process.exitCode=1;
