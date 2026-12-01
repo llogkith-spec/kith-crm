@@ -41,6 +41,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec: **The 3pm same-day cut-off is mechanical only.** Bodywork drop-off any time we're open
+  (Mon–Fri to 8pm, Sat 9–5). Sarah never turns a bodywork date/time down: she notes it and hands to
+  the adviser to confirm. "Will the price/offer still stand later?" → handed to a person, no promise.
 - 1 Dec: **KITH does suspension work — all of it** (shocks, springs, coilovers, struts, arms, bushes,
   drop links, upgrades for a smoother ride / lowering). Sarah may only turn work away if it's on
   her "don't do" list; unsure → price it up (estimator). (`adviser.ts`, needs the Supabase paste)
@@ -83,6 +86,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 18:55 Sarah applied the mechanical 3pm rule to a bodywork customer — fixed in `adviser.ts` (same Supabase paste).
 - 18:50 Sarah wrongly told a customer (30 Nov) we don't do suspension. `adviser.ts`: suspension spelled out as work we do; never turn away anything not on the "don't do" list.
 - 18:45 "🤝 Trade contact" switch in KITH Chats (`kith-chats.html`, live) + autopilot respects it (`kith-autopilot.gs`, needs the paste).
 - 18:35 Sarah no longer talks over the team: phone-typed messages stop her on that chat (`kith-autopilot.gs`). Cause of the 18:18 clash: relay v7 / echoes not live yet, so Sarah couldn't see Logan's phone replies.
