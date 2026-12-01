@@ -780,7 +780,11 @@ console.log('22. Follow-ups: a priced chat that went quiet gets a nudge after 2 
   ok(ctx.apFollowWhyNot(Object.assign({}, base, { agent: { outcome: 'lost', outcomeAt: NOW - 864e5 } }), NOW, so) === 'won/lost', 'won/lost skipped');
   const one = Object.assign({}, base, { agent: { followUps: [{ t: NOW - 3 * 864e5 + 2 * 60e3 }] } });
   ok(ctx.apFollowWhyNot(one, NOW, so) === 'not quiet long enough', 'second waits 5 days');
-  ok(ctx.apFollowWhyNot(Object.assign({}, base, { agent: { followUps: [{}, {}] } }), NOW, so) === 'already followed up twice', 'stops after two');
+  const D = 864e5, two = (q) => Object.assign({}, base, { agent: { followUps: [{ t: NOW - 13 * D }, { t: NOW - q * D }] },
+    messages: [{ dir: 'out', text: 'It comes to £350 + VAT', t: NOW - 15 * D }, { dir: 'out', text: 'nudge', t: NOW - 13 * D }, { dir: 'out', text: 'nudge 2', t: NOW - q * D }] });
+  ok(ctx.apFollowWhyNot(two(8), NOW, so) === '', 'day-14 win-back due 7 days after the second nudge');
+  ok(ctx.apFollowWhyNot(two(6), NOW, so) === 'not quiet long enough', 'win-back waits the full 7 days');
+  ok(ctx.apFollowWhyNot(Object.assign({}, base, { agent: { followUps: [{}, {}, {}] } }), NOW, so) === 'already followed up 3 times', 'stops after three (day-14 win-back is the last)');
 }
 
 console.log('23. Two chat records for one number: a phone reply on one stops Sarah on the other');

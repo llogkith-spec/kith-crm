@@ -58,7 +58,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', customerMsgs: true, customerMsgsFrom: '', limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -685,6 +685,50 @@ console.log('43. Invoice change made in the CRM → Joseph tells the person');
   ok(w.job('IV1').accountsNotes.every(n => n.toldAt), 'marked as told');
   const n = w.outbox().length; w.run('2026-11-30T10:02:00Z');
   ok(w.outbox().length === n, 'told once');
+}
+
+console.log('AUTO-SEND. Small retail mechanical quotes go out without Logan');
+{
+  const base = { make: 'VW', model: 'Golf', name: 'Jo Bloggs', phone: '07700944444', stageAt: T('2026-11-30T10:00:00Z'), assignedEstimator: 'Elvis',
+    labourCost: 100, parts: [{ name: 'Pads', price: 30, qty: 1 }], estimateDocs: [{ kith: true, url: 'https://x/est.pdf' }] };
+  const w = world({ settings: { autoSendLimit: 300 }, jobs: [
+    Object.assign({}, base, { id: 'A1', reg: 'AU1OK', work: 'Front brake pads', stage: 'signoff', quote: 240, rangeLow: 200, rangeHigh: 280 }),
+    Object.assign({}, base, { id: 'A2', reg: 'AU2BIG', work: 'Clutch', stage: 'signoff', quote: 650 }),
+    Object.assign({}, base, { id: 'A3', reg: 'AU3BODY', work: 'Respray rear bumper scuff', area: 'bodywork', stage: 'signoff', quote: 240 }),
+    Object.assign({}, base, { id: 'A4', reg: 'AU4TRADE', work: 'Front brake pads', custType: 'trade', stage: 'signoff', quote: 240 }),
+    Object.assign({}, base, { id: 'A5', reg: 'AU5RNG', work: 'Front brake pads', stage: 'signoff', quote: 240, rangeLow: 120, rangeHigh: 180 }),
+    Object.assign({}, base, { id: 'A6', reg: 'AU6NOP', work: 'Front brake pads', stage: 'signoff', quote: 240, parts: [{ name: 'Pads', qty: 1 }] }),
+    Object.assign({}, base, { id: 'A7', reg: 'AU7BACK', work: 'Front brake pads', stage: 'signoff', quote: 240, signOffNote: 'labour too high' }),
+    Object.assign({}, base, { id: 'A8', reg: 'AU8THIN', work: 'Front brake pads', stage: 'signoff', quote: 150, parts: [{ name: 'Pads', price: 115, qty: 1 }] })
+  ] });
+  w.run('2026-11-30T10:02:00Z');
+  ok(w.job('A1').stage === 'contacted' && /auto/.test(w.job('A1').signedOffBy), 'retail mechanical £240 in range: sent without Logan');
+  ok(w.outbox().some(m => m.kind === 'quote' && m.jobId === 'A1'), 'quote handed to Sarah');
+  ok(!to(w, L).some(m => /AU1OK/.test(m.text) && /Sign-off/.test(m.text)), 'Logan not asked about it');
+  ['A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'].forEach(id => ok(w.job(id).stage === 'signoff', id + ' still waits for Logan'));
+}
+{
+  const w = world({ settings: { autoSendLimit: 300 }, jobs: [{ id: 'A9', reg: 'AU9PDF', name: 'Jo', phone: '07700944444', work: 'Oil service', stage: 'signoff',
+    stageAt: T('2026-11-30T10:00:00Z'), quote: 200, labourCost: 100, assignedEstimator: 'Elvis' }] });
+  w.run('2026-11-30T10:02:00Z');
+  ok(w.job('A9').stage === 'signoff' && w.job('A9').approvedAwaitingPdf && to(w, EL).some(m => /no estimate PDF/.test(m.text)), 'no PDF: held, estimator asked');
+  const n = w.outbox().length; w.run('2026-11-30T10:03:00Z'); ok(w.outbox().length === n, 'not asked again next minute');
+}
+
+console.log('REVIEW. The day after it is paid, Sarah asks for a review + gives the referral code');
+{
+  const w = world({ jobs: [
+    { id: 'RV1', reg: 'RV1OK', make: 'VW', model: 'Golf', name: 'Jo Bloggs', phone: '07700944444', stage: 'review', stageAt: T('2026-11-30T09:00:00Z'), paid: true, paidAt: '2026-11-30T09:00:00Z', referralCode: 'JOB1234' },
+    { id: 'RV2', reg: 'RV2NEW', name: 'Al', phone: '07700955555', stage: 'review', stageAt: T('2026-12-01T09:00:00Z'), paid: true, paidAt: '2026-12-01T09:00:00Z' },
+    { id: 'RV3', reg: 'RV3BAD', name: 'Bo', phone: '07700966666', stage: 'review', stageAt: T('2026-11-30T09:00:00Z'), paid: true, paidAt: '2026-11-30T09:00:00Z', notes: 'customer unhappy, wants a refund' },
+    { id: 'RV4', reg: 'RV4UNP', name: 'Cy', phone: '07700977777', stage: 'receivable', stageAt: T('2026-11-29T09:00:00Z') }
+  ] });
+  w.run('2026-12-01T11:00:00Z');
+  const rv = w.outbox().filter(m => m.kind === 'review');
+  ok(rv.length === 1 && rv[0].jobId === 'RV1' && /Google review/.test(rv[0].text) && /JOB1234/.test(rv[0].text), 'paid yesterday: review + referral code');
+  ok(w.job('RV1').reviewSentAt, 'marked on the job');
+  w.run('2026-12-01T11:05:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'only once');
+  w.run('2026-12-01T19:30:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'not out of hours');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

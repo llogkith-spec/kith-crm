@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Funnel — where leads drop off</title>
+<meta name="robots" content="noindex">
+<script src="kith-core.js"></script>
+<style>
+:root{--bg:#14161A;--card:#20242B;--card-2:#262B33;--line:#333943;--ink:#ECEAE4;--dim:#9AA0A8;--faint:#6B717A;
+  --gold:#D8A32B;--gold-bg:rgba(216,163,43,.10);--go:#4CAF7A;--stop:#E05A4F;--warn:#E0A04F}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.45}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:0;color:var(--gold);letter-spacing:.5px}
+.sub{color:var(--dim);font-size:12px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.seg button{background:var(--card);color:var(--ink);border:1px solid var(--line);padding:6px 12px;border-radius:6px;cursor:pointer;font:inherit}
+.seg button.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim);margin:0 0 10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.tile{background:var(--card-2);border-radius:8px;padding:10px}
+.tile .n{font-size:22px;font-weight:700}
+.tile .l{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+.funnel .row{display:grid;grid-template-columns:150px 1fr 110px;gap:10px;align-items:center;margin:6px 0}
+.funnel .track{background:var(--card-2);border-radius:4px;height:22px;position:relative;overflow:hidden}
+.funnel .fill{background:var(--gold);height:100%}
+.funnel .lab{font-size:13px}
+.funnel .num{text-align:right;font-variant-numeric:tabular-nums}
+.drop{color:var(--stop);font-size:11px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--dim);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+.bad{color:var(--stop)}.ok{color:var(--go)}.mid{color:var(--warn)}
+.note{color:var(--faint);font-size:12px;margin-top:8px}
+.pin{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:20vh}
+.pin input{background:var(--card);border:1px solid var(--line);color:var(--ink);font-size:24px;letter-spacing:10px;text-align:center;width:150px;padding:8px;border-radius:8px}
+.leak{padding:8px 10px;border-left:3px solid var(--stop);background:rgba(224,90,79,.08);margin:6px 0;border-radius:4px}
+@media(max-width:600px){.funnel .row{grid-template-columns:100px 1fr 90px}}
+</style>
+</head>
+<body>
+<div id="pinWall" class="pin">
+  <h1>KITH FUNNEL</h1>
+  <div class="sub">Director PIN</div>
+  <input id="pinInput" type="tel" maxlength="4" inputmode="numeric" autofocus>
+  <div id="pinErr" class="drop"></div>
+</div>
+
+<div id="app" class="wrap" style="display:none">
+  <div class="bar">
+    <div><h1>KITH FUNNEL</h1><div class="sub" id="asOf">Loading…</div></div>
+    <div class="seg" id="range">
+      <button data-d="7">7 days</button><button data-d="30" class="on">30 days</button><button data-d="90">90 days</button>
+    </div>
+  </div>
+
+  <div class="card"><h2>Headline</h2><div class="tiles" id="tiles"></div></div>
+  <div class="card"><h2>Biggest leaks</h2><div id="leaks"></div></div>
+  <div class="card funnel"><h2>Lead → paid</h2><div id="funnel"></div>
+    <div class="note">Leads = every enquiry in the unified inbox (WhatsApp, website, email, Meta…). Booked = the job reached Booked or later in the CRM. Paid = marked paid.</div></div>
+  <div class="card"><h2>By channel</h2><div style="overflow-x:auto"><table id="byCh"></table></div></div>
+  <div class="card"><h2>By week</h2><div style="overflow-x:auto"><table id="byWk"></table></div></div>
+  <div class="card"><h2>CRM jobs (all sources, incl. walk-ins and phone)</h2><div class="tiles" id="jobTiles"></div></div>
+</div>
+
+<script>
+'use strict';
+const SB_URL = KithCore.URL, SB_KEY = KithCore.KEY;
+const H = { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY };
+const DAY = 864e5;
+// Stages from Booked onwards (kith-manager.gs MG_ALL_STAGES order)
+const BOOKED_ON = ['booked','po','raised','so','soraised','checkin','authwait','inprog','done','accounts','receivable','review','followup'];
+const PRICED_ON = ['contacted','waiting','waiting2','ready','later'].concat(BOOKED_ON);
+let LEADS = [], JOBS = [], DAYS = 30;
+
+/* ---------- PIN ---------- */
+function unlock(){ document.getElementById('pinWall').style.display='none'; document.getElementById('app').style.display='block'; load(); }
+document.getElementById('pinInput').addEventListener('input', e => {
+  const v = e.target.value; if (v.length < 4) return;
+  if (KithCore.pinOk(KithCore.BOSS, v)) { sessionStorage.setItem('kfunnel','1'); unlock(); }
+  else { document.getElementById('pinErr').textContent = 'Wrong PIN'; e.target.value = ''; }
+});
+if (sessionStorage.getItem('kfunnel') || sessionStorage.getItem('kmaster')) unlock();
+
+document.querySelectorAll('#range button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#range button').forEach(x => x.classList.toggle('on', x === b));
+  DAYS = +b.dataset.d; render();
+});
+
+/* ---------- data ---------- */
+async function load(){
+  try {
+    const lr = await fetch(SB_URL + '/rest/v1/jobs?id=eq.__leads__&select=data', { headers: H });
+    const ld = await lr.json(); LEADS = ((ld[0] || {}).data || {}).leads || [];
+    let rows = [];
+    for (let off = 0; off < 50000; off += 1000) {
+      const r = await fetch(SB_URL + '/rest/v1/jobs?select=id,data&order=id&limit=1000&offset=' + off, { headers: H });
+      const d = await r.json(); if (!Array.isArray(d)) break;
+      rows = rows.concat(d); if (d.length < 1000) break;
+    }
+    JOBS = rows.filter(r => r && r.id && !/^__/.test(r.id)).map(r => Object.assign({ id: r.id }, r.data || {}))
+      .filter(j => !j.deleted && !j.mergedInto && !j.isInternal);
+    document.getElementById('asOf').textContent = 'Updated ' + new Date().toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) + ' · refreshes every 5 min';
+    render();
+  } catch (e) { document.getElementById('asOf').textContent = 'Could not load: ' + e.message; }
+}
+setInterval(() => { if (document.getElementById('app').style.display !== 'none') load(); }, 5 * 60e3);
+
+/* ---------- helpers ---------- */
+const ts = v => typeof v === 'number' ? v : (Date.parse(v || '') || 0);
+const leadT = l => ts(l.t) || ts(l.at) || ts(l.received_at) || ts(((l.messages || [])[0] || {}).t);
+const jobT = j => ts(j.createdAt) || ts(((j.stageHistory || [])[0] || {}).at) || ts(j.stageAt);
+const isPaid = j => !!(j.paid || /^paid/i.test(String(j.payStatus || '')));
+const amt = j => parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const money = n => '£' + Math.round(n).toLocaleString('en-GB');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+function mins(ms){ if (ms == null) return '—'; const m = Math.round(ms / 60e3); return m < 60 ? m + ' min' : m < 1440 ? (m / 60).toFixed(1) + ' h' : (m / 1440).toFixed(1) + ' days'; }
+function median(a){ if (!a.length) return null; a = a.slice().sort((x, y) => x - y); const k = Math.floor(a.length / 2); return a.length % 2 ? a[k] : (a[k - 1] + a[k]) / 2; }
+function chName(c){ c = String(c || 'other').toLowerCase();
+  return /whats/.test(c) ? 'WhatsApp' : /web|site|form/.test(c) ? 'Website' : /mail/.test(c) ? 'Email' : /insta|ig/.test(c) ? 'Instagram'
+    : /face|fb|messenger|meta/.test(c) ? 'Facebook' : /tik/.test(c) ? 'TikTok' : /bmg|book ?my/.test(c) ? 'Book My Garage'
+    : /google|gbp/.test(c) ? 'Google' : /sms|text/.test(c) ? 'Text' : /phone|call/.test(c) ? 'Phone' : 'Other'; }
+function isJunk(l){ return l.junk || l.deleted || l.staff || l.isStaff || (l.quiet && l.quiet.by) || /supplier|trade contact/i.test(String((l.agent || {}).custType || '')); }
+
+// One lead's journey
+function journey(l, jobsById){
+  const msgs = (l.messages || []).filter(m => m && m.t);
+  const firstIn = msgs.filter(m => m.dir === 'in').map(m => ts(m.t)).sort((a, b) => a - b)[0] || leadT(l);
+  const outs = msgs.filter(m => m.dir === 'out' && ts(m.t) >= firstIn - 60e3);
+  const firstOut = outs.map(m => ts(m.t)).sort((a, b) => a - b)[0];
+  const j = l.jobId ? jobsById[l.jobId] : null;
+  const priced = !!((l.agent || {}).rangeSent) || outs.some(m => /£\s?\d/.test(m.text || '') || /estimate|quote|range/i.test(m.kind || ''))
+    || !!(j && (amt(j) || PRICED_ON.indexOf(j.stage) >= 0));
+  const booked = !!(j && BOOKED_ON.indexOf(j.stage) >= 0) || /won/i.test(String((l.agent || {}).outcome || ''));
+  const paid = !!(j && isPaid(j));
+  return { t: leadT(l), ch: chName(l.channel || l.source), replied: !!firstOut, replyMs: firstOut ? Math.max(0, firstOut - firstIn) : null,
+    priced, job: !!j, booked, paid, value: paid ? amt(j) : 0, quoteVal: j ? amt(j) : 0,
+    lost: (j && j.stage === 'lost') || /lost/i.test(String((l.agent || {}).outcome || '')) };
+}
+
+function sum(list){
+  const n = list.length, rep = list.filter(x => x.replied), r5 = rep.filter(x => x.replyMs <= 5 * 60e3);
+  return { n, replied: rep.length, fast: r5.length, med: median(rep.map(x => x.replyMs)), priced: list.filter(x => x.priced).length,
+    job: list.filter(x => x.job).length, booked: list.filter(x => x.booked).length, paid: list.filter(x => x.paid).length,
+    value: list.reduce((a, x) => a + x.value, 0), lost: list.filter(x => x.lost).length };
+}
+
+/* ---------- render ---------- */
+function render(){
+  const now = Date.now(), from = now - DAYS * DAY, byId = {};
+  JOBS.forEach(j => byId[j.id] = j);
+  const J = LEADS.filter(l => l && !isJunk(l) && leadT(l) >= from).map(l => journey(l, byId));
+  const S = sum(J);
+
+  tiles('tiles', [
+    [S.n, 'Leads'], [pct(S.replied, S.n) + '%', 'Got a reply', S.replied / (S.n || 1) < .9 ? 'bad' : 'ok'],
+    [mins(S.med), 'Median first reply', S.med != null && S.med > 15 * 60e3 ? 'bad' : 'ok'],
+    [pct(S.fast, S.n) + '%', 'Replied in 5 min'], [pct(S.priced, S.n) + '%', 'Given a price'],
+    [pct(S.booked, S.n) + '%', 'Booked', S.booked / (S.n || 1) < .2 ? 'bad' : 'ok'], [S.paid, 'Paid jobs'], [money(S.value), 'Paid revenue']
+  ]);
+
+  const steps = [['Leads', S.n], ['Got a reply', S.replied], ['Given a price', S.priced], ['On the CRM', S.job], ['Booked', S.booked], ['Paid', S.paid]];
+  document.getElementById('funnel').innerHTML = steps.map((s, i) => {
+    const prev = i ? steps[i - 1][1] : s[1], lost = prev - s[1];
+    return '<div class="row"><div class="lab">' + s[0] + (i && lost > 0 ? '<div class="drop">−' + lost + ' (' + pct(lost, prev) + '%)</div>' : '') + '</div>' +
+      '<div class="track"><div class="fill" style="width:' + (S.n ? Math.max(1, s[1] / S.n * 100) : 0) + '%"></div></div>' +
+      '<div class="num">' + s[1] + ' · ' + pct(s[1], S.n) + '%</div></div>';
+  }).join('');
+
+  // leaks: the steps that lose the most people
+  const leaks = steps.slice(1).map((s, i) => ({ step: steps[i][0] + ' → ' + s[0], lost: steps[i][1] - s[1], of: steps[i][1] }))
+    .filter(x => x.lost > 0).sort((a, b) => b.lost - a.lost).slice(0, 3);
+  const tips = { 'Leads → Got a reply': 'Leads nobody answered. Check KITH Chats "Not contacted" and that Sarah is running.',
+    'Got a reply → Given a price': 'Talked to but never priced. Get photos/reg and a range out faster.',
+    'Given a price → On the CRM': 'Priced in chat but never put on the CRM — they can\'t be booked or chased.',
+    'On the CRM → Booked': 'Quoted but not booked. Sign-offs, phone follow-up and Sarah\'s nudges live here.',
+    'Booked → Paid': 'Booked but not paid yet — in the workshop, or the invoice needs chasing.' };
+  document.getElementById('leaks').innerHTML = leaks.length ? leaks.map(x => '<div class="leak"><b>' + x.step + ':</b> ' + x.lost + ' lost (' + pct(x.lost, x.of) + '%)<div class="sub">' + (tips[x.step] || '') + '</div></div>').join('')
+    : '<div class="sub">Not enough data in this period.</div>';
+
+  // by channel
+  const chs = {}; J.forEach(x => (chs[x.ch] = chs[x.ch] || []).push(x));
+  table('byCh', ['Channel', 'Leads', 'Replied', 'Median reply', 'Priced', 'Booked', 'Book %', 'Paid', 'Revenue'],
+    Object.keys(chs).map(c => [c, sum(chs[c])]).sort((a, b) => b[1].n - a[1].n).map(([c, s]) => [esc(c), s.n, pct(s.replied, s.n) + '%', mins(s.med), s.priced, s.booked,
+      '<span class="' + (pct(s.booked, s.n) < 20 ? 'bad' : 'ok') + '">' + pct(s.booked, s.n) + '%</span>', s.paid, money(s.value)]));
+
+  // by week (Monday start)
+  const wk = {}; J.forEach(x => { const d = new Date(x.t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const k = d.toISOString().slice(0, 10); (wk[k] = wk[k] || []).push(x); });
+  table('byWk', ['Week of', 'Leads', 'Replied', 'Median reply', 'Priced', 'Booked', 'Book %', 'Paid', 'Revenue'],
+    Object.keys(wk).sort().reverse().map(k => { const s = sum(wk[k]); return [new Date(k).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), s.n, pct(s.replied, s.n) + '%', mins(s.med), s.priced, s.booked, pct(s.booked, s.n) + '%', s.paid, money(s.value)]; }));
+
+  // every CRM job created in the period (walk-ins and phone don't come through the inbox)
+  const JJ = JOBS.filter(j => jobT(j) >= from);
+  const jb = JJ.filter(j => BOOKED_ON.indexOf(j.stage) >= 0), jp = JJ.filter(isPaid), jl = JJ.filter(j => j.stage === 'lost');
+  const waitSign = JOBS.filter(j => j.stage === 'signoff'), quoted = JJ.filter(j => j.stage === 'contacted' || j.stage === 'waiting' || j.stage === 'waiting2');
+  tiles('jobTiles', [[JJ.length, 'Jobs created'], [jb.length + ' · ' + pct(jb.length, JJ.length) + '%', 'Booked or later'], [jl.length, 'Lost'],
+    [quoted.length + ' · ' + money(quoted.reduce((a, j) => a + amt(j), 0)), 'Quoted, no answer yet', quoted.length ? 'mid' : ''],
+    [waitSign.length + ' · ' + money(waitSign.reduce((a, j) => a + amt(j), 0)), 'Waiting for your sign-off now', waitSign.length ? 'bad' : 'ok'],
+    [money(jp.reduce((a, j) => a + amt(j), 0)), 'Paid (' + jp.length + ' jobs)']]);
+}
+function tiles(id, list){ document.getElementById(id).innerHTML = list.map(t => '<div class="tile"><div class="n ' + (t[2] || '') + '">' + t[0] + '</div><div class="l">' + t[1] + '</div></div>').join(''); }
+function table(id, head, rows){ document.getElementById(id).innerHTML = '<tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr>' + (rows.length ? rows.map(r => '<tr>' + r.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') : '<tr><td colspan="' + head.length + '" class="sub">Nothing in this period.</td></tr>'); }
+</script>
+</body>
+</html>

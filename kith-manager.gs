@@ -108,7 +108,11 @@ var MG_SETTINGS_DEFAULT = {
   scorecard: '09:00',         // Monday scorecards
   returnDays: 3,              // Aisha: refund / credit expected within this many days of a return
   payList: '09:00',           // Aisha: suppliers-to-pay list
-  instant: false              // true: no-reply escalations also WhatsApp Logan straight away
+  instant: false,             // true: no-reply escalations also WhatsApp Logan straight away
+  autoSendLimit: 300,         // 1 Dec 2026 (Logan): retail mechanical quotes up to this (£ inc VAT) go out without his
+                              // sign-off — Joseph approves them himself. 0 = off. Bodywork, trade/insurance/warranty,
+                              // out-of-range, unpriced parts, thin margin or a job Logan sent back still come to him.
+  autoSendMinMarginPct: 20    // auto-send only if the margin ex VAT is at least this %
 };
 
 // Every stage: owner role, minutes before asking, what to ask. `who` = field
@@ -135,7 +139,7 @@ var MG_STAGE_RULES = {
   done:      { role: 'workshop',  min: 60,  ask: 'it\'s marked Work Complete. Are the job sheet, the invoice with the mileage and the photos on the CRM? Has it been collected?' },
   accounts:  { role: 'accounts',  min: 240, agent: 'Aisha', ask: 'the job is finished and should be invoiced today. Has it been invoiced? Reply INVOICED, or tell me what\'s holding it up.' },
   receivable:{ role: 'accounts',  min: 1440, agent: 'Aisha', ask: 'the invoice is still unpaid. Has the customer paid or been chased today? What did they say?' },
-  review:    { role: 'adviser',   min: 1440, ask: 'have the review and referral links gone to the customer?' },
+  review:    { role: 'adviser',   min: 1440, check: function (j) { return !j.reviewSentAt; }, ask: 'have the review and referral links gone to the customer?' },
   followup:  { role: 'adviser',   min: 2880, ask: 'has the follow-up call been done? What did the customer say?' }
 };
 var MG_ALL_STAGES = ['intake', 'range', 'labour', 'parts', 'signoff', 'contacted', 'waiting', 'waiting2', 'ready', 'later',
@@ -325,6 +329,7 @@ function mgrStep(out, now) {
   mgProgress(R);                                        // 2g. Sarah: progress updates
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders
+  mgReviewAsk(R);                                       // 2i2. Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
   aiReturns(R);                                         // 4. Aisha: return orders
@@ -403,8 +408,14 @@ function mgJob(R, j, rule, limit) {
       if (R.S.instant && R.logan) R.say(R.logan, '🔴 ' + e.text, j, agent);
     }
   }
+  if (!changed && rule.signoff && !j.approvedAwaitingPdf && now - anchor >= limit && !mgAutoSendWhyNot(R, j)) {
+    R.pending = R.pending.filter(function (q) { return !(q.jobId === j.id && q.type === 'signoff' && !q.answer); });
+    mgSendQuote(R, j, 'Joseph (auto, under £' + mgAutoLimit(R) + ')', 'auto-approved under the limit');
+    mgAct(R, 'approve', j, 'Joseph', 'Auto-approved (retail mechanical, £' + (parseFloat(j.quote) || parseFloat(j.finalEst) || 0).toFixed(2) + ' ≤ £' + mgAutoLimit(R) + ') — no sign-off needed');
+    return;
+  }
   if (!changed && rule.signoff && R.logan) {
-    if (!cur.length && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
+    if (!cur.length && !j.approvedAwaitingPdf && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
     else if (cur.length >= 1 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
              now - last.t >= (parseFloat(R.S.signoffEveryMin) || 30) * 60e3) { changed = mgSignoffPack(R, j, st, cur.length + 1) !== false; }
   }
@@ -1267,6 +1278,25 @@ function mgPartsCost(j) {
     return a + (parseFloat(p.price) || parseFloat(p.price1) || parseFloat(p.price2) || parseFloat(p.price3) || 0) * (parseFloat(p.qty) || 1); }, 0);
 }
 // Parts sell = total ex VAT − labour; markup on parts; margin = total ex VAT − parts cost
+/* ---------- sign-off: auto-send small retail mechanical quotes ---------- */
+function mgAutoLimit(R) { return parseFloat(R.S.autoSendLimit) || 0; }
+// '' = Joseph may approve it himself; otherwise the reason it still needs Logan
+function mgAutoSendWhyNot(R, j) {
+  var lim = mgAutoLimit(R), amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
+  if (!lim) return 'auto-send off';
+  if (!amt) return 'no total';
+  if (amt > lim) return 'over £' + lim;
+  if (!mgRetail(j)) return 'not retail';
+  if (aiWarrantyJob(j) || /insur/i.test(String(j.custType || ''))) return 'insurance/warranty';
+  if (mgOwnCompany(j)) return 'own company';
+  if (typeof apIsBodywork === 'function' && apIsBodywork(j)) return 'bodywork';
+  if (j.signOffNote) return 'sent back before';
+  if (R.now - mgStageSince(j) > 7 * 864e5) return 'older than 7 days';
+  if (j.rangeLow && j.rangeHigh && (amt < parseFloat(j.rangeLow) || amt > parseFloat(j.rangeHigh))) return 'outside the range';
+  if ((j.parts || []).some(function (p) { return p && p.name && !p.maybe && !(parseFloat(p.price) || parseFloat(p.price1) || parseFloat(p.price2) || parseFloat(p.price3)); })) return 'a part has no price';
+  var m = mgMargin(j); if (!m || m.marginPct < (parseFloat(R.S.autoSendMinMarginPct) || 0)) return 'margin under ' + (R.S.autoSendMinMarginPct || 0) + '%';
+  return '';
+}
 function mgMargin(j) {
   var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0; if (!amt) return null;
   var ex = j.vatExempt ? amt : amt / 1.2, labour = parseFloat(j.labourCost) || 0, cost = mgPartsCost(j);
@@ -1550,6 +1580,29 @@ function aiPayReminders(R) {
     if (mgCustomer(R, j, 'payrem', 'Hi ' + apFirst(j.name) + ', a reminder that ' + (amt ? '£' + amt.toFixed(2) : 'the invoice') + ' for the work on your ' + apVeh(j) + ' is still outstanding. Reply here and we\'ll send you the payment details or a link.', 'payment reminder (' + (amt ? '£' + amt.toFixed(2) : 'invoice') + ')')) {
       R.items[k] = { t: R.now };
       mgAct(R, 'note', j, 'Aisha', 'Aisha had Sarah send a payment reminder', null, null, 'Aisha');
+    }
+  });
+}
+// 1 Dec 2026 (Logan): the day after a job is paid, Sarah asks for a Google review and gives the
+// customer their referral code — no adviser needed. Once per job, garage hours, never after a complaint.
+var MG_REVIEW_URL = 'https://www.google.com/maps/place/KITH+Cars+Garage+%26+Bodyshop/@51.3793389,-0.1572743,17z/data=!4m8!3m7!1s0x487607eaf5ef8273:0x62f758e7463a651d!8m2!3d51.3793389!4d-0.1546994!9m1!1b1';
+var MG_COMPLAINT_RE = /complain|unhappy|not happy|angry|disgust|terrible|rubbish|refund|ripped off|comeback|come back with|still (the same|not|making)|warranty claim/i;
+function mgReviewAsk(R) {
+  if (!mgOpen(R.now) || mgLondonMins(R.now) < 10 * 60 || mgLondonMins(R.now) >= 18 * 60) return;
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id]; if (!j || j.reviewSentAt || R.items['rev:' + j.id]) return;
+    if (['done', 'accounts', 'receivable', 'review', 'followup'].indexOf(j.stage) < 0) return;
+    var paid = j.paid || /^paid/i.test(String(j.payStatus || ''));
+    if (!paid && j.stage !== 'review') return;
+    var paidAt = Date.parse(j.paidAt || '') || mgStageSince(j);
+    if (!paidAt || R.now - paidAt < 18 * 3600e3) return;            // the day after, not the minute it's paid
+    if (mgOwnCompany(j) || aiWarrantyJob(j)) return;
+    var said = [j.notes, j.signOffNote, (j.log || []).slice(-15).map(function (l) { return l && l.s; }).join(' ')].join(' ');
+    if (MG_COMPLAINT_RE.test(said)) { R.items['rev:' + j.id] = { t: R.now, skipped: 'complaint' }; mgAct(R, 'note', j, 'Sarah', 'No review request — the job mentions a complaint or comeback'); return; }
+    var ref = j.referralCode && mgRetail(j) ? '\n\nKnow someone who needs a garage or bodyshop? Give them your code ' + j.referralCode + ' — they get money off their first job, and we\'ll say thank you on your next one.' : '';
+    if (mgCustomer(R, j, 'review', 'Hi ' + apFirst(j.name) + ', thank you for choosing KITH Cars for your ' + apVeh(j) + '. If you\'re happy with the work, a quick Google review would really help us:\n' + MG_REVIEW_URL + ref, 'review request' + (ref ? ' + referral code' : ''))) {
+      R.items['rev:' + j.id] = { t: R.now };
+      if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (auto)'; return x; });
     }
   });
 }

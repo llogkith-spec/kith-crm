@@ -3,6 +3,12 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-manager.gs` and `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs ·
+      https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs) → Save. Turns on: auto-send small quotes, review + referral messages, day-14 win-back.
+- [ ] **Meta → Message templates → Create** `kith_review_request`, Utility, English (UK), body:
+      `Hi {{1}}, thank you for choosing KITH Cars for your {{2}}. If you're happy with the work, a quick Google review would really help us: https://g.page/r/ — paste KITH's review link — Thank you, KITH Cars`
+      (samples: John / BMW X3). Until approved, review requests only reach customers inside the 24 h window (others go by text if Twilio is on).
+- [ ] **Open the funnel page:** https://llogkith-spec.github.io/kith-crm/kith-funnel.html (director PIN) — leads → reply → priced → booked → paid, by channel and week.
 - [ ] **Check-in stage has 71 cars (76 of the 81 on-site cars have old TechMan numbers)** — say which are really still here; the rest need moving on so the mechanics' list is right.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw link above) — Joseph reports invoice changes back on WhatsApp.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
@@ -29,6 +35,15 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec (Logan, "do it all now"): **Joseph auto-sends small quotes.** Retail mechanical quotes up to **£300 inc VAT**
+  (`autoSendLimit`, 0 = off; margin ≥ 20% `autoSendMinMarginPct`) are approved by Joseph and sent by Sarah without Logan's
+  sign-off. Still to Logan: bodywork, trade/fleet/insurance/warranty, total outside the range given, a part with no price,
+  a job Logan sent back before, or sat in sign-off over 7 days.
+- 1 Dec: **Review + referral is automatic.** The day after a job is paid (≥18 h, Mon–Sat 10am–6pm) Sarah sends the Google
+  review link and, for retail, the customer's referral code. Once per job (`reviewSentAt`); skipped if the job mentions a
+  complaint/comeback/refund, warranty, or STJ. Joseph no longer asks the adviser about review links once it's sent.
+- 1 Dec: **Day-14 win-back.** Quiet priced chats get a third and last follow-up 7 days after the second (≈ day 14):
+  retail gets the standing book-in offer (£50 off, £20 off a service); account customers get a plain last check-in.
 - 1 Dec 23:1x (Logan): **Joseph makes WhatsApp invoice changes himself** (replaces "wait for one tap" for Logan/Sudha).
   An open CRM (first name A–Z of whoever has it open, last 3 min) applies the change with the "Ask Joseph" rules;
   Joseph then WhatsApps what changed + new total + the job link ("press Make PDF, then send it"). Anything it can't
@@ -111,6 +126,11 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:35 **Fix-the-leaks pack** (growth-pack): Joseph auto-approves retail mechanical quotes ≤ £300 (`kith-manager.gs`);
+  Sarah's day-after-payment review + referral message (`mgReviewAsk`, template `kith_review_request` mapped in `kith-autopilot.gs`);
+  day-14 win-back follow-up (`AP_FOLLOWUP_DAYS` [2,5,7]); new **kith-funnel.html** (director PIN): leads → reply (median time) →
+  priced → CRM → booked → paid, biggest leaks, by channel, by week, plus sign-off backlog £. Tests: manager 195, autopilot 153,
+  agents stress 2254 ✓. Needs the manager + autopilot paste.
 - 23:2x Workshop app v2.2 — 'To check' only shows cars in the workshop (check-in, waiting on customer, in progress) or booked for today; stock/consumables orders never show to mechanics.
 - 23:2x `josephInvoiceWorker` (index.html, live) + `mgInvoiceNews` (kith-manager.gs). Tests 179 pass.
 - 23:45 Stress test round 2 (with the new "👍 Got it" receipts): **one staff reply could answer several jobs' chases, one per run, each with its own receipt** — replies are now single-use across runs (`usedMsgs`); a reply picked up later than 30 min gets no receipt (no 3am "Got it"). `kith-agents.stress.js` 2 254 ✓, manager tests 175 ✓. Needs the `kith-manager.gs` paste.
