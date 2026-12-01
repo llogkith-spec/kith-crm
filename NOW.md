@@ -113,6 +113,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 ## Done today (1 Dec 2026)
 - 23:2x Workshop app v2.2 — 'To check' only shows cars in the workshop (check-in, waiting on customer, in progress) or booked for today; stock/consumables orders never show to mechanics.
 - 23:2x `josephInvoiceWorker` (index.html, live) + `mgInvoiceNews` (kith-manager.gs). Tests 179 pass.
+- 23:45 Stress test round 2 (with the new "👍 Got it" receipts): **one staff reply could answer several jobs' chases, one per run, each with its own receipt** — replies are now single-use across runs (`usedMsgs`); a reply picked up later than 30 min gets no receipt (no 3am "Got it"). `kith-agents.stress.js` 2 254 ✓, manager tests 175 ✓. Needs the `kith-manager.gs` paste.
 - 23:1x Joseph/Aisha: a message taken as the answer to a chase now gets a receipt naming the job
   ("👍 Got it — REG: "…" is on the job. If that was about a different car, send it again with the reg").
   Logan's 23:01–23:02 messages were taken as chase answers silently — looked like Joseph ignoring him.
