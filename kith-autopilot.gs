@@ -583,8 +583,12 @@ function apStepAgent(out, now) {
 function apAgentToCrm(l, crm, fields, agent) {
   var now = new Date();
   apCasRow(crm.jobId, function (job) {
+    var pics = apLeadPhotos(l);
     if (job) {                                             // existing job: just add the note
       job.log = (job.log || []).concat([{ t: apTs(now), s: crm.note }]);
+      if (!job.reg && crm.reg) { job.reg = crm.reg; job.log.push({ t: apTs(now), s: 'Reg ' + crm.reg + ' given on WhatsApp' }); }
+      var add = pics.filter(function (u) { return (job.photoLinks || []).indexOf(u) < 0; });
+      if (add.length) job.photoLinks = (job.photoLinks || []).concat(add);
       job.aiHandover = { at: now.toISOString(), note: crm.note };
       apCarryRange(job, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
       apSetCustType(job, agent || l.agent);
@@ -597,14 +601,22 @@ function apAgentToCrm(l, crm, fields, agent) {
     });
     if (agent && agent.rangeSent) log.push({ t: apTs(now), s: '📤 Range ' + agent.rangeSent + ' sent to the customer by the AI adviser' });
     log.push({ t: apTs(now), s: crm.note });
+    if (!crm.reg) log.push({ t: apTs(now), s: '⚠ No reg yet — get it from the customer' });
     var j = { id: crm.jobId, reg: crm.reg, name: String(l.name || fields.name || ''), phone: String(l.phone || ''), email: String(l.email || ''),
       make: String(l.make || ''), model: String(l.model || ''), work: String(fields.what || l.what || ''), stage: 'intake', stageAt: now.getTime(),
       source: 'WhatsApp', leadId: l.id, enquiredAt: l.at || '', wa: true, by: 'AI adviser', parts: [], payments: [], log: log,
       aiHandover: { at: now.toISOString(), note: crm.note }, createdAt: now.toISOString(), updatedAt: now.toISOString() };
+    if (pics.length) j.photoLinks = pics;
     apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
     apSetCustType(j, agent || l.agent);
     return j;
   });
+}
+
+// The customer's saved WhatsApp photos (relay v6) — shown on the CRM job card
+function apLeadPhotos(l) {
+  return ((l && l.messages) || []).filter(function (m) { return m && m.dir === 'in' && m.media && m.media.url && /^(image|sticker)$/.test(m.media.type || ''); })
+    .map(function (m) { return m.media.url; });
 }
 
 // 30 Nov 2026 (Logan): Sarah decides retail / trade / third party from the chat —
@@ -762,7 +774,10 @@ function apAgentHandover(l, plan, h, prev) {
   // …and put it on the CRM: an existing job gets the note; a sales handover with
   // a reg becomes a new job at 1 · Intake (same id every time, so never twice)
   var reg = String(l.reg || (plan.fields && plan.fields.reg) || '').toUpperCase().replace(/\s+/g, '');
-  var jobId = l.jobId || ((h.to === 'adviser' || h.to === 'estimator') && reg ? 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '') : '');
+  // 1 Dec 2026 (Logan): every WhatsApp CUSTOMER goes into the CRM — no reg needed
+  // (the job says to get it). Parts / accounts / director handovers (staff,
+  // suppliers, trade admin) stay out.
+  var jobId = l.jobId || ((h.to === 'adviser' || h.to === 'estimator') && !apIsStaff(l.phone) ? 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '') : '');
   if (jobId) plan.crm = { jobId: jobId, isNew: !l.jobId, reg: reg, note: '🤖 AI (WhatsApp) handed over to ' + (h.to || role) +
     (targets.length ? ' — pinged ' + targets.map(function (p) { return p.name; }).join(', ') : '') + ' · ' + apOneLine(h.reason || 'needs a person', 120) +
     (h.summary ? ' · ' + apOneLine(h.summary, 300) : '') };

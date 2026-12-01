@@ -489,11 +489,16 @@ const waLead = (o) => lead(Object.assign({ id: 'W1', channel: 'whatsapp', name: 
   w2.run();
   ok(w2.calls.adviser.length === 1, 'chat with a job still gets an answer after 10 min');
   ok(/handed over to adviser/.test(w2.get('J9').log.slice(-1)[0].s) && w2.get('J9').stage === 'inprog', 'existing job gets the note, stage untouched');
-  // no reg: inbox only, no job
+  // 1 Dec 2026: no reg still goes into the CRM (the job says to get the reg)
   const w3 = world({ adviser: () => ({ reply: 'ok', fields: {}, handover: { to: 'adviser', reason: 'call me' } }) });
   w3.put('__leads__', { leads: [waLead({ id: 'LN' })] }); w3.put('__outbox__', { msgs: [] });
   w3.run();
-  ok(!w3.get('JLLN') && !w3.get('__leads__').leads[0].jobId, 'no reg: stays in the inbox only');
+  ok(w3.get('JLLN') && w3.get('JLLN').reg === '' && /No reg yet/.test(JSON.stringify(w3.get('JLLN').log)) && w3.get('__leads__').leads[0].jobId === 'JLLN', 'no reg: still a CRM job, flagged to get the reg');
+  // a handover to parts (supplier / staff side) never makes a job
+  const w4 = world({ adviser: () => ({ reply: 'ok', fields: {}, handover: { to: 'parts', reason: 'supplier invoice' } }) });
+  w4.put('__leads__', { leads: [waLead({ id: 'LP', reg: 'AB12CDE' })] }); w4.put('__outbox__', { msgs: [] });
+  w4.run();
+  ok(!w4.get('JLLP') && !w4.get('__leads__').leads[0].jobId, 'parts handover: no CRM job');
 }
 console.log('10. Sarah books into the CRM calendar');
 {
