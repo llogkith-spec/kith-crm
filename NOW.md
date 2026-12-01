@@ -5,6 +5,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 ## Waiting on Logan (manual steps Claude can't do)
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
       into **kith-manager.gs** (line 1 MANAGER), Save. Gives: "👍 Got it — REG … is on the job" after every answer.
+      Also includes the stress-test fixes (a bad booked time can no longer stop Joseph) — and paste `kith-autopilot.gs` too (below).
 - [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
       into **kith-autopilot.gs** (line 1 AUTOPILOT), Save. Gives: Sarah stops making reg-less duplicate jobs.
 - [ ] **CRM: delete / merge the reg-less duplicates Sarah already made** (e.g. Mina's at 1B Price Range next to
@@ -110,6 +111,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   Also: Joseph's 22:56 reply to Logan failed at Meta with (#131000) Something went wrong (one-off).
 - 23:1x KITH Chats + old inbox: "Put in CRM" / Log call link to the customer's open job (same mobile)
   instead of making a new card. Live on GitHub Pages.
+- 23:30 **Stress test for Joseph & Aisha** (`node kith-agents.stress.js`, 2 119 checks): busy week (250 jobs, every 10 min, random staff replies), broken/hostile AI, sign-offs from the wrong person/reg, Aisha with garbage data, 2 500 jobs. Found and fixed: **one job with a bad booked time (e.g. "25:99") crashed Joseph for everyone** — now skipped and noted; "you've missed messages" warnings only during the person's hours; AI replies capped at WhatsApp size; junk/very long customer names → "Hi there". Needs the paste of `kith-manager.gs` + `kith-autopilot.gs`.
 - 23:0x Autopilot: `apOpenJobFor()` — handovers and bookings use the customer's open job (same mobile,
   not done/lost/merged) instead of a new reg-less `JL…` job. Tests 151 pass. Needs autopilot paste.
 - 22:55 Pricing brain + bodywork rulebook deployed by Logan. STJ no-chase rule in `kith-manager.gs` (pasted 22:57). Tests 174 ✓.
