@@ -3,44 +3,24 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **KITH Chats:** press "🤝 Trade contact" on the Wallington Cars manager's chat (and any other trade contacts).
-- [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
-      into the Apps Script file **kith-autopilot.gs** (line 1 must say AUTOPILOT), Save — Sarah stops when
-      someone types on the phone, and trade contacts get no automatic messages. Works once the relay v7 steps below are done too.
-- [ ] **Messages you type on the KITH WhatsApp app → KITH Chats** (2 steps):
-      1. Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
-         into the Apps Script file **KITH WhatsApp relay.gs**, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.
-      2. developers.facebook.com → your app → WhatsApp → Configuration → Webhook fields → **Subscribe `smb_message_echoes`**.
-      Check: reply to a customer from the phone → it shows in KITH Chats within a minute.
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
-      into the Apps Script file **kith-manager.gs** (check line 1 says MANAGER, not RELAY), Save.
-      Gives: one job at a time per person + what the job is in every chase.
-- [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
-      mobile numbers to the 4 jobs Joseph lists as "no mobile number".
-- [ ] **Supabase:** paste the latest `adviser.ts` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/adviser.ts)
-      into Edge Functions → adviser → Code, Deploy. Gives: warranty wording + Sarah never turns away
-      suspension (or anything not on her "don't do" list).
-
-- [ ] **Meta → WhatsApp Manager → Message templates → `kith_staff_alert`:** add an
-      **English (UK)** language version with the same wording (Meta error #132001 "Template
-      name does not exist in the translation" — the relay sends `en_GB`). Until then staff
-      only get Joseph's messages if they messaged the KITH number in the last 24 h.
-- [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number (opens their window),
-      and refresh the CRM page so it shows them as logged in.
-
-- [ ] **Export from TechMan before access ends** (CSV/Excel): customers, vehicles, every
-      invoice (no., date, reg, net, VAT, total, paid), outstanding invoices one line each,
-      job history. Send to the "Pricing/CRM" chat to import.
-- [ ] **Bulb re-pricing:** decide the bulb invoices that would go *up* to £20 (old ones
-      charged less) and the bulb parts sitting inside bigger jobs — list is in that chat.
-
-- [ ] **Pricing brain + bodywork rulebook ("Uploading photos for pricing" chat, 1 Dec evening).** Files sent in that chat:
-      upload `brain.ts`, `kith-sop.html`, `kith-photo-quote.html`, `kith-sop-joseph.gs`, `kith-manager.gs`, the test files
-      and this NOW.md to GitHub. Supabase → Edge Functions → brain → paste `brain.ts` → Deploy. Apps Script: paste
-      `kith-manager.gs`; + → Script → `kith-sop-joseph` → paste; Save; New version → Deploy.
+- [ ] **Paste the latest `kith-relay.gs` — relay v8** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
+      into **KITH WhatsApp relay.gs** (line 1 says RELAY), Save, Deploy → Manage deployments → ✏ → New version → Deploy.
+      Staff templates stop failing on the language (no Meta change needed) → staff get Joseph/Aisha any time.
+- [ ] **KITH Chats:** "🤝 Trade contact" on the Wallington Cars manager's chat (and other trade contacts);
+      "📱 Answered on the phone" on chats already handled on the phone.
+- [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; add mobile numbers to the
+      4 jobs Joseph lists as "no mobile number".
+- [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number, and refresh the CRM page.
+- [ ] **Pricing brain + bodywork rulebook** ("Uploading photos for pricing" chat): files are now on GitHub (21:54 upload).
+      Supabase → Edge Functions → **brain** → paste `brain.ts` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/brain.ts) → Deploy.
+      Apps Script: + → Script → `kith-sop-joseph` → paste (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-sop-joseph.gs) → Save.
       Then SOP editor → Bodywork → **"Set the 1 Dec rulebook prices"** → Save & publish.
-- [ ] **Courtesy car is £40 + VAT a day** (Logan, 1 Dec). Sarah told a customer "£40 a day" and the business terms
-      still say £30 + VAT — KITH Chats / Sarah chat to fix.
+- [ ] **Export from TechMan before access ends** (CSV/Excel): customers, vehicles, every invoice (no., date, reg,
+      net, VAT, total, paid), outstanding invoices one line each, job history → "Pricing/CRM" chat to import.
+
+Already done today (don't re-ask): autopilot + manager + relay v7 pasted, `smb_message_echoes` subscribed,
+`adviser.ts` deployed (21:43), phone sync verified, courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303).
+The 21:54 "Add files via upload" put back an older Waiting list — restored 22:20. **Uploads: don't upload NOW.md from a chat; let the chat push it.**
 
 ## Requests waiting for a chat
 - **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
