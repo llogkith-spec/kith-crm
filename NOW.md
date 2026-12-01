@@ -3,12 +3,6 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **URGENT — Sarah & Joseph down since 16:13.** Apps Script → `kith-autopilot.gs`: Cmd+A, delete,
-      paste Raw https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs (line 1 must say
-      KITH AUTOPILOT, not relay), Save, choose `autopilotSetup` in the Run dropdown → ▶ Run → Allow.
-      Also check `test.gs` holds no old copy of these files.
-- [ ] **Paste the latest `kith-autopilot.gs`** (Raw from GitHub) into Apps Script and Save —
-      Sarah offering more days. Check: CRM ⚙ Settings → Channels → "Days Sarah can offer" lists days.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
 - [ ] **Supabase:** paste the updated `adviser.ts` (Sarah) if not done yet (from the
@@ -32,7 +26,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   *is* (the work lines, e.g. "front pads + discs, service"), not just reg + model.
 - **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
   Apps Script file `kith-autopilot.gs` contains the **relay** code (line 1 "KITH WHATSAPP … RELAY v6"),
-  so `autopilotRun` no longer exists and the 1-minute trigger fails. Sarah, triage and Joseph/Aisha
+  so `autopilotRun` no longer exists and the 1-minute trigger fails. **FIXED 17:32** (re-pasted + autopilotSetup). Sarah, triage and Joseph/Aisha
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
@@ -63,6 +57,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 17:32 Logan re-pasted `kith-autopilot.gs` (latest) and ran autopilotSetup: trigger back (every minute, mode on, all properties). Sarah/Joseph/Aisha running again; Sarah's "book as many as possible" now live.
 - 17:25 **WhatsApp photos now save** (relay v6 live — first saved 17:05). Photos before the fix are
   lost. KITH Chats banner now only counts unsaved photos newer than the last saved one.
 - 16:30 Open bulb jobs/invoices that come *down* re-priced to the £20 bulb price (16 jobs,
