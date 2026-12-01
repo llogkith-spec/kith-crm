@@ -448,8 +448,11 @@ function apStepAgent(out, now) {
                 what: l.what || '', returning: !!l.returningJobId, range_sent: a.rangeSent || '',
                 handed_over: !!a.handedOverAt, handover_reason: (a.handover && a.handover.reason) || '',
                 free_days: apSafe(function () { return apFreeDays('mechanical', 6, now, l.jobId); }, []),
-                on_way: apOnWayReply(l, now) },
-        messages: (l.messages || []).slice(-20).map(function (m) { return { dir: m.dir, text: m.text }; })
+                on_way: apOnWayReply(l, now),
+                has_photos: (l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.mediaType || /^\[?(📷|photo|image|video)/i.test(String(m.text || ''))); }) || !!l.photos,
+                with_team: a.handover ? (a.handover.to || '') : '' },
+        // person: a KITH person wrote it (phone app, inbox, CRM) — not Sarah or an automatic message
+        messages: (l.messages || []).slice(-20).map(function (m) { return { dir: m.dir, text: m.text, person: m.dir === 'out' && (!!m.fromPhone || apStaffSent(m)) }; })
       });
       if (!r.ok) {
         var errs = (a.hash === 'err:' + hash ? (a.errors || 0) : 0) + 1;
