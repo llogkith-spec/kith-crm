@@ -99,9 +99,10 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 17:32 Logan re-pasted `kith-autopilot.gs` (latest) and ran autopilotSetup: trigger back (every minute, mode on, all properties). Sarah/Joseph/Aisha running again; Sarah's "book as many as possible" now live.
 - 17:25 **WhatsApp photos now save** (relay v6 live — first saved 17:05). Photos before the fix are
   lost. KITH Chats banner now only counts unsaved photos newer than the last saved one.
-- 16:30 Open bulb jobs/invoices that come *down* re-priced to the £20 bulb price (16 jobs,
-  run from the CRM page; the laptop dropped off mid-run — check each has a "💡 Re-priced
-  to the fixed bulb price" log line). Ones that would go up are held for Logan.
+- 20:35 Open bulb jobs/invoices that come *down* re-priced to the £20 bulb price — 16 jobs,
+  all saved and checked on the server (each has a "💡 Re-priced to the fixed bulb price"
+  log line; invoice PDFs need making again before sending). Ones that would go up are held
+  for Logan.
 - 16:30 Sarah always has days to offer: soonest working days, no daily car limit (was showing "none — the calendar looks full").
 - 16:17 Logan pasted the latest kith-relay / kith-autopilot / kith-manager, redeployed, and added ANTHROPIC_API_KEY — Joseph & Aisha AI replies and photo saving should now be live.
 - Joseph/Aisha (Workshop-manager chat, #274–#282): template first when a staff window is
