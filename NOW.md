@@ -7,14 +7,6 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
       into the Apps Script file **kith-autopilot.gs** (line 1 must say AUTOPILOT), Save — Sarah stops when
       someone types on the phone, and trade contacts get no automatic messages. Works once the relay v7 steps below are done too.
-- [ ] **Messages you type on the KITH WhatsApp app → KITH Chats** (2 steps):
-      1. Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
-         into the Apps Script file **KITH WhatsApp relay.gs**, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.
-      2. developers.facebook.com → your app → WhatsApp → Configuration → Webhook fields → **Subscribe `smb_message_echoes`**.
-      Check: reply to a customer from the phone → it shows in KITH Chats within a minute.
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
-      into the Apps Script file **kith-manager.gs** (check line 1 says MANAGER, not RELAY), Save.
-      Gives: one job at a time per person + what the job is in every chase.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
 - [ ] **Supabase:** paste the latest `adviser.ts` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/adviser.ts)
@@ -109,6 +101,10 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 21:40 Checked live: phone-typed messages reach KITH Chats (20:34, 21:02 saved); Joseph runs the
+  one-job-at-a-time code (`openAsk` in `__manager__`). Restored NOW.md lines the 20:42 "Add files via
+  upload" overwrote (relay v7 pasted 20:35, `smb_message_echoes` subscribed 20:33, autopilot re-pasted +
+  `autopilotSetup` 20:37 — runs every minute again).
 - 21:10 Sarah asked a customer for photos again after Logan had replied from the phone (20:34, a minute before relay v7 went live). Fixed: `adviser.ts` context rules + `kith-autopilot.gs` tells her which lines a person wrote and whether photos are in. Needs: Supabase paste of `adviser.ts` + Apps Script paste of `kith-autopilot.gs`.
 - Pricing brain (`brain.ts`, waiting for upload): bodywork rulebook above (dent soft/crease, trade, small vans, pearl,
   small parts, paint per job, part fitting, multiple blends per panel, retail offer + terms on photo quotes);
