@@ -216,6 +216,7 @@ function mgCovers(p, now) {
   var x = JSON.parse(JSON.stringify(p)); x.start = p.coverFrom; x.alwaysFor = [];
   return mgOnShift(x, now, null);
 }
+function mgHash(t) { var h = 0, x = String(t || ''); for (var i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + x.length; }
 function mgMins(hm) { var m = String(hm || '').match(/^(\d{1,2}):(\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : 0; }
 function mgOwners(j, rule, staff) {
   var named = rule.who ? j[rule.who] : '';
@@ -240,7 +241,11 @@ function mgrStep(out, now, fast) {
   AP_TEMPLATES.noshow = function (m, ctx) { var j = ctx.job || {}; return ['kith_booking_today', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'today']]; };
   AP_TEMPLATES.car_ready = function () { return null; };
   var live = mode === 'on';
-  var cfg = apGetRow('__manager__').data || {};
+  // 1 Dec 2026 (stress test): if reading Joseph's own memory fails (network blip), skip this minute —
+  // running with a blank memory resent alerts and answers.
+  var cr = apSb('jobs?id=eq.__manager__&select=data,updated_at');
+  if (cr.code >= 300 || !Array.isArray(cr.data)) { out.notes.push('manager: could not read his state (' + cr.code + ') — skipped this minute'); return; }
+  var cfg = (cr.data[0] && cr.data[0].data) || {};
   var S = {}; Object.keys(MG_SETTINGS_DEFAULT).forEach(function (k) { S[k] = cfg.settings && cfg.settings[k] != null ? cfg.settings[k] : MG_SETTINGS_DEFAULT[k]; });
   var limits = (cfg.settings && cfg.settings.limits) || {};
   var staff = mgStaff(cfg);
@@ -266,6 +271,10 @@ function mgrStep(out, now, fast) {
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
             mechanics: apSafe(function () { return (apGetRow('__mechanics__').data || {}).mechanics || []; }, []) };
+  // 1 Dec 2026 (stress test): if the last run queued messages but couldn't save Joseph's state,
+  // this run would redo the same work and send it all again — skip exactly what it already sent.
+  R.skipKeys = {}; R.sentKeys = [];
+  apSafe(function () { var u = JSON.parse(CacheService.getScriptCache().get('mg-unsaved') || '[]'); u.forEach(function (k) { R.skipKeys[k] = 1; }); });
   R.inbox = mgInbound(leads, cfg.lastAsk || {});
   // 1 Dec 2026 (stress test): a reply already taken as the answer to one chase stays used in later
   // runs — before, the same "done" could answer a different job's chase every run (and send a receipt each time).
@@ -282,8 +291,11 @@ function mgrStep(out, now, fast) {
   R.say = function (p, text, j, agent, kind, now_) {
     agent = agent || 'Joseph';
     if (!p || !p.wa || R.msgs.length >= MG_LIMIT.msgs) return false;
+    var sk = p.wa + ':' + (j ? j.id : '') + ':' + mgHash(text);
+    if (R.skipKeys[sk]) return true;                     // already sent by the run whose save failed
     if (now_) {
       R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
+      if (live) R.sentKeys.push(sk);
       R.lastAsk[p.wa] = { agent: agent, t: now };
       return true;
     }
@@ -300,6 +312,7 @@ function mgrStep(out, now, fast) {
     if (live && chase) R.openAsk[p.wa] = { t: now, jobId: j ? j.id : '', agent: agent };
     if (live) R.sentLog[p.wa] = hour.concat([now]);
     R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
+    if (live) R.sentKeys.push(sk);
     R.lastAsk[p.wa] = { agent: agent, t: now };
     return true;
   };
@@ -351,6 +364,8 @@ function mgrStep(out, now, fast) {
 
   var real = R.msgs.filter(Boolean);
   if (real.length) apQueue(real);
+  var uc = apSafe(function () { return CacheService.getScriptCache(); }, null);
+  if (uc && R.sentKeys.length) apSafe(function () { uc.put('mg-unsaved', JSON.stringify(R.sentKeys.concat(Object.keys(R.skipKeys)).slice(-300)), 1800); });
   if (R.poWrites && R.poWrites.length && live) apCasRow('__pos__', function (d) {
     d = d || {}; d.pos = (d.pos || []).map(function (p) { R.poWrites.forEach(function (w) { if (p && p.id === w.id) w.fn(p); }); return p; }); return d;
   });
@@ -365,6 +380,7 @@ function mgrStep(out, now, fast) {
     data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length, held: R.held, secs: Math.round((Date.now() - t0) / 1000), skippedJobs: skipped, fast: !!fast };
     return data;
   });
+  if (uc) apSafe(function () { uc.remove('mg-unsaved'); });   // saved — nothing to skip next run
   out.manager = { mode: mode, messages: real.length, events: R.acts.length };
 }
 
@@ -415,16 +431,20 @@ function mgJob(R, j, rule, limit) {
       if (R.S.instant && R.logan) R.say(R.logan, '🔴 ' + e.text, j, agent);
     }
   }
-  if (!changed && rule.signoff && !j.approvedAwaitingPdf && now - anchor >= limit && !mgAutoSendWhyNot(R, j)) {
+  if (!changed && rule.signoff && !j.approvedAwaitingPdf && !R.items['quotefail:' + j.id] && now - anchor >= limit && !mgAutoSendWhyNot(R, j)) {
     R.pending = R.pending.filter(function (q) { return !(q.jobId === j.id && q.type === 'signoff' && !q.answer); });
     mgSendQuote(R, j, 'Joseph (auto, under £' + mgAutoLimit(R) + ')', 'auto-approved under the limit');
     mgAct(R, 'approve', j, 'Joseph', 'Auto-approved (retail mechanical, £' + (parseFloat(j.quote) || parseFloat(j.finalEst) || 0).toFixed(2) + ' ≤ £' + mgAutoLimit(R) + ') — no sign-off needed');
     return;
   }
-  if (!changed && rule.signoff && R.logan) {
+  // 1 Dec 2026 (stress test): one waiting sign-off used to message Logan every 30 min all night (48 a day).
+  // Now: 8am–8pm only, and reminders space out — 30 min, 1 h, 2 h, then every 4 h. Reports still list them.
+  var soHour = parseInt(apLondon(new Date(now), 'H'), 10), soDay = soHour >= 8 && soHour < 20;
+  var soGap = Math.min(240, (parseFloat(R.S.signoffEveryMin) || 30) * Math.pow(2, Math.max(0, cur.length - 1))) * 60e3;
+  if (!changed && rule.signoff && R.logan && soDay) {
     if (!cur.length && !j.approvedAwaitingPdf && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
     else if (cur.length >= 1 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
-             now - last.t >= (parseFloat(R.S.signoffEveryMin) || 30) * 60e3) { changed = mgSignoffPack(R, j, st, cur.length + 1) !== false; }
+             now - last.t >= soGap) { changed = mgSignoffPack(R, j, st, cur.length + 1) !== false; }
   }
   if (!changed) return;
   var key = R.key, lines = (R.jobLog[j.id] || []).slice(logFrom);
@@ -669,7 +689,8 @@ function mgSendQuote(R, j, by, said) {
     if (!amt || !num) {
       var why = !amt ? 'there is no total on the job' : 'there is no mobile number on the job';
       mgAct(R, 'note', j, by, by + ' approved, but ' + why + ' — approve it in the CRM');
-      if (R.logan && R.logan.wa) R.sayNow(R.logan, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
+      // stress test: once per job — the auto-approve path used to retry (and tell Logan) every minute
+      mgAlert(R, 'quotefail:' + j.id, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
       return;
     }
     if (!apEstDoc(j)) {

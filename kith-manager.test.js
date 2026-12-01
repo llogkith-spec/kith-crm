@@ -355,7 +355,9 @@ console.log('19. Sign-off: markup, margin, photos, safety; reminders every 30 mi
   ok(pk && /total is outside the range/.test(pk.text) && /Photos \(2\): https:\/\/x\/p1\.jpg/.test(pk.text) && /⚠️ Safety: brake, pad/.test(pk.text), 'range warning, photo links, safety flag');
   ok(to(w, L).filter(m => /^⚠️ Safety item on MK19ABC/.test(m.text)).length === 1, 'safety alert straight away');
   w.run('2026-11-30T10:33:00Z'); w.run('2026-11-30T11:04:00Z');
-  ok(to(w, L).filter(m => /^🧭 Still waiting/.test(m.text)).length === 2, 'reminded at 30 and 60 min');
+  ok(to(w, L).filter(m => /^🧭 Still waiting/.test(m.text)).length === 1, 'reminded at 30 min, next one spaced out (1 h later)');
+  w.run('2026-11-30T11:34:00Z');
+  ok(to(w, L).filter(m => /^🧭 Still waiting/.test(m.text)).length === 2, 'second reminder an hour after the first');
   ok(to(w, L).filter(m => /^⚠️ Safety/.test(m.text)).length === 1, 'safety alert only once');
 }
 

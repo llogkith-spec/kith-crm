@@ -225,6 +225,7 @@ console.log('7. Database hiccups: random failed reads/writes for a day — no cr
   const ids = w.outbox().map(m => m.id); ok(new Set(ids).size === ids.length, 'no duplicate message ids');
   const same = {}; w.outbox().forEach(m => { const k = m.to + '|' + m.text; same[k] = (same[k] || 0) + 1; });
   const dup = Object.entries(same).filter(([k, n]) => n > 2 && !/^.{0,12}\|🧭 Joseph ·/.test(k));
+  if (process.env.DBG) dup.forEach(([k, n]) => console.log('   dup x' + n, k.slice(0, 120).replace(/\n/g, ' ')));
   ok(dup.length === 0, 'the same message never goes 3+ times to one person (' + dup.length + (dup[0] ? ': ' + dup[0][0].slice(14, 80) : '') + ')');
 }
 
@@ -291,6 +292,26 @@ console.log('12. Odd text: regs written every way, emoji, other alphabets, very 
     ok(w.outbox().every(m => m.text.length <= 4096), JSON.stringify(say.slice(0, 20)) + ': nothing over WhatsApp length');
     ok(w.job('U1').stage === 'po', JSON.stringify(say.slice(0, 20)) + ': Paul\'s reply never moves the stage itself');
   }
+}
+
+console.log('14. Auto-approved quote with no mobile number — Logan told once, not every minute');
+{
+  const w = world({ jobs: [{ id: 'Q1', reg: 'ST60AAA', make: 'Ford', model: 'Focus', name: 'A', phone: '', stage: 'signoff', stageAt: T('2026-11-30T08:00:00Z'), quote: 90, jobType: 'mechanical', customerType: 'retail' }] });
+  w.ctx.mgLLM = () => null;
+  for (let t = T('2026-11-30T09:00:00Z'); t < T('2026-11-30T13:00:00Z'); t += 5 * 60e3) runAt(w, new Date(t).toISOString());
+  const n = w.outbox().filter(m => m.to === L && /Couldn't send the quote/.test(m.text)).length;
+  ok(n <= 1, 'told at most once in 4 hours (' + n + ')');
+}
+
+console.log('15. One sign-off waiting a whole day — not all night, and reminders space out');
+{
+  const w = world({ jobs: [{ id: 'N1', reg: 'ST70AAA', make: 'Ford', model: 'Focus', name: 'A', phone: '07700900170', stage: 'signoff', stageAt: T('2026-11-30T15:00:00Z'), quote: 900 }] });
+  w.ctx.mgLLM = () => null;
+  for (let t = T('2026-11-30T15:00:00Z'); t < T('2026-12-01T15:00:00Z'); t += 10 * 60e3) runAt(w, new Date(t).toISOString());
+  const so = w.outbox().filter(m => m.to === L && /sign-off/i.test(m.text));
+  const night = so.filter(m => { const h = new Date(m.sim).getUTCHours(); return h < 8 || h >= 20; });
+  ok(night.length === 0, 'no sign-off messages between 8pm and 8am (' + night.length + ')');
+  ok(so.length <= 10, 'at most 10 sign-off messages in 24 hours (' + so.length + ')');
 }
 
 console.log('13. The AI\'s view of the CRM stays a sensible size with 3 000 jobs');
