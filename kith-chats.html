@@ -76,6 +76,16 @@ button,input,textarea{font:inherit;color:inherit}
 .calls .cw{color:var(--ink-3);font-size:.78rem}.calls .cn{color:var(--ink);margin-top:.15rem;white-space:pre-wrap}
 .calls textarea{width:100%;margin-top:.5rem;background:var(--bg-2);border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem;resize:vertical}
 .calls .cb{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.45rem}
+.callwrap{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;margin:.7rem 1rem 0;align-items:start}
+.callwrap .calls{margin:0}
+.script{padding:.65rem .8rem;border-radius:8px;border:1px solid var(--gold);background:var(--gold-bg);font-size:.88rem;max-height:45vh;overflow:auto}
+.script .tw{font:600 .68rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--gold);display:block;margin-bottom:.35rem}
+.script .pr{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;padding:.3rem 0;border-bottom:1px solid rgba(216,163,43,.25)}
+.script .pr span{font-size:.75rem;color:var(--ink-2);width:105px}.script .pr b{font:700 1.35rem "Barlow Condensed",sans-serif}
+.script .pr em{font-style:normal;font-size:.75rem;color:var(--ink-3)}.script .pr.off b{color:var(--go)}
+.script ol{margin:.5rem 0 .3rem;padding-left:1.1rem}.script li{margin:.3rem 0}.script li>b:first-child{color:var(--gold);margin-right:.25rem}
+.script .obj{margin-top:.4rem;font-size:.8rem;color:var(--ink-2)}.script .obj>b{color:var(--ink);display:block;margin-bottom:.15rem}.script .obj div{margin:.15rem 0}
+@media (max-width:1000px){.callwrap{grid-template-columns:1fr}}
 .info{margin:.7rem 1rem 0;padding:.55rem .8rem;border-radius:8px;background:var(--card);font-size:.85rem;color:var(--ink-2)}
 .thread{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.45rem}
 .day{align-self:center;font:500 .7rem "IBM Plex Mono",monospace;color:var(--ink-3);background:var(--card);padding:.15rem .6rem;border-radius:99px;margin:.4rem 0}
@@ -322,6 +332,7 @@ function renderChat(scroll) {
     (a.handover.summary ? '<br>' + esc(a.handover.summary) : '') + '</div>';
   // Calls & notes: every call logged on this chat, newest first, and the box to log another
   const calls = (a.calls || []).slice().sort((x, y) => y.at - x.at);
+  if (CALLBOX === l.id) { h += '<div class="callwrap">'; if (l.jobId && !(l.jobId in JOBC)) setTimeout(() => loadJob(l.jobId)); }
   if (calls.length || CALLBOX === l.id) {
     h += '<div class="calls"><span class="tw">Calls &amp; notes' + (calls.length ? ' · ' + calls.length : '') + '</span>' +
       calls.slice(0, CALLBOX === l.id ? 20 : 3).map(c => '<div class="ce"><b>' + esc(OUTCOME[c.outcome] || c.outcome) + '</b> <span class="cw">' + esc(String(c.by || '').split(' ')[0]) + ' · ' + esc(clock(c.at)) +
@@ -334,6 +345,7 @@ function renderChat(scroll) {
       '<div class="cw" style="margin-top:.35rem">Saved on this chat and on the CRM job' + (l.jobId ? '' : ' — this chat goes into the CRM when you save') + '.</div>';
     h += '</div>';
   }
+  if (CALLBOX === l.id) h += scriptHtml(l) + '</div>';
   const facts = [l.what ? 'Wants: ' + l.what : '', a.rangeSent ? 'Range sent: ' + a.rangeSent : '', l.jobId ? 'CRM job ' + l.jobId : ''].filter(Boolean);
   if (facts.length) h += '<div class="info">' + facts.map(esc).join(' · ') + '</div>';
   h += '<div class="thread" id="thread">';
@@ -364,7 +376,7 @@ function renderChat(scroll) {
   $('back').onclick = () => { $('app').classList.remove('chat'); SEL = null; render(); };
   if ($('aiOff')) $('aiOff').onclick = () => setAi(l.id, false);
   if ($('aiOn')) $('aiOn').onclick = () => setAi(l.id, true);
-  $('callBtn').onclick = () => { CALLBOX = CALLBOX === l.id ? null : l.id; renderChat(false); if ($('cnote')) $('cnote').focus(); };
+  $('callBtn').onclick = () => { CALLBOX = CALLBOX === l.id ? null : l.id; if (CALLBOX && l.jobId) delete JOBC[l.jobId]; renderChat(false); if ($('cnote')) $('cnote').focus(); };
   if (keepNote && $('cnote')) $('cnote').value = keepNote;
   $('main').querySelectorAll('[data-call]').forEach(b => b.onclick = () => logCall(l.id, b.dataset.call));
   if ($('toCrm')) $('toCrm').onclick = () => putInCrm(l.id);
@@ -473,6 +485,76 @@ async function ensureJob(c, extra) {
 // Every lead on this phone number gets the same update
 function patchChat(c, fn) { const ids = c._ids || [c.id]; LEADS = LEADS.map(x => ids.includes(x.id) ? fn(x) : x); }
 
+/* ---------- sales script beside the call box ----------
+   The price comes from the CRM job: the final quote if there is one, otherwise
+   the range already sent. The offer is the CRM's own discount if the job has one,
+   otherwise the book-in offer (£50 off, £20 off servicing — off the final bill). */
+const JOBC = {};
+const money = n => '£' + (Math.round(n * 100) / 100).toLocaleString('en-GB', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+function priceOf(l, j) {
+  j = j || {};
+  const q = parseFloat(j.quote || j.finalEst || 0);
+  if (q > 0) return { kind: 'quote', v: q, signed: !!j.signedOff };
+  const lead = LEADS.find(x => x.id === l.id) || l;
+  const r = (j.rangeLow && j.rangeHigh) ? { lo: +j.rangeLow, hi: +j.rangeHigh } : (B.leadRange(lead) || (j.brainAI && j.brainAI.lo && j.brainAI.hi ? { lo: j.brainAI.lo, hi: j.brainAI.hi } : null));
+  return r ? { kind: 'range', lo: Math.round(r.lo), hi: Math.round(r.hi) } : null;
+}
+function offerOf(l, j, work) {
+  j = j || {};
+  const D = j.discount;
+  if (D && parseFloat(D.value) > 0) return { label: D.label || D.code || 'Discount on the job', pct: D.type === 'pct' ? +D.value : 0, amt: D.type === 'pct' ? 0 : +D.value, onJob: true };
+  const svc = /\bservic/i.test(work);
+  return { label: 'Book-in offer', amt: svc ? 20 : 50, pct: 0 };
+}
+function scriptHtml(l) {
+  const j = l.jobId ? JOBC[l.jobId] : null;
+  if (l.jobId && j === undefined) return '<div class="script"><span class="tw">Sales script</span><div class="cw">Loading the price from the CRM…</div></div>';
+  const work = [(j && j.work), l.what].filter(Boolean)[0] || '';
+  const body = /body|panel|dent|bumper|scratch|scuff|bootlid|boot lid|wing|door|paint|respray|crash|accident/i.test(work + ' ' + ((j && (j.jobType || j.type)) || ''));
+  const fn = String(nameOf(l)).split(' ')[0], name = /[a-z]/i.test(fn) && !/^\+?\d/.test(fn) ? fn : '';
+  const car = [(j && j.make) || l.make, (j && j.model) || l.model].filter(Boolean).join(' ') || ((j && j.reg) || l.reg ? 'car (' + ((j && j.reg) || l.reg) + ')' : 'car');
+  const p = priceOf(l, j), o = offerOf(l, j, work);
+  const off = v => o.pct ? v * o.pct / 100 : o.amt;
+  const offTxt = o.pct ? o.pct + '% off' : money(o.amt) + ' off';
+  let price, priceLine, offerLine;
+  if (p && p.kind === 'quote') {
+    price = '<div class="pr"><span>Price</span><b>' + money(p.v) + '</b><em>inc VAT' + (p.signed ? ' · signed off' : ' · not signed off yet') + '</em></div>' +
+      '<div class="pr off"><span>With the offer</span><b>' + money(Math.max(0, p.v - off(p.v))) + '</b><em>' + esc(o.label) + ' · ' + offTxt + '</em></div>';
+    priceLine = '“It comes to <b>' + money(p.v) + '</b> including VAT — parts, labour, everything.”';
+    offerLine = o.onJob ? '“And that\'s with your ' + esc(o.label.toLowerCase()) + ' — so <b>' + money(Math.max(0, p.v - off(p.v))) + '</b>.”'
+      : '“If you book in with me today, I\'ll take <b>' + offTxt + '</b> — so you\'re looking at <b>' + money(Math.max(0, p.v - off(p.v))) + '</b>.”';
+  } else if (p) {
+    price = '<div class="pr"><span>Range sent</span><b>' + money(p.lo) + '–' + money(p.hi) + '</b><em>no final quote yet</em></div>' +
+      '<div class="pr off"><span>With the offer</span><b>' + money(Math.max(0, p.lo - off(p.lo))) + '–' + money(Math.max(0, p.hi - off(p.hi))) + '</b><em>' + esc(o.label) + ' · ' + offTxt + '</em></div>';
+    priceLine = '“Going by what you\'ve told us it\'ll be between <b>' + money(p.lo) + ' and ' + money(p.hi) + '</b>. Once it\'s in, we\'ll confirm the exact price before we touch anything.”';
+    offerLine = '“Book in with me today and I\'ll take <b>' + offTxt + '</b> off the final bill.”';
+  } else {
+    price = '<div class="pr"><span>Price</span><b>Not priced yet</b><em>' + (l.jobId ? 'estimator is on it' : 'put it in the CRM to get it priced') + '</em></div>';
+    priceLine = '“I\'m getting the exact price worked out for you now — I\'ll send it over on WhatsApp' + (l.reg || (j && j.reg) ? '' : ' — can I just grab your reg?') + '”';
+    offerLine = '“And when you book in, there\'s <b>' + offTxt + '</b> off the final bill.”';
+  }
+  const g = body ? '1-year guarantee on bodywork' : '3-month guarantee on the work';
+  return '<div class="script"><span class="tw">Sales script' + (l.jobId ? ' · from CRM job' : '') + '</span>' + price +
+    '<ol>' +
+    '<li><b>Open</b> “Hi' + (name ? ' ' + esc(name) : '') + ', it\'s ' + esc(String(ME).split(' ')[0]) + ' from KITH Cars in Hackbridge — you got in touch about your ' + esc(car) + '. Got two minutes?”</li>' +
+    '<li><b>Check</b> “Just so I\'ve got it right — ' + esc(work ? work.replace(/\s+/g, ' ').slice(0, 120) : 'what\'s it doing?') + '. Anything else going on with it?”</li>' +
+    '<li><b>Price</b> ' + priceLine + '</li>' +
+    '<li><b>Offer</b> ' + offerLine + '</li>' +
+    '<li><b>Trust</b> “All our work comes with a ' + g + ', and you can spread the cost with Payment Assist.”</li>' +
+    '<li><b>Close</b> “When suits you to drop it in — this week?” → book it, then log the call.</li>' +
+    '</ol><div class="obj"><b>If they say…</b>' +
+    '<div>“Too dear” → “What were you hoping to pay?” · Payment Assist spreads it' + (o.onJob ? '' : ' · the ' + offTxt + ' only holds if they book now') + '</div>' +
+    '<div>“I\'ll think about it” → “Of course — what\'s the one thing holding you back?”</div>' +
+    '<div>“I\'m a student” → 5% off (code STUDENT)</div>' +
+    (body ? '<div>“Not my fault / insurance” → we take insurance work; courtesy car £30 + VAT a day</div>' : '<div>“Need an MOT too” → £21 when booked with a full or major service</div>') +
+    '</div></div>';
+}
+async function loadJob(id) {
+  if (!id || id in JOBC) return;
+  JOBC[id] = undefined;
+  try { JOBC[id] = (await getJob(id)) || null; } catch (e) { JOBC[id] = null; }
+  if (SEL && CALLBOX && (chatOf(SEL) || {}).jobId === id) renderChat(false);
+}
 const OUTCOME = { spoke: '📞 Called — spoke to them', noanswer: '📵 Called — no answer', messaged: '💬 Messaged them', note: '📝 Note' };
 const CRM_LINE = { spoke: '📞 Called the customer — spoke to them', noanswer: '📵 Called the customer — no answer', messaged: '💬 Messaged the customer', note: '📝 Note' };
 async function logCall(cid, outcome) {
