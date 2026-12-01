@@ -28,6 +28,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       still say £30 + VAT — KITH Chats / Sarah chat to fix.
 
 ## Requests waiting for a chat
+- **KITH Chats / Sarah chat (21:55):** `node kith-autopilot.test.js` fails on main at test "moved to Price Range" (`j.waMsgs` undefined, line ~187) — broken by a recent autopilot change, not by relay v8. Fix before the next autopilot paste.
 - **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
   Apps Script file `kith-autopilot.gs` contains the **relay** code (line 1 "KITH WHATSAPP … RELAY v6"),
   so `autopilotRun` no longer exists and the 1-minute trigger fails. **FIXED 17:32** (re-pasted + autopilotSetup). Sarah, triage and Joseph/Aisha
