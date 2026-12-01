@@ -67,7 +67,7 @@
      on    for real (AUTOPILOT must be on too)
    ============================================================================= */
 
-var MG_VERSION = '3.1';
+var MG_VERSION = '3.2';
 var MG_AGENTS = { Joseph: '\n— Joseph, KITH Manager', Aisha: '\n— Aisha, KITH Accounts', Sarah: '\n— Sarah, KITH Cars' };
 
 function mgMode() {
@@ -233,7 +233,7 @@ function mgPickRole(R, role, notName) {
 }
 
 /* -------------------------------------------------------------- the step */
-function mgrStep(out, now) {
+function mgrStep(out, now, fast) {
   var mode = mgMode();
   if (mode === 'off') return;
   AP_TEMPLATES.manager = function (m) { return ['kith_staff_alert', [apOneLine(m.text, 200)]]; };
@@ -277,6 +277,7 @@ function mgrStep(out, now) {
   R.leadsByPhone = {}; leads.forEach(function (l) { var n = l && apIntl(l.phone); if (n) R.leadsByPhone[n] = l; });
   jobs.forEach(function (j) { R.jobsById[j.id] = j; });
   // R.sayNow: answers, warnings and reports — never held. R.say: chases and pings — capped per person.
+  R.fast = !!fast;
   R.sayNow = function (p, text, j, agent, kind) { return R.say(p, text, j, agent, kind, true); };
   R.say = function (p, text, j, agent, kind, now_) {
     agent = agent || 'Joseph';
@@ -311,7 +312,9 @@ function mgrStep(out, now) {
   // 1 Dec 2026: Apps Script stops a run at 6 min. Past 2½ min Joseph leaves the rest of the jobs
   // for the next minute, so the run still finishes, sends, and writes its heartbeat.
   var t0 = Date.now(), skipped = 0; R.t0 = t0;
-  jobs.slice().sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }).forEach(function (j) {   // 2. every stage, longest stuck first
+  // 1 Dec 2026 (Logan): "Joseph and Aisha must answer within a minute, like Sarah". A WhatsApp from a
+  // staff number runs a FAST pass straight from the relay: answers, YES/NO, Sarah-asks-Logan — no job sweep.
+  if (!fast) jobs.slice().sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }).forEach(function (j) {   // 2. every stage, longest stuck first
     var rule = MG_STAGE_RULES[j.stage]; if (!rule) return;
     if (Date.now() - t0 > MG_BUDGET_MS) { skipped++; return; }
     var dyn = rule.dyn ? rule.dyn(j) : 0;                 // e.g. In progress: checked when its labour hours are up
@@ -321,6 +324,7 @@ function mgrStep(out, now) {
   });
   if (skipped) out.notes.push('manager: ' + skipped + ' jobs left for the next run (time)');
   var late = function () { return Date.now() - t0 > MG_BUDGET_MS + 60e3; };
+  if (!fast) {
   if (!late()) mgPdfWaiters(R);                                      // 2b. approved quotes waiting for their PDF
   mgSafety(R);                                          // 2c. safety items → Logan straight away
   mgPoChecks(R);                                        // 2d. POs: ETA missing, parts late
@@ -337,10 +341,13 @@ function mgrStep(out, now) {
   mgLeads(R, leads);                                    // 6. customers waiting
   mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
+  }
   mgQuestions(R, cfg);                                  // 8. staff asking / telling Joseph / Aisha
+  if (!fast) {
   mgReports(R, cfg, jobs, limits);                      // 9. Logan's reports
   mgWarn(R, cfg);                                       // 10. warn anyone who keeps ignoring messages
   mgScorecard(R, cfg);                                  // 11. Monday scorecards
+  }
 
   var real = R.msgs.filter(Boolean);
   if (real.length) apQueue(real);
@@ -355,7 +362,7 @@ function mgrStep(out, now) {
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
-    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length, held: R.held, secs: Math.round((Date.now() - t0) / 1000), skippedJobs: skipped };
+    data.heartbeat = { at: new Date(now).toISOString(), mode: mode, version: MG_VERSION, messages: real.length, events: R.acts.length, held: R.held, secs: Math.round((Date.now() - t0) / 1000), skippedJobs: skipped, fast: !!fast };
     return data;
   });
   out.manager = { mode: mode, messages: real.length, events: R.acts.length };
@@ -842,6 +849,7 @@ function mgChats(R, leads) {
     if (staffNums.indexOf(apIntl(l.phone)) >= 0) return;
     var a = l.agent || {};
     if (a.optedOut) return;
+    if (typeof alNeeds === 'function' && alNeeds(l, now, staffNums)) return;   // "📨 #N" (Sarah asks Logan) handles these, one at a time
     var msgs = (l.messages || []).filter(function (m) { return m && m.text; });
     var last = msgs[msgs.length - 1];
     if (!last || last.dir !== 'in' || !last.t) return;
@@ -919,7 +927,7 @@ function mgQuestions(R, cfg) {
         // an answer to something asked for Logan still goes back to him, even if it also closed a chase
         if (m.used) return !!(rel && m.t > rel.t && m.t > Math.max(seen, R.handled[fk]));
         if (m.named) return m.t > seen;
-        return mine && m.t > Math.max(seen, R.handled[fk]);
+        return !R.fast && mine && m.t > Math.max(seen, R.handled[fk]);   // fast pass: only messages that name Joseph/Aisha
       });
       if (!batch.length) return;
       batch.forEach(function (m) { R.handled[hk] = Math.max(R.handled[hk] || 0, m.t); R.handled[fk] = Math.max(R.handled[fk], m.t); });
@@ -979,12 +987,13 @@ function mgBrainSystem(R, agent) {
     'First work out what they actually want or what the real issue is, then deal with it. Use their name now and then, not every message. Plain text; a short list only when listing several jobs. Normally 1–6 lines.\n\n' +
     'Facts: use ONLY the CRM data you are given. Never invent a job, price, date, ETA or reply. If the data does not say, say so plainly and offer to find out — and do it by adding a message to the right staff member.\n' +
     'What you can do (in the JSON): reply; put notes on jobs (when someone tells you news about a job — parts arrived, customer called, price agreed); message staff (to chase someone, ask a question, or pass an answer back to Logan when you asked on his behalf).\n' +
-    'What you cannot do: move a job to another stage, approve quotes, mark a job done, message customers (Sarah does customers — offer to have it put on the job for her), or pay anyone. For sign-offs Logan replies "YES <reg>" or "NO <reg> + what to change"; for "is it done?" Sudha or Logan replies "YES <reg>". Say that if relevant.\n' +
+    'Moving jobs (ONLY when Logan or Sudha tells you to, e.g. "move AB12CDE to accounts", "K6YTN is booked in", "put it in progress"): add it to "moves" with the stage key — ' + Object.keys(MG_STAGE_NAME).map(function (k) { return k + '=' + MG_STAGE_NAME[k]; }).join(', ') + '. Say in your reply what you moved. If anyone else asks, tell them to ask Sudha or Logan.\n' +
+    'What you cannot do: approve quotes, message customers (Sarah does customers — offer to have it put on the job for her), or pay anyone. For sign-offs Logan replies "YES <reg>" or "NO <reg> + what to change"; for "is it done?" Sudha or Logan replies "YES <reg>". Say that if relevant.\n' +
     'If a staff member is answering something you asked them for Logan, thank them, note it on the job, and send Logan the answer.\n' +
     'If their message refers back to something you or Aisha sent them ("make this clearer", "what does each one involve", "which ones?"), answer about THOSE jobs: reg, car, customer and the work on each, from the CRM data. Never ask "which job?" when the jobs are in what you sent.\n' +
-    'Invoice changes (Sudha / Logan: "amend the invoice for AB12CDE — remove the wipers", "total should be 450 inc VAT"): put the change as a note on that job (notes array, with the reg) — it then waits on the job\'s invoice in the CRM as a one-tap change ("🧭 Ask Joseph to change the invoice"). Tell them that and give the job\'s "Open it" link. Never claim the invoice is already changed.\n' +
+    'Invoice changes (Sudha / Logan: "amend the invoice for AB12CDE — remove the wipers", "total should be 450 inc VAT", "invoice number 1234", "mileage 84210", "PO 4471"): put the change as a note on that job (notes array, with the reg, the change in plain words). The CRM then makes the change itself within a minute and you WhatsApp them what changed and the new total so they can double-check, press Make PDF and send it. Reply like: "On it — I\'ll message you as soon as AB12CDE\'s invoice is changed." Never say it is already changed, and never say it is only a note.\n' +
     'If someone sounds annoyed or something is going wrong (customer complaint, safety, car damaged, money missing), take it seriously and tell Logan straight away.\n\n' +
-    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","text":"what to note on the job"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
+    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
     'notes and messages may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
 }
 function mgBrainContext(R, cfg, p, agent, text) {
@@ -1047,6 +1056,18 @@ function mgBrainDo(R, p, agent, text, b) {
       if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(n.text).slice(0, 500), said: String(text).slice(0, 500), done: false }]);
       return x; }); });
     mgAct(R, 'note', j, p.name, mgT(R) + agent + ' noted: "' + apOneLine(n.text, 80) + '"', null, null, agent);
+  });
+  // 1 Dec 2026 (Logan): Joseph moves jobs on the CRM when Logan or Sudha tells him to
+  var canMove = p === R.logan || mgHas(p, 'director') || mgHas(p, 'workshop');
+  (b.moves || []).slice(0, 5).forEach(function (mv) {
+    var reg = String(mv && mv.reg || '').replace(/\s+/g, '').toUpperCase(), j = R.jobs.filter(function (x) { return mgReg(x) === reg; })[0];
+    var to = String(mv && mv.to || '').toLowerCase().trim();
+    if (!canMove || !j || !MG_STAGE_NAME[to] || to === j.stage) return;
+    var fn = mgMoveTo(R, j, to, p.name + ' asked on WhatsApp');
+    if (R.live) apSafe(function () {
+      var saved = apCasJob(j.id, function (x) { fn(x); x.log = (x.log || []).concat([{ t: apTs(), s: '🧭 Joseph moved this to ' + MG_STAGE_NAME[to] + ' — ' + p.name + ' asked on WhatsApp' }]); return x; });
+      if (saved && fn.after) fn.after(saved);
+    });
   });
   if (R.relay[p.wa]) delete R.relay[p.wa];
   (b.messages || []).slice(0, 3).forEach(function (m) {
@@ -1768,12 +1789,13 @@ function alStep(R, leads, cfg, live) {
   var asked = {}; Object.keys(st.open).forEach(function (k) { asked[st.open[k].leadId + ':' + st.open[k].lastIn] = 1; });
   var staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean);
   var next = leads.filter(function (l) { return alNeeds(l, R.now, staffNums) && !asked[l.id + ':' + alLastIn(l).t] && !(l.agent && l.agent.askedLoganFor === alLastIn(l).t); })
-    .sort(function (a, b) { return alLastIn(b).t - alLastIn(a).t; })[0];
+    .sort(function (a, b) { return (alHot(b) - alHot(a)) || (alLastIn(b).t - alLastIn(a).t); })[0];
   if (!next) return;
   var code = String(st.next || 1); st.next = (+code % 99) + 1;
   var a = next.agent || {}, ins = (next.messages || []).filter(function (m) { return m && m.dir === 'in'; }).slice(-3);
   var why = a.handover && a.handover.reason ? apOneLine(a.handover.reason, 160) : 'waiting for a person';
-  var text = '📨 #' + code + ' ' + (next.name || next.phone) + (next.reg ? ' · ' + next.reg : '') + ' · waiting ' + mgAge(R.now - alLastIn(next).t) + '\n' +
+  var complaint = /complain|unhappy|not happy|angry|disgust|terrible|rubbish|refund|ripped off|worse than|1 star|one star|review/i.test(ins.map(function (m) { return m.text; }).join(' ') + ' ' + why);
+  var text = (complaint ? '🚨 COMPLAINT · ' : '') + '📨 #' + code + ' ' + (next.name || next.phone) + (next.reg ? ' · ' + next.reg : '') + ' · waiting ' + mgAge(R.now - alLastIn(next).t) + '\n' +
     'They said: ' + ins.map(function (m) { return '"' + apOneLine(m.text, 200) + '"'; }).join(' ') + '\n' +
     'Why it\'s with you: ' + why + '\n\n' +
     'Reply "' + code + ' …what to tell them…" and I\'ll word it and send it. Or "' + code + ' skip" if it\'s dealt with.';
@@ -1782,6 +1804,7 @@ function alStep(R, leads, cfg, live) {
   st.lastSent = R.now;
   if (live) apSafe(function () { alMark(next.id, null, null, alLastIn(next).t); });
 }
+function alHot(l) { return /complain|unhappy|not happy|angry|disgust|terrible|rubbish|refund|ripped off|1 star|one star|review/i.test(String(alLastIn(l).text || '')) ? 1 : 0; }
 function alLastIn(l) { var m = (l.messages || []).filter(function (x) { return x && x.dir === 'in'; }).slice(-1)[0]; return m || { t: 0 }; }
 // Needs a person: the customer wrote last, Sarah handed it over (or it's a website/email chat she can't answer),
 // nobody has spoken to them since, not junk / trade / STOP / staff, and not older than 3 days
@@ -1847,5 +1870,28 @@ function mgInvoiceNews(R, jobs, live) {
       n.toldAt = apTs();
     });
   });
+}
+
+/* ----------------------------------------- fast answers (1 Dec 2026, Logan: "within a minute") */
+// Called by the relay (kith-relay.gs) the moment a WhatsApp from a staff number is saved.
+// Same "running" marker as autopilotRun, so the two never run at once.
+function mgFastReply(from) {
+  var n = String(from || '').replace(/\D/g, '');
+  var cache = CacheService.getScriptCache(), nums = String(cache.get('mg-staff-nums') || '').split(',');
+  if (!n || nums.indexOf(n) < 0) return { skipped: 'not staff' };
+  if (String(apProp('MG_FAST', 'on')).toLowerCase() === 'off') return { skipped: 'off' };
+  if (cache.get('ap-running')) return { skipped: 'a run is going — it answers within the minute' };
+  var mine = 'fast' + Date.now() + Math.random();
+  cache.put('ap-running', mine, 120);
+  var out = { notes: [], sent: 0, failed: 0 };
+  try {
+    var now = Date.now();
+    if (typeof _apCal !== 'undefined') _apCal = null;
+    if (typeof _apLastIn !== 'undefined') _apLastIn = null;
+    mgrStep(out, now, true);
+    if (apOn('AP_SEND')) apStepSend(out, now);
+  } catch (e) { out.notes.push('fast: ' + String(e && e.message || e)); }
+  finally { if (cache.get('ap-running') === mine) cache.remove('ap-running'); }
+  return out;
 }
 
