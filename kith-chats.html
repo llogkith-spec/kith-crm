@@ -503,6 +503,8 @@ function offerOf(l, j, work) {
   j = j || {};
   const D = j.discount;
   if (D && parseFloat(D.value) > 0) return { label: D.label || D.code || 'Discount on the job', pct: D.type === 'pct' ? +D.value : 0, amt: D.type === 'pct' ? 0 : +D.value, onJob: true };
+  const ct = String(j.custType || '').toLowerCase();
+  if (j.isB2B || j.fleetAccount || /b2b|trade|fleet|insurance|warranty|aa\b/.test(ct)) return null;
   const svc = /\bservic/i.test(work);
   return { label: 'Book-in offer', amt: svc ? 20 : 50, pct: 0 };
 }
@@ -510,20 +512,25 @@ function scriptHtml(l) {
   const j = l.jobId ? JOBC[l.jobId] : null;
   if (l.jobId && j === undefined) return '<div class="script"><span class="tw">Sales script</span><div class="cw">Loading the price from the CRM…</div></div>';
   const work = [(j && j.work), l.what].filter(Boolean)[0] || '';
-  const body = /body|panel|dent|bumper|scratch|scuff|bootlid|boot lid|wing|door|paint|respray|crash|accident/i.test(work + ' ' + ((j && (j.jobType || j.type)) || ''));
+  const said = msgsOf(l).filter(m => m.dir === 'in').map(m => m.text).join(' ');
+  const body = /body|panel|dent|bumper|scratch|scuff|bootlid|boot lid|wing|door|paint|respray|crash|accident/i.test(work + ' ' + said + ' ' + ((j && (j.jobType || j.type)) || ''));
   const fn = String(nameOf(l)).split(' ')[0], name = /[a-z]/i.test(fn) && fn.length > 1 && !/^\+?\d/.test(fn) ? fn : '';
   const car = [(j && j.make) || l.make, (j && j.model) || l.model].filter(Boolean).join(' ') || ((j && j.reg) || l.reg ? 'car (' + ((j && j.reg) || l.reg) + ')' : 'car');
   const p = priceOf(l, j), o = offerOf(l, j, work);
-  const off = v => o.pct ? v * o.pct / 100 : o.amt;
-  const offTxt = o.pct ? o.pct + '% off' : money(o.amt) + ' off';
+  const off = v => !o ? 0 : o.pct ? v * o.pct / 100 : o.amt;
+  const offTxt = !o ? '' : o.pct ? o.pct + '% off' : money(o.amt) + ' off';
   let price, priceLine, offerLine;
-  if (p && p.kind === 'quote' && o.onJob) {
+  if (p && p.kind === 'quote' && o && o.onJob) {
     // the CRM's quote already has the job's discount taken off — work back to the full price
     const full = o.pct ? (o.pct < 100 && !(j.discount && j.discount.scope) ? p.v / (1 - o.pct / 100) : 0) : p.v + o.amt;
     price = (full ? '<div class="pr"><span>Full price</span><b>' + money(full) + '</b><em>inc VAT · before discount</em></div>' : '') +
       '<div class="pr off"><span>Their price</span><b>' + money(p.v) + '</b><em>' + esc(o.label) + ' · ' + offTxt + ' already off' + (p.signed ? ' · signed off' : ' · not signed off yet') + '</em></div>';
     priceLine = (full ? '“Normally it\'s <b>' + money(full) + '</b>, but ' : '“') + 'with the ' + esc(o.label.toLowerCase()) + ' it comes to <b>' + money(p.v) + '</b> including VAT — parts, labour, everything.”';
     offerLine = '“That\'s ' + offTxt + ' already taken off for you' + (full ? ' — you\'re saving <b>' + money(full - p.v) + '</b>' : '') + '.”';
+  } else if (p && p.kind === 'quote' && !o) {
+    price = '<div class="pr"><span>Price</span><b>' + money(p.v) + '</b><em>inc VAT · account customer, no book-in offer' + (p.signed ? ' · signed off' : ' · not signed off yet') + '</em></div>';
+    priceLine = '“It comes to <b>' + money(p.v) + '</b> including VAT.”';
+    offerLine = 'Account customer — no book-in offer. Confirm their PO / order number.';
   } else if (p && p.kind === 'quote') {
     price = '<div class="pr"><span>Price</span><b>' + money(p.v) + '</b><em>inc VAT' + (p.signed ? ' · signed off' : ' · not signed off yet') + '</em></div>' +
       '<div class="pr off"><span>With the offer</span><b>' + money(Math.max(0, p.v - off(p.v))) + '</b><em>' + esc(o.label) + ' · ' + offTxt + '</em></div>';
@@ -532,13 +539,13 @@ function scriptHtml(l) {
       : '“If you book in with me today, I\'ll take <b>' + offTxt + '</b> — so you\'re looking at <b>' + money(Math.max(0, p.v - off(p.v))) + '</b>.”';
   } else if (p) {
     price = '<div class="pr"><span>Range sent</span><b>' + money(p.lo) + '–' + money(p.hi) + '</b><em>no final quote yet</em></div>' +
-      '<div class="pr off"><span>With the offer</span><b>' + money(Math.max(0, p.lo - off(p.lo))) + '–' + money(Math.max(0, p.hi - off(p.hi))) + '</b><em>' + esc(o.label) + ' · ' + offTxt + '</em></div>';
+      (o ? '<div class="pr off"><span>With the offer</span><b>' + money(Math.max(0, p.lo - off(p.lo))) + '–' + money(Math.max(0, p.hi - off(p.hi))) + '</b><em>' + esc(o.label) + ' · ' + offTxt + '</em></div>' : '');
     priceLine = '“Going by what you\'ve told us it\'ll be between <b>' + money(p.lo) + ' and ' + money(p.hi) + '</b>. Once it\'s in, we\'ll confirm the exact price before we touch anything.”';
-    offerLine = '“Book in with me today and I\'ll take <b>' + offTxt + '</b> off the final bill.”';
+    offerLine = !o ? 'Account customer — no book-in offer.' : o.onJob ? '“And your ' + esc(o.label.toLowerCase()) + ' (' + offTxt + ') comes off that.”' : '“Book in with me today and I\'ll take <b>' + money(o.amt) + '</b> off the final bill.”';
   } else {
     price = '<div class="pr"><span>Price</span><b>Not priced yet</b><em>' + (l.jobId ? 'estimator is on it' : 'put it in the CRM to get it priced') + '</em></div>';
     priceLine = '“I\'m getting the exact price worked out for you now — I\'ll send it over on WhatsApp' + (l.reg || (j && j.reg) ? '' : ' — can I just grab your reg?') + '”';
-    offerLine = '“And when you book in, there\'s <b>' + offTxt + '</b> off the final bill.”';
+    offerLine = !o ? 'Account customer — no book-in offer.' : o.onJob ? '“And your ' + esc(o.label.toLowerCase()) + ' (' + offTxt + ') comes off it.”' : '“And when you book in with me, I\'ll take <b>' + money(o.amt) + '</b> off the final bill.”';
   }
   const g = body ? '1-year guarantee on bodywork' : '3-month guarantee on the work';
   return '<div class="script"><span class="tw">Sales script' + (l.jobId ? ' · from CRM job' : '') + '</span>' + price +
@@ -550,7 +557,7 @@ function scriptHtml(l) {
     '<li><b>Trust</b> “All our work comes with a ' + g + ', and you can spread the cost with Payment Assist.”</li>' +
     '<li><b>Close</b> “When suits you to drop it in — this week?” → book it, then log the call.</li>' +
     '</ol><div class="obj"><b>If they say…</b>' +
-    '<div>“Too dear” → “What were you hoping to pay?” · Payment Assist spreads it' + (o.onJob ? '' : ' · the ' + offTxt + ' only holds if they book now') + '</div>' +
+    '<div>“Too dear” → “What were you hoping to pay?” · Payment Assist spreads it' + (!o || o.onJob ? '' : ' · the ' + offTxt + ' only holds if they book now') + '</div>' +
     '<div>“I\'ll think about it” → “Of course — what\'s the one thing holding you back?”</div>' +
     '<div>“I\'m a student” → 5% off (code STUDENT)</div>' +
     (body ? '<div>“Not my fault / insurance” → we take insurance work; courtesy car £30 + VAT a day</div>' : '<div>“Need an MOT too” → £21 when booked with a full or major service</div>') +
