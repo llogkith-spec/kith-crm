@@ -157,7 +157,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
-- 23:5x Joseph v3.3 `ciStep` (kith-manager.gs): check-in tidy — the ~71 cars in check-in before 2 Dec go to Logan 10 at a time; gone → Work complete (no customer message, Sudha invoices), here → kept + never asked again, lost → Lost. Runs until 20 Dec. Tests 218 pass. Needs manager paste.
+- 23:5x Joseph v3.3 `ciStep` (+ `noCustomerMsg` guard in mgCustomerOk) (kith-manager.gs): check-in tidy — the ~71 cars in check-in before 2 Dec go to Logan 10 at a time; gone → Work complete (no customer message, Sudha invoices), here → kept + never asked again, lost → Lost. Runs until 20 Dec. Tests 218 pass. Needs manager paste.
 - 23:5x Handover tidy: line 1 of each Apps Script file names it (RELAY / AUTOPILOT / MANAGER / SOP-JOSEPH / FEEDS = own project); relay + manager version headers corrected (comments only, no paste needed for this alone); Waiting list de-duplicated; contradictions between the three handovers settled above.
 - 00:10 Stress test round 2 (`kith-agents.stress.js` sections 6–15) found and fixed in `kith-manager.gs`:
   **one waiting sign-off messaged Logan every 30 min all night (48 a day)** → now 8am–8pm only, reminders 30 min / 1 h / 2 h / then every 4 h (6 a day);

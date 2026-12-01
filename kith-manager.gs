@@ -534,6 +534,7 @@ function mgOwnCompany(j) { return MG_OWN_CO_RE.test([j && j.name, j && j.custTyp
 function mgCustomerOk(R, j, kind) {
   if (!R.S.customerMsgs) return false;
   if (kind === 'payrem' && mgOwnCompany(j)) return false;
+  if (j && j.noCustomerMsg && kind !== 'payrem') return false;   // check-in tidy: old cars Logan said had gone — no 'ready' / collection / review messages
   if (kind === 'noshow' || kind === 'rebook') return true;
   var from = Date.parse(R.S.customerMsgsFrom || '') || 0;
   return !from || mgStageSince(j) >= from;

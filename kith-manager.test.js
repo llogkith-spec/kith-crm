@@ -761,7 +761,7 @@ console.log('45. Fast pass (relay, straight away): answers named messages, no jo
 console.log('44. Check-in tidy: Joseph asks Logan which old check-in cars are still here');
 {
   const jobs = [];
-  for (let i = 1; i <= 12; i++) jobs.push({ id: 'C' + String(i).padStart(2, '0'), reg: 'CI' + i, make: 'Ford', name: 'Cust ' + i, tmJob: 'MWJ' + i, stage: 'checkin', stageAt: T('2026-11-20T09:00:00Z') + i });
+  for (let i = 1; i <= 12; i++) jobs.push({ id: 'C' + String(i).padStart(2, '0'), reg: 'CI' + i, make: 'Ford', name: 'Cust ' + i, phone: '077009' + String(10000 + i), tmJob: 'MWJ' + i, stage: 'checkin', stageAt: T('2026-11-20T09:00:00Z') + i });
   jobs.push({ id: 'C99', reg: 'STOCK', name: 'CONSUMABLES — shop stock', stage: 'checkin', stageAt: T('2026-11-20T09:00:00Z') });
   jobs.push({ id: 'C50', reg: 'NEW1', stage: 'checkin', stageAt: T('2026-12-02T09:00:00Z') });
   const w = world({ jobs });
@@ -783,6 +783,7 @@ console.log('44. Check-in tidy: Joseph asks Logan which old check-in cars are st
   ok(w.job('C11').stage === 'done' && w.job('C12').stage === 'done' && /That's all the old check-in cars done/.test(ciq()[2].text), 'all gone → done, finished message');
   ok(w.job('C10').stage === 'done' || w.job('C10').stage === 'lost', 'J handled');
   w.run('2026-12-02T09:30:00Z'); ok(ciq().length === 3, 'never asks again (new check-ins and confirmed cars left alone)');
+  w.run('2026-12-03T12:00:00Z'); ok(!w.outbox().some(m => /^4477009100/.test(m.to)), 'no customer messages for them later either');
 }
 {
   const w0 = world({});
