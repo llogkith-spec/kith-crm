@@ -127,6 +127,10 @@ var AP_TEMPLATES = {
     var l = ctx.lead || {};
     return ['kith_quote_follow_up', [apFirst(l.name || ''), String(m.veh || 'car').replace(/^your\s+/i, '')]];   // body: "…the quote we sent for your {{2}}…"
   },
+  review: function (m, ctx) {                  // Joseph's day-after-payment review request (kith-manager.gs mgReviewAsk)
+    var j = ctx.job || {};
+    return ['kith_review_request', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]];
+  },
   staff_ping: function (m) {
     return ['kith_staff_alert', [apOneLine(m.text, 200)]];
   },
