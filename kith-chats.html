@@ -183,6 +183,8 @@ function todo(l) {
   const waitFor = li && last && last.dir === 'in' ? ' · customer waiting ' + ago(tOf(li)) : '';
   const pics = photosOf(l).length, extra = pics ? ' · ' + pics + ' photo' + (pics > 1 ? 's' : '') + ' below' : '';
   if (a.optedOut) return { done: true, who: 'Nothing', what: 'They asked us to stop messaging.' };
+  if (s.contacted) return { done: true, who: 'Done', what: 'Contacted by ' + a.contactedBy + (a.contactedHow ? ' — ' + a.contactedHow : '') + ' · ' + ago(a.contactedAt) + ' ago' +
+    (l.jobId ? '. Carry on with the job in the CRM.' : '.') + extra };
   if (s.k === 'need') {
     if (a.handedOverAt && a.handover) {
       const to = String(a.handover.to || 'staff').toLowerCase();
@@ -218,10 +220,12 @@ function status(l) {
   if (a.optedOut) return { k: 'wait', t: 'Said STOP' };
   const old = Date.now() - tOf(last) > 3 * DAY;
   const waiting = last.dir === 'in' && !CLOSER.test(last.text) && !old;
+  // The adviser pressed "Contacted" after the last message — off their list until the customer writes again
+  if (a.contactedAt && a.contactedAt >= tOf(last)) return { k: 'wait', t: 'Contacted · ' + String(a.contactedBy || '').split(' ')[0], contacted: true };
   if (old) return { k: 'wait', t: 'Quiet ' + ago(tOf(last)) };
   const mins = waiting ? Math.round((Date.now() - tOf(last)) / 60e3) : 0;
   if (a.handedOverAt && waiting) return { k: 'need', t: 'Needs you · ' + ago(tOf(last)) };
-  if (a.handedOverAt && !(last.dir === 'out' && !isAi(last) && !isAuto(last))) return { k: 'need', t: 'Handed to ' + ((a.handover && a.handover.to) || 'staff') };
+  if (a.handedOverAt && !(a.contactedAt && a.contactedAt >= (Date.parse(a.handedOverAt) || 0)) && !(last.dir === 'out' && !isAi(last) && !isAuto(last))) return { k: 'need', t: 'Handed to ' + ((a.handover && a.handover.to) || 'staff') };
   if (last.dir === 'in' && CLOSER.test(last.text)) return { k: 'wait', t: 'Said thanks' };
   if (a.paused && waiting) return { k: 'need', t: 'You took over · waiting ' + ago(tOf(last)) };
   if (a.paused) return { k: 'wait', t: 'You took over' };
@@ -281,7 +285,7 @@ function renderList() {
       '<div class="m"><div class="l1"><span class="nm">' + esc(nm) + '</span><span class="tm">' + clock(tOf(last)) + '</span></div>' +
       '<div class="pv">' + esc(who + showText(last.text).replace(/\s+/g, ' ')) + '</div>' +
       '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') +
-      (l.jobId ? '<span class="st job">In CRM</span>' : '') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
+      (l.jobId ? '<span class="st job">In CRM</span>' : '<span class="st need">Not in CRM</span>') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
       (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' : '') + '</div></div>';
   }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : 'No chats.') + '</div>';
   $('list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { SEL = r.dataset.id; $('app').classList.add('chat'); render(true); });
@@ -296,6 +300,9 @@ function renderChat(scroll) {
   let h = '<div class="ch"><button class="btn back" id="back">←</button><div class="who"><b>' + esc(nameOf(l)) + '</b><div>' +
     esc([l.phone, l.reg, [l.make, l.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + '</div></div><span class="sp"></span>' +
     '<span class="st ' + s.k + '">' + esc(s.t) + '</span>' +
+    '<button class="btn ' + (s.contacted ? '' : 'gold') + '" id="contacted" title="I have spoken to / messaged this customer">' + (s.contacted ? '✓ Contacted' : '✓ Mark contacted') + '</button>' +
+    (l.jobId ? '<a class="btn" href="index.html?job=' + encodeURIComponent(l.jobId) + '" target="_blank" rel="noopener" style="text-decoration:none">Open in CRM</a>'
+      : '<button class="btn grn" id="toCrm">→ Put in CRM</button><button class="btn" id="junk" title="Staff, spam or not a customer">Not a job</button>') +
     (l.channel === 'whatsapp' ? (a.paused ? '<button class="btn grn" id="aiOn">Let Sarah reply</button>' : '<button class="btn red" id="aiOff">Take over</button>') : '') + '</div>';
   const td = todo(l), gal = photosOf(l);
   h += '<div class="todo' + (td.done ? ' done' : '') + '"><span class="tw">To do · ' + esc(td.who) + '</span>' + esc(td.what) +
@@ -333,6 +340,9 @@ function renderChat(scroll) {
   $('back').onclick = () => { $('app').classList.remove('chat'); SEL = null; render(); };
   if ($('aiOff')) $('aiOff').onclick = () => setAi(l.id, false);
   if ($('aiOn')) $('aiOn').onclick = () => setAi(l.id, true);
+  $('contacted').onclick = () => markContacted(l.id);
+  if ($('toCrm')) $('toCrm').onclick = () => putInCrm(l.id);
+  if ($('junk')) $('junk').onclick = () => notAJob(l.id);
   const ta = $('txt');
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; };
   ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(l.id); };
@@ -380,6 +390,91 @@ function setAi(cid, on) {
       return Object.assign({}, x, { agent: a });
     });
   }, on ? 'Sarah will answer their next message' : 'You have this chat — Sarah is off');
+}
+
+/* ---------- into the CRM ----------
+   Every customer chat ends up as a CRM job. "Put in CRM" does it by hand;
+   "Mark contacted" does it too if the chat isn't in the CRM yet. A chat with
+   no reg still goes in (reg blank, flagged in the job log) so nothing is lost. */
+function jobFromChat(c) {
+  const base = LEADS.find(x => x.id === c.id) || c;
+  const nm = (c.name && /[a-z]/i.test(c.name)) ? c.name : nameOf(c);
+  const noReg = !B.cleanReg(c.reg);
+  const lead = Object.assign({}, base, { name: nm, reg: noReg ? 'AB12CDE' : c.reg, phone: c.phone || base.phone || 'none', what: c.what || base.what, messages: c.messages });
+  delete lead.linkedJob; delete lead.jobId;
+  const job = B.leadToJob(lead, ME);
+  if (noReg) { job.reg = ''; job.log.push({ t: B.ts(), s: '⚠ No reg yet — get it from the customer' }); }
+  if (!c.phone && !base.phone) job.phone = '';
+  if (!job.work) {
+    const firstIn = (c.messages || []).find(m => m.dir === 'in' && !isMedia(m));
+    job.work = firstIn ? String(firstIn.text).replace(/\s+/g, ' ').slice(0, 200) : 'See the WhatsApp chat';
+  }
+  const pics = photosOf(c);
+  if (pics.length) { job.chatPhotos = pics.map(m => m.media.url); job.log.push({ t: B.ts(), s: '📷 ' + pics.length + ' photo' + (pics.length > 1 ? 's' : '') + ' from the customer — in KITH Chats' }); }
+  job.chatId = c.id;
+  job.log.push({ t: B.ts(), s: '💬 Put in the CRM from KITH Chats [' + ME + ']' });
+  return job;
+}
+async function getJob(id) {
+  const r = await fetch(REST() + 'jobs?select=id,data&id=eq.' + encodeURIComponent(id), { headers: HDR() });
+  if (!r.ok) throw new Error('CRM returned ' + r.status);
+  const row = (await r.json())[0];
+  return row && row.data;
+}
+async function putJob(job) {
+  const r = await fetch(REST() + 'jobs', { method: 'POST', headers: Object.assign(HDR(), { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify([{ id: job.id, data: job, updated_at: new Date().toISOString() }]) });
+  if (!r.ok) throw new Error('CRM returned ' + r.status);
+}
+// Make the job if there isn't one; returns its id
+async function ensureJob(c, extra) {
+  if (c.jobId) {
+    if (extra) { const j = await getJob(c.jobId); if (j) { j.log = j.log || []; j.log.push(extra.log); Object.assign(j, extra.fields || {}); await putJob(j); } }
+    return { id: c.jobId, made: false };
+  }
+  const job = jobFromChat(c);
+  if (extra) { job.log.push(extra.log); Object.assign(job, extra.fields || {}); }
+  await putJob(job);
+  return { id: job.id, made: true, reg: job.reg };
+}
+// Every lead on this phone number gets the same update
+function patchChat(c, fn) { const ids = c._ids || [c.id]; LEADS = LEADS.map(x => ids.includes(x.id) ? fn(x) : x); }
+
+async function markContacted(cid) {
+  const c = chatOf(cid); if (!c || BUSY) return;
+  const how = prompt('How did you contact ' + nameOf(c).split(' ')[0] + '?\n\n(e.g. Called them · Left a voicemail · WhatsApp)', 'Called them');
+  if (how === null) return;
+  BUSY = true;
+  const lb = clone(LEADS);
+  try {
+    const now = Date.now(), note = how.trim();
+    const j = await ensureJob(c, { log: { t: B.ts(), s: '📞 Customer contacted by ' + ME + (note ? ' — ' + note : '') }, fields: { chatContactedAt: new Date(now).toISOString(), chatContactedMs: now, chatContactedBy: ME, chatContactedHow: note } });
+    patchChat(c, x => Object.assign({}, x, j.made ? { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME } : {},
+      { agent: Object.assign({}, x.agent || {}, { contactedAt: now, contactedBy: ME, contactedHow: note }) }));
+    await saveBoth();
+    toast(j.made ? '✓ Contacted — and put in the CRM at 1 · Intake' + (j.reg ? '' : ' (no reg yet)') : '✓ Marked contacted — noted on the CRM job');
+    render();
+  } catch (e) { LEADS = lb; toast('⚠ ' + e.message); }
+  finally { BUSY = false; }
+}
+async function putInCrm(cid) {
+  const c = chatOf(cid); if (!c || BUSY) return;
+  if (c.jobId) return toast('Already in the CRM as ' + c.jobId);
+  BUSY = true;
+  const lb = clone(LEADS);
+  try {
+    const j = await ensureJob(c);
+    patchChat(c, x => Object.assign({}, x, { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME }));
+    await saveBoth();
+    toast('✓ In the CRM at 1 · Intake' + (j.reg ? '' : ' — no reg yet, get it from them'));
+    render();
+  } catch (e) { LEADS = lb; toast('⚠ ' + e.message); }
+  finally { BUSY = false; }
+}
+function notAJob(cid) {
+  const c = chatOf(cid); if (!c) return;
+  if (!confirm('Mark ' + nameOf(c) + ' as not a job?\n\nFor staff, suppliers or spam. It drops out of the list (still under All).')) return;
+  act(() => patchChat(c, x => Object.assign({}, x, { state: 'junk', junkBy: ME, junkAt: B.ts() })), '✓ Put aside');
 }
 
 /* ---------- load / render ---------- */
