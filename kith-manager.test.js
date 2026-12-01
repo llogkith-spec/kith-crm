@@ -613,5 +613,27 @@ console.log('40. One job at a time per person, with what the job is');
   ok(w.outbox().filter(m => /Front pads and discs/.test(m.text) && /Hi /.test(m.text)).length === 2, 'next job comes once they answer');
 }
 
+console.log('40. Replies to what Joseph/Aisha sent; an invoice change waits on the job');
+{
+  const w = world({ jobs: [{ id: 'I1', reg: 'BW19OFU', make: 'Ford', model: 'Tourneo', name: 'Wallington', stage: 'done', stageAt: T('2026-11-30T07:00:00Z'), work: 'Standalone inspection' }] });
+  const calls = []; let answer = null;
+  w.ctx.mgLLM = (sys, user) => { calls.push({ sys, user }); return answer; };
+  w.run('2026-11-30T09:00:00Z');
+  // Aisha already asked Logan about this job
+  w.ctx.apQueue([w.ctx.apMsg({ kind: 'manager', phone: L, route: ['whatsapp'], idSuffix: '-t40', text: '💷 Hi Logan, BW19OFU (Ford Tourneo) — the job is finished and should be invoiced today. Has it been invoiced?' })]);
+  answer = JSON.stringify({ reply: 'BW19OFU is the Tourneo — standalone inspection.', notes: [], messages: [] });
+  w.staffSays(L, '2026-11-30T09:10:00Z', 'make this clearer, what did each job involve');
+  w.run('2026-11-30T09:10:30Z');
+  const u = (calls[calls.length - 1] || {}).user || '';
+  ok(/WHAT JOSEPH \/ AISHA SENT LOGAN RECENTLY[\s\S]*BW19OFU/.test(u), 'the AI sees what Aisha sent Logan');
+  ok(/JOBS THEIR MESSAGE SEEMS TO BE ABOUT:[\s\S]*BW19OFU/.test(u), 'and gets that job, with no reg in the reply');
+  ok(/Never ask "which job\?"/.test(calls[calls.length - 1].sys), 'told not to ask "which job?"');
+  answer = JSON.stringify({ reply: 'Noted — it is waiting on the invoice for a one-tap change.', notes: [{ reg: 'BW19OFU', text: 'Amend the invoice: total should be 450 inc VAT' }], messages: [] });
+  w.staffSays(L, '2026-11-30T09:20:00Z', 'Aisha amend invoice for BW19OFU, total should be 450 inc vat');
+  w.run('2026-11-30T09:20:30Z');
+  const an = (w.job('I1').accountsNotes || [])[0];
+  ok(an && /450/.test(an.text) && an.done === false, 'the change waits on the job as an accounts note');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

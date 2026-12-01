@@ -933,6 +933,12 @@ function mgBrain(R, cfg, p, agent, text) {
     return b && typeof b.reply === 'string' && b.reply.trim() ? b : null;
   } catch (e) { mgAct(R, 'error', null, p.name, agent + ' AI reply failed — used the simple reply: ' + apOneLine(e && e.message, 120), null, null, agent); return null; }
 }
+// The last messages Joseph / Aisha sent this number (last 48 h), from the outbox
+function mgSentTo(R, wa) {
+  if (!R._sentBox) R._sentBox = apSafe(function () { return ((apGetRow('__outbox__').data || {}).msgs || []); }, []);
+  return R._sentBox.filter(function (m) { return m && m.to === wa && (m.kind === 'manager' || m.kind === 'staff_ping') && (m.t || 0) > R.now - 48 * 3600e3 && m.status !== 'cancelled'; })
+    .sort(function (a, b) { return a.t - b.t; }).slice(-8);
+}
 function mgBrainSystem(R, agent) {
   var me = agent === 'Aisha'
     ? 'You are Aisha, the accounts manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You look after invoices, payments in and out, supplier bills, returns/refunds and warranty claims. You chase Sudha (on-site accounts) for anything needed.'
@@ -944,6 +950,8 @@ function mgBrainSystem(R, agent) {
     'What you can do (in the JSON): reply; put notes on jobs (when someone tells you news about a job — parts arrived, customer called, price agreed); message staff (to chase someone, ask a question, or pass an answer back to Logan when you asked on his behalf).\n' +
     'What you cannot do: move a job to another stage, approve quotes, mark a job done, message customers (Sarah does customers — offer to have it put on the job for her), or pay anyone. For sign-offs Logan replies "YES <reg>" or "NO <reg> + what to change"; for "is it done?" Sudha or Logan replies "YES <reg>". Say that if relevant.\n' +
     'If a staff member is answering something you asked them for Logan, thank them, note it on the job, and send Logan the answer.\n' +
+    'If their message refers back to something you or Aisha sent them ("make this clearer", "what does each one involve", "which ones?"), answer about THOSE jobs: reg, car, customer and the work on each, from the CRM data. Never ask "which job?" when the jobs are in what you sent.\n' +
+    'Invoice changes (Sudha / Logan: "amend the invoice for AB12CDE — remove the wipers", "total should be 450 inc VAT"): put the change as a note on that job (notes array, with the reg) — it then waits on the job\'s invoice in the CRM as a one-tap change ("🧭 Ask Joseph to change the invoice"). Tell them that and give the job\'s "Open it" link. Never claim the invoice is already changed.\n' +
     'If someone sounds annoyed or something is going wrong (customer complaint, safety, car damaged, money missing), take it seriously and tell Logan straight away.\n\n' +
     'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","text":"what to note on the job"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
     'notes and messages may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
@@ -956,16 +964,25 @@ function mgBrainContext(R, cfg, p, agent, text) {
   var lead = R.leadsByPhone[p.wa], hist = ((lead && lead.messages) || []).filter(function (m) { return m && m.text; }).slice(-14);
   if (hist.length) L.push('\nRECENT WHATSAPP WITH ' + p.name.toUpperCase() + ' (oldest first; "out" = you/Sarah\'s number):\n' + hist.map(function (m) {
     return (m.dir === 'in' ? p.name : 'us') + ' [' + (m.t ? apLondon(new Date(m.t), 'dd MMM HH:mm') : '') + ']: ' + apOneLine(m.text, 300); }).join('\n'));
+  // 1 Dec 2026 (Logan): "make this clearer" / "what does each involve" are replies to what WE sent —
+  // so the brain sees its own recent messages to this person and the jobs in them.
+  var sent = mgSentTo(R, p.wa);
+  if (sent.length) L.push('\nWHAT JOSEPH / AISHA SENT ' + p.name.toUpperCase() + ' RECENTLY (oldest first) — their new message is often a reply to these:\n' + sent.map(function (m) {
+    return '[' + apLondon(new Date(m.t), 'dd MMM HH:mm') + '] ' + (/^\s*💷|Aisha/.test(m.text) ? 'Aisha' : 'Joseph') + ': ' + apOneLine(m.text, 400); }).join('\n'));
   var rel = R.relay[p.wa];
   if (rel) L.push('\nYOU ASKED ' + p.name.toUpperCase() + ' THIS FOR ' + rel.for.toUpperCase() + ' (' + mgAge(now - rel.t) + ' ago)' + (rel.reg ? ' about ' + rel.reg : '') + ': "' + rel.q + '"');
   // jobs the message is about
   var flat = text.replace(/[^a-z0-9]/gi, '').toUpperCase(), words = text.toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 3; });
   var about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
   if (!about.length && rel && rel.reg) about = R.jobs.filter(function (j) { return mgReg(j) === rel.reg; });
+  if (!about.length && sent.length) {                                  // a reply to our last messages → those jobs
+    var sentFlat = sent.slice(-4).map(function (m) { return m.text; }).join(' ').replace(/[^a-z0-9]/gi, '').toUpperCase();
+    about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && sentFlat.indexOf(r) >= 0; });
+  }
   if (!about.length) about = R.jobs.filter(function (j) {
     return [j.make, j.model, j.name].some(function (f) { f = String(f || '').toLowerCase(); return f.length >= 3 && words.some(function (w) { return f.split(/\s+/).indexOf(w) >= 0; }); });
   }).slice(0, 4);
-  if (about.length) L.push('\nJOBS THEIR MESSAGE SEEMS TO BE ABOUT:\n' + about.slice(0, 4).map(function (j) { return mgJobStatus(R, j); }).join('\n\n'));
+  if (about.length) L.push('\nJOBS THEIR MESSAGE SEEMS TO BE ABOUT:\n' + about.slice(0, 6).map(function (j) { return mgJobStatus(R, j); }).join('\n\n'));
   var w = mgWaiting(R), st = mgStuck(R, lim);
   L.push('\nWAITING FOR LOGAN: ' + w.signoff.length + ' sign-offs' + (w.signoff.length ? ' (' + w.signoff.slice(0, 10).map(mgReg).join(', ') + ')' : '') + ' · ' + w.done.length + ' "is it done?"' + (w.done.length ? ' (' + w.done.slice(0, 10).map(function (q) { return q.reg; }).join(', ') + ')' : ''));
   L.push('OVER TIME (' + st.length + '): ' + st.slice(0, 15).map(function (j) {
@@ -993,7 +1010,11 @@ function mgBrainDo(R, p, agent, text, b) {
     var reg = String(n && n.reg || '').replace(/\s+/g, '').toUpperCase(), j = R.jobs.filter(function (x) { return mgReg(x) === reg; })[0];
     if (!j || !n.text) return;
     var line = icon + p.name + ' → ' + agent + ': ' + apOneLine(n.text, 300);
-    if (R.live) apSafe(function () { apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: line }]); return x; }); });
+    var money = agent === 'Aisha' || /invoice|amend|credit|refund|discount|£|paid|payment|deposit|total|labour rate|remove|add part/i.test(n.text + ' ' + text);
+    if (R.live) apSafe(function () { apCasJob(j.id, function (x) {
+      x.log = (x.log || []).concat([{ t: apTs(), s: line }]);
+      if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(n.text).slice(0, 500), said: String(text).slice(0, 500), done: false }]);
+      return x; }); });
     mgAct(R, 'note', j, p.name, mgT(R) + agent + ' noted: "' + apOneLine(n.text, 80) + '"', null, null, agent);
   });
   if (R.relay[p.wa]) delete R.relay[p.wa];
@@ -1030,7 +1051,8 @@ function mgNote(R, p, agent, text) {
     });
   });
   mgAct(R, 'note', j, p.name, mgT(R) + p.name + ' told ' + agent + ': "' + apOneLine(text, 80) + '"', null, null, agent);
-  return (agent === 'Aisha' ? '💷 ' : '🧭 ') + 'Noted on ' + mgVehLine(j) + (j.name ? ' (' + j.name + ')' : '') +  ' — it\'s on the job history in the CRM.' + '\nNow at: ' + (MG_STAGE_NAME[j.stage] || j.stage) + '.';
+  return (agent === 'Aisha' ? '💷 ' : '🧭 ') + 'Noted on ' + mgVehLine(j) + (j.name ? ' (' + j.name + ')' : '') +  ' — it\'s on the job history in the CRM.' + '\nNow at: ' + (MG_STAGE_NAME[j.stage] || j.stage) + '.' +
+    (money ? '\nThe invoice change is waiting on the job — open it and tap "Use this" under 🧭 Ask Joseph to change the invoice: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'index.html?job=' + encodeURIComponent(j.id) : '');
 }
 function mgAnswer(R, cfg, q) {
   var t = String(q || '').trim(), lim = (cfg.settings && cfg.settings.limits) || {};
