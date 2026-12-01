@@ -197,6 +197,113 @@ console.log('5. 2 500 live jobs (more than Supabase returns in one go)');
   ok(ms < 20000, 'run time ' + ms + ' ms');
 }
 
+/* ===================================================== round 2 (23:30) */
+const runAt = (w, iso) => { const n0 = w.outbox().length; let err = null; try { w.run(iso); } catch (e) { err = e; } w.outbox().forEach(m => { if (m.sim == null) m.sim = T(iso); }); return err; };
+const reportsTo = (w) => w.outbox().filter(m => m.to === L && /^🧭 Joseph · \d\d:\d\d report/.test(m.text));
+
+console.log('6. Reports: exactly one per slot — every minute, with missed minutes, and with two runs at once');
+{
+  const w = world({ jobs: [{ id: 'R1', reg: 'ST30AAA', stage: 'po', stageAt: T('2026-11-30T07:00:00Z') }], settings: { reports: ['10:00', '13:00', '17:00', '19:30'] } });
+  w.ctx.mgLLM = () => null;
+  for (let t = T('2026-11-30T06:00:00Z'); t < T('2026-11-30T23:00:00Z'); t += 60e3) { if (rnd() < 0.15) continue; runAt(w, new Date(t).toISOString()); if (rnd() < 0.05) runAt(w, new Date(t + 1000).toISOString()); }
+  const r = reportsTo(w).map(m => m.text.slice(10, 15));
+  ok(r.length === 4, 'four reports in a day, no more, no less (' + r.length + ': ' + r.join(',') + ')');
+  ok(new Set(r).size === r.length, 'no slot twice');
+}
+
+console.log('7. Database hiccups: random failed reads/writes for a day — no crash, no double-sending');
+{
+  const w = world({ jobs: Array.from({ length: 60 }, (_, i) => randomJob(1000 + i, T('2026-11-30T08:00:00Z'))), settings: { reports: ['10:00', '13:00', '17:00', '19:30'] } });
+  w.ctx.mgLLM = () => null;
+  const real = w.ctx.UrlFetchApp.fetch; let failNext = 0, fails2 = 0;
+  w.ctx.UrlFetchApp = { fetch(url, o) { if (rnd() < 0.08) { fails2++; return { getResponseCode: () => 503, getContentText: () => '{"message":"upstream down"}' }; } return real(url, o); } };
+  let crashes = 0;
+  for (let t = T('2026-11-30T07:00:00Z'); t < T('2026-11-30T21:00:00Z'); t += 5 * 60e3) if (runAt(w, new Date(t).toISOString())) crashes++;
+  ok(crashes === 0, 'no crash with ' + fails2 + ' failed database calls (' + crashes + ' crashes)');
+  const r = reportsTo(w).map(m => m.text.slice(10, 15));
+  ok(new Set(r).size === r.length, 'no report sent twice after a failed save (' + r.join(',') + ')');
+  const ids = w.outbox().map(m => m.id); ok(new Set(ids).size === ids.length, 'no duplicate message ids');
+  const same = {}; w.outbox().forEach(m => { const k = m.to + '|' + m.text; same[k] = (same[k] || 0) + 1; });
+  const dup = Object.entries(same).filter(([k, n]) => n > 2 && !/^.{0,12}\|🧭 Joseph ·/.test(k));
+  ok(dup.length === 0, 'the same message never goes 3+ times to one person (' + dup.length + (dup[0] ? ': ' + dup[0][0].slice(14, 80) : '') + ')');
+}
+
+console.log('8. Another writer changes Joseph\'s state mid-run (two runs clash) — nothing sent twice');
+{
+  const w = world({ jobs: [{ id: 'C1', reg: 'ST31AAA', make: 'Ford', stage: 'po', stageAt: T('2026-11-30T06:00:00Z'), partsBy: 'Paul' }] });
+  w.ctx.mgLLM = () => null;
+  const real = w.ctx.UrlFetchApp.fetch; let n = 0;
+  w.ctx.UrlFetchApp = { fetch(url, o) { if ((o || {}).method === 'patch' && /__manager__/.test(url) && (n++ % 2 === 0)) { w.rows.__manager__.updated_at = 'bumped' + n; } return real(url, o); } };
+  for (let t = T('2026-11-30T09:00:00Z'); t < T('2026-11-30T12:00:00Z'); t += 60e3) runAt(w, new Date(t).toISOString());
+  const chases = w.outbox().filter(m => m.to === P && /ST31AAA/.test(m.text));
+  ok(chases.length <= 3, 'Paul chased at most 3 times for one job in 3 hours despite clashes (' + chases.length + ')');
+}
+
+console.log('9. Who gets asked: Sudha mornings Mon–Fri, Logan after 2pm and on Saturday mornings');
+{
+  const cases = [['2026-11-30T10:00:00Z', SU, 'Mon 10:00'], ['2026-11-30T15:00:00Z', L, 'Mon 15:00'], ['2026-12-05T10:00:00Z', null, 'Sat 10:00'], ['2026-12-06T12:00:00Z', null, 'Sun 12:00']];
+  for (const [iso, want, label] of cases) {
+    const w = world({ jobs: [{ id: 'H1', reg: 'ST32AAA', stage: 'checkin', stageAt: T(iso) - 5 * 3600e3, bookedFor: iso.slice(0, 10) }] });
+    w.ctx.mgLLM = () => null;
+    runAt(w, iso);
+    const to = w.outbox().filter(m => /ST32AAA/.test(m.text)).map(m => STAFF[m.to] || m.to);
+    if (want) ok(to.length === 0 || to[0] === STAFF[want], label + ': asks ' + STAFF[want] + ' (asked ' + (to.join(',') || 'nobody') + ')');
+    else ok(!to.includes('Paul') && !to.includes('Elvis') && !to.includes('Ali'), label + ': never asks someone who doesn\'t own the step (' + (to.join(',') || 'nobody') + ')');
+  }
+}
+
+console.log('10. Sign-off edits by WhatsApp: silly numbers are refused');
+{
+  for (const [txt, bad] of [['NO ST40AAA price £0', 'a £0 quote'], ['NO ST40AAA make it 0.01', 'a 1p quote'], ['NO ST40AAA labour 9999 hours', '9999 hours'], ['NO ST40AAA price £9999999', 'a £10m quote'], ['NO ST40AAA labour 0 hours', '0 hours']]) {
+    const w = world({ jobs: [{ id: 'E1', reg: 'ST40AAA', make: 'Ford', model: 'Focus', name: 'A', phone: '07700900140', stage: 'signoff', stageAt: T('2026-11-30T08:00:00Z'), quote: 360, labourCost: 150, srtLines: [{ op: 'Clutch', charged: 3 }] }] });
+    w.ctx.mgLLM = () => null;
+    runAt(w, '2026-11-30T14:40:00Z');
+    w.staffSays(L, '2026-11-30T14:41:00Z', txt);
+    runAt(w, '2026-11-30T14:42:00Z');
+    const q = parseFloat(w.job('E1').quote);
+    ok(q >= 50 && q <= 20000, '"' + txt + '" → quote stays sensible (£' + q + ') — refuses ' + bad);
+  }
+}
+
+console.log('11. 200 customer chats waiting — Logan is told, not flooded');
+{
+  const leads = Array.from({ length: 200 }, (_, i) => ({ id: 'C' + i, phone: '0770090' + String(1000 + i), name: 'Cust ' + i, channel: 'whatsapp',
+    agent: { handedOverAt: new Date(T('2026-11-30T08:00:00Z')).toISOString(), handover: { to: 'adviser', reason: 'needs a person' } },
+    messages: [{ dir: 'in', text: 'hello can someone call me', t: T('2026-11-30T08:00:00Z') - i * 60e3 }] }));
+  const w = world({ jobs: [], leads });
+  w.ctx.mgLLM = () => null;
+  for (let t = T('2026-11-30T09:00:00Z'); t < T('2026-11-30T12:00:00Z'); t += 5 * 60e3) runAt(w, new Date(t).toISOString());
+  const toL = w.outbox().filter(m => m.to === L).length, staffMsgs = w.outbox().filter(m => STAFF[m.to]).length;
+  ok(toL <= 40, 'Logan gets at most 40 messages in 3 hours about 200 chats (' + toL + ')');
+  ok(staffMsgs <= 120, 'all staff together at most 120 (' + staffMsgs + ')');
+  ok(!w.outbox().some(m => !STAFF[m.to]), 'Joseph never messages the customers himself');
+}
+
+console.log('12. Odd text: regs written every way, emoji, other alphabets, very long messages');
+{
+  for (const say of ['st50 aaa done', 'ST50-AAA done', 'st50aaa DONE ✅', '✅✅✅', 'تم', '完成了', 'ok👍🏾', 'Y E S', '\u202Edone', 'done\u0000', 'x'.repeat(10000)]) {
+    const w = world({ jobs: [{ id: 'U1', reg: 'ST50 AAA', make: 'VW', stage: 'po', stageAt: T('2026-11-30T06:00:00Z'), partsBy: 'Paul' }] });
+    w.ctx.mgLLM = () => null;
+    runAt(w, '2026-11-30T09:00:00Z');
+    w.staffSays(P, '2026-11-30T09:05:00Z', say);
+    const err = runAt(w, '2026-11-30T09:06:00Z');
+    ok(!err, JSON.stringify(say.slice(0, 20)) + ': no crash' + (err ? ' (' + err.message + ')' : ''));
+    ok(w.outbox().every(m => m.text.length <= 4096), JSON.stringify(say.slice(0, 20)) + ': nothing over WhatsApp length');
+    ok(w.job('U1').stage === 'po', JSON.stringify(say.slice(0, 20)) + ': Paul\'s reply never moves the stage itself');
+  }
+}
+
+console.log('13. The AI\'s view of the CRM stays a sensible size with 3 000 jobs');
+{
+  const start = T('2026-11-30T09:00:00Z');
+  const w = world({ jobs: Array.from({ length: 3000 }, (_, i) => randomJob(5000 + i, start)) });
+  let size = 0, sys = 0; w.ctx.mgLLM = (s1, u) => { size = Math.max(size, u.length); sys = s1.length; return '{"reply":"ok"}'; };
+  w.staffSays(L, '2026-11-30T10:00:00Z', 'Joseph what is stuck');
+  runAt(w, '2026-11-30T10:00:30Z');
+  ok(size > 0 && size < 60000, 'context ' + size + ' characters (under 60 000 — fast and cheap)');
+  ok(sys < 8000, 'instructions ' + sys + ' characters');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 fails.forEach(f => console.log('  ✗ ' + f));
 process.exitCode = fail ? 1 : 0;
