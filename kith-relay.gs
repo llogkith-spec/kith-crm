@@ -393,6 +393,8 @@ function saveIncoming(m, name, channel) {
     if (queued) { try { qlock.releaseLock(); } catch (e) {} queued = false; }
     if (m.id) seen.put(key, '1', 21600);
     console.log(channel + ' from ' + phone + (r ? ' saved to the inbox' : ' already in the inbox'));
+    // 1 Dec 2026 (Logan): staff talking to Joseph / Aisha get an answer straight away, not at the next minute
+    if (r && channel === 'whatsapp' && typeof mgFastReply === 'function') { try { mgFastReply(m.from); } catch (e) { console.error(e); } }
   } catch (err) {
     if (queued) { try { qlock.releaseLock(); } catch (e) {} queued = false; }
     // ONE INBOX (29 Nov 2026): second try through the inbox's front door,

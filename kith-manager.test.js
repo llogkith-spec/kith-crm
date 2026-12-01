@@ -333,14 +333,15 @@ console.log('18. Every "Needs you" chat is pinged to Logan, once per customer me
   const w = world({ leads });
   w.run('2026-11-30T10:01:00Z');
   const pings = () => to(w, L).filter(m => /Needs you/.test(m.text));
-  ok(pings().length === 2 && pings().some(m => /Hand Over.*Sarah handed it over: wants to book/.test(m.text) && /kith-chats\.html\?chat=H1/.test(m.text)), 'handover and Instagram pinged at once, with a link to the chat');
+  const asks = () => to(w, L).filter(m => /📨 #/.test(m.text));
+  ok(asks().length === 1 && /Hand Over|Insta Ian/.test(asks()[0].text) && !pings().length, 'handed-over / Instagram chats come as "📨 #" (one at a time), not a second "Needs you" ping');
   ok(!pings().some(m => /Slow Sam/.test(m.text)), 'WhatsApp chat Sarah can answer: not yet');
   w.run('2026-11-30T10:06:00Z');
   ok(pings().some(m => /Slow Sam.*no reply for 6 min/.test(m.text)), 'after 5 minutes with no reply');
   ok(!pings().some(m => /Thanks Tom|Sarah Has/.test(m.text)), '"thanks" and chats Sarah has answered are left alone');
-  w.run('2026-11-30T10:20:00Z'); ok(pings().length === 3, 'once per message');
-  const l1 = w.rows.__leads__.data.leads[0]; l1.messages.push({ dir: 'in', t: T('2026-11-30T10:25:00Z'), text: 'hello??' });
-  w.run('2026-11-30T10:26:00Z'); ok(pings().length === 4 && /hello\?\?/.test(pings()[0].text), 'a new message from the same customer pings again');
+  w.run('2026-11-30T10:20:00Z'); ok(pings().length === 1, 'once per message');
+  const l3 = w.rows.__leads__.data.leads[2]; l3.messages.push({ dir: 'in', t: T('2026-11-30T10:25:00Z'), text: 'hello??' });
+  w.run('2026-11-30T10:31:00Z'); ok(pings().length === 2 && /hello\?\?/.test(pings()[0].text), 'a new message from the same customer pings again');
 }
 
 console.log('19. Sign-off: markup, margin, photos, safety; reminders every 30 min');
@@ -445,7 +446,7 @@ console.log('27. 19:30 check with Logan, complaints flagged, Monday scorecard');
   const w = world({ settings: { loganCheck: '19:30', scorecard: '09:00' },
     leads: [{ id: 'CP', name: 'Angry Al', phone: '447700988888', channel: 'whatsapp', agent: { handedOverAt: '2026-11-30T08:59:00Z' }, messages: [{ dir: 'in', t: T('2026-11-30T09:00:00Z'), text: 'I am not happy with the work' }] }] });
   w.run('2026-11-30T09:01:00Z');
-  ok(to(w, L).some(m => /^🚨 COMPLAINT · 💬 Needs you: Angry Al/.test(m.text)), 'complaint flagged');
+  ok(to(w, L).some(m => /^🚨 COMPLAINT · 📨 #\d+ Angry Al/.test(m.text)), 'complaint flagged');
   ok(to(w, L).some(m => /^📊 Joseph · weekly scorecard/.test(m.text) && /Sudha:/.test(m.text)), 'Monday 09:00 scorecard');
   w.run('2026-11-30T19:30:00Z');
   ok(to(w, L).some(m => /^🧭 Before you finish, Logan/.test(m.text)), '19:30 check');
@@ -687,6 +688,7 @@ console.log('43. Invoice change made in the CRM → Joseph tells the person');
   ok(w.outbox().length === n, 'told once');
 }
 
+<<<<<<< HEAD
 console.log('AUTO-SEND. Small retail mechanical quotes go out without Logan');
 {
   const base = { make: 'VW', model: 'Golf', name: 'Jo Bloggs', phone: '07700944444', stageAt: T('2026-11-30T10:00:00Z'), assignedEstimator: 'Elvis',
@@ -729,6 +731,30 @@ console.log('REVIEW. The day after it is paid, Sarah asks for a review + gives t
   ok(w.job('RV1').reviewSentAt, 'marked on the job');
   w.run('2026-12-01T11:05:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'only once');
   w.run('2026-12-01T19:30:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'not out of hours');
+=======
+console.log('44. Joseph moves jobs when Logan tells him; not for others');
+{
+  const w = world({ jobs: [{ id: 'MV1', reg: 'AB12CDE', make: 'Ford', model: 'Focus', stage: 'inprog', stageAt: T('2026-11-30T09:00:00Z') }] });
+  w.ctx.mgLLM = () => JSON.stringify({ reply: 'Done — AB12CDE moved to Accounts.', notes: [], messages: [], moves: [{ reg: 'AB12CDE', to: 'accounts' }] });
+  w.staffSays(P, '2026-11-30T10:00:00Z', 'Joseph, move AB12CDE to accounts');
+  w.run('2026-11-30T10:01:00Z');
+  ok(w.job('MV1').stage === 'inprog', 'Paul (parts) cannot move jobs');
+  w.staffSays(L, '2026-11-30T15:00:00Z', 'Joseph, move AB12CDE to accounts');
+  w.run('2026-11-30T15:01:00Z');
+  ok(w.job('MV1').stage === 'accounts' && w.job('MV1').log.some(l => /Joseph moved this to Accounts — Logan asked/.test(l.s)), 'Logan: moved, logged');
+  ok(to(w, L).some(m => /moved to Accounts/.test(m.text)), 'Logan told');
+}
+
+console.log('45. Fast pass (relay, straight away): answers named messages, no job sweep');
+{
+  const w = world({ jobs: [{ id: 'F1', reg: 'FA51AST', stage: 'po', stageAt: T('2026-11-30T05:00:00Z') }] });
+  w.ctx.mgLLM = () => JSON.stringify({ reply: 'Hi Logan, all good.', notes: [], messages: [] });
+  w.staffSays(L, '2026-11-30T15:00:00Z', 'Joseph, status?');
+  const out = { notes: [] }; w.ctx.mgrStep(out, T('2026-11-30T15:00:10Z'), true);
+  ok(to(w, L).some(m => /all good/.test(m.text)), 'answered straight away');
+  ok(!w.outbox().some(m => /FA51AST/.test(m.text)), 'no chases in the fast pass');
+  ok(w.mgr().heartbeat.fast === true, 'marked fast');
+>>>>>>> 1ca8380 (Joseph: answers staff straight away (relay fast pass), moves jobs for Logan/Sudha, invoice wording; Needs-you chats only via 📨 #N)
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
