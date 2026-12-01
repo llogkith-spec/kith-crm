@@ -503,5 +503,22 @@ console.log('29. Aisha: warranty claim → paid → customer refunded');
   ok(w.job('WT1').warrantyClaim.closed && w.mgr().items['wty:WT1'].step === 'closed', 'claim closed');
 }
 
+console.log('30. Sudha can ask and tell Joseph / Aisha');
+{
+  const w = world({ jobs: [{ id: 'N1', reg: 'K6YTN', make: 'Ford', model: 'Focus', name: 'Kay', stage: 'raised', stageAt: T('2026-11-30T09:55:00Z'), quote: 540 }] });
+  w.staffSays(SU, '2026-11-30T10:00:00Z', 'Joseph, K6YTN?');
+  w.run('2026-11-30T10:01:00Z');
+  ok(to(w, SU).some(m => /Stage: POs raised/.test(m.text)), 'Sudha gets a job answer');
+  w.staffSays(SU, '2026-11-30T10:02:00Z', 'Aisha, amend the invoice for K6YTN to £450 + VAT, customer agreed');
+  w.run('2026-11-30T10:03:00Z');
+  ok(to(w, SU).some(m => /Noted on/.test(m.text) && /job history/.test(m.text) && /— Aisha/.test(m.text)), 'Aisha confirms the note');
+  const j = w.job('N1');
+  ok(j.log.some(l => /Sudha → Aisha: amend the invoice/.test(l.s)) && j.accountsNotes && j.accountsNotes[0].by === 'Sudha', 'note on the job and the accounts list');
+  w.staffSays(SU, '2026-11-30T10:04:00Z', 'Joseph, the customer will drop the keys in tomorrow morning');
+  w.run('2026-11-30T10:05:00Z');
+  ok(to(w, SU).some(m => /which job is that for/.test(m.text)), 'no reg → asks which job');
+  ok(!to(w, L).some(m => /Noted on|which job/.test(m.text)), 'Logan not bothered with it');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

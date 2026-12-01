@@ -300,7 +300,7 @@ function mgrStep(out, now) {
   mgLeads(R, leads);                                    // 6. customers waiting
   mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
-  mgQuestions(R, cfg);                                  // 8. Logan asking Joseph / Aisha
+  mgQuestions(R, cfg);                                  // 8. staff asking / telling Joseph / Aisha
   mgReports(R, cfg, jobs, limits);                      // 9. Logan's reports
   mgWarn(R, cfg);                                       // 10. warn anyone who keeps ignoring messages
   mgScorecard(R, cfg);                                  // 11. Monday scorecards
@@ -833,23 +833,52 @@ function mgDaily(R) {
   mgTrimKeys(R.daily, 40);
 }
 
-/* ------------------------------------------- Logan asking Joseph / Aisha */
-// "Joseph, AB12CDE" · "Joseph, the Golf" · "Joseph, status" · "Aisha, what do we owe?"
+/* ------------------------------------------- staff asking / telling Joseph / Aisha */
+// "Joseph, AB12CDE" · "Joseph, status" · "Aisha, what do we owe?"  → an answer
+// "Joseph, K6YTN parts arrived, ready for the ramp" · "Aisha, amend invoice for K6YTN to £450 + VAT" → a note on the job
+// 1 Dec 2026 (Logan): Sudha (and any staff on the manager page) can message them, not just Logan.
+var MG_ASK_RE = /\?\s*$|^(what|whats|what's|where|who|whose|how|when|why|which|is|are|has|have|can|could|did|does|do|any|status|report|summary|update|owe|owed|returns?)\b/i;
 function mgQuestions(R, cfg) {
-  if (!R.logan || !R.logan.wa) return;
-  ['Joseph', 'Aisha'].forEach(function (agent) {
-    var hk = agent + ':' + R.logan.wa, seen = R.handled[hk] || 0;
-    (R.inbox[agent][R.logan.wa] || []).forEach(function (m) {
-      if (m.t <= seen || m.used || !m.named) return;   // questions start with the agent's name
-      R.handled[hk] = Math.max(R.handled[hk] || 0, m.t);
-      if (m.t < R.now - 6 * 3600e3) return;                 // don't answer old messages after a pause
-      if (/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text)) return;
-      var reply = agent === 'Aisha' ? aiAnswer(R, m.text) : mgAnswer(R, cfg, m.text);
-      if (!reply) return;
-      R.sayNow(R.logan, reply, null, agent);
-      mgAct(R, 'answer', null, 'Logan', mgT(R) + agent + ' answered Logan: "' + apOneLine(m.text, 60) + '"', null, reply, agent);
+  (R.staff || []).forEach(function (p) {
+    if (!p || !p.wa) return;
+    ['Joseph', 'Aisha'].forEach(function (agent) {
+      var hk = agent + ':' + p.wa, seen = R.handled[hk] || 0;
+      (R.inbox[agent][p.wa] || []).forEach(function (m) {
+        if (m.t <= seen || m.used || !m.named) return;   // only messages that start with the agent's name
+        R.handled[hk] = Math.max(R.handled[hk] || 0, m.t);
+        if (m.t < R.now - 6 * 3600e3) return;                 // don't answer old messages after a pause
+        if (/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text)) return;
+        var reply = mgIsAsk(R, m.text) ? (agent === 'Aisha' ? aiAnswer(R, m.text) : mgAnswer(R, cfg, m.text)) : mgNote(R, p, agent, m.text);
+        if (!reply) return;
+        R.sayNow(p, reply, null, agent);
+        mgAct(R, 'answer', null, p.name, mgT(R) + agent + ' answered ' + p.name + ': "' + apOneLine(m.text, 60) + '"', null, reply, agent);
+      });
     });
   });
+}
+// A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.
+function mgIsAsk(R, t) {
+  t = String(t || '').trim();
+  if (MG_ASK_RE.test(t)) return true;
+  return t.split(/\s+/).filter(Boolean).length <= 3;
+}
+// A note or instruction: put it on the job's history so everyone sees it in the CRM, and confirm.
+function mgNote(R, p, agent, text) {
+  var flat = String(text).replace(/[^a-z0-9]/gi, '').toUpperCase();
+  var hits = R.jobs.filter(function (j) { var r = mgReg(j); return r && r !== 'JOB' && r.length >= 4 && flat.indexOf(r) >= 0; });
+  if (!hits.length) return (agent === 'Aisha' ? '💷 ' : '🧭 ') + 'Got it, ' + p.name + ' — which job is that for? Send it again with the reg so I can put it on the job.';
+  if (hits.length > 1) return (agent === 'Aisha' ? '💷 ' : '🧭 ') + 'That names ' + hits.length + ' jobs (' + hits.slice(0, 4).map(mgReg).join(', ') + '). Send one note per reg please.';
+  var j = hits[0], line = (agent === 'Aisha' ? '💷 ' : '🧭 ') + p.name + ' → ' + agent + ': ' + apOneLine(text, 300);
+  var money = agent === 'Aisha' || /invoice|amend|credit|refund|discount|£|paid|payment|deposit/i.test(text);
+  if (R.live) apSafe(function () {
+    apCasJob(j.id, function (x) {
+      x.log = (x.log || []).concat([{ t: apTs(), s: line }]);
+      if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(text).slice(0, 500), done: false }]);
+      return x;
+    });
+  });
+  mgAct(R, 'note', j, p.name, mgT(R) + p.name + ' told ' + agent + ': "' + apOneLine(text, 80) + '"', null, null, agent);
+  return (agent === 'Aisha' ? '💷 ' : '🧭 ') + 'Noted on ' + mgVehLine(j) + (j.name ? ' (' + j.name + ')' : '') +  ' — it\'s on the job history in the CRM.' + '\nNow at: ' + (MG_STAGE_NAME[j.stage] || j.stage) + '.';
 }
 function mgAnswer(R, cfg, q) {
   var t = String(q || '').trim();
