@@ -478,7 +478,7 @@ function apAgentWhyNot(l, now) {
   // having the conversation. Sarah stays out of that chat (no 10-min step-back) until
   // someone presses "Let Sarah reply" in KITH Chats.
   if (apPhoneHuman(l)) return 'a person is chatting from the KITH phone';
-  var staffOn = !!a.handedOverAt || !!l.jobId || msgs.some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
+  var staffOn = !!a.handedOverAt || !!l.jobId || apThread(l).some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
   // A person has the chat (handed over, or staff replied). The customer still
   // never goes unanswered: if they've waited AP_AGENT_STAFF_WAIT_MS with no
   // reply from staff, the AI steps back in.
@@ -497,15 +497,36 @@ function apOnWayReply(l, now) { var m = apLastOnWay(l); return !!m && (m.t || 0)
 // A message typed on the KITH phone's WhatsApp app (relay v7 echoes), since Sarah was last switched back on
 function apPhoneHuman(l, after) {
   var a = (l && l.agent) || {};
-  return ((l && l.messages) || []).some(function (m) { return m && m.dir === 'out' && m.fromPhone && (m.t || 0) >= (a.resumedAtMs || 0) && (m.t || 0) > (after || 0); });
+  return apThread(l).some(function (m) { return m && m.dir === 'out' && m.fromPhone && (m.t || 0) >= (a.resumedAtMs || 0) && (m.t || 0) > (after || 0); });
 }
 // A message a person sent from the inbox or CRM (not the AI, not an automatic ack/range)
 function apStaffSent(m) {
   return m && m.dir === 'out' && m.by !== 'ai' && !/-(ack|rf|ai\d+|ow\w*|rem\w*)$/.test(String(m.msgId || '')) && m.status !== 'draft';
 }
 
+// 1 Dec 2026: one customer can have several chat records under the same number (KITH Chats
+// shows them as one conversation). Sarah reads them the same way — all of that number's
+// messages, in order — so a reply typed on the KITH phone that landed on another record still
+// counts, and she sees it in the conversation.
+var _apThreads = null;
+function apThreadsByPhone(leads) {
+  var g = {};
+  (leads || []).forEach(function (l) {
+    var n = l && !l.deleted && apIntl(l.phone); if (!n) return;
+    (g[n] = g[n] || []).push.apply(g[n], (l.messages || []).filter(Boolean));
+  });
+  Object.keys(g).forEach(function (n) {
+    var seen = {};
+    g[n] = g[n].filter(function (m) { var k = m.msgId || m.waId || (m.dir + (m.t || 0) + m.text); if (seen[k]) return false; seen[k] = 1; return true; })
+      .sort(function (x, y) { return (x.t || 0) - (y.t || 0); });
+  });
+  return g;
+}
+function apThread(l) { var n = l && apIntl(l.phone); return (_apThreads && n && _apThreads[n]) || (l && l.messages) || []; }
+
 function apStepAgent(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
+  _apThreads = apThreadsByPhone(leads);
   var todo = leads.filter(function (l) { return !apAgentWhyNot(l, now); }).slice(0, AP_LIMIT.agent);
   if (!todo.length) return;
   var test = apMode() !== 'on' || (!apWhatsAppReady() && !apSmsReady());
@@ -534,7 +555,7 @@ function apStepAgent(out, now) {
                 has_photos: (l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.mediaType || /^\[?(📷|photo|image|video)/i.test(String(m.text || ''))); }) || !!l.photos,
                 with_team: a.handover ? (a.handover.to || '') : '' },
         // person: a KITH person wrote it (phone app, inbox, CRM) — not Sarah or an automatic message
-        messages: (l.messages || []).slice(-20).map(function (m) { return { dir: m.dir, text: m.text, person: m.dir === 'out' && (!!m.fromPhone || apStaffSent(m)) }; })
+        messages: apThread(l).slice(-20).map(function (m) { return { dir: m.dir, text: m.text, person: m.dir === 'out' && (!!m.fromPhone || apStaffSent(m)) }; })
       });
       if (!r.ok) {
         var errs = (a.hash === 'err:' + hash ? (a.errors || 0) : 0) + 1;

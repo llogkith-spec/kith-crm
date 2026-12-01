@@ -773,5 +773,16 @@ console.log('22. Follow-ups: a priced chat that went quiet gets a nudge after 2 
   ok(ctx.apFollowWhyNot(Object.assign({}, base, { agent: { followUps: [{}, {}] } }), NOW, so) === 'already followed up twice', 'stops after two');
 }
 
+console.log('23. Two chat records for one number: a phone reply on one stops Sarah on the other');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'] });
+  const a = waLead({ id: 'W1', messages: [{ dir: 'in', channel: 'whatsapp', text: 'my insurance only pays about £100', t: NOW - 20 * 60e3 }] });
+  const b = waLead({ id: 'W2', messages: [{ dir: 'out', channel: 'whatsapp', text: 'Next time give us a shot', t: NOW - 30 * 60e3, fromPhone: true, by: 'KITH phone (WhatsApp app)' }] });
+  w.put('__leads__', { leads: [a, b] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  ok(w.calls.adviser.length === 0, 'Sarah stays out — the phone reply is on the other record');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
