@@ -320,9 +320,11 @@ function renderList() {
       '<div class="pv">' + esc(who + showText(last.text).replace(/\s+/g, ' ')) + '</div>' +
       '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') + (l.quiet ? '<span class="st wait">Trade</span>' : '') +
       (l.jobId ? '<span class="st job">In CRM</span>' : '<span class="st need">Not in CRM</span>') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
-      (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' : '') + '</div></div>';
+      (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' +
+        '<button class="btn" data-phone="' + esc(l.id) + '" style="margin-top:.35rem;font-size:.75rem;padding:.2rem .55rem" title="Someone already answered this on the KITH phone\'s WhatsApp app">📱 Answered on the phone</button>' : '') + '</div></div>';
   }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : TAB === 'fresh' ? 'Every chat has been contacted. 👍' : 'No chats.') + '</div>';
   $('list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { SEL = r.dataset.id; $('app').classList.add('chat'); render(true); });
+  $('list').querySelectorAll('[data-phone]').forEach(b => b.onclick = e => { e.stopPropagation(); answeredOnPhone(b.dataset.phone); });
 }
 
 /* ---------- one chat ---------- */
@@ -460,6 +462,23 @@ function setQuiet(cid, on) {
       return y;
     });
   }, on ? 'Trade contact — Sarah and the automatic messages leave this number alone' : 'Normal customer again');
+}
+
+// 1 Dec 2026 (Logan): chats already answered on the KITH phone's WhatsApp app before the phone
+// sync (relay v7 echoes) was switched on. Marks it contacted (out of "Needs you") and Sarah
+// stays off it — a person has the chat. "Let Sarah reply" turns her back on.
+function answeredOnPhone(cid) {
+  const c = chatOf(cid), now = Date.now();
+  act(() => {
+    LEADS = LEADS.map(x => {
+      if (!c || x.id !== c.id) return x;
+      const a = Object.assign({}, x.agent || {});
+      a.calls = (a.calls || []).concat([{ at: now, by: ME, outcome: 'messaged', note: 'Answered on the KITH phone (WhatsApp app)' }]);
+      a.contactedAt = now; a.contactedBy = ME; a.contactedHow = '📱 Answered on the KITH phone';
+      a.paused = ME; a.pausedAt = new Date(now).toISOString();
+      return Object.assign({}, x, { agent: a });
+    });
+  }, 'Marked as answered on the phone — Sarah stays off this chat');
 }
 
 /* ---------- into the CRM ----------
