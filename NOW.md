@@ -3,6 +3,11 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Messages you type on the KITH WhatsApp app → KITH Chats** (2 steps):
+      1. Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
+         into the Apps Script file **KITH WhatsApp relay.gs**, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.
+      2. developers.facebook.com → your app → WhatsApp → Configuration → Webhook fields → **Subscribe `smb_message_echoes`**.
+      Check: reply to a customer from the phone → it shows in KITH Chats within a minute.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
       into the Apps Script file **kith-manager.gs** (check line 1 says MANAGER, not RELAY), Save.
       Gives: one job at a time per person + what the job is in every chase.
@@ -62,6 +67,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 17:5x Relay v7: messages sent from the WhatsApp Business app on the KITH phone (Meta
+  `smb_message_echoes`) are saved into that customer's chat as staff messages (`fromPhone`),
+  so KITH Chats shows them and clears "Needs you". Tests 27 pass. Needs relay paste + webhook field.
 - 17:4x Joseph/Aisha: one-job-at-a-time chasing per person (`openAsk` in `__manager__`), chase
   text = "REG (model) — question" + "Job: customer · work". Tests 159 pass. Needs the manager paste.
 - 17:32 Logan re-pasted `kith-autopilot.gs` (latest) and ran autopilotSetup: trigger back (every minute, mode on, all properties). Sarah/Joseph/Aisha running again; Sarah's "book as many as possible" now live.

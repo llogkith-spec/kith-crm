@@ -90,5 +90,13 @@ const T={META_TOKEN:'t'};
 {const H=make({props:T,ingestDown:true});H.db.failNext=1;H.wa([m('447700900015','image',{image:{id:'M15'}})]);const k=H.db.kith_leads[0];R('last-resort route keeps the photo link',k&&/job-sheets/.test(JSON.stringify(k)),'');}
 
 }
+console.log('3. Sent from the phone app (smb_message_echoes)');
+{const H=make();const echo=(to,body,i)=>H.post({object:'whatsapp_business_account',entry:[{changes:[{field:'smb_message_echoes',value:{message_echoes:[{from:'447000000000',to,id:'wamid.e'+i,timestamp:String(ts++),type:'text',text:{body}}]}}]}]});
+H.wa([{id:'wamid.c1',from:'447700900077',timestamp:String(ts++),type:'text',text:{body:'Any news?'}}]);
+echo('447700900077','Hi Colin, £120 + VAT per wheel',1);echo('447700900077','Hi Colin, £120 + VAT per wheel',1);
+const l=H.all()[0],last=l&&l.messages.slice(-1)[0];
+R('phone reply lands in the same chat as staff',H.all().length===1&&l.messages.length===2&&last.dir==='out'&&last.fromPhone&&/120/.test(last.text),JSON.stringify(l&&l.messages));
+echo('447700900088','hello new',2);R('phone message to someone new starts a chat',H.all().length===2);}
+
 console.log('\n'+(FAILN?'✗ ':'✓ ')+PASSN+' passed, '+FAILN+' failed');
 if(FAILN)process.exitCode=1;
