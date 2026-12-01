@@ -12,6 +12,8 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       the red banner in KITH Chats goes.
 - [ ] **Apps Script → Project Settings → Script properties → add `ANTHROPIC_API_KEY`**
       (same key Sarah uses in Supabase). Without it Joseph and Aisha only use fixed rules.
+- [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
+      mobile numbers to the 4 jobs Joseph lists as "no mobile number".
 - [ ] **Supabase:** paste the updated `adviser.ts` (Sarah) if not done yet (from the
       Joseph/Aisha chat).
 
