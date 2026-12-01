@@ -3,6 +3,9 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
+      into the Apps Script file **kith-manager.gs** (check line 1 says MANAGER, not RELAY), Save.
+      Gives: one job at a time per person + what the job is in every chase.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
 - [ ] **Supabase:** paste the updated `adviser.ts` (Sarah) if not done yet (from the
@@ -22,14 +25,16 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       charged less) and the bulb parts sitting inside bigger jobs — list is in that chat.
 
 ## Requests waiting for a chat
-- **Joseph/Aisha chat (1 Dec, Logan):** every chase/invoice message should say what the job
-  *is* (the work lines, e.g. "front pads + discs, service"), not just reg + model.
 - **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
   Apps Script file `kith-autopilot.gs` contains the **relay** code (line 1 "KITH WHATSAPP … RELAY v6"),
   so `autopilotRun` no longer exists and the 1-minute trigger fails. **FIXED 17:32** (re-pasted + autopilotSetup). Sarah, triage and Joseph/Aisha
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec (Logan): **Joseph/Aisha talk one job at a time per person.** A chase about the next
+  job only goes once that person has answered the last one (or after 20 min with no answer,
+  which still escalates as before). Every chase says what the job is (customer · work).
+  Urgent pings (safety, customer waiting, reports, answers) are never held.
 - 1 Dec: **TechMan is retired.** The CRM is the only record — no TechMan number or handoff;
   bookings use the CRM job number (KC-…). New invoices are numbered in one unbroken run
   **INV-1001…** (row `__invnos__`); invoices already sent keep their KI… number.
@@ -57,6 +62,8 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 17:4x Joseph/Aisha: one-job-at-a-time chasing per person (`openAsk` in `__manager__`), chase
+  text = "REG (model) — question" + "Job: customer · work". Tests 159 pass. Needs the manager paste.
 - 17:32 Logan re-pasted `kith-autopilot.gs` (latest) and ran autopilotSetup: trigger back (every minute, mode on, all properties). Sarah/Joseph/Aisha running again; Sarah's "book as many as possible" now live.
 - 17:25 **WhatsApp photos now save** (relay v6 live — first saved 17:05). Photos before the fix are
   lost. KITH Chats banner now only counts unsaved photos newer than the last saved one.

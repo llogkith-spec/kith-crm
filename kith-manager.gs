@@ -182,7 +182,7 @@ function mgrStaffNumbers() {
 }
 function mgLogan(staff) { return staff.filter(function (p) { return p.roles.indexOf('director') >= 0; })[0] || null; }
 function mgHas(p, role) { return !!p && p.roles.indexOf(role) >= 0; }
-var MG_SEEN = null, MG_ONLINE_MIN = 30, MG_BUDGET_MS = 150e3;
+var MG_SEEN = null, MG_ONLINE_MIN = 30, MG_BUDGET_MS = 150e3, MG_ONE_MIN = 20;
 // Who has had the CRM open recently (rows __seen__<name>, written by the CRM every 2 min)
 function mgLoadSeen() {
   var r = apSb('jobs?select=id,data&id=like.__seen__*&limit=100');
@@ -257,7 +257,7 @@ function mgrStep(out, now) {
 
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
-            chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), openAsk: mgCopy(cfg.openAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
             sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
@@ -279,7 +279,13 @@ function mgrStep(out, now) {
     var hour = (R.sentLog[p.wa] || []).filter(function (t) { return t > now - 3600e3; });
     if (!live) hour = [];
     if ((R.sentRun[p.wa] || 0) >= MG_LIMIT.perPersonRun || hour.length >= MG_LIMIT.perPersonHour) { R.held++; return false; }
+    // 1 Dec 2026 (Logan): one job at a time per person, like a conversation — the next
+    // question only goes once they've answered the last one (or after MG_ONE_MIN minutes).
+    var oa = R.openAsk[p.wa];
+    var chase = !!R.chasing;
+    if (chase && live && oa && now - oa.t < MG_ONE_MIN * 60e3 && !mgRepliedSince(R, p.wa, oa.t)) { R.held++; return false; }
     R.sentRun[p.wa] = (R.sentRun[p.wa] || 0) + 1;
+    if (live && chase) R.openAsk[p.wa] = { t: now, jobId: j ? j.id : '', agent: agent };
     if (live) R.sentLog[p.wa] = hour.concat([now]);
     R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
     R.lastAsk[p.wa] = { agent: agent, t: now };
@@ -327,7 +333,7 @@ function mgrStep(out, now) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -401,10 +407,13 @@ function mgChase(R, j, st, who, n, rule) {
   var agent = rule.agent || 'Joseph';
   var ask = rule.ask;
   if (['checkin', 'inprog'].indexOf(j.stage) >= 0) ask += j.mechanic ? ' (' + j.mechanic + ' is on it.)' : ' Also, which mechanic is on it?';
-  var text = (n === 1 ? (agent === 'Aisha' ? '💷 Hi ' : '🧭 Hi ') + who.name + ', ' : (agent === 'Aisha' ? '💷 ' : '🧭 ') + who.name + ', following up: ') + mgVehLine(j) + ' — ' + ask;
+  var what = mgWhat(j);
+  var text = (n === 1 ? (agent === 'Aisha' ? '💷 Hi ' : '🧭 Hi ') + who.name + ', ' : (agent === 'Aisha' ? '💷 ' : '🧭 ') + who.name + ', following up: ') + mgVehLine(j) + ' — ' + ask +
+    (what || j.name ? '\n\nJob: ' + [j.name, what].filter(Boolean).join(' · ') : '');
   st.chases.push({ round: st.round, n: n, name: who.name, wa: who.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !who.wa, agent: agent });
   if (!who.wa) { mgAct(R, 'no-number', j, who.name, 'Could not ask ' + who.name + ' — no WhatsApp number on the manager page', null, null, agent); return true; }
-  if (!R.say(who, text, j, agent)) { st.chases.pop(); return false; }
+  R.chasing = true; var said = R.say(who, text, j, agent); R.chasing = false;
+  if (!said) { st.chases.pop(); return false; }
   mgAct(R, n === 1 ? 'chase' : 'chase2', j, who.name, mgT(R) + (n === 1 ? 'Asked ' : 'Asked again ') + who.name + ' (' + (MG_STAGE_NAME[j.stage] || j.stage) + '): ' + apOneLine(rule.ask, 90), null, null, agent);
   return true;
 }
@@ -1599,6 +1608,17 @@ function mgBookedDue(j, now) {
 }
 function mgReg(j) { return String(j.reg || j.id || '').replace(/\s+/g, '').toUpperCase() || 'job'; }
 function mgVeh(j) { var v = [j.make, j.model].filter(Boolean).join(' '); return (v ? v + ' ' : '') + (j.reg ? '(' + j.reg + ')' : ''); }
+// What the job is, in a few words: the work description, else the labour lines and parts
+function mgWhat(j) {
+  if (j.work) return apOneLine(j.work, 140);
+  var ops = (j.srtLines || []).filter(function (l) { return l && l.op; }).map(function (l) { return l.op; });
+  var parts = (j.parts || []).filter(function (p) { return p && p.name; }).map(function (p) { return p.name; });
+  return apOneLine(ops.concat(parts).slice(0, 6).join(', '), 140);
+}
+// Has this person sent anything to Joseph or Aisha since t?
+function mgRepliedSince(R, wa, t) {
+  return ['Joseph', 'Aisha'].some(function (a) { return (R.inbox[a][wa] || []).some(function (m) { return m.t > t; }); });
+}
 function mgVehLine(j) { var v = [j.make, j.model].filter(Boolean).join(' '); return mgReg(j) + (v ? ' (' + v + ')' : ''); }
 function mgAge(ms) { var m = Math.round(ms / 60e3); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }
 function mgTrimKeys(o, n) { var k = Object.keys(o).sort(); while (k.length > n) delete o[k.shift()]; }
