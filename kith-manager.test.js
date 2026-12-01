@@ -50,6 +50,7 @@ function world(opts) {
   };
   vm.createContext(ctx);
   for (const f of ['kith-autopilot.gs', 'kith-manager.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f });
+  if (!opts.oneAtATime) ctx.MG_ONE_MIN = 0;   // older tests chase several jobs per person at once
   const staff = [
     { name: 'Logan', wa: '447700900001', roles: ['director', 'estimator', 'workshop', 'accounts'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', alwaysFor: ['director'] },
     { name: 'Paul', wa: '447700900002', roles: ['parts'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
@@ -595,6 +596,21 @@ console.log('33. Joseph thinks: understands the issue, chases the right person, 
   w.staffSays(L, '2026-11-30T09:40:00Z', 'Joseph text the customer');
   w.run('2026-11-30T09:40:30Z');
   ok(w.outbox().length === before + 1, 'never messages customers or the person it is replying to');
+}
+
+console.log('40. One job at a time per person, with what the job is');
+{
+  const jobs = ['A1', 'A2', 'A3'].map((id, i) => ({ id, reg: id + 'XYZ', make: 'Ford', model: 'Focus', name: 'Cust' + i, work: 'Front pads and discs', stage: 'po', stageAt: T('2026-11-30T05:00:00Z') }));
+  const w = world({ oneAtATime: true, jobs });
+  w.run('2026-11-30T09:00:00Z');
+  const first = w.outbox().filter(m => /Front pads and discs/.test(m.text));
+  ok(first.length === 1, 'only one job chased per person (got ' + first.length + ')');
+  ok(first[0] && /\n\nJob: Cust\d · Front pads and discs/.test(first[0].text), 'says what the job is');
+  w.run('2026-11-30T09:05:00Z');
+  ok(w.outbox().filter(m => /Front pads and discs/.test(m.text) && /Hi /.test(m.text)).length === 1, 'nothing new while waiting for the answer');
+  w.staffSays(first[0].to, '2026-11-30T09:06:00Z', 'ordered');
+  w.run('2026-11-30T09:07:00Z');
+  ok(w.outbox().filter(m => /Front pads and discs/.test(m.text) && /Hi /.test(m.text)).length === 2, 'next job comes once they answer');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
