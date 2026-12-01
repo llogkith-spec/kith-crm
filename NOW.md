@@ -35,10 +35,6 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       charged less) and the bulb parts sitting inside bigger jobs — list is in that chat.
 
 ## Requests waiting for a chat
-- **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
-  Apps Script file `kith-autopilot.gs` contains the **relay** code (line 1 "KITH WHATSAPP … RELAY v6"),
-  so `autopilotRun` no longer exists and the 1-minute trigger fails. **FIXED 17:32** (re-pasted + autopilotSetup). Sarah, triage and Joseph/Aisha
-  are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
 - 1 Dec: **The 3pm same-day cut-off is mechanical only.** Bodywork drop-off any time we're open
@@ -86,6 +82,8 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 20:37 **Apps Script fixed:** Logan re-pasted `kith-autopilot.gs` and ran `autopilotSetup`; runs every minute
+  again (all Completed), 78 messages sent 17:30–20:37 with no errors, photos saving.
 - 20:35 Logan pasted relay v7 and deployed a new version — phone sync should be live; waiting on his test (reply from the phone → shows in KITH Chats).
 - 20:33 Logan subscribed `smb_message_echoes` in Meta (phone-typed messages now sent to the relay).
 - 19:00 KITH Chats: "📱 Answered on the phone" on every Needs-you chat — clears chats the team already answered on the phone before the phone sync (Meta never sends old phone messages). Marks contacted + Sarah off that chat.
