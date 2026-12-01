@@ -102,6 +102,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 22:40 Sarah replied over Logan's phone message because the customer had **two chat records** for one number (echo saved on one, the customer's reply on the other). `kith-autopilot.gs`: Sarah now reads all records for a number as one conversation (phone stop, staff check and her context). Needs the autopilot paste.
 - 22:35 `kith-autopilot.gs`: Sarah's 2-day / +5-day follow-ups on quiet priced chats; suppliers never get a Sarah reply. Needs the autopilot paste + the Meta template.
 - 22:20 Trade contacts set in KITH Chats (the B2B garage manager, a supplier, the STJ contact) — Sarah and the
   automatic messages stay out. Mobiles added to 2 of the 4 "no mobile" jobs from those customers' earlier jobs.
