@@ -268,11 +268,15 @@ function clock(t) {
   return d.toDateString() === today.toDateString() ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
     : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
+// A job typed into the intake form (phone call, walk-in, returning customer) is
+// copied into the inbox so it is counted, but it is not a conversation — the
+// "message" is the job description and the job is already in the CRM. Not a chat.
+const intakeCopy = l => /^intake form/i.test(String(l.sourceDetail || '')) && !(l.messages || []).some(m => m && m.dir === 'out' || (m && m.channel === 'whatsapp'));
 // One conversation per phone number: every lead from that number, merged
 const keyOf = l => String(l.phone || '').replace(/\D/g, '').replace(/^0/, '44') || 'id:' + l.id;
 function chats() {
   const g = {};
-  LEADS.filter(l => l && !l.deleted && msgsOf(l).length).forEach(l => { (g[keyOf(l)] = g[keyOf(l)] || []).push(l); });
+  LEADS.filter(l => l && !l.deleted && !intakeCopy(l) && msgsOf(l).length).forEach(l => { (g[keyOf(l)] = g[keyOf(l)] || []).push(l); });
   return Object.values(g).map(ls => {
     ls.sort((a, b) => tOf(lastOf(a)) - tOf(lastOf(b)));
     const main = ls[ls.length - 1], seen = {};
