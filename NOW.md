@@ -17,6 +17,13 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - [ ] **Supabase:** paste the updated `adviser.ts` (Sarah) if not done yet (from the
       Joseph/Aisha chat).
 
+- [ ] **Meta → WhatsApp Manager → Message templates → `kith_staff_alert`:** add an
+      **English (UK)** language version with the same wording (Meta error #132001 "Template
+      name does not exist in the translation" — the relay sends `en_GB`). Until then staff
+      only get Joseph's messages if they messaged the KITH number in the last 24 h.
+- [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number (opens their window),
+      and refresh the CRM page so it shows them as logged in.
+
 ## Decisions (standing rules)
 - 1 Dec: **Percentage discounts over 5% are bodywork only** (the 30% offer). The CRM now
   only takes them off bodywork lines. A % discount Logan approves on a mechanical job is
@@ -33,6 +40,13 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- Joseph/Aisha (Workshop-manager chat, #274–#282): template first when a staff window is
+  closed (and the refusal reason saved on the outbox message); remote (non-UK) staff only
+  chased while the CRM shows them logged in (CRM writes `__seen__<name>` every 2 min);
+  Sudha/any staff can ask or send notes ("Aisha, … REG …" → job history); run budgets
+  (jobs 2.5 min, sending 4 min) so runs never hit the 6-min Apps Script limit.
+  Known side effect: no-reply warnings counted messages the failing template never
+  delivered (one wrong warning to Elvis at 15:54).
 - KITH Chats (`kith-chats.html`): 📞 Log call / notes (spoke / no answer / messaged / note,
   written to the CRM job), sales script beside it (price from the job, offer, objections),
   "Not contacted" tab, "→ Put in CRM" / "Not a job", photos onto the job's Customer Photos,
