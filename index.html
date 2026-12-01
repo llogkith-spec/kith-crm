@@ -8698,7 +8698,21 @@ function sendEstBtnH(j){
     '<div style="font-size:10px;color:var(--faint);margin-bottom:10px">'+(last?'Last sent '+escHtml(j.estimateSentAt||j.estimateOpenedAt||'')+'. ':'Not sent from here yet. ')+(stale?'<span style="color:var(--amber)">The price changed since the PDF was made \u2014 a new one is made first.</span>':'')+'</div>'+
     '<div class="est-send-st" data-id="'+escHtml(j.id)+'" style="font-size:11px;margin-bottom:8px"></div>';
 }
+// 1 Dec 2026 (Logan): insurance jobs get the insurer layout (as INV-1010): labour split into
+// strip and fit / repair / prep / paint, paint and materials, parts with part numbers
+function insJob(j){const jd=j&&j.judgement||{};return /insur/i.test(String(j&&j.custType||''))||/insur/i.test(String(jd.customer_type||''))||!!(j&&j.ins);}
+function insPanelH(j){
+  const docs=(j.estimateDocs||[]).concat(j.invoiceDocs||[]).filter(d=>d&&d.insurance),last=docs[docs.length-1];
+  return '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;padding:8px 10px;border:1px solid var(--blue);border-radius:var(--r);background:var(--surface2)">'+
+    '<span style="font-size:12px;flex:1;min-width:180px"><strong>\ud83d\udee1 Insurance job</strong> \u2014 estimates and invoices go to the insurer in their layout (labour by strip &amp; fit / prep / paint, paint and materials, parts with part numbers).'+
+    (last?'<br><span style="color:var(--green)">\u2713 Last made '+escHtml(last.at||'')+' \u00b7 \u00a3'+(+last.total||0).toFixed(2)+'</span> <a href="'+escHtml(last.url)+'" target="_blank" style="color:var(--gold)">open</a>':'')+'</span>'+
+    '<a class="btn btn-gold btn-sm" href="kith-insurance.html?job='+encodeURIComponent(j.id)+'">\ud83e\uddfe Insurance estimate / invoice</a></div>';
+}
 function estDocPanelH(j,open){
+  if(insJob(j))return insPanelH(j)+estDocPanelH0(j,open);
+  return estDocPanelH0(j,open);
+}
+function estDocPanelH0(j,open){
   // 30 Nov 2026 (Sudha / Logan): once a job is in Accounts it is an INVOICE — show the invoice, not the estimate
   if((['done','accounts','receivable','review','followup'].includes(j.stage)||j.invDocAt||j.invoiceNo)&&typeof invDocHTML==='function'){
     let d=null;try{d=invDocData(j);}catch(e){}
@@ -8787,6 +8801,7 @@ function loadHtml2Pdf(){
 function kithPdfFresh(j){
   const docs=j.estimateDocs||[], last=docs[docs.length-1];
   if(!(last&&last.kith))return false;
+  if(last.insurance)return Math.abs((parseFloat(last.total)||0)-(parseFloat(j.quote)||0))<0.01;   // made on the insurance page
   if(last.sig)return last.sig===estPdfSig(j);
   if(typeof advNoteTxt==='function'&&advNoteTxt(j))return false;
   return !estTwo(j)&&Math.abs((parseFloat(last.total)||0)-estDocData(j).total)<0.01;
