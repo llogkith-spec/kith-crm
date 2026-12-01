@@ -272,12 +272,16 @@ function clock(t) {
 // A job typed into the intake form (phone call, walk-in, returning customer) is
 // copied into the inbox so it is counted, but it is not a conversation — the
 // "message" is the job description and the job is already in the CRM. Not a chat.
+// Staff talking to Joseph / Aisha on the KITH number — not customers, never a chat here
+const digits = v => String(v || '').replace(/\D/g, '').replace(/^0/, '44');
+const STAFF_WA = new Set(); let STAFF_ALL = [];
+const staffChat = l => STAFF_WA.has(digits(l.phone));
 const intakeCopy = l => /^intake form/i.test(String(l.sourceDetail || '')) && !(l.messages || []).some(m => m && m.dir === 'out' || (m && m.channel === 'whatsapp'));
 // One conversation per phone number: every lead from that number, merged
 const keyOf = l => String(l.phone || '').replace(/\D/g, '').replace(/^0/, '44') || 'id:' + l.id;
 function chats() {
   const g = {};
-  LEADS.filter(l => l && !l.deleted && !intakeCopy(l) && msgsOf(l).length).forEach(l => { (g[keyOf(l)] = g[keyOf(l)] || []).push(l); });
+  LEADS.filter(l => l && !l.deleted && !intakeCopy(l) && !staffChat(l) && msgsOf(l).length).forEach(l => { (g[keyOf(l)] = g[keyOf(l)] || []).push(l); });
   return Object.values(g).map(ls => {
     ls.sort((a, b) => tOf(lastOf(a)) - tOf(lastOf(b)));
     const main = ls[ls.length - 1], seen = {};
@@ -644,7 +648,7 @@ function notAJob(cid) {
 /* ---------- load / render ---------- */
 async function load() {
   try {
-    const r = await fetch(REST() + 'jobs?select=id,data&id=in.(__leads__,__outbox__)', { headers: HDR() });
+    const r = await fetch(REST() + 'jobs?select=id,data&id=in.(__leads__,__outbox__,__manager__)', { headers: HDR() });
     if (!r.ok) throw new Error('CRM returned ' + r.status);
     const rows = await r.json(), sys = k => ((rows.find(x => x.id === k) || {}).data) || {};
     LEADS = sys('__leads__').leads || []; LEADS_BASE = clone(LEADS);
@@ -652,6 +656,7 @@ async function load() {
     const want = new URLSearchParams(location.search).get('chat');
     if (want && !SEL && LEADS.some(x => x.id === want)) { SEL = want; $('app').classList.add('chat'); history.replaceState(null, '', location.pathname); }
     OUT = sys('__outbox__').msgs || []; OUT_BASE = clone(OUT);
+    (sys('__manager__').staff || []).concat(STAFF_ALL).forEach(p => { const n = digits(p && (p.wa || p.phone)); if (n.length >= 9) STAFF_WA.add(n); });
     $('sync').className = 'dot ok'; $('sync').title = 'Up to date ' + new Date().toLocaleTimeString('en-GB');
     render(false);
   } catch (e) { $('sync').className = 'dot err'; $('sync').title = e.message; }
@@ -683,7 +688,7 @@ function start() {
   load();
 }
 (async () => {
-  try { STAFF = (await KithCore.staff()).filter(x => x.name && x.active !== false && canUse(x)); } catch (e) { STAFF = KithCore.base(); }
+  try { STAFF_ALL = await KithCore.staff(); STAFF = STAFF_ALL.filter(x => x.name && x.active !== false && canUse(x)); } catch (e) { STAFF = KithCore.base(); STAFF_ALL = STAFF; }
   let saved = null; try { saved = localStorage.getItem('kith_inbox_me'); } catch (e) {}
   if (saved && STAFF.some(s => s.name === saved)) { ME = saved; return start(); }
   $('scr-login').hidden = false;

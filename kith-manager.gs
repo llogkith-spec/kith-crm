@@ -1549,9 +1549,10 @@ function mgInbound(leads, lastAsk) {
     (l.messages || []).forEach(function (m) {
       if (!m || m.dir !== 'in' || !m.t || !m.text) return;
       var t = String(m.text).trim(), agent = la.agent === 'Aisha' ? 'Aisha' : 'Joseph';
-      if (/^aisha\b/i.test(t)) agent = 'Aisha'; else if (/^joseph\b/i.test(t)) agent = 'Joseph';
-      var named = /^(aisha|joseph)\b/i.test(t);
-      t = t.replace(/^(aisha|joseph)\b[\s,:.-]*/i, '');
+      // 1 Dec 2026: "Hi Aisha, …" / "Morning Joseph" count as talking to them, same as "Aisha, …"
+      var hi = /^(hi|hey|hello|hiya|ok|okay|morning|good morning|afternoon|good afternoon|evening)?[\s,!.-]*(aisha|joseph)\b[\s,:.!-]*/i, mm = t.match(hi);
+      var named = !!(mm && mm[2]);
+      if (named) { agent = /^aisha$/i.test(mm[2]) ? 'Aisha' : 'Joseph'; t = t.slice(mm[0].length) || t; }
       (by[agent][n] = by[agent][n] || []).push({ t: m.t, text: t, named: named });
     });
   });
@@ -1560,8 +1561,14 @@ function mgInbound(leads, lastAsk) {
 }
 // The first unused reply after t — a named question ("Joseph, status?") isn't an answer
 // One reply answers one question: a reply naming this job's reg wins, else the first one.
+function mgIsRequest(t) {
+  t = String(t || '').trim();
+  return /\?\s*$/.test(t) || /^(please|pls|plz|can you|could you|would you|tell me|tell us|explain|show me|send me|list|what|whats|what's|why|which|how|who|where|when)\b/i.test(t) ||
+    /\b(please|pls|plz)\s+(tell|explain|send|list|show|give|let me know)\b/i.test(t);
+}
 function mgReplyAfter(R, agent, wa, t, reg) {
-  var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)); });
+  // 1 Dec 2026 (Logan): "please tell me what each job involved" is a question for them, not the answer — leave it for mgQuestions
+  var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)) && !mgIsRequest(x.text); });
   var flat = function (x) { return x.text.replace(/\s+/g, '').toUpperCase(); };
   // a reply that names ANOTHER job's reg is never taken as the answer for this one
   if (!R.regs) { R.regs = {}; (R.jobs || []).forEach(function (j) { var g = mgReg(j); if (g && g !== 'JOB' && g.length >= 3) R.regs[g] = 1; }); }
