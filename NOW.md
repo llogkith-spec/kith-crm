@@ -12,7 +12,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       into **kith-autopilot.gs** (line 1 AUTOPILOT), Save — Sarah's follow-ups + no replies to suppliers.
 - [ ] **Meta → WhatsApp Manager → Message templates → Create:** name `kith_quote_follow_up`, category **Utility**,
       language **English (UK)**, body:
-      `Hi {{1}}, just checking in about the price we sent for {{2}}. Any questions, or would you like us to get you booked in? Reply here any time. — KITH Cars`
+      `Hi {{1}}, this is a follow-up on the quote we sent for your {{2}}. If you have any questions or would like to book in, just reply here. — KITH Cars`
       (samples: John / BMW X3). Until approved, follow-ups only reach customers who messaged in the last 24 h.
 - [ ] **KITH Chats:** "📱 Answered on the phone" on chats already handled on the phone (trade contacts done 22:20).
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** 32 jobs waiting for Logan's sign-off (YES/NO).

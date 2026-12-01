@@ -125,7 +125,7 @@ var AP_TEMPLATES = {
   },
   follow_up: function (m, ctx) {
     var l = ctx.lead || {};
-    return ['kith_quote_follow_up', [apFirst(l.name || ''), m.veh || 'your car']];
+    return ['kith_quote_follow_up', [apFirst(l.name || ''), String(m.veh || 'car').replace(/^your\s+/i, '')]];   // body: "…the quote we sent for your {{2}}…"
   },
   staff_ping: function (m) {
     return ['kith_staff_alert', [apOneLine(m.text, 200)]];
