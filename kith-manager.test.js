@@ -758,5 +758,43 @@ console.log('45. Fast pass (relay, straight away): answers named messages, no jo
   ok(w.mgr().heartbeat.fast === true, 'marked fast');
 }
 
+console.log('44. Check-in tidy: Joseph asks Logan which old check-in cars are still here');
+{
+  const jobs = [];
+  for (let i = 1; i <= 12; i++) jobs.push({ id: 'C' + String(i).padStart(2, '0'), reg: 'CI' + i, make: 'Ford', name: 'Cust ' + i, tmJob: 'MWJ' + i, stage: 'checkin', stageAt: T('2026-11-20T09:00:00Z') + i });
+  jobs.push({ id: 'C99', reg: 'STOCK', name: 'CONSUMABLES — shop stock', stage: 'checkin', stageAt: T('2026-11-20T09:00:00Z') });
+  jobs.push({ id: 'C50', reg: 'NEW1', stage: 'checkin', stageAt: T('2026-12-02T09:00:00Z') });
+  const w = world({ jobs });
+  const ciq = () => to(w, L).filter(m => /Check-in tidy|old check-in cars done/.test(m.text)).reverse();
+  w.run('2026-12-01T23:00:00Z'); ok(!ciq().length, 'not before it starts');
+  w.run('2026-12-01T23:40:00Z');
+  ok(ciq().length === 1 && /12 old cars/.test(ciq()[0].text) && /^A · CI1 Ford · Cust 1 · TM MWJ1$/m.test(ciq()[0].text) && /J · CI10/.test(ciq()[0].text), 'first 10, lettered, stock + new cars left out');
+  w.run('2026-12-01T23:45:00Z'); ok(ciq().length === 1, 'waits for his answer');
+  w.staffSays(L, '2026-12-01T23:50:00Z', 'A C here, rest gone except J lost');
+  w.run('2026-12-01T23:51:00Z');
+  ok(w.job('C01').stage === 'checkin' && w.job('C01').onSiteConfirmedAt && w.job('C03').stage === 'checkin', 'A and C kept, marked as here');
+  ok(w.job('C02').stage === 'done' && w.job('C02').noCustomerMsg && w.job('C09').stage === 'done', 'the rest → Work complete');
+  ok(!w.outbox().some(m => m.kind === 'car_ready'), 'no "car ready" to customers');
+  const second = ciq()[1];
+  ok(second && /^✓ 7 → Work complete · 2 kept in check-in/.test(second.text) && /2 old cars/.test(second.text) && /A · CI11/.test(second.text), 'receipt + next batch in one message');
+  ok(!to(w, L).some(m => /Got it|which job/i.test(m.text)), 'his answer not treated as a chase reply');
+  w.staffSays(L, '2026-12-02T08:00:00Z', 'all gone');
+  w.run('2026-12-02T08:01:00Z');
+  ok(w.job('C11').stage === 'done' && w.job('C12').stage === 'done' && /That's all the old check-in cars done/.test(ciq()[2].text), 'all gone → done, finished message');
+  ok(w.job('C10').stage === 'done' || w.job('C10').stage === 'lost', 'J handled');
+  w.run('2026-12-02T09:30:00Z'); ok(ciq().length === 3, 'never asks again (new check-ins and confirmed cars left alone)');
+}
+{
+  const w0 = world({});
+  const r = (t) => { const o = w0.ctx.ciParse(t, 'ABCD'); return o ? JSON.stringify(Object.keys(o).sort().reduce((a, k) => (a[k] = o[k], a), {})) : 'null'; };
+
+  ok(r('all gone') === '{"A":"gone","B":"gone","C":"gone","D":"gone"}', 'all gone');
+  ok(r('gone') === '{"A":"gone","B":"gone","C":"gone","D":"gone"}', 'just "gone"');
+  ok(r('B lost') === '{"B":"lost"}', 'one lost, rest asked again');
+  ok(r('all here except d') === '{"A":"here","B":"here","C":"here","D":"gone"}', 'all here except D');
+  ok(r('what is this?') === 'null', 'not an answer');
+}
+
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

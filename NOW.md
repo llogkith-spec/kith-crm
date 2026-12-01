@@ -16,7 +16,7 @@ Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub file
       https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs ·
       https://github.com/llogkith-spec/kith-crm/blob/main/kith-sop-joseph.gs → Save.
       Relay only: Deploy → Manage deployments → ✏ → New version → Deploy.
-- [ ] **Check it's running** (2 min): `__msgcfg__.autopilot.at` and `__manager__.heartbeat` (version 3.2) show a
+- [ ] **Check it's running** (2 min): `__msgcfg__.autopilot.at` and `__manager__.heartbeat` (version 3.3) show a
       time after the paste. If not: run `autopilotSetup` once; still not → Script properties need `MANAGER=on` + `ANTHROPIC_API_KEY`.
 - [ ] Put `kith-feeds.gs` in its OWN Apps Script project.
 
@@ -33,7 +33,7 @@ Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub file
       `Hi {{1}}, thank you for choosing KITH Cars for your {{2}}. If you're happy with the work, a quick Google review would really help us: https://g.page/r/ — paste KITH's review link — Thank you, KITH Cars`
       (samples: John / BMW X3). Until approved, review requests only reach customers inside the 24 h window.
       (`kith_quote_follow_up` is already submitted — just waiting for Meta.)
-- [ ] **Check-in stage has 71 cars (76 of the 81 on-site cars have old TechMan numbers)** — say which are really still here.
+- [ ] **Check-in tidy via Joseph:** once kith-manager.gs is pasted, Joseph WhatsApps Logan the old check-in cars 10 at a time (A–J). Reply "all gone" / "A C here, rest gone" / "B lost".
 - [ ] **Export from TechMan before access ends** (CSV/Excel): customers, vehicles, every invoice (no., date, reg,
       net, VAT, total, paid), outstanding invoices one line each, job history → "Pricing/CRM" chat to import.
 - [ ] **Open the funnel page:** https://llogkith-spec.github.io/kith-crm/kith-funnel.html (director PIN).
@@ -157,6 +157,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:5x Joseph v3.3 `ciStep` (kith-manager.gs): check-in tidy — the ~71 cars in check-in before 2 Dec go to Logan 10 at a time; gone → Work complete (no customer message, Sudha invoices), here → kept + never asked again, lost → Lost. Runs until 20 Dec. Tests 218 pass. Needs manager paste.
 - 23:5x Handover tidy: line 1 of each Apps Script file names it (RELAY / AUTOPILOT / MANAGER / SOP-JOSEPH / FEEDS = own project); relay + manager version headers corrected (comments only, no paste needed for this alone); Waiting list de-duplicated; contradictions between the three handovers settled above.
 - 00:10 Stress test round 2 (`kith-agents.stress.js` sections 6–15) found and fixed in `kith-manager.gs`:
   **one waiting sign-off messaged Logan every 30 min all night (48 a day)** → now 8am–8pm only, reminders 30 min / 1 h / 2 h / then every 4 h (6 a day);
