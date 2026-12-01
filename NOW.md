@@ -43,6 +43,14 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 **Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
+- **Build queue from Logan's answers (1 Dec 23:5x), in this order:**
+  1. **Joseph makes WhatsApp invoice changes with NO CRM page open** — move the "Ask Joseph" invoice rules from
+     `index.html josephInvoiceWorker` server-side (Apps Script). → "Workshop manager AI bot" chat. **FIRST.**
+  2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+  3. **One page for everything** — chats, jobs, chases, sign-offs, all three agents in one view. → "KITH Chats" chat.
+  4. **Sarah on Facebook / Instagram / email.** → "KITH Chats" chat.
+  5. **Phone deletes / edits synced into KITH Chats** (needs a relay paste). → "KITH Chats" chat.
+  6. **Aisha on the bank (Metro) + VAT** (payroll later). → "Workshop manager AI bot" chat.
 - **Runs stopped 23:26** after a paste — suspected kith-feeds.gs added to the KITH whatsapp project (confirmed in code:
   relay + feeds together = "Identifier 'GRAPH' has already been declared"). Fix is Logan's (list above). The 16:13 stop
   (relay pasted into the autopilot file) was fixed 17:32.
@@ -54,6 +62,11 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 1 Dec 23:5x (Logan): **Who gets a handover depends on the job.** Complaints → Logan straight away (🚨, as now).
+  Everything else → the advisers (Elvis / Paul / Ali) in their hours; if nobody picks it up in **15 min** → Logan.
+  Outside advisers' hours (evenings / Sundays) → Logan, as now. **Joseph's chasing stays as it is** (chase, again
+  after 20 min, then Logan's report). **Logan wants one page** showing everything the agents do (not more WhatsApp summaries).
+  Not built yet — build queue above.
 - 1 Dec 23:3x: **The "KITH whatsapp" Apps Script project holds ONLY** KITH WhatsApp relay.gs, kith-autopilot.gs,
   kith-manager.gs, kith-sop-joseph.gs, test.gs. `kith-feeds.gs` (and kith-range.gs / kith-sales.gs) go in their OWN
   project — together with the relay they fail ("Identifier 'GRAPH' has already been declared") and stop Sarah/Joseph.
@@ -157,6 +170,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:5x Logan's answers recorded: handover routing rule (Decisions) + build queue in order (Requests).
 - 23:5x Joseph v3.3 `ciStep` (+ `noCustomerMsg` guard in mgCustomerOk) (kith-manager.gs): check-in tidy — the ~71 cars in check-in before 2 Dec go to Logan 10 at a time; gone → Work complete (no customer message, Sudha invoices), here → kept + never asked again, lost → Lost. Runs until 20 Dec. Tests 218 pass. Needs manager paste.
 - 23:5x Handover tidy: line 1 of each Apps Script file names it (RELAY / AUTOPILOT / MANAGER / SOP-JOSEPH / FEEDS = own project); relay + manager version headers corrected (comments only, no paste needed for this alone); Waiting list de-duplicated; contradictions between the three handovers settled above.
 - 00:10 Stress test round 2 (`kith-agents.stress.js` sections 6–15) found and fixed in `kith-manager.gs`:
