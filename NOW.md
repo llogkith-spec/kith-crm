@@ -3,6 +3,10 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
+      into **kith-autopilot.gs** (line 1 AUTOPILOT), Save. Gives: Sarah stops making reg-less duplicate jobs.
+- [ ] **CRM: delete / merge the reg-less duplicates Sarah already made** (e.g. Mina's at 1B Price Range next to
+      her WM17VJU job; Jammoy's no-reg job next to his LO23OLC job). Elvis spotted them.
 - [ ] **KITH Chats:** "📱 Answered on the phone" on chats already handled on the phone (trade contacts done 22:20).
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** 32 jobs waiting for Logan's sign-off (YES/NO).
 - [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number, and refresh the CRM page.
@@ -20,6 +24,8 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec (Elvis/Logan): **Sarah never makes a second job for a customer who already has an open one.**
+  Handover/booking looks up an open job by the same mobile (or the lead's returning job) and adds the note there.
 - 1 Dec 22:55: **Sarah never chases STJ's bills** (Logan's own company) — no payment reminders for STJ / Mrs Nava jobs.
 - 1 Dec (Logan): **Chats that need a person come to Logan on WhatsApp**, one at a time, 07:00–23:00:
   "📨 #12 name · reg · waiting … They said … Why it's with you …". He replies "12 what to tell them" →
@@ -95,6 +101,8 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:0x Autopilot: `apOpenJobFor()` — handovers and bookings use the customer's open job (same mobile,
+  not done/lost/merged) instead of a new reg-less `JL…` job. Tests 151 pass. Needs autopilot paste.
 - 22:55 Pricing brain + bodywork rulebook deployed by Logan. STJ no-chase rule in `kith-manager.gs` (pasted 22:57). Tests 174 ✓.
 - 22:48 Logan pasted the latest `kith-autopilot.gs` + `kith-manager.gs` and submitted the Meta template `kith_quote_follow_up` (Utility, English UK) — follow-ups, no supplier replies, one conversation per number now live; follow-ups outside 24h start once Meta approves.
 - 22:45 **Website (kithcars-v2) PR 12 + 13 merged.** Accident claim form → CRM job at 1 · Intake + Qdos PDF from the claim email. Bodywork quote asks about the next panel and charges blends; website fallback prices set to the 1 Dec rulebook (panels £250, bonnet/roof/boot/rear quarter £300, scratches full price, dents +£50/+£100, SUV +£20, trim £100, blends £50). Website tests pass. kith-crm PR #222 (Meta lead emails) is superseded — main's kith-feeds.gs already reads Meta alerts.
