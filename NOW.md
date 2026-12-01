@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Check-in stage has 71 cars (76 of the 81 on-site cars have old TechMan numbers)** — say which are really still here; the rest need moving on so the mechanics' list is right.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw link above) — Joseph reports invoice changes back on WhatsApp.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
       into **kith-manager.gs** (line 1 MANAGER), Save. Gives: "👍 Got it — REG … is on the job" after every answer.
@@ -110,6 +111,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:2x Workshop app v2.2 — 'To check' only shows cars in the workshop (check-in, waiting on customer, in progress) or booked for today; stock/consumables orders never show to mechanics.
 - 23:2x `josephInvoiceWorker` (index.html, live) + `mgInvoiceNews` (kith-manager.gs). Tests 179 pass.
 - 23:1x Joseph/Aisha: a message taken as the answer to a chase now gets a receipt naming the job
   ("👍 Got it — REG: "…" is on the job. If that was about a different car, send it again with the reg").

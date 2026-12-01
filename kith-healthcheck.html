@@ -190,7 +190,7 @@ label.lbl{display:block;font-size:.78rem;color:var(--ink-2);margin:.7rem 0 .3rem
 <body>
 <header class="top">
   <button class="back" id="btnBack" hidden aria-label="Back">‹</button>
-  <div class="brand"><h1>KITH Workshop<span class="v">v2.1</span></h1></div>
+  <div class="brand"><h1>KITH Workshop<span class="v">v2.2</span></h1></div>
   <span class="spacer"></span>
   <span class="dot" id="sync" title=""></span>
   <button class="pill" id="langPill" aria-label="Language">EN</button>
@@ -358,11 +358,16 @@ function statusChip(j) {
 function renderList() {
   const q = $('search').value.trim().toLowerCase().replace(/\s+/g, '');
   const match = j => !q || [j.reg, j.make, j.model, j.name, j.tmJob].some(v => String(v || '').toLowerCase().replace(/\s+/g, '').includes(q));
-  const todo = JOBS.filter(j => hcStatus(j) !== 'sent' && j.stage !== 'done');
+  // 1 Dec 2026 (Logan): 'To check' = cars actually in the workshop (checked in, waiting on the customer,
+  // in progress) plus cars booked for today. Stock / consumables orders are not cars and never show.
+  const today = new Date().toISOString().slice(0, 10);
+  const isCar = j => !/^stock$/i.test(String(j.reg || '').replace(/\s+/g, '')) && !/consumables/i.test(String(j.name || ''));
+  const onSite = j => ['checkin', 'authwait', 'inprog'].includes(j.stage) || String(j.bookedFor || '').slice(0, 10) === today;
+  const todo = JOBS.filter(j => isCar(j) && onSite(j) && hcStatus(j) !== 'sent' && j.stage !== 'done');
   const sent = JOBS.filter(j => hcStatus(j) === 'sent');
   // 28 Nov 2026 (Logan): every mechanic gets their own list — the cars assigned to them
   const meN = String(ME || '').trim().toLowerCase();
-  const mine = JOBS.filter(j => j.stage !== 'done' && String(j.mechanic || '').trim().toLowerCase() === meN);
+  const mine = JOBS.filter(j => isCar(j) && j.stage !== 'done' && String(j.mechanic || '').trim().toLowerCase() === meN);
   const counts = { mine: mine.length, todo: todo.length, sent: sent.length };
   if (!TAB_SET) { TAB = mine.length ? 'mine' : 'todo'; TAB_SET = true; }
   $('tabs').innerHTML = [['mine', 'My jobs'], ['todo', 'To check'], ['sent', 'Results']].map(([k, n]) => '<button data-t="' + k + '" class="' + (TAB === k ? 'on' : '') + '">' + n + '<span class="c">' + counts[k] + '</span></button>').join('');
@@ -372,7 +377,7 @@ function renderList() {
   const pri = j => (j.stage === 'checkin' || j.stage === 'inprog' ? 0 : 2) - (hcStatus(j) === 'draft' ? 1 : 0);
   if (TAB === 'todo' || TAB === 'mine') rows.sort((a, b) => pri(a) - pri(b) || String(a.bookedFor || '').localeCompare(String(b.bookedFor || '')));
   // Searching also finds a job on the other tab
-  if (q && !rows.length) rows = JOBS.filter(match);
+  if (q && !rows.length) rows = JOBS.filter(j => isCar(j) && match(j));
   $('list').innerHTML = rows.length ? rows.map(j => '<button class="job" data-id="' + esc(j.id) + '"><span class="reg">' + esc(j.reg || '—') + '</span><span class="mid"><div class="sub">' +
     esc([[j.make, j.model].filter(Boolean).join(' '), j.name].filter(Boolean).join(' · ') || 'No vehicle details') + '</div><div class="stg">' + esc(STAGE_LABEL[j.stage] || j.stage || '') +
     (j.bookedFor ? ' · ' + esc(String(j.bookedFor).slice(0, 10)) : '') + '</div></span>' + statusChip(j) + '</button>').join('')
