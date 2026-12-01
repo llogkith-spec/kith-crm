@@ -17,6 +17,12 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number (opens their window),
       and refresh the CRM page so it shows them as logged in.
 
+- [ ] **Export from TechMan before access ends** (CSV/Excel): customers, vehicles, every
+      invoice (no., date, reg, net, VAT, total, paid), outstanding invoices one line each,
+      job history. Send to the "Pricing/CRM" chat to import.
+- [ ] **Bulb re-pricing:** decide the bulb invoices that would go *up* to £20 (old ones
+      charged less) and the bulb parts sitting inside bigger jobs — list is in that chat.
+
 ## Requests waiting for a chat
 - **Joseph/Aisha chat (1 Dec, Logan):** every chase/invoice message should say what the job
   *is* (the work lines, e.g. "front pads + discs, service"), not just reg + model.
@@ -24,6 +30,15 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   API key — check Apps Script Executions for the error before changing anything else.
 
 ## Decisions (standing rules)
+- 1 Dec: **TechMan is retired.** The CRM is the only record — no TechMan number or handoff;
+  bookings use the CRM job number (KC-…). New invoices are numbered in one unbroken run
+  **INV-1001…** (row `__invnos__`); invoices already sent keep their KI… number.
+- 1 Dec: **Standard bulbs = £20 inc VAT each, supply & fit**, retail and trade (one fixed
+  line; the bulb stays on the parts list to order but isn't charged). Xenon/HID/LED units,
+  headlamp units and bulb fault-finding are priced normally.
+- 1 Dec: **Rockers / rocker arms / shaft (+ lifters, lash adjusters, tappets, followers) =
+  one line, 4 hours** at the line's rate — no minimum, no multiplier. Rocker cover gasket
+  is separate.
 - 1 Dec: **Sarah books as many as possible.** The daily car limit no longer blocks a day —
   she offers the soonest working days (Mon–Sat, today until 3pm), busy or not. Joseph still
   warns Logan when a day goes over its labour hours. (`kith-autopilot.gs`, needs the paste)
@@ -42,6 +57,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 16:30 Open bulb jobs/invoices that come *down* re-priced to the £20 bulb price (16 jobs,
+  run from the CRM page; the laptop dropped off mid-run — check each has a "💡 Re-priced
+  to the fixed bulb price" log line). Ones that would go up are held for Logan.
 - 16:30 Sarah always has days to offer: soonest working days, no daily car limit (was showing "none — the calendar looks full").
 - 16:17 Logan pasted the latest kith-relay / kith-autopilot / kith-manager, redeployed, and added ANTHROPIC_API_KEY — Joseph & Aisha AI replies and photo saving should now be live.
 - Joseph/Aisha (Workshop-manager chat, #274–#282): template first when a staff window is
