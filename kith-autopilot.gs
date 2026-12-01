@@ -391,6 +391,10 @@ function apAgentWhyNot(l, now) {
   if (!(last.t >= now - apMaxAgeMs())) return 'too old';
   if (now - last.t < AP_AGENT_WAIT_MS) return 'waiting for them to finish typing';
   if (a.hash === apTriageHash(l)) return 'already answered';
+  // 1 Dec 2026 (Logan): someone typed on the WhatsApp app on the KITH phone → a person is
+  // having the conversation. Sarah stays out of that chat (no 10-min step-back) until
+  // someone presses "Let Sarah reply" in KITH Chats.
+  if (apPhoneHuman(l)) return 'a person is chatting from the KITH phone';
   var staffOn = !!a.handedOverAt || !!l.jobId || msgs.some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
   // A person has the chat (handed over, or staff replied). The customer still
   // never goes unanswered: if they've waited AP_AGENT_STAFF_WAIT_MS with no
@@ -407,6 +411,11 @@ function apLastOnWay(l) {
   return null;
 }
 function apOnWayReply(l, now) { var m = apLastOnWay(l); return !!m && (m.t || 0) >= now - 8 * 3600e3; }
+// A message typed on the KITH phone's WhatsApp app (relay v7 echoes), since Sarah was last switched back on
+function apPhoneHuman(l, after) {
+  var a = (l && l.agent) || {};
+  return ((l && l.messages) || []).some(function (m) { return m && m.dir === 'out' && m.fromPhone && (m.t || 0) >= (a.resumedAtMs || 0) && (m.t || 0) > (after || 0); });
+}
 // A message a person sent from the inbox or CRM (not the AI, not an automatic ack/range)
 function apStaffSent(m) {
   return m && m.dir === 'out' && m.by !== 'ai' && !/-(ack|rf|ai\d+|ow\w*|rem\w*)$/.test(String(m.msgId || '')) && m.status !== 'draft';
@@ -1100,6 +1109,7 @@ function apStepSend(out, now) {
     // A quote is only sent if the CRM still says it hasn't gone — someone may
     // have sent it by hand, or the customer may already have said no.
     var why = m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
+      m.kind === 'agent_reply' && ctx.lead && apPhoneHuman(ctx.lead, (m.t || 0) - 5 * 60e3) ? 'a person replied from the KITH phone' :
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
     if (why) { results[m.id] = { ok: false, cancel: why }; out.notes.push(m.id + ' cancelled: ' + why); return; }
     var tpl = AP_TEMPLATES[m.kind] ? AP_TEMPLATES[m.kind](m, ctx) : null;
