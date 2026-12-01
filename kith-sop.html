@@ -297,8 +297,8 @@ async function loadSOP(){
   // 1 Dec 2026 (Logan): bodywork rulebook settings — added if this SOP doesn't have them yet
   const bw = SOP.bodywork = SOP.bodywork || {};
   bw.dent = bw.dent || {};
-  if(bw.dent.soft == null) bw.dent.soft = 100;
-  if(bw.dent.crease == null) bw.dent.crease = 250;
+  if(bw.dent.soft == null) bw.dent.soft = 50;
+  if(bw.dent.crease == null) bw.dent.crease = 100;
   bw.panelUplift = bw.panelUplift || {};
   if(bw.panelUplift['Small van'] == null) bw.panelUplift['Small van'] = 50;
   if(!bw.trade) bw.trade = { panelOff: 50 };
@@ -549,8 +549,8 @@ function renderBodywork(){
   let rule = '<div class="section"><div class="section-h">Bodywork rulebook (1 Dec)</div>'+
     '<div class="section-sub">Scratches are full price (we tell them it\'s a full respray, not a smart repair). Strip-down is part of the job; hidden damage is extra at the same prices, customer approves first. Deposit 50% of parts. Quotes valid 14 days. No customer-supplied parts.</div>'+
     '<div style="margin:6px 0 10px"><button class="btn btn-primary" onclick="applyRulebook()">Set the 1 Dec rulebook prices</button> <span style="font-size:12px;color:var(--ink-3)">Puts in every price below and above, then press Save.</span></div><div class="grid2">'+
-    cellInput('Dent — soft / repairable crack', b.dent.soft, 'bodywork.dent.soft', '+£')+
-    cellInput('Dent — crease / edge / body line', b.dent.crease, 'bodywork.dent.crease', '+£')+
+    cellInput('Dent — small (palm size or less)', b.dent.soft, 'bodywork.dent.soft', '+£')+
+    cellInput('Dent — big, creased or on an edge', b.dent.crease, 'bodywork.dent.crease', '+£')+
     cellInput('Trade / fleet — off each panel', b.trade.panelOff, 'bodywork.trade.panelOff', '−£')+
     cellInput('Small painted part (mirror cover, spoiler, sill, trim, handle)', b.smallPart, 'bodywork.smallPart', '£')+
     cellInput('Pearl / 3-coat — per panel', b.specialPaint, 'bodywork.specialPaint', '+£')+
@@ -597,7 +597,7 @@ window.applyRulebook = function(){
   Object.assign(b.panelUplift, { '5-seater': 0, '7-seater / SUV': 20, 'Small van': 50, 'Large van': 100 });
   b.blend.panel = 50; b.blend.door = 50;
   b.scratchPct = 1; b.multiPanelDiscount = 0; b.vehicleAgeDiscount.pct = 0;
-  Object.assign(b.dent, { soft: 100, crease: 250 });
+  Object.assign(b.dent, { soft: 50, crease: 100 });
   b.trade = { panelOff: 50 }; b.smallPart = 100; b.specialPaint = 50; b.paintPerJob = 30; b.partFitting = 100; b.partsMarkup = 0.2;
   b.alloy = { min: 90, max: 120 };
   if((b.repaint||{})['Small (5-seater)']) b.repaint['Small (5-seater)'].Standard = 2050;

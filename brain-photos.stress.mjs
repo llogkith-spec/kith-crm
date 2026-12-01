@@ -157,7 +157,7 @@ await scenario("sharp edge string not true", async () => {
 await scenario("EV6 size from name", async () => {
   reset(JSON.stringify({ vehicle: { make: "Kia", model: "EV6", body_size: "medium" }, panels: [{ panel: "boot", damage: "dent", blend_likely: false }] }));
   const r = await call({ photos: [photo] });
-  t("EV6 from the photo read gets the SUV uplift", r.body.vehicle.size_used === "large" && r.body.jobs[0].lo_ex_vat === 350 + 40 + 100, JSON.stringify(r.body.jobs[0]));
+  t("EV6 from the photo read gets the SUV uplift", r.body.vehicle.size_used === "large" && r.body.jobs[0].lo_ex_vat === 350 + 40 + 50, JSON.stringify(r.body.jobs[0]));
 });
 
 await scenario("fitting + trade + offer + terms", async () => {

@@ -4,12 +4,27 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 
 ## Waiting on Logan (manual steps Claude can't do)
 - [ ] **KITH Chats:** press "🤝 Trade contact" on the Wallington Cars manager's chat (and any other trade contacts).
+- [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
+      into the Apps Script file **kith-autopilot.gs** (line 1 must say AUTOPILOT), Save — Sarah stops when
+      someone types on the phone, and trade contacts get no automatic messages. Works once the relay v7 steps below are done too.
+- [ ] **Messages you type on the KITH WhatsApp app → KITH Chats** (2 steps):
+      1. Paste the latest `kith-relay.gs` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
+         into the Apps Script file **KITH WhatsApp relay.gs**, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.
+      2. developers.facebook.com → your app → WhatsApp → Configuration → Webhook fields → **Subscribe `smb_message_echoes`**.
+      Check: reply to a customer from the phone → it shows in KITH Chats within a minute.
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
+      into the Apps Script file **kith-manager.gs** (check line 1 says MANAGER, not RELAY), Save.
+      Gives: one job at a time per person + what the job is in every chase.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
-- [ ] **Paste the latest `kith-relay.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
-      into **KITH WhatsApp relay.gs** (line 1 says RELAY), Save, Deploy → Manage deployments → ✏ → New version → Deploy.
-      Relay v8: staff templates no longer fail on the language (no Meta change needed) → staff get
-      Joseph/Aisha even when they haven't messaged the KITH number in 24 h.
+- [ ] **Supabase:** paste the latest `adviser.ts` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/adviser.ts)
+      into Edge Functions → adviser → Code, Deploy. Gives: warranty wording + Sarah never turns away
+      suspension (or anything not on her "don't do" list).
+
+- [ ] **Meta → WhatsApp Manager → Message templates → `kith_staff_alert`:** add an
+      **English (UK)** language version with the same wording (Meta error #132001 "Template
+      name does not exist in the translation" — the relay sends `en_GB`). Until then staff
+      only get Joseph's messages if they messaged the KITH number in the last 24 h.
 - [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number (opens their window),
       and refresh the CRM page so it shows them as logged in.
 
@@ -24,6 +39,8 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       and this NOW.md to GitHub. Supabase → Edge Functions → brain → paste `brain.ts` → Deploy. Apps Script: paste
       `kith-manager.gs`; + → Script → `kith-sop-joseph` → paste; Save; New version → Deploy.
       Then SOP editor → Bodywork → **"Set the 1 Dec rulebook prices"** → Save & publish.
+- [ ] **Courtesy car is £40 + VAT a day** (Logan, 1 Dec). Sarah told a customer "£40 a day" and the business terms
+      still say £30 + VAT — KITH Chats / Sarah chat to fix.
 
 ## Requests waiting for a chat
 - **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
@@ -38,7 +55,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   hand to adviser. Never re-asks for photos/reg already given.
 - 1 Dec: **Bodywork rulebook (Logan).** Panels £250 + VAT; bonnet, roof, boot/tailgate, rear quarter £300. SUV +£20,
   small van +£50, large van +£100. Trade/fleet £50 less a panel. Scratches FULL price (tell them it's a full respray,
-  not a smart repair). Dent on top: soft / repairable bumper crack +£100, crease / edge / body line +£250. Blends £50
+  not a smart repair). Dent on top: small dent +£50, big / creased / on an edge +£100 (changed 21:15). Blends £50
   (doors too). Paint & materials £30 a job. Small painted parts £100. Pearl/3-coat +£50 a panel. Broken parts: £100
   fitting each, part at cost +20%. No multi-panel or age discount. Full respray £2,050. Alloys £90–£120. Rust: hours ×
   body rate. Black Friday 30% off the whole bodywork bill, retail only, to 7 Dec. Brain shows the exact sum; Logan rounds.
@@ -92,16 +109,10 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
-- 21:50 Courtesy car £40 + VAT a day: KITH Chats sales script fixed (Sarah's adviser.ts already said £40).
-- 22:00 Autopilot tests green again: relay v8 saves the working template language (setProperty), the test's fake properties couldn't. Test-only fix — live code was fine.
-- 21:5x Relay v8: template language fallback — tries the saved code, then en_GB, en, en_US on Meta
-  error 132001 and remembers the one that works (Script property `TPL_LANG_<name>`). Fixes
-  `kith_staff_alert` "does not exist in the translation". Tests 29 pass. Needs relay paste + deploy.
-- 21:43 Logan says he pasted the latest `kith-autopilot.gs` and deployed the latest `adviser.ts` in Supabase — all of tonight's Sarah fixes (context, phone stop, suspension, bodywork times, trade contacts, warranty) should be live. Not yet confirmed by a test.
-- 21:40 Checked live: phone-typed messages reach KITH Chats (20:34, 21:02 saved); Joseph runs the
-  one-job-at-a-time code (`openAsk` in `__manager__`). Restored NOW.md lines the 20:42 "Add files via
-  upload" overwrote (relay v7 pasted 20:35, `smb_message_echoes` subscribed 20:33, autopilot re-pasted +
-  `autopilotSetup` 20:37 — runs every minute again).
+- Photo quotes (21:20): photos are read as far + close + angle of the SAME damage (Brain was counting 5 panels on a
+  2-panel job); dents now small +£50 / big +£100. SOP editor labels + rulebook button updated to match.
+- Photo quotes (21:15): no blend is charged into a panel that is being painted anyway (Brain names where each blend goes);
+  "multi-panel discount applies" label only shows if that discount is on. Needs `brain.ts` pasted into Supabase again.
 - 21:10 Sarah asked a customer for photos again after Logan had replied from the phone (20:34, a minute before relay v7 went live). Fixed: `adviser.ts` context rules + `kith-autopilot.gs` tells her which lines a person wrote and whether photos are in. Needs: Supabase paste of `adviser.ts` + Apps Script paste of `kith-autopilot.gs`.
 - Pricing brain (`brain.ts`, waiting for upload): bodywork rulebook above (dent soft/crease, trade, small vans, pearl,
   small parts, paint per job, part fitting, multiple blends per panel, retail offer + terms on photo quotes);

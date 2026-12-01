@@ -43,10 +43,10 @@ t("AI year guess is NOT used for the age discount", p1.year === null);
 t("AI body size used when staff gave none", p1.size === "medium");
 const l1 = M.bodyworkLines(SOP, p1.panels, p1.size, p1.year);
 t("rear bumper scratch = 275 x 0.9 = 247.50", near(l1[0].lo_ex_vat, 247.5) && near(l1[0].hi_ex_vat, 247.5), JSON.stringify(l1[0]));
-t("door dent = 300 + £100..£250 dent + £100 old-SOP door blend", near(l1[1].lo_ex_vat, 500) && near(l1[1].hi_ex_vat, 650), JSON.stringify(l1[1]));
+t("door dent = 300 + £50..£100 dent + £100 old-SOP door blend", near(l1[1].lo_ex_vat, 450) && near(l1[1].hi_ex_vat, 500), JSON.stringify(l1[1]));
 t("paint & materials £30 added once", l1.filter((l) => l.panel === "paint").length === 1 && l1.at(-1).lo_ex_vat === 30);
 const r1 = M.bodyworkRange(l1, SOP);
-t("range floor is the rate card inc VAT", r1.lo === Math.floor((247.5 + 500 + 30) * 1.2 / 5) * 5, JSON.stringify(r1));
+t("range floor is the rate card inc VAT", r1.lo === Math.floor((247.5 + 450 + 30) * 1.2 / 5) * 5, JSON.stringify(r1));
 t("range top >= floor", r1.hi >= r1.lo);
 
 // 2. Staff year beats AI; over 10 years gets 25% off painting
@@ -67,7 +67,7 @@ t("unknown damage takes the dearer dent reading", p3.panels[0].damage === "dent"
 t("panel key case tolerated", p3.panels[1].panel === "roof");
 t("blend unknown stays null (allowed at the top only)", p3.panels[0].blend === null);
 const l3 = M.bodyworkLines(SOP, p3.panels, "medium", null);
-t("bonnet dent, kind and blend unknown: 300+100 .. 300+250+50", near(l3[0].lo_ex_vat, 400) && near(l3[0].hi_ex_vat, 600), JSON.stringify(l3[0]));
+t("bonnet dent, kind and blend unknown: 300+50 .. 300+100+50", near(l3[0].lo_ex_vat, 350) && near(l3[0].hi_ex_vat, 450), JSON.stringify(l3[0]));
 
 // 4. Multi-panel discount kicks in above 2 panels
 const read4 = { panels: ["door", "door", "front-wing"].map((p) => ({ panel: p, damage: "scratch", blend_likely: false })) };
@@ -118,12 +118,12 @@ const kia = M.panelsFromRead({ vehicle: { make: "Kia", model: "EV6 GT-Line S", b
 t("EV6 priced as an SUV even when the AI says medium", kia.size === "large", kia.size);
 const kl = M.bodyworkLines(SOP250, kia.panels, kia.size, kia.year);
 t("EV6 front bumper scratch (250+40)x0.9 + one £50 blend = 311", Math.abs(kl[0].lo_ex_vat - 311) < 0.01, JSON.stringify(kl[0]));
-t("EV6 tailgate dent 290+100 .. 290+250+50", Math.abs(kl[1].lo_ex_vat - 390) < 0.01 && Math.abs(kl[1].hi_ex_vat - 590) < 0.01, JSON.stringify(kl[1]));
+t("EV6 tailgate dent 290+50 .. 290+100+50", Math.abs(kl[1].lo_ex_vat - 340) < 0.01 && Math.abs(kl[1].hi_ex_vat - 440) < 0.01, JSON.stringify(kl[1]));
 
 // 10. Logan's bodywork rulebook (1 Dec 2026) — the SOP as it will be once he saves it
 const RB = JSON.parse(JSON.stringify(SOP));
 Object.assign(RB.bodywork, { scratchPct: 1, multiPanelDiscount: 0, vehicleAgeDiscount: { overYears: 10, pct: 0 }, blend: { panel: 50, door: 50 },
-  dent: { min: 50, max: 500, soft: 100, crease: 250 }, trade: { panelOff: 50 }, smallPart: 100, specialPaint: 50, paintPerJob: 30, partFitting: 100, partsMarkup: 0.2 });
+  dent: { min: 50, max: 500, soft: 50, crease: 100 }, trade: { panelOff: 50 }, smallPart: 100, specialPaint: 50, paintPerJob: 30, partFitting: 100, partsMarkup: 0.2 });
 for (const k of Object.keys(RB.bodywork.panelBase)) RB.bodywork.panelBase[k] = 250;
 for (const k of ["Bonnet", "Roof", "Boot / tailgate", "Rear quarter panel"]) RB.bodywork.panelBase[k] = 300;
 RB.bodywork.panelUplift = { "5-seater": 0, "7-seater / SUV": 20, "Small van": 50, "9-seater van": 80, "Large van": 100 };
@@ -133,8 +133,8 @@ const P = (panel, damage, extra = {}) => ({ panel, damage, blend: false, ...extr
 // the Kia EV6 job: bumper scratches + 2 wing blends, creased tailgate, blend maybe
 const ev = M.bodyworkLines(RB, [P("front-bumper", "scuff", { blend: true }), P("front-wing", "scuff", { blend: false }), P("boot", "dent", { dent_kind: "crease", blend: null })].slice(0, 1).concat([P("boot", "dent", { dent_kind: "crease", blend: null })]), "large", 2023);
 t("rulebook: EV6 bumper scratch full price £270 + £50 blend", near(ev[0].lo_ex_vat, 320), JSON.stringify(ev[0]));
-t("rulebook: EV6 creased tailgate £320 + £250, +£50 blend at the top", near(ev[1].lo_ex_vat, 570) && near(ev[1].hi_ex_vat, 620), JSON.stringify(ev[1]));
-t("rulebook: EV6 total 320+570+30 .. 320+620+30", near(sum(ev)[0], 920) && near(sum(ev)[1], 970), JSON.stringify(sum(ev)));
+t("rulebook: EV6 big tailgate dent £320 + £100, +£50 blend at the top", near(ev[1].lo_ex_vat, 420) && near(ev[1].hi_ex_vat, 470), JSON.stringify(ev[1]));
+t("rulebook: EV6 total 320+420+30 .. 320+470+30", near(sum(ev)[0], 770) && near(sum(ev)[1], 820), JSON.stringify(sum(ev)));
 // no multi-panel / no age discount
 const four = M.bodyworkLines(RB, ["door", "door", "front-wing", "rear-bumper"].map((x) => P(x, "respray")), "medium", 2008);
 t("rulebook: 4 panels on a 2008 car = 4 x £250 + £30, no discounts", near(sum(four)[0], 1030), JSON.stringify(sum(four)));
@@ -150,8 +150,9 @@ t("rulebook: trade small van panel £250", near(M.bodyworkLines(RB, [P("door", "
 // pearl, small parts, dents
 t("rulebook: pearl +£50 a panel", near(M.bodyworkLines(RB, [P("door", "respray")], "medium", null, { special: true })[0].lo_ex_vat, 300));
 t("rulebook: small part (mirror cover / trim) £100, no SUV or pearl extra", near(M.bodyworkLines(RB, [P("trim", "respray")], "large", null, { special: true })[0].lo_ex_vat, 100));
-t("rulebook: soft dent +£100", near(M.bodyworkLines(RB, [P("door", "dent", { dent_kind: "soft" })], "medium", null)[0].lo_ex_vat, 350));
-t("rulebook: unknown dent £350..£500", (() => { const l = M.bodyworkLines(RB, [P("door", "dent")], "medium", null)[0]; return near(l.lo_ex_vat, 350) && near(l.hi_ex_vat, 500); })());
+t("rulebook: small dent +£50", near(M.bodyworkLines(RB, [P("door", "dent", { dent_kind: "soft" })], "medium", null)[0].lo_ex_vat, 300));
+t("rulebook: big dent +£100", near(M.bodyworkLines(RB, [P("door", "dent", { dent_kind: "crease" })], "medium", null)[0].lo_ex_vat, 350));
+t("rulebook: unknown dent £300..£350", (() => { const l = M.bodyworkLines(RB, [P("door", "dent")], "medium", null)[0]; return near(l.lo_ex_vat, 300) && near(l.hi_ex_vat, 350); })());
 t("rulebook: door blend £50", near(M.bodyworkLines(RB, [P("door", "respray", { blend: true })], "medium", null)[0].lo_ex_vat, 300));
 t("rulebook: no paint line when nothing painted", M.bodyworkLines(RB, [P("headlamp", "crack")], "medium", null).every((l) => l.panel !== "paint"));
 // small vans recognised by name
@@ -166,6 +167,31 @@ const tw = M.panelsFromRead({ panels: [{ panel: "front-bumper", damage: "scuff",
 const twl = M.bodyworkLines(RB, tw.panels, "large", null);
 t("rulebook: bumper blended into both wings = £270 + 2 x £50", near(twl[0].lo_ex_vat, 370), JSON.stringify(twl[0]));
 t("blends capped at 4", tw.panels[1].blends === 4);
+
+// 11. The Mercedes C-Class sideswipe (1 Dec 2026): blends into panels being painted anyway are not charged
+const merc = M.panelsFromRead({ vehicle: { make: "Mercedes-Benz", model: "C-Class" }, panels: [
+  { panel: "front-wing", position: "nearside", damage: "scratch", blend_likely: true, blend_into: ["front-bumper"] },
+  { panel: "door", position: "nearside front", damage: "dent", dent_kind: "crease", blend_likely: true, blend_into: ["front-wing", "door"] },
+  { panel: "door", position: "nearside rear", damage: "scratch", blend_likely: true, blend_into: ["door", "rear-quarter"] },
+  { panel: "rear-quarter", position: "nearside", damage: "scratch", blend_likely: true, blend_into: ["rear-bumper"] },
+] }, { vehicle: "Mercedes-Benz C-Class" });
+const ml = M.bodyworkLines(RB, merc.panels, merc.size, null);
+t("merc: front wing blends into the bumper (not painted) = £250 + £50", near(ml[0].lo_ex_vat, 300), JSON.stringify(ml[0]));
+t("merc: front door's neighbours are both painted → no blend", near(ml[1].lo_ex_vat, 350) && near(ml[1].hi_ex_vat, 350), JSON.stringify(ml[1]));
+t("merc: rear door blend into door dropped, but not into... rear quarter is painted too → no blend", near(ml[2].lo_ex_vat, 250), JSON.stringify(ml[2]));
+t("merc: rear quarter £300 + blend into rear bumper", near(ml[3].lo_ex_vat, 350), JSON.stringify(ml[3]));
+t("merc: working says where the blend goes", /into front bumper/.test(ml[0].working), ml[0].working);
+t("merc: total 300+350+250+350+30 = £1,280 ex VAT", near(sum(ml)[0], 1280), JSON.stringify(sum(ml)));
+const old = M.panelsFromRead({ panels: [{ panel: "door", damage: "scratch", blend_likely: true, blends: 2 }] }, {});
+t("older answers without blend_into still work", near(M.bodyworkLines(RB, old.panels, "medium", null)[0].lo_ex_vat, 350));
+
+t("prompt: photos are far + close + angle of the same damage", /usually the SAME panel/.test(pr) && /count FEWER panels/.test(pr));
+
+// 12. Logan's real quote for this car (KM24, 1 Dec): rear wing small dent + paint, rear bumper respray, blend into rear door
+const real = M.bodyworkLines(RB, [{ panel: "rear-quarter", damage: "dent", dent_kind: "soft", blend: true }, { panel: "rear-bumper", damage: "respray", blend: false }], "medium", null);
+t("real quote: rear wing £300 + £50 small dent + £50 blend", near(real[0].lo_ex_vat, 400), JSON.stringify(real[0]));
+t("real quote: rear bumper £250", near(real[1].lo_ex_vat, 250));
+t("real quote: total £680 ex VAT (Logan said £650 with a £100 blend and the dent in the wing price)", near(sum(real)[0], 680), JSON.stringify(sum(real)));
 
 console.log(`${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

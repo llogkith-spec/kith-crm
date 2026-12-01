@@ -183,11 +183,11 @@ function normDamage(d: string): string {
 }
 // Bodywork rulebook (Logan, 1 Dec 2026) — every figure comes from the SOP; these are only the
 // fall-backs for settings an older SOP doesn't have yet:
-//   dent on top of the panel: soft £100, crease / edge / body line £250 (bodywork.dent.soft / .crease)
+//   dent on top of the panel: small £50, big (or creased / on an edge) £100 (bodywork.dent.soft / .crease)
 //   trade: £50 off every panel (bodywork.trade.panelOff) · small painted parts £100 (bodywork.smallPart)
 //   pearl / 3-coat +£50 a panel (bodywork.specialPaint) · paint & materials £30 a job (bodywork.paintPerJob)
 //   broken part: £100 fitting each (bodywork.partFitting), part at cost +20% (bodywork.partsMarkup)
-const BW_DEFAULTS = { dentSoft: 100, dentCrease: 250, tradeOff: 50, smallPart: 100, specialPaint: 50, paintPerJob: 30, partFitting: 100, partsMarkup: 0.2 };
+const BW_DEFAULTS = { dentSoft: 50, dentCrease: 100, tradeOff: 50, smallPart: 100, specialPaint: 50, paintPerJob: 30, partFitting: 100, partsMarkup: 0.2 };
 function bwNum(v: any, d: number) { const n = Number(v); return v !== undefined && v !== null && v !== "" && Number.isFinite(n) ? n : d; }
 function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | null, opts: { trade?: boolean; special?: boolean } = {}) {
   const bw = sop.bodywork || {};
@@ -236,11 +236,11 @@ function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | n
     let lo: number, hi: number, what: string;
     if (SCRATCH_DAMAGE.includes(dmg)) { lo = hi = paint * scratchPct; what = "scratch / scuff repair"; }
     else if (dmg === "dent") {
-      // soft dent / repairable crack £100; crease, edge or body line £250; not known → both ends
+      // small dent £50; big / creased / on an edge £100; not known → both ends (Logan, 1 Dec 2026)
       const kind = String(p.dent_kind || "").toLowerCase();
       lo = paint + (kind === "crease" ? dentCrease : dentSoft);
       hi = paint + (kind === "soft" ? dentSoft : dentCrease);
-      what = kind === "crease" ? "creased dent straightened and painted" : "dent straightened and painted";
+      what = kind === "crease" ? "big dent straightened and painted" : kind === "soft" ? "small dent straightened and painted" : "dent straightened and painted";
     }
     else { lo = hi = paint; what = "respray"; }
     const blendCost = p.panel === "door" || p.panel === "sliding-door" ? Number(blend.door ?? 50) : Number(blend.panel ?? 50);
@@ -253,9 +253,9 @@ function bodyworkLines(sop: any, panelsIn: any[], size: string, year: number | n
       lo_ex_vat: Math.round(lo * 100) / 100, hi_ex_vat: Math.round(hi * 100) / 100,
       working: [small ? `small part £${base}` : `${PANEL_NAMES[p.panel] || p.panel} £${base}`, !small && uplift ? `+£${uplift} ${upliftKey}` : "", !small && tradeOff ? `-£${tradeOff} trade` : "",
                 !small && specialPaint ? `+£${specialPaint} pearl / 3-coat` : "", old ? `-${Math.round(Number(age.pct ?? 0) * 100)}% over ${age.overYears ?? 10} years` : "",
-                multi ? `-${Math.round(multi * 100)}% multi-panel` : "", SCRATCH_DAMAGE.includes(dmg) ? `x${scratchPct} scratch` : "",
-                dmg === "dent" ? (String(p.dent_kind) === "crease" ? `+£${dentCrease} crease / edge` : String(p.dent_kind) === "soft" ? `+£${dentSoft} dent` : `+£${dentSoft}–£${dentCrease} dent (soft to crease)`) : "",
-                p.blend === true ? `+£${blendCost * nBlends} blend${nBlends > 1 ? ` (${nBlends} panels)` : ""}` : p.blend == null ? `up to +£${blendCost} blend` : ""].filter(Boolean).join(", "),
+                multi ? `-${Math.round(multi * 100)}% multi-panel` : "", SCRATCH_DAMAGE.includes(dmg) ? (scratchPct === 1 ? "scratch = full respray" : `x${scratchPct} scratch`) : "",
+                dmg === "dent" ? (String(p.dent_kind) === "crease" ? `+£${dentCrease} big dent` : String(p.dent_kind) === "soft" ? `+£${dentSoft} small dent` : `+£${dentSoft}–£${dentCrease} dent (small to big)`) : "",
+                p.blend === true ? `+£${blendCost * nBlends} blend${p._blendNote ? ` into ${p._blendNote}` : nBlends > 1 ? ` (${nBlends} panels)` : ""}` : p.blend == null ? `up to +£${blendCost} blend` : ""].filter(Boolean).join(", "),
     });
   }
   // paint & materials: once per job that has any painting
@@ -428,6 +428,12 @@ STAFF NOTES (may be blank): ${notes || "none"}
 
 WORK IN THIS ORDER (Logan's rule):
 STEP 1 — BROKEN PARTS AND SHARP EDGES FIRST. Before anything else, go over every photo for anything broken: cracked, split, torn, snapped or missing pieces, hanging or loose parts, broken clips, and any jagged or sharp edge (split plastic, torn metal, broken lamp lenses, snapped trims). Lights, light bars, grilles, badges, mirrors, sensors, cameras, trims and mouldings all count. List each one in broken_parts. "sharp_edge": true if someone could cut themselves on it. "action": "replace" if it is broken, cracked through or has a piece missing; "repair" only if it is intact and just scuffed or bent. A broken part is never just paint.
+HOW THE PHOTOS ARE TAKEN: customers send ONE FAR shot, ONE CLOSE-UP and (for dents) ONE AT AN ANGLE of each damaged area. So several photos are usually the SAME panel. Before counting:
+- Use the far / wide shot to work out which panels are damaged and where the car is (wheel arches, door shut lines, lights, fuel flap, bumper edges).
+- Place every close-up onto that wide shot. A close-up of scratches with no wheel, light, handle or shut line in view is the SAME panel as the nearest damage in the wide shot — never a new panel.
+- Only list a panel you can actually identify. If you can't tell which panel a close-up shows, assume it is one already listed, and say so in photo_problems.
+- Never list the same panel twice. When in doubt, count FEWER panels and ask for a wider photo in more_photos_needed — the strip-down finds anything extra.
+
 STEP 2 — THEN COUNT THE PANELS. List every painted panel that needs work, one entry per panel. A panel that also has a broken part on it is still listed here for its paint.
 
 RULES:
@@ -435,10 +441,10 @@ RULES:
 - "panel" must be one of: ${PANEL_KEYS.join(", ")}. A front wing is "front-wing"; a rear wing / quarter is "rear-quarter"; a tailgate is "boot"; mirrors, sills trims and mouldings are "trim". Anything else (glass, lights, wheels, mirror glass, grilles, sensors) is not a panel: if it is broken it goes in broken_parts, otherwise in not_on_rate_card.
 - "damage": "scratch" for any scratch, scuff or paint chip that has not deformed the metal/plastic; "dent" for a dent, crease, crack, split or any deformation; "respray" only where the whole panel needs refinishing with no deformation (e.g. peeling lacquer, fade).
 - KITH does NOT do paintless dent removal. Never suggest it.
-- For a dent, "dent_kind": "soft" for a soft, rounded dent away from edges, or a crack in a plastic bumper that can be repaired; "crease" for a sharp crease, or any dent on an edge, a swage / body line or a panel join. Leave it out if you can't tell.
+- For a dent, "dent_kind": "soft" for a SMALL dent (about palm-sized or smaller, no sharp crease) or a small repairable crack in a plastic bumper; "crease" for a BIG dent (bigger than a palm), a sharp crease, or a dent on an edge, swage / body line or panel join. Leave it out if you can't tell.
 - Rust or holes needing welding: put them in not_on_rate_card ("rust — priced by the hour after a look"), not in panels.
 - "replace_likely": true if the panel looks beyond repair (torn, heavily creased, split bumper with missing pieces).
-- "blend_likely": true if the damage runs to the panel edge so the next panel will need blending, false if it is clearly central, null if you can't tell. "blends": how many neighbouring panels need blending (e.g. 2 for a bumper damaged at both corners), when blend_likely is true.
+- "blend_likely": true if the damage runs to the panel edge so the next panel will need blending, false if it is clearly central, null if you can't tell. "blend_into": the neighbouring panels that need blending, using the same panel names (e.g. ["front-bumper"], or ["front-wing", "front-wing"] for a bumper damaged at both corners). Never list a neighbour that is itself in your panels list — it is being painted anyway, so it needs no blend.
 - Only list what you can actually see. If a photo is too dark, too far, blurred or the panel is out of shot, say so in photo_problems and list the angles you need in more_photos_needed.
 - strip_down_checks: hidden damage the workshop must check when the car is stripped, based on where it was hit (e.g. front hit → bumper reinforcement/crash bar, brackets, radiator and condenser, parking sensors, headlamp mounts, chassis legs). Be thorough — this list is what stops us under-quoting.
 - If the damage looks structural (pillars, sills, chassis legs, airbags deployed, wheel out of line), set structural_concern with a short reason.
@@ -562,11 +568,20 @@ function panelsFromRead(read: any, given: { size?: string; year?: number | null;
       panel: key, damage: dmg, label: label.charAt(0).toUpperCase() + label.slice(1),
       blend: p?.blend_likely === true ? true : p?.blend_likely === false ? false : null,
       blends: Number.isFinite(Number(p.blends)) && Number(p.blends) > 0 ? Math.min(4, Math.round(Number(p.blends))) : undefined,
+      _blendInto: Array.isArray(p.blend_into) ? p.blend_into.slice(0, 6).map((x: any) => String(x).toLowerCase().trim()).filter((x: string) => PANEL_KEYS.includes(x)) : undefined,
       dent_kind: ["soft", "crease"].includes(String(p.dent_kind).toLowerCase()) ? String(p.dent_kind).toLowerCase() : undefined,
       _seen: aiText(p.what_you_see, 300),
       _severity: ["light", "moderate", "heavy"].includes(String(p.severity).toLowerCase()) ? String(p.severity).toLowerCase() : "",
       _replace: p.replace_likely === true, _confidence: aiConfidence(p.confidence),
     });
+  }
+  // A blend into a panel that is being painted anyway is not a blend — never charge it (Logan, 1 Dec 2026)
+  const painted = new Set(panels.map((p) => p.panel));
+  for (const p of panels) {
+    if (!Array.isArray(p._blendInto)) continue;
+    const real = p._blendInto.filter((k: string) => !painted.has(k));
+    if (real.length) { p.blend = true; p.blends = Math.min(4, real.length); p._blendNote = real.map((k: string) => (PANEL_NAMES[k] || k).replace(" (each)", "").toLowerCase()).join(", "); }
+    else if (p._blendInto.length) { p.blend = false; p.blends = undefined; }
   }
   const sizeIn = String(given.size || "").toLowerCase();
   const size = ["small", "medium", "large", "van", "9-seater", "prestige"].includes(sizeIn) ? sizeIn
@@ -1071,7 +1086,9 @@ async function photoQuote(req: Request, body: any) {
     // the order Logan works in: broken parts and sharp edges first, then the panel count, then the price
     broken_parts: broken,
     sharp_edges: broken.filter((b: any) => b.sharp_edge).length,
-    panel_count: { painted: priced.filter((l) => l.panel && !["paint", "fitting"].includes(l.panel)).length, blends: panels.filter((p) => p.blend === true).length, blends_possible: panels.filter((p) => p.blend == null).length },
+    panel_count: { painted: priced.filter((l) => l.panel && !["paint", "fitting"].includes(l.panel)).length,
+      blends: panels.filter((p) => p.blend === true).reduce((n, p) => n + (p.blends || 1), 0), blends_possible: panels.filter((p) => p.blend == null).length,
+      multi_discount: Number(bw.multiPanelDiscount) > 0 && priced.filter((l) => l.panel && !["paint", "fitting"].includes(l.panel)).length > 2 },
     customer_type: trade ? "trade" : "retail",
     offer: offerOn ? { name: String(offerCfg.name || "Offer"), pct: Number(offerCfg.pct), until: String(offerCfg.until || ""),
       range_after: { lo: roundDown5(r.lo * (1 - Number(offerCfg.pct))), hi: roundUp5(r.hi * (1 - Number(offerCfg.pct))) } } : null,
