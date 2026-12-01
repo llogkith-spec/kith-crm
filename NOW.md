@@ -17,8 +17,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       Gives: one job at a time per person + what the job is in every chase.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
-- [ ] **Supabase:** paste the updated `adviser.ts` (Sarah) if not done yet (from the
-      Joseph/Aisha chat).
+- [ ] **Supabase:** paste the latest `adviser.ts` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/adviser.ts)
+      into Edge Functions → adviser → Code, Deploy. Gives: warranty wording + Sarah never turns away
+      suspension (or anything not on her "don't do" list).
 
 - [ ] **Meta → WhatsApp Manager → Message templates → `kith_staff_alert`:** add an
       **English (UK)** language version with the same wording (Meta error #132001 "Template
@@ -40,6 +41,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec: **KITH does suspension work — all of it** (shocks, springs, coilovers, struts, arms, bushes,
+  drop links, upgrades for a smoother ride / lowering). Sarah may only turn work away if it's on
+  her "don't do" list; unsure → price it up (estimator). (`adviser.ts`, needs the Supabase paste)
 - 1 Dec: **Trade / known contacts aren't over-contacted** (e.g. another garage's manager). KITH Chats →
   "🤝 Trade contact" on the chat: Sarah never replies to that number and no automatic messages
   (acks, ranges, reminders, car ready, progress…) go to it — only messages a person sends and
@@ -79,6 +83,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 18:50 Sarah wrongly told a customer (30 Nov) we don't do suspension. `adviser.ts`: suspension spelled out as work we do; never turn away anything not on the "don't do" list.
 - 18:45 "🤝 Trade contact" switch in KITH Chats (`kith-chats.html`, live) + autopilot respects it (`kith-autopilot.gs`, needs the paste).
 - 18:35 Sarah no longer talks over the team: phone-typed messages stop her on that chat (`kith-autopilot.gs`). Cause of the 18:18 clash: relay v7 / echoes not live yet, so Sarah couldn't see Logan's phone replies.
 - 17:5x Relay v7: messages sent from the WhatsApp Business app on the KITH phone (Meta
