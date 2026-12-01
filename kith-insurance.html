@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insurance estimate / invoice · KITH</title>
+<meta name="theme-color" content="#14161A">
+<style>
+:root{--bg:#14161A;--bg-2:#1B1E24;--card:#20242B;--line:#333A44;--ink:#EDEFF2;--ink-2:#A8B1BD;--ink-3:#6E7885;--gold:#D8A32B;--go:#3FB07A;--stop:#E05A4C}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--bg-2);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;margin:0}header h1 b{color:var(--gold)}
+.sp{flex:1}
+.btn{background:var(--gold);color:#14161A;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink-2);border:1px solid var(--line)}
+.btn:disabled{opacity:.5}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{background:transparent;color:var(--ink-2);border:0;padding:7px 12px;cursor:pointer}
+.seg button.on{background:var(--gold);color:#14161A;font-weight:600}
+main{display:grid;grid-template-columns:minmax(360px,520px) 1fr;gap:16px;padding:16px;max-width:1500px;margin:0 auto}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 8px;color:var(--gold)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:flex;flex-direction:column;font-size:11px;color:var(--ink-3);gap:3px}
+input,select,textarea{background:var(--bg-2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font:inherit;font-size:13px;width:100%}
+textarea{min-height:52px;resize:vertical}
+table.ed{width:100%;border-collapse:collapse}
+table.ed td{padding:2px 2px;vertical-align:top}
+table.ed td input,table.ed td select{padding:4px 6px}
+.x{background:none;border:0;color:var(--ink-3);cursor:pointer;font-size:16px}
+.add{margin-top:6px;font-size:12px}
+.msg{padding:8px 12px;border-radius:8px;margin:0 16px}
+.msg.ok{background:rgba(63,176,122,.15);border:1px solid var(--go)}.msg.err{background:rgba(224,90,76,.15);border:1px solid var(--stop)}
+.paper{background:#fff;color:#111;border-radius:4px;overflow:auto}
+/* ---------- the document ---------- */
+.ins{width:794px;padding:34px 40px;font:11px/1.4 Helvetica,Arial,sans-serif;color:#111;background:#fff}
+.ins .co{text-align:right;font-size:10px;color:#333}.ins .co b{font-size:15px;color:#111;display:block}
+.ins .top{display:flex;justify-content:space-between;align-items:flex-end;margin:18px 0 14px}
+.ins .title{font-size:26px;font-weight:700;letter-spacing:.04em}
+.ins .meta td{padding:1px 0 1px 14px;font-size:11px}.ins .meta td:first-child{color:#666}
+.ins .two{display:grid;grid-template-columns:1fr 1fr;gap:20px;border-top:2px solid #111;border-bottom:1px solid #ccc;padding:10px 0;margin-bottom:14px}
+.ins .two h4{margin:0 0 4px;font-size:10px;letter-spacing:.08em;color:#666}
+.ins .kv td{padding:1px 8px 1px 0;vertical-align:top}.ins .kv td:first-child{color:#666;white-space:nowrap;width:110px}
+.ins h3{font-size:12px;margin:14px 0 4px;letter-spacing:.04em}
+.ins table.t{width:100%;border-collapse:collapse}
+.ins table.t th{text-align:left;font-size:10px;color:#666;border-bottom:1px solid #111;padding:3px 4px}
+.ins table.t td{padding:2px 4px;border-bottom:1px solid #eee}
+.ins table.t .r{text-align:right;white-space:nowrap}
+.ins table.t tr.grp td{font-weight:700;background:#f4f4f4}
+.ins table.t tr.tot td{font-weight:700;border-top:1px solid #111;border-bottom:0}
+.ins .sum{display:flex;justify-content:space-between;gap:20px;margin-top:16px;border-top:2px solid #111;padding-top:10px}
+.ins .sum table td{padding:2px 0 2px 24px;white-space:nowrap}.ins .sum table td.r{text-align:right}
+.ins .sum .due td{font-weight:700;font-size:13px;border-top:1px solid #111;padding-top:4px}
+.ins .note{font-size:10px;color:#333;margin-top:4px}
+.ins .foot{text-align:center;font-size:9px;color:#555;margin-top:22px;border-top:1px solid #ccc;padding-top:6px}
+.ins .brk{page-break-inside:avoid}
+</style>
+</head>
+<body>
+<header>
+  <a class="btn ghost" id="back" href="index.html">← CRM</a>
+  <h1>Insurance <b>estimate / invoice</b></h1>
+  <span class="seg" id="kind"><button data-k="Estimate" class="on">Estimate</button><button data-k="Invoice">Invoice</button></span>
+  <span class="sp"></span>
+  <span id="who" style="color:var(--ink-3);font-size:12px"></span>
+  <button class="btn ghost" id="save">Save</button>
+  <button class="btn" id="pdf">Make PDF &amp; attach to job</button>
+</header>
+<div id="msg"></div>
+<main>
+  <section id="ed"></section>
+  <section><div class="paper"><div id="doc"></div></div></section>
+</main>
+
+<script src="kith-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r2 = n => Math.round((parseFloat(n) || 0) * 100) / 100;
+const gbp = n => '£' + r2(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const KEY = KithCore.KEY, URL_ = KithCore.URL.replace(/\/$/, '');
+const HDR = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const BUCKET = 'job-sheets';
+const CO = { name: 'KITH Cars Garage & Bodyworks', sub: 'KITH Bodyworks & Accident Repair Centre', addr: 'Unit 1, Soho Mills, London Road, Hackbridge, SM6 7HN',
+  tel: '020 4629 9469', email: 'kithcarsinfo@gmail.com', web: 'kithcars.com', ltd: 'Kith Cars Ltd', coNo: '15013598', vat: '470844577',
+  bank: { name: 'KITH Cars Ltd', acc: '56074244', sort: '23-05-80' } };
+// 2 Nov 2026 insurance rates: labour £45 + VAT/hr, paint & materials ~£300 a painted panel, parts main dealer + 10%
+const RATE = 45, PM_PER_PANEL = 300, PARTS_UP = 0.10;
+const GROUPS = ['Strip and fit', 'Repair', 'Prep', 'Paint'];
+const JOB_ID = new URLSearchParams(location.search).get('job');
+let JOB = null, STAMP = null, D = null;
+
+function guessGroup(op) {
+  op = String(op || '').toLowerCase();
+  if (/\b(prep|scuff|sand|mask|prime|primer|de-?nib|adhesion|feather)/.test(op)) return 'Prep';
+  if (/\b(paint|lacquer|base ?coat|clear ?coat|bake|blend|refinish|spray)/.test(op)) return 'Paint';
+  if (/\b(repair|straighten|pull|dent|weld|fill)/.test(op)) return 'Repair';
+  return 'Strip and fit';
+}
+function fromJob(j) {
+  const jd = j.judgement || {};
+  const labour = (j.srtLines || []).filter(Boolean).map(l => ({ group: guessGroup(l.op), op: l.op || '', hours: r2(l.charged != null ? l.charged : l.book) }));
+  const paints = labour.filter(l => l.group === 'Paint').length;
+  const parts = (j.parts || []).filter(p => p && p.name && !p.maybe).map(p => {
+    const cost = parseFloat(p.price) || parseFloat(p.price1) || parseFloat(p.price2) || parseFloat(p.price3) || 0;
+    return { desc: p.name, partNo: p.partNo || '', qty: parseFloat(p.qty) || 1, unit: r2(cost * (1 + PARTS_UP)) };
+  });
+  return {
+    kind: 'Estimate', insurer: jd.insurer || '', claimRef: jd.claim_ref || '', policyholder: j.name || '', policyNo: jd.policy_number || '', accidentDate: jd.accident_date || '',
+    vehicle: [j.make, j.model].filter(Boolean).join(' '), reg: j.reg || '', vin: j.vin || '', mileage: j.mileage || '', damage: j.work || '',
+    rate: RATE, labour: labour.length ? labour : [{ group: 'Strip and fit', op: '', hours: 0 }],
+    pm: [{ desc: 'Refinish materials: paint mixed to code, primer, lacquer, thinners, masking tape and paper, abrasives and consumables', amount: PM_PER_PANEL * Math.max(1, paints) }],
+    partsTitle: 'Parts', parts: parts.length ? parts : [], dueDays: 14,
+    estNo: String(j.id || '').replace(/^J/, ''), invNo: j.invoiceNo || ('INV-' + String(j.id || '').replace(/^J/, '')),
+    date: new Date().toISOString().slice(0, 10)
+  };
+}
+function totals(d) {
+  const lab = d.labour.reduce((a, l) => a + r2((parseFloat(l.hours) || 0) * (parseFloat(d.rate) || 0)), 0);
+  const hrs = d.labour.reduce((a, l) => a + (parseFloat(l.hours) || 0), 0);
+  const pm = d.pm.reduce((a, l) => a + r2(l.amount), 0);
+  const parts = d.parts.reduce((a, p) => a + r2((parseFloat(p.qty) || 0) * (parseFloat(p.unit) || 0)), 0);
+  const net = r2(lab + pm + parts), vat = r2(net * 0.2);
+  return { lab: r2(lab), hrs: Math.round(hrs * 10) / 10, pm: r2(pm), parts: r2(parts), net, vat, due: r2(net + vat) };
+}
+const ukDate = iso => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : (iso || ''); };
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+/* ---------- the document (same layout as INV-1010) ---------- */
+function docHTML(d) {
+  const t = totals(d), inv = d.kind === 'Invoice';
+  let lab = '', i = 0;
+  GROUPS.forEach(g => {
+    const rows = d.labour.filter(l => l.group === g && (l.op || l.hours));
+    if (!rows.length) return;
+    const gh = rows.reduce((a, l) => a + (parseFloat(l.hours) || 0), 0);
+    lab += '<tr class="grp"><td></td><td>' + g + '</td><td class="r">' + (Math.round(gh * 10) / 10).toFixed(1) + ' hr</td><td class="r">' + gbp(gh * d.rate) + '</td></tr>';
+    rows.forEach(l => { i++; lab += '<tr><td>' + i + '</td><td>' + esc(l.op) + '</td><td class="r">' + (parseFloat(l.hours) || 0).toFixed(1) + '</td><td class="r">' + gbp((parseFloat(l.hours) || 0) * d.rate) + '</td></tr>'; });
+  });
+  const pm = d.pm.map((l, k) => '<tr><td>' + (k + 1) + '</td><td>' + esc(l.desc) + '</td><td class="r">' + gbp(l.amount) + '</td></tr>').join('');
+  const parts = d.parts.map((p, k) => '<tr><td>' + (k + 1) + '</td><td>' + esc(p.desc) + '</td><td>' + esc(p.partNo || '—') + '</td><td class="r">' + (parseFloat(p.qty) || 0) + '</td><td class="r">' + gbp(p.unit) + '</td><td class="r">' + gbp((parseFloat(p.qty) || 0) * (parseFloat(p.unit) || 0)) + '</td></tr>').join('');
+  return '<div class="ins">' +
+    '<div class="co"><b>' + CO.name + '</b>' + CO.sub + '<br>' + CO.addr + '<br>Tel: ' + CO.tel + ' · Email: ' + CO.email + '<br>' + CO.web + '<br>' + CO.ltd + ' · Company No: ' + CO.coNo + ' · VAT No: ' + CO.vat + '</div>' +
+    '<div class="top"><div class="title">' + (inv ? 'INVOICE' : 'ESTIMATE') + '</div><table class="meta">' +
+      (inv ? '<tr><td>Invoice no.</td><td>' + esc(d.invNo) + '</td></tr><tr><td>Invoice date</td><td>' + ukDate(d.date) + '</td></tr><tr><td>Due date</td><td>' + ukDate(addDays(d.date, parseInt(d.dueDays, 10) || 14)) + '</td></tr>' : '<tr><td>Estimate date</td><td>' + ukDate(d.date) + '</td></tr>') +
+      '<tr><td>Estimate ref.</td><td>' + esc(d.estNo) + '</td></tr></table></div>' +
+    '<div class="two"><div><h4>' + (inv ? 'INVOICE TO' : 'ESTIMATE FOR') + '</h4><table class="kv">' +
+      '<tr><td>Insurer</td><td>' + esc(d.insurer) + '</td></tr><tr><td>Claim reference</td><td>' + esc(d.claimRef) + '</td></tr><tr><td>Policyholder</td><td>' + esc(d.policyholder) + '</td></tr>' +
+      '<tr><td>Policy number</td><td>' + esc(d.policyNo) + '</td></tr><tr><td>Date of accident</td><td>' + ukDate(d.accidentDate) + '</td></tr></table></div>' +
+      '<div><h4>VEHICLE</h4><table class="kv"><tr><td>Make / model</td><td>' + esc(d.vehicle) + '</td></tr><tr><td>Registration</td><td>' + esc(d.reg) + '</td></tr><tr><td>VIN</td><td>' + esc(d.vin) + '</td></tr>' +
+      '<tr><td>Mileage</td><td>' + esc(d.mileage ? Number(String(d.mileage).replace(/\D/g, '')).toLocaleString('en-GB') : '') + '</td></tr><tr><td>Damage</td><td>' + esc(d.damage) + '</td></tr></table></div></div>' +
+    '<h3>1. LABOUR — ' + gbp(d.rate) + '/hr ex VAT</h3><table class="t"><tr><th style="width:24px">#</th><th>Operation</th><th class="r" style="width:70px">Hours</th><th class="r" style="width:90px">Amount</th></tr>' + lab +
+      '<tr class="tot"><td></td><td>Labour total</td><td class="r">' + t.hrs.toFixed(1) + ' hr</td><td class="r">' + gbp(t.lab) + '</td></tr></table>' +
+    '<div class="brk"><h3>2. PAINT AND MATERIALS</h3><table class="t"><tr><th style="width:24px">#</th><th>Description</th><th class="r" style="width:90px">Amount</th></tr>' + pm +
+      '<tr class="tot"><td></td><td>Paint and materials total</td><td class="r">' + gbp(t.pm) + '</td></tr></table></div>' +
+    (d.parts.length ? '<h3>3. ' + esc((d.partsTitle || 'Parts').toUpperCase()) + '</h3><table class="t"><tr><th style="width:24px">#</th><th>Description</th><th>Part no.</th><th class="r">Qty</th><th class="r">Unit</th><th class="r">Amount</th></tr>' + parts +
+      '<tr class="tot"><td></td><td colspan="4">Parts total</td><td class="r">' + gbp(t.parts) + '</td></tr></table>' : '') +
+    '<div class="sum brk"><div>' + (inv ? '<b>Payment</b><div class="note">Account name: ' + CO.bank.name + '<br>Account number: ' + CO.bank.acc + ' · Sort code: ' + CO.bank.sort + '<br>Reference: ' + esc(d.invNo) + (d.claimRef ? ' / ' + esc(d.claimRef) : '') + '</div><div class="note">Payment due within ' + (parseInt(d.dueDays, 10) || 14) + ' days of the invoice date.</div>' :
+        '<div class="note">This estimate is based on the damage visible at inspection. Any hidden damage found once the vehicle is stripped will be reported to the insurer for authority before further work.</div>') +
+      '<div class="note">Any policy excess is payable by the policyholder directly to KITH Cars.</div><div class="note">Bodywork workmanship guaranteed for 1 year; parts carry the manufacturer\'s warranty.</div></div>' +
+      '<table><tr><td>Labour (' + t.hrs.toFixed(1) + ' hr)</td><td class="r">' + gbp(t.lab) + '</td></tr><tr><td>Paint and materials</td><td class="r">' + gbp(t.pm) + '</td></tr>' +
+      (d.parts.length ? '<tr><td>Parts</td><td class="r">' + gbp(t.parts) + '</td></tr>' : '') + '<tr><td>Net total</td><td class="r">' + gbp(t.net) + '</td></tr><tr><td>VAT @ 20%</td><td class="r">' + gbp(t.vat) + '</td></tr>' +
+      '<tr class="due"><td>' + (inv ? 'AMOUNT DUE' : 'ESTIMATE TOTAL') + '</td><td class="r">' + gbp(t.due) + '</td></tr></table></div>' +
+    '<div style="text-align:center;margin-top:14px">Thank you for your business.</div>' +
+    '<div class="foot">' + CO.ltd + ' · ' + CO.addr + '<br>Tel: ' + CO.tel + ' · Email: ' + CO.email + ' · ' + CO.web + '<br>VAT No: ' + CO.vat + ' · Company No: ' + CO.coNo + ' · Registered in England and Wales</div></div>';
+}
+
+/* ---------- the editor ---------- */
+function field(k, lbl, type) { return '<label>' + lbl + '<input data-k="' + k + '"' + (type ? ' type="' + type + '"' : '') + ' value="' + esc(D[k]) + '"></label>'; }
+function renderEd() {
+  const t = totals(D);
+  $('ed').innerHTML =
+    '<div class="card"><h2>Insurer and claim</h2><div class="grid">' + field('insurer', 'Insurer') + field('claimRef', 'Claim reference') + field('policyholder', 'Policyholder') + field('policyNo', 'Policy number') +
+      field('accidentDate', 'Date of accident', 'date') + field('date', D.kind === 'Invoice' ? 'Invoice date' : 'Estimate date', 'date') +
+      (D.kind === 'Invoice' ? field('invNo', 'Invoice no.') + field('dueDays', 'Pay within (days)', 'number') : field('estNo', 'Estimate ref.')) + '</div></div>' +
+    '<div class="card"><h2>Vehicle</h2><div class="grid">' + field('vehicle', 'Make / model') + field('reg', 'Registration') + field('vin', 'VIN') + field('mileage', 'Mileage') + '</div>' +
+      '<label style="margin-top:8px">Damage<textarea data-k="damage">' + esc(D.damage) + '</textarea></label></div>' +
+    '<div class="card"><h2>1. Labour · ' + t.hrs.toFixed(1) + ' hr · ' + gbp(t.lab) + '</h2><label style="max-width:160px;margin-bottom:6px">Rate £/hr ex VAT<input data-k="rate" type="number" step="0.5" value="' + esc(D.rate) + '"></label>' +
+      '<table class="ed">' + D.labour.map((l, i) => '<tr><td style="width:120px"><select data-a="labour" data-i="' + i + '" data-f="group">' + GROUPS.map(g => '<option' + (g === l.group ? ' selected' : '') + '>' + g + '</option>').join('') + '</select></td>' +
+        '<td><input data-a="labour" data-i="' + i + '" data-f="op" value="' + esc(l.op) + '" placeholder="Operation"></td><td style="width:70px"><input data-a="labour" data-i="' + i + '" data-f="hours" type="number" step="0.1" value="' + esc(l.hours) + '"></td>' +
+        '<td style="width:24px"><button class="x" data-del="labour" data-i="' + i + '">✕</button></td></tr>').join('') + '</table><button class="btn ghost add" data-add="labour">+ Operation</button></div>' +
+    '<div class="card"><h2>2. Paint and materials · ' + gbp(t.pm) + '</h2><div style="font-size:11px;color:var(--ink-3);margin-bottom:6px">Guide: about £' + PM_PER_PANEL + ' a painted panel (about £900 a car).</div><table class="ed">' +
+      D.pm.map((l, i) => '<tr><td><input data-a="pm" data-i="' + i + '" data-f="desc" value="' + esc(l.desc) + '"></td><td style="width:90px"><input data-a="pm" data-i="' + i + '" data-f="amount" type="number" step="0.01" value="' + esc(l.amount) + '"></td><td style="width:24px"><button class="x" data-del="pm" data-i="' + i + '">✕</button></td></tr>').join('') +
+      '</table><button class="btn ghost add" data-add="pm">+ Line</button></div>' +
+    '<div class="card"><h2>3. Parts · ' + gbp(t.parts) + '</h2><label style="margin-bottom:6px">Heading<input data-k="partsTitle" value="' + esc(D.partsTitle) + '" placeholder="Parts — Toyota genuine"></label>' +
+      '<div style="font-size:11px;color:var(--ink-3);margin-bottom:6px">Unit price = main dealer price + 10% (filled in from the job\'s parts cost).</div><table class="ed">' +
+      D.parts.map((p, i) => '<tr><td><input data-a="parts" data-i="' + i + '" data-f="desc" value="' + esc(p.desc) + '" placeholder="Description"></td><td style="width:110px"><input data-a="parts" data-i="' + i + '" data-f="partNo" value="' + esc(p.partNo) + '" placeholder="Part no."></td>' +
+        '<td style="width:52px"><input data-a="parts" data-i="' + i + '" data-f="qty" type="number" value="' + esc(p.qty) + '"></td><td style="width:84px"><input data-a="parts" data-i="' + i + '" data-f="unit" type="number" step="0.01" value="' + esc(p.unit) + '"></td>' +
+        '<td style="width:24px"><button class="x" data-del="parts" data-i="' + i + '">✕</button></td></tr>').join('') +
+      '</table><button class="btn ghost add" data-add="parts">+ Part</button></div>' +
+    '<div class="card"><b>Net ' + gbp(t.net) + ' · VAT ' + gbp(t.vat) + ' · Total ' + gbp(t.due) + '</b></div>';
+}
+function renderDoc() { $('doc').innerHTML = docHTML(D); }
+function renderAll() { renderEd(); renderDoc(); document.querySelectorAll('#kind button').forEach(b => b.classList.toggle('on', b.dataset.k === D.kind)); }
+$('ed').addEventListener('input', e => {
+  const el = e.target, k = el.dataset.k, a = el.dataset.a;
+  if (k) D[k] = el.type === 'number' ? el.value : el.value;
+  else if (a) D[a][+el.dataset.i][el.dataset.f] = el.value;
+  else return;
+  renderDoc();
+  if (el.tagName === 'SELECT') renderEd();                       // typing keeps its focus; headings catch up on the next change
+});
+$('ed').addEventListener('click', e => {
+  const del = e.target.dataset.del, add = e.target.dataset.add;
+  if (del) { D[del].splice(+e.target.dataset.i, 1); renderAll(); }
+  if (add) { D[add].push(add === 'labour' ? { group: 'Strip and fit', op: '', hours: 0 } : add === 'pm' ? { desc: '', amount: 0 } : { desc: '', partNo: '', qty: 1, unit: 0 }); renderAll(); }
+});
+$('kind').onclick = e => { const k = e.target.dataset.k; if (!k) return; D.kind = k; renderAll(); };
+
+/* ---------- load / save ---------- */
+const flash = (t, ok) => { $('msg').innerHTML = '<div class="msg ' + (ok ? 'ok' : 'err') + '">' + t + '</div>'; if (ok) setTimeout(() => $('msg').innerHTML = '', 6000); };
+async function loadJob() {
+  const r = await fetch(URL_ + '/rest/v1/jobs?id=eq.' + encodeURIComponent(JOB_ID) + '&select=data,updated_at', { headers: HDR });
+  const a = await r.json(); if (!a[0]) throw new Error('job ' + JOB_ID + ' not found');
+  JOB = a[0].data; STAMP = a[0].updated_at; JOB.id = JOB.id || JOB_ID;
+}
+async function saveJob(change) {
+  for (let i = 0; i < 5; i++) {
+    await loadJob();
+    const next = change(JSON.parse(JSON.stringify(JOB))), now = new Date().toISOString();
+    const w = await fetch(URL_ + '/rest/v1/jobs?id=eq.' + encodeURIComponent(JOB_ID) + '&updated_at=eq.' + encodeURIComponent(STAMP),
+      { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, HDR), body: JSON.stringify({ data: next, updated_at: now }) });
+    const got = w.ok ? await w.json() : [];
+    if (Array.isArray(got) && got.length) { JOB = next; STAMP = now; return next; }
+  }
+  throw new Error('someone else was saving the job — try again');
+}
+const me = () => { try { return localStorage.getItem('kith_user') || localStorage.getItem('kith_mgr_me') || ''; } catch (e) { return ''; } };
+const tsNow = () => new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/London' }).replace(' at', ',');
+$('save').onclick = async () => {
+  try {
+    const t = totals(D);
+    await saveJob(j => { j.ins = D; j.log = (j.log || []).concat([{ t: tsNow(), s: '🧾 Insurance ' + D.kind.toLowerCase() + ' saved (' + gbp(t.due) + ' inc VAT)' + (me() ? ' [' + me() + ']' : '') }]); return j; });
+    flash('Saved on the job.', true);
+  } catch (e) { flash('Could not save: ' + esc(e.message)); }
+};
+function loadH2P() {
+  if (window.html2pdf) return Promise.resolve(window.html2pdf);
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+    s.onload = () => res(window.html2pdf); s.onerror = () => rej(new Error('PDF maker did not load')); document.head.appendChild(s); });
+}
+$('pdf').onclick = async () => {
+  const btn = $('pdf'); btn.disabled = true; btn.textContent = 'Making the PDF…';
+  try {
+    const h2p = await loadH2P();
+    const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;background:#fff';
+    box.innerHTML = docHTML(D); document.body.appendChild(box);
+    let blob;
+    try { blob = await h2p().set({ margin: [6, 0, 8, 0], filename: 'x.pdf', image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 2, backgroundColor: '#ffffff' },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css', 'avoid-all'] } }).from(box.firstChild).outputPdf('blob'); }
+    finally { box.remove(); }
+    const reg = String(D.reg || JOB_ID).replace(/[^A-Z0-9]/gi, '').toUpperCase(), inv = D.kind === 'Invoice';
+    const path = (inv ? 'invoices/' : 'estimates/') + reg + '-insurance-' + Date.now() + '.pdf';
+    const up = await fetch(URL_ + '/storage/v1/object/' + BUCKET + '/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/pdf', 'x-upsert': 'true' }, body: blob });
+    if (!up.ok) throw new Error('upload failed (' + up.status + ')');
+    const url = URL_ + '/storage/v1/object/public/' + BUCKET + '/' + path, t = totals(D);
+    await saveJob(j => {
+      j.ins = D;
+      j.quote = t.due; j.finalEst = t.due;                         // the job's price is the insurance total
+      if (inv) {
+        j.invoiceNo = D.invNo;
+        j.invoiceDocs = (j.invoiceDocs || []).concat([{ url, no: D.invNo, total: t.due, due: t.due, at: tsNow(), by: me(), insurance: true }]);
+      } else {
+        j.estimateDocs = (j.estimateDocs || []).concat([{ url, name: 'KITH Cars insurance estimate ' + reg + '.pdf', at: tsNow(), by: me(), kith: true, insurance: true, total: t.due, no: D.estNo }]);
+      }
+      j.log = (j.log || []).concat([{ t: tsNow(), s: '🧾 Insurance ' + D.kind.toLowerCase() + ' made as a PDF — ' + gbp(t.due) + ' inc VAT (labour ' + gbp(t.lab) + ', paint and materials ' + gbp(t.pm) + ', parts ' + gbp(t.parts) + ')' + (me() ? ' [' + me() + ']' : '') }]);
+      return j;
+    });
+    flash('PDF made and attached to the job. <a href="' + url + '" target="_blank" style="color:var(--gold)">Open it</a>', true);
+  } catch (e) { flash('Could not make the PDF: ' + esc(e.message)); }
+  btn.disabled = false; btn.textContent = 'Make PDF & attach to job';
+};
+
+(async function () {
+  if (!JOB_ID) { $('ed').innerHTML = '<div class="card">Open this from a job in the CRM (it needs <code>?job=</code>).</div>'; return; }
+  $('back').href = 'index.html?job=' + encodeURIComponent(JOB_ID);
+  try {
+    await loadJob();
+    D = JOB.ins ? Object.assign(fromJob(JOB), JOB.ins) : fromJob(JOB);
+    $('who').textContent = (JOB.reg || '') + ' · ' + (JOB.name || '');
+    renderAll();
+  } catch (e) { flash('Could not load the job: ' + esc(e.message)); }
+})();
+// for the test page
+if (typeof window !== 'undefined') window.__ins = { fromJob, totals, docHTML, guessGroup };
+</script>
+</body>
+</html>
