@@ -86,6 +86,8 @@ function world(opts) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'kith-relay.gs'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'kith-autopilot.gs'), 'utf8'), ctx);
+  // the fake Meta knows which numbers are inside the 24-hour window; the real code works it out from the chats
+  if (!opts.realWindow) ctx.apWindowOpen = (to) => W.open.has(String(to).replace(/\D/g, ''));
   return { ctx, cache, rows, put, calls, props, W, run: () => ctx.autopilotRun(), get: id => rows[id] && rows[id].data };
 }
 
@@ -229,7 +231,7 @@ console.log('5b. The quote goes with the KITH PDF');
   w2.put('J8', job({ id: 'J8', stage: 'contacted', quote: 300, estimateDocs: [{ url: 'https://files.test/est.pdf', kith: true }] }));
   w2.put('__outbox__', { msgs: [{ id: 'MQ', kind: 'quote', jobId: 'J8', to: '447700900456', route: ['whatsapp'], text: 'Your quote', status: 'queued', t: NOW }] });
   w2.run();
-  const t2 = w2.calls.meta[1];
+  const t2 = w2.calls.meta.find(m => m.type === 'template');   // template straight away now (window closed)
   ok(t2 && t2.template.name === 'kith_estimate' && t2.template.components[0].type === 'header' &&
      t2.template.components[0].parameters[0].document.link === 'https://files.test/est.pdf' &&
      t2.template.components[1].parameters[2].text === '£250.00 + VAT', 'outside the window: kith_estimate template with the PDF header');
@@ -672,6 +674,18 @@ console.log('16. Day-before reminder for every car on tomorrow’s calendar (6pm
     ok(!box.some(m => m.kind === 'booking_reminder' && m.jobId === 'JT2'), 'car already in the workshop skipped');
     w.run(); ok(w.get('__outbox__').msgs.filter(m => m.kind === 'booking_reminder').length === 1, 'once only');
   } else ok(!box.some(m => m.kind === 'booking_reminder'), 'outside 6pm–9pm: no reminder yet');
+}
+
+console.log('17. 24-hour window worked out from the chats (Meta accepts free text outside it, then fails it)');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, realWindow: true });
+  w.put('__leads__', { leads: [lead({ id: 'LW', phone: '07700 900321', messages: [{ dir: 'in', t: Date.now() - 30 * 3600e3, text: 'hi' }] })] });
+  w.put('__msgcfg__', {});
+  w.put('__outbox__', { msgs: [{ id: 'S1', kind: 'staff_ping', to: '447700900321', route: ['whatsapp'], text: 'Joseph here', status: 'queued', t: Date.now() - 1000 },
+                               { id: 'S2', kind: 'staff_ping', to: '447700900999', route: ['whatsapp'], text: 'never messaged us', status: 'queued', t: Date.now() - 1000 }] });
+  w.run();
+  const sends = w.calls.meta.filter(m => m.to === '447700900321' || m.to === '447700900999');
+  ok(sends.length >= 2 && sends.every(m => m.type === 'template'), 'no message in 23h → template first (got ' + sends.map(m => m.type).join(',') + ')');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
