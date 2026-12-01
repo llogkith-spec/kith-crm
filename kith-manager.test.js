@@ -662,5 +662,15 @@ console.log('41. Sarah asks Logan on WhatsApp; his reply goes to the customer');
   w.run('2026-11-30T23:30:00Z');
 }
 
+console.log('41. STJ is Logan\'s own company: no payment reminders');
+{
+  const w = world({});
+  ok(w.ctx.mgOwnCompany({ name: 'STJ Travels' }) && w.ctx.mgOwnCompany({ name: 'Mrs Nava' }) && w.ctx.mgOwnCompany({ name: "St Joseph's Travel" }), 'STJ names spotted');
+  ok(!w.ctx.mgOwnCompany({ name: 'Narian' }) && !w.ctx.mgOwnCompany({ name: 'Stjepan Kovac' }), 'other customers are not');
+  const R = { S: { customerMsgs: true } };
+  ok(w.ctx.mgCustomerOk(R, { name: 'STJ Travels', stageAt: Date.now() }, 'payrem') === false, 'no payment reminder for STJ');
+  ok(w.ctx.mgCustomerOk(R, { name: 'Narian', stageAt: Date.now() }, 'payrem') === true, 'other customers still get them');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
