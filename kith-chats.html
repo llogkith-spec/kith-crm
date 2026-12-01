@@ -70,6 +70,12 @@ button,input,textarea{font:inherit;color:inherit}
 .gal{display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.45rem}.gal img{width:64px;height:64px;object-fit:cover;border-radius:6px;cursor:zoom-in}
 .zoom{position:fixed;inset:0;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;z-index:50;cursor:zoom-out}
 .zoom img{max-width:94vw;max-height:94vh;border-radius:6px}
+.calls{margin:.7rem 1rem 0;padding:.65rem .8rem;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:.9rem;max-height:45vh;overflow:auto}
+.calls .tw{font:600 .68rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);display:block;margin-bottom:.3rem}
+.calls .ce{padding:.35rem 0;border-top:1px solid #2c323b}.calls .ce:first-of-type{border-top:0}
+.calls .cw{color:var(--ink-3);font-size:.78rem}.calls .cn{color:var(--ink);margin-top:.15rem;white-space:pre-wrap}
+.calls textarea{width:100%;margin-top:.5rem;background:var(--bg-2);border:1px solid var(--line);border-radius:8px;padding:.55rem .7rem;resize:vertical}
+.calls .cb{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.45rem}
 .info{margin:.7rem 1rem 0;padding:.55rem .8rem;border-radius:8px;background:var(--card);font-size:.85rem;color:var(--ink-2)}
 .thread{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.45rem}
 .day{align-self:center;font:500 .7rem "IBM Plex Mono",monospace;color:var(--ink-3);background:var(--card);padding:.15rem .6rem;border-radius:99px;margin:.4rem 0}
@@ -147,7 +153,7 @@ const HDR = () => ({ apikey: CFG.key, Authorization: 'Bearer ' + CFG.key });
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
-let ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null, TAB = 'need', Q = '', BUSY = false;
+let CALLBOX = null, ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null, TAB = 'need', Q = '', BUSY = false;
 const DAY = 864e5, STAFF_WAIT = 10 * 60e3;
 
 /* ---------- reading a chat ---------- */
@@ -164,7 +170,7 @@ function mediaHtml(m) {
   else if (u && k === 'video') h = '<video controls preload="metadata" src="' + esc(u) + '"></video>';
   else if (u && k === 'audio') h = '<audio controls preload="none" src="' + esc(u) + '"></audio><a class="file" href="' + esc(u) + '" target="_blank" rel="noopener">⬇ Download voice note</a>';
   else if (u) h = '<a class="file" href="' + esc(u) + '" target="_blank" rel="noopener">📄 ' + esc(md.filename || cap || 'Open file') + '</a>';
-  else h = esc(MEDIA[String(k).toLowerCase()] || '📎 File') + (md.err ? '<br><span class="nomedia">Not saved: ' + esc(md.err) + '</span>' : '<br><span class="nomedia">Sent before photos were saved — see the WhatsApp phone</span>');
+  else h = esc(MEDIA[String(k).toLowerCase()] || '📎 File') + (md.err ? '<br><span class="nomedia">Not saved: ' + esc(md.err) + '</span>' : '<br><span class="nomedia">Photo not saved — ask them to send it again</span>');
   return h + (cap && !(md.filename && cap === md.filename && u) ? '<br>' + esc(cap) : '');
 }
 const photosOf = l => msgsOf(l).filter(m => m.dir === 'in' && m.media && m.media.url && /^(image|sticker)$/.test(m.media.type || ''));
@@ -173,6 +179,7 @@ const photosOf = l => msgsOf(l).filter(m => m.dir === 'in' && m.media && m.media
 function todoShort(l) {
   const a = l.agent || {};
   if (a.handedOverAt && a.handover) { const r = String(a.handover.reason || 'needs a person').trim(); return (ROLE_DO[String(a.handover.to || 'staff').toLowerCase()] || a.handover.to) + ': ' + r.charAt(0).toUpperCase() + r.slice(1); }
+  if (a.noAnswerAt && !(a.contactedAt > a.noAnswerAt)) return 'Adviser: no answer — call again';
   if (a.paused) return 'You: reply (you took it over)';
   if (l.channel && l.channel !== 'whatsapp') return 'Adviser: reply on ' + l.channel + ' (Sarah can\'t)';
   return 'Adviser: reply to their message';
@@ -185,6 +192,7 @@ function todo(l) {
   if (a.optedOut) return { done: true, who: 'Nothing', what: 'They asked us to stop messaging.' };
   if (s.contacted) return { done: true, who: 'Done', what: 'Contacted by ' + a.contactedBy + (a.contactedHow ? ' — ' + a.contactedHow : '') + ' · ' + ago(a.contactedAt) + ' ago' +
     (l.jobId ? '. Carry on with the job in the CRM.' : '.') + extra };
+  if (s.noAnswer) return { who: 'Service adviser', what: 'Called — no answer' + (a.noAnswers > 1 ? ' (' + a.noAnswers + ' times)' : '') + '. Send the "we called you, please call us back" message, then call again.' + extra };
   if (s.k === 'need') {
     if (a.handedOverAt && a.handover) {
       const to = String(a.handover.to || 'staff').toLowerCase();
@@ -222,6 +230,7 @@ function status(l) {
   const waiting = last.dir === 'in' && !CLOSER.test(last.text) && !old;
   // The adviser pressed "Contacted" after the last message — off their list until the customer writes again
   if (a.contactedAt && a.contactedAt >= tOf(last)) return { k: 'wait', t: 'Contacted · ' + String(a.contactedBy || '').split(' ')[0], contacted: true };
+  if (a.noAnswerAt && a.noAnswerAt >= tOf(last) && !(a.contactedAt > a.noAnswerAt)) return { k: 'need', t: 'No answer' + (a.noAnswers > 1 ? ' ×' + a.noAnswers : '') + ' · ' + ago(a.noAnswerAt), noAnswer: true };
   if (old) return { k: 'wait', t: 'Quiet ' + ago(tOf(last)) };
   const mins = waiting ? Math.round((Date.now() - tOf(last)) / 60e3) : 0;
   if (a.handedOverAt && waiting) return { k: 'need', t: 'Needs you · ' + ago(tOf(last)) };
@@ -260,7 +269,8 @@ function chats() {
       .sort((a, b) => tOf(a) - tOf(b));
     const pick = k => (ls.slice().reverse().find(x => x[k]) || {})[k];
     return Object.assign({}, main, { messages: messages, reg: main.reg || pick('reg'), name: (main.name && /[a-z]/i.test(main.name)) ? main.name : (pick('name') || main.name),
-      jobId: main.jobId || pick('jobId'), what: main.what || pick('what'), _ids: ls.map(x => x.id) });
+      jobId: main.jobId || pick('jobId'), what: main.what || pick('what'), _ids: ls.map(x => x.id),
+      agent: Object.assign({}, main.agent || {}, { calls: [].concat(...ls.map(x => (x.agent && x.agent.calls) || [])) }) });
   }).sort((a, b) => tOf(lastOf(b)) - tOf(lastOf(a)));
 }
 const chatOf = id => chats().find(c => c.id === id || (c._ids || []).includes(id));
@@ -300,7 +310,7 @@ function renderChat(scroll) {
   let h = '<div class="ch"><button class="btn back" id="back">←</button><div class="who"><b>' + esc(nameOf(l)) + '</b><div>' +
     esc([l.phone, l.reg, [l.make, l.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + '</div></div><span class="sp"></span>' +
     '<span class="st ' + s.k + '">' + esc(s.t) + '</span>' +
-    '<button class="btn ' + (s.contacted ? '' : 'gold') + '" id="contacted" title="I have spoken to / messaged this customer">' + (s.contacted ? '✓ Contacted' : '✓ Mark contacted') + '</button>' +
+    '<button class="btn ' + (s.contacted || CALLBOX === l.id ? '' : 'gold') + '" id="callBtn" title="Log a call, a message or a note">📞 Log call / notes</button>' +
     (l.jobId ? '<a class="btn" href="index.html?job=' + encodeURIComponent(l.jobId) + '" target="_blank" rel="noopener" style="text-decoration:none">Open in CRM</a>'
       : '<button class="btn grn" id="toCrm">→ Put in CRM</button><button class="btn" id="junk" title="Staff, spam or not a customer">Not a job</button>') +
     (l.channel === 'whatsapp' ? (a.paused ? '<button class="btn grn" id="aiOn">Let Sarah reply</button>' : '<button class="btn red" id="aiOff">Take over</button>') : '') + '</div>';
@@ -310,6 +320,20 @@ function renderChat(scroll) {
     (gal.length ? '<div class="gal">' + gal.slice(-12).map(m => '<img loading="lazy" src="' + esc(m.media.url) + '" alt="Customer photo" data-zoom="' + esc(m.media.url) + '">').join('') + '</div>' : '') + '</div>';
   if (false && a.handedOverAt && a.handover) h += '<div class="ho"><b>Sarah handed this to ' + esc(a.handover.to || 'staff') + '</b> — ' + esc(a.handover.reason || '') +
     (a.handover.summary ? '<br>' + esc(a.handover.summary) : '') + '</div>';
+  // Calls & notes: every call logged on this chat, newest first, and the box to log another
+  const calls = (a.calls || []).slice().sort((x, y) => y.at - x.at);
+  if (calls.length || CALLBOX === l.id) {
+    h += '<div class="calls"><span class="tw">Calls &amp; notes' + (calls.length ? ' · ' + calls.length : '') + '</span>' +
+      calls.slice(0, CALLBOX === l.id ? 20 : 3).map(c => '<div class="ce"><b>' + esc(OUTCOME[c.outcome] || c.outcome) + '</b> <span class="cw">' + esc(String(c.by || '').split(' ')[0]) + ' · ' + esc(clock(c.at)) +
+        (new Date(c.at).toDateString() === new Date().toDateString() ? '' : ' ' + new Date(c.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })) + '</span>' +
+        (c.note ? '<div class="cn">' + esc(c.note) + '</div>' : '') + '</div>').join('') +
+      (calls.length > 3 && CALLBOX !== l.id ? '<div class="cw" style="margin-top:.3rem">+ ' + (calls.length - 3) + ' more — tap 📞 Log call / notes</div>' : '');
+    if (CALLBOX === l.id) h += '<textarea id="cnote" rows="3" placeholder="What did they say? e.g. Wants the bootlid quote, can drop it in Thursday, asked about courtesy car…"></textarea>' +
+      '<div class="cb"><button class="btn grn" data-call="spoke">📞 Called — spoke to them</button><button class="btn red" data-call="noanswer">📵 Called — no answer</button>' +
+      '<button class="btn" data-call="messaged">💬 Messaged them</button><button class="btn" data-call="note">📝 Just a note</button></div>' +
+      '<div class="cw" style="margin-top:.35rem">Saved on this chat and on the CRM job' + (l.jobId ? '' : ' — this chat goes into the CRM when you save') + '.</div>';
+    h += '</div>';
+  }
   const facts = [l.what ? 'Wants: ' + l.what : '', a.rangeSent ? 'Range sent: ' + a.rangeSent : '', l.jobId ? 'CRM job ' + l.jobId : ''].filter(Boolean);
   if (facts.length) h += '<div class="info">' + facts.map(esc).join(' · ') + '</div>';
   h += '<div class="thread" id="thread">';
@@ -328,7 +352,7 @@ function renderChat(scroll) {
     (l.channel !== 'whatsapp' ? '<div class="warn">This came in by ' + esc(l.channel || 'another channel') + ' — your reply goes to their phone by WhatsApp/text.</div>' : '') +
     '<div class="r"><textarea id="txt" rows="1" placeholder="Type a reply to ' + esc(nameOf(l).split(' ')[0]) + '…"></textarea><button class="btn gold" id="send">Send</button></div>' +
     (l.channel === 'whatsapp' && !a.paused ? '<label><input type="checkbox" id="stopAi"> Take over — Sarah stops on this chat</label>' : '') + '</div>';
-  const keep = $('txt') && $('txt').value;
+  const keep = $('txt') && $('txt').value, keepNote = $('cnote') && $('cnote').value;
   $('main').innerHTML = h;
   if (keep) $('txt').value = keep;
   const th = $('thread'); if (scroll !== false) th.scrollTop = th.scrollHeight;
@@ -340,7 +364,9 @@ function renderChat(scroll) {
   $('back').onclick = () => { $('app').classList.remove('chat'); SEL = null; render(); };
   if ($('aiOff')) $('aiOff').onclick = () => setAi(l.id, false);
   if ($('aiOn')) $('aiOn').onclick = () => setAi(l.id, true);
-  $('contacted').onclick = () => markContacted(l.id);
+  $('callBtn').onclick = () => { CALLBOX = CALLBOX === l.id ? null : l.id; renderChat(false); if ($('cnote')) $('cnote').focus(); };
+  if (keepNote && $('cnote')) $('cnote').value = keepNote;
+  $('main').querySelectorAll('[data-call]').forEach(b => b.onclick = () => logCall(l.id, b.dataset.call));
   if ($('toCrm')) $('toCrm').onclick = () => putInCrm(l.id);
   if ($('junk')) $('junk').onclick = () => notAJob(l.id);
   const ta = $('txt');
@@ -410,7 +436,7 @@ function jobFromChat(c) {
     job.work = firstIn ? String(firstIn.text).replace(/\s+/g, ' ').slice(0, 200) : 'See the WhatsApp chat';
   }
   const pics = photosOf(c);
-  if (pics.length) { job.chatPhotos = pics.map(m => m.media.url); job.log.push({ t: B.ts(), s: '📷 ' + pics.length + ' photo' + (pics.length > 1 ? 's' : '') + ' from the customer — in KITH Chats' }); }
+  if (pics.length) { job.photoLinks = pics.map(m => m.media.url); job.log.push({ t: B.ts(), s: '📷 ' + pics.length + ' photo' + (pics.length > 1 ? 's' : '') + ' from the customer — in KITH Chats' }); }
   job.chatId = c.id;
   job.log.push({ t: B.ts(), s: '💬 Put in the CRM from KITH Chats [' + ME + ']' });
   return job;
@@ -429,7 +455,14 @@ async function putJob(job) {
 // Make the job if there isn't one; returns its id
 async function ensureJob(c, extra) {
   if (c.jobId) {
-    if (extra) { const j = await getJob(c.jobId); if (j) { j.log = j.log || []; j.log.push(extra.log); Object.assign(j, extra.fields || {}); await putJob(j); } }
+    const pics = photosOf(c).map(m => m.media.url);
+    const j = (extra || pics.length) ? await getJob(c.jobId) : null;
+    if (j) {
+      const had = j.photoLinks || [], add = pics.filter(u => !had.includes(u));
+      if (extra) { j.log = j.log || []; j.log.push(extra.log); Object.assign(j, extra.fields || {}); }
+      if (add.length) { j.photoLinks = had.concat(add); (j.log = j.log || []).push({ t: B.ts(), s: '📷 ' + add.length + ' photo' + (add.length > 1 ? 's' : '') + ' from the customer\'s WhatsApp added' }); }
+      if (extra || add.length) await putJob(j);
+    }
     return { id: c.jobId, made: false };
   }
   const job = jobFromChat(c);
@@ -440,19 +473,29 @@ async function ensureJob(c, extra) {
 // Every lead on this phone number gets the same update
 function patchChat(c, fn) { const ids = c._ids || [c.id]; LEADS = LEADS.map(x => ids.includes(x.id) ? fn(x) : x); }
 
-async function markContacted(cid) {
+const OUTCOME = { spoke: '📞 Called — spoke to them', noanswer: '📵 Called — no answer', messaged: '💬 Messaged them', note: '📝 Note' };
+const CRM_LINE = { spoke: '📞 Called the customer — spoke to them', noanswer: '📵 Called the customer — no answer', messaged: '💬 Messaged the customer', note: '📝 Note' };
+async function logCall(cid, outcome) {
   const c = chatOf(cid); if (!c || BUSY) return;
-  const how = prompt('How did you contact ' + nameOf(c).split(' ')[0] + '?\n\n(e.g. Called them · Left a voicemail · WhatsApp)', 'Called them');
-  if (how === null) return;
+  const note = ($('cnote') && $('cnote').value || '').trim();
+  if ((outcome === 'spoke' || outcome === 'note') && !note) { toast('Write what they said in the box first'); if ($('cnote')) $('cnote').focus(); return; }
   BUSY = true;
   const lb = clone(LEADS);
   try {
-    const now = Date.now(), note = how.trim();
-    const j = await ensureJob(c, { log: { t: B.ts(), s: '📞 Customer contacted by ' + ME + (note ? ' — ' + note : '') }, fields: { chatContactedAt: new Date(now).toISOString(), chatContactedMs: now, chatContactedBy: ME, chatContactedHow: note } });
-    patchChat(c, x => Object.assign({}, x, j.made ? { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME } : {},
-      { agent: Object.assign({}, x.agent || {}, { contactedAt: now, contactedBy: ME, contactedHow: note }) }));
+    const now = Date.now(), entry = { at: now, by: ME, outcome: outcome, note: note };
+    const fields = {};
+    if (outcome !== 'note') Object.assign(fields, { chatContactedAt: new Date(now).toISOString(), chatContactedMs: now, chatContactedBy: ME, chatContactedHow: OUTCOME[outcome] });
+    const j = await ensureJob(c, { log: { t: B.ts(), s: CRM_LINE[outcome] + (note ? ': ' + note : '') + ' [' + ME + ']' }, fields: fields });
+    patchChat(c, x => {
+      const a = Object.assign({}, x.agent || {});
+      a.calls = (a.calls || []).filter(k => !(k.at === now && k.by === ME)).concat(x.id === c.id ? [entry] : []);
+      if (outcome === 'spoke' || outcome === 'messaged') { a.contactedAt = now; a.contactedBy = ME; a.contactedHow = OUTCOME[outcome]; }
+      if (outcome === 'noanswer') { a.noAnswerAt = now; a.noAnswers = (a.noAnswers || 0) + (x.id === c.id ? 1 : 0); }
+      return Object.assign({}, x, j.made ? { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME } : {}, { agent: a });
+    });
     await saveBoth();
-    toast(j.made ? '✓ Contacted — and put in the CRM at 1 · Intake' + (j.reg ? '' : ' (no reg yet)') : '✓ Marked contacted — noted on the CRM job');
+    CALLBOX = null;
+    toast('✓ Saved' + (j.made ? ' — and put in the CRM at 1 · Intake' + (j.reg ? '' : ' (no reg yet)') : ' — noted on the CRM job'));
     render();
   } catch (e) { LEADS = lb; toast('⚠ ' + e.message); }
   finally { BUSY = false; }
@@ -495,7 +538,7 @@ async function load() {
 function render(scroll) { renderTabs(); renderList(); if (SEL) renderChat(scroll); }
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3500); }
 $('q').oninput = e => { Q = e.target.value.trim(); renderList(); };
-setInterval(() => { if (ME && !BUSY && document.visibilityState !== 'hidden' && !($('txt') && $('txt').value)) load(); }, 20000);
+setInterval(() => { if (ME && !BUSY && document.visibilityState !== 'hidden' && !($('txt') && $('txt').value) && !($('cnote') && $('cnote').value)) load(); }, 20000);
 
 /* ---------- sign in (same staff + PINs as the inbox) ---------- */
 let STAFF = [], PICK = null;
