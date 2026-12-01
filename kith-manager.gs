@@ -303,7 +303,9 @@ function mgrStep(out, now) {
     var rule = MG_STAGE_RULES[j.stage]; if (!rule) return;
     if (Date.now() - t0 > MG_BUDGET_MS) { skipped++; return; }
     var dyn = rule.dyn ? rule.dyn(j) : 0;                 // e.g. In progress: checked when its labour hours are up
-    mgJob(R, j, rule, (dyn || parseFloat(limits[j.stage]) || rule.min) * 60e3);
+    // 1 Dec 2026 (stress test): one job with bad data (e.g. booked time "25:99") must never stop Joseph for everyone
+    try { mgJob(R, j, rule, (dyn || parseFloat(limits[j.stage]) || rule.min) * 60e3); }
+    catch (e) { out.notes.push('manager: skipped ' + (j.reg || j.id) + ' — ' + String(e && e.message || e).slice(0, 80)); }
   });
   if (skipped) out.notes.push('manager: ' + skipped + ' jobs left for the next run (time)');
   var late = function () { return Date.now() - t0 > MG_BUDGET_MS + 60e3; };
@@ -1036,7 +1038,9 @@ function mgBrainDo(R, p, agent, text, b) {
       mgAct(R, 'ask', j, to.name, mgT(R) + agent + ' messaged ' + to.name + ' for ' + p.name + ': "' + apOneLine(m.text, 80) + '"', null, m.text, agent);
     }
   });
-  return icon + String(b.reply).trim();
+  var rep = String(b.reply).trim();
+  if (rep.length > 1500) rep = rep.slice(0, 1480).replace(/\s+\S*$/, '') + ' …';   // WhatsApp-sized
+  return icon + rep;
 }
 // A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.
 function mgIsAsk(R, t) {
@@ -1174,6 +1178,7 @@ function mgWarn(R, cfg) {
     var w = R.warned[name] || {}; if (w.t && w.t < week) w = {};
     if (n < 3 || n < (w.at || 0) + 3) return;
     var p = R.staff.filter(function (x) { return x.name === name; })[0];
+    if (p && !mgOnShift(p, R.now)) return;              // warn them when they're working, not at night
     var ok = p ? R.sayNow(p, '⚠️ ' + name + ', you\'ve missed ' + n + ' of my messages this week without replying. Logan can see this on his reports. Please answer within 20 minutes.', null) : false;
     R.warned[name] = { at: n, t: R.now };
     mgAct(R, 'warning', null, name, mgT(R) + (ok ? 'Warned ' : 'Wanted to warn ') + name + ': ' + n + ' messages ignored this week (Logan can see this)');

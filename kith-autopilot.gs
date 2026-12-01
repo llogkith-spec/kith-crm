@@ -211,6 +211,7 @@ function apOnWayTime(j, today) {
 // London wall-clock "yyyy-MM-dd HH:mm" → epoch ms
 function apLondonMs(ds, hm) {
   var guess = Date.parse(ds + 'T' + hm + ':00Z');
+  if (isNaN(guess)) return NaN;                                // bad date/time on a job (e.g. "25:99") — never crash
   var off = parseInt(apLondon(new Date(guess), 'H'), 10) - parseInt(hm.split(':')[0], 10);   // 0 in winter, 1 in summer
   if (off > 12) off -= 24; if (off < -12) off += 24;
   return guess - off * 3600e3;
@@ -1535,7 +1536,8 @@ function apIsBodywork(j) { return j.area === 'bodywork' || AP_BODY_RE.test(Strin
 function apFirst(name) {
   var p = String(name || '').trim().split(/\s+/).filter(Boolean);
   while (p.length > 1 && /^(mr|mrs|ms|miss|mx|dr|prof|sir|madam|rev)\.?$/i.test(p[0])) p.shift();
-  return p[0] || 'there';
+  var f = p[0] || '';
+  return f && f.length <= 20 && /[a-z]/i.test(f) && !/^\+?\d/.test(f) ? f : 'there';   // junk / very long / a number → "there"
 }
 function apVeh(j) {
   var junk = function (v) { var t = String(v || '').trim(); return !t || /^[.…\-_/]+$/.test(t) || /^n\/?a$/i.test(t); };
