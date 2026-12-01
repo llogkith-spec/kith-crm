@@ -83,6 +83,7 @@ button,input,textarea{font:inherit;color:inherit}
 .script .pr{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;padding:.3rem 0;border-bottom:1px solid rgba(216,163,43,.25)}
 .script .pr span{font-size:.75rem;color:var(--ink-2);width:105px}.script .pr b{font:700 1.35rem "Barlow Condensed",sans-serif}
 .script .pr em{font-style:normal;font-size:.75rem;color:var(--ink-3)}.script .pr.off b{color:var(--go)}
+.script .warnx{margin-top:.4rem;padding:.4rem .55rem;border-radius:6px;background:var(--stop-bg);color:var(--stop);font-size:.82rem;font-weight:600}
 .script ol{margin:.5rem 0 .3rem;padding-left:1.1rem}.script li{margin:.3rem 0}.script li>b:first-child{color:var(--gold);margin-right:.25rem}
 .script .obj{margin-top:.4rem;font-size:.8rem;color:var(--ink-2)}.script .obj>b{color:var(--ink);display:block;margin-bottom:.15rem}.script .obj div{margin:.15rem 0}
 @media (max-width:1000px){.callwrap{grid-template-columns:1fr}}
@@ -547,6 +548,7 @@ function scriptHtml(l) {
     priceLine = '“I\'m getting the exact price worked out for you now — I\'ll send it over on WhatsApp' + (l.reg || (j && j.reg) ? '' : ' — can I just grab your reg?') + '”';
     offerLine = !o ? 'Account customer — no book-in offer.' : o.onJob ? '“And your ' + esc(o.label.toLowerCase()) + ' (' + offTxt + ') comes off it.”' : '“And when you book in with me, I\'ll take <b>' + money(o.amt) + '</b> off the final bill.”';
   }
+  if (o && o.onJob && o.pct > 5 && !body) price += '<div class="warnx">⚠ ' + o.pct + '% off a job with no bodywork — the % offer is for bodywork only. Check with Logan before quoting this price.</div>';
   const g = body ? '1-year guarantee on bodywork' : '3-month guarantee on the work';
   return '<div class="script"><span class="tw">Sales script' + (l.jobId ? ' · from CRM job' : '') + '</span>' + price +
     '<ol>' +

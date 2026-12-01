@@ -8559,10 +8559,15 @@ function discCodeSet(id,v){
   j.discount={code,type:k?k.type:((j.discount&&j.discount.type)||'amount'),value:k?k.value:(j.discount&&j.discount.value),label:k?k.label:'Discount',scope:k&&k.scope||'',referrer:k&&k.referrer||'',by:currentUser?currentUser.name:'',at:ts()};
   discountAfterChange(j,'Discount code '+code+(k?' — '+k.label:'')+' added');
 }
+// 1 Dec 2026 (Logan): a % discount bigger than the 5% student one is for
+// BODYWORK ONLY (the 30% offer) — it never comes off mechanical work.
 function discValSet(id,type,v){
   const j=jobs.find(x=>x.id===id);if(!j)return;
-  j.discount=Object.assign({code:'',label:'Discount'},j.discount||{},{type,value:parseFloat(v)>0?parseFloat(v):null,by:currentUser?currentUser.name:'',at:ts()});
-  discountAfterChange(j,'Discount set to '+(type==='pct'?v+'%':'£'+(parseFloat(v)||0).toFixed(2)+' inc VAT'));
+  const val=parseFloat(v)>0?parseFloat(v):null, bodyOnly=type==='pct'&&val>5;
+  j.discount=Object.assign({code:'',label:'Discount'},j.discount||{},{type,value:val,by:currentUser?currentUser.name:'',at:ts()});
+  if(bodyOnly){j.discount.scope='body';if(!j.discount.code)j.discount.label='Bodywork discount ('+val+'%)';}
+  else if(type==='pct'||type==='amount'){if(!j.discount.code||!discountKnown(j,j.discount.code)){j.discount.scope='';if(/^Bodywork discount/.test(j.discount.label))j.discount.label='Discount';}}
+  discountAfterChange(j,'Discount set to '+(type==='pct'?v+'%'+(bodyOnly?' — bodywork only':''):'£'+(parseFloat(v)||0).toFixed(2)+' inc VAT'));
 }
 function discountPanelH(j){
   const D=j.discount||{}, has=parseFloat(D.value)>0;
@@ -8576,10 +8581,11 @@ function discountPanelH(j){
       '<span style="font-size:12px;color:var(--dim)">or %</span><input type="number" step="any" inputmode="decimal" min="0" max="100" style="'+inp+';width:60px" value="'+(D.type==='pct'&&D.value?D.value:'')+'" onchange="discValSet(\''+j.id+'\',\'pct\',this.value)">'+
       (D.code||has?'<button class="btn btn-ghost btn-sm" onclick="discCodeSet(\''+j.id+'\',\'\')">Remove</button>':'')+
     '</div>'+
-    (has&&D.scope==='body'&&off<0.005?'<div style="font-size:12px;color:var(--amber);margin-top:6px">\u26a0 '+escHtml(D.label)+' \u2014 there is no bodywork on this job, so nothing comes off.</div>':
+    (has&&D.type==='pct'&&parseFloat(D.value)>5&&D.scope!=='body'&&!(typeof isBodyJob==='function'&&isBodyJob(j))?'<div style="font-size:12px;color:var(--red);margin-top:6px">\u26a0 '+escHtml(D.value)+'% is off a job with no bodywork — the % offer is for bodywork only. Check with Logan before this price is used.</div>':
+     has&&D.scope==='body'&&off<0.005?'<div style="font-size:12px;color:var(--amber);margin-top:6px">\u26a0 '+escHtml(D.label)+' \u2014 there is no bodywork on this job, so nothing comes off.</div>':
      has?'<div style="font-size:12px;color:var(--green);margin-top:6px">✓ '+escHtml(discountLabel(j))+' — £'+off.toFixed(2)+' off, on the estimate and invoice</div>':
      D.code?'<div style="font-size:12px;color:var(--amber);margin-top:6px">⚠ Code '+escHtml(D.code)+(D.label&&D.label!=='Discount'?' ('+escHtml(D.label)+')':'')+' — put in how much it’s worth (£ or %)</div>':
-     '<div style="font-size:11px;color:var(--dim);margin-top:4px">BLACKFRIDAY = 30% off bodywork · STUDENT = 5% · ONLINE = £50 (£20 servicing) · a customer’s referral code — or type any amount.</div>')+
+     '<div style="font-size:11px;color:var(--dim);margin-top:4px">BLACKFRIDAY = 30% off bodywork · STUDENT = 5% · ONLINE = £50 (£20 servicing) · a customer’s referral code — or type any amount. Any % over 5 only comes off bodywork.</div>')+
   '</div>';
 }
 // ── TWO ESTIMATES: MAIN DEALER + NON-MAIN-DEALER (16 Nov 2026) ──
