@@ -1072,6 +1072,7 @@ function apRangeWhyNot(j, leads, now) {
 }
 
 /* ================================================================== 3 SEND */
+var AP_SEND_BUDGET_MS = 240e3;
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
   var due = box.filter(function (m) {
@@ -1084,7 +1085,11 @@ function apStepSend(out, now) {
 
   var leads = null, jobsById = {};
   var results = {};   // msg id → {ok, id, via, error}
+  // 1 Dec 2026: Apps Script stops a run at 6 min — and a run stopped mid-send never writes
+  // back what it sent. Past 4 min from the start of the run the rest wait for the next minute.
+  var tplDead = {};   // a template Meta refused once this run isn't tried again for every message
   due.forEach(function (m) {
+    if (Date.now() - now > AP_SEND_BUDGET_MS) { out.sendLeft = (out.sendLeft || 0) + 1; return; }
     var ctx = {};
     if (m.leadId) { leads = leads || ((apGetRow('__leads__').data || {}).leads || []); ctx.lead = leads.filter(function (l) { return l && l.id === m.leadId; })[0]; }
     if (m.jobId) { if (!(m.jobId in jobsById)) jobsById[m.jobId] = (apGetRow(m.jobId).data || null); ctx.job = jobsById[m.jobId]; }
@@ -1099,7 +1104,9 @@ function apStepSend(out, now) {
     // message) goes as a text through Twilio, the PDF as a link.
     var route = m.route || [], r;
     if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady()) {
+      if (tpl && tplDead[tpl[0]]) tpl = null;
       r = apSendWA(m.to, m.text, tpl, doc, apWindowOpen(m.to, now, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); }));
+      if (r.tplError && tpl) tplDead[tpl[0]] = r.tplError;
       if (!r.ok && route.indexOf('sms') >= 0 && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
         var rs = apSendSms(m.to, m.smsText || m.text, doc);
         if (rs.ok) r = rs; else r.error = r.error + ' · text: ' + rs.error;

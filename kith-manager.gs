@@ -888,6 +888,8 @@ function mgNote(R, p, agent, text) {
 }
 function mgAnswer(R, cfg, q) {
   var t = String(q || '').trim();
+  if (/^(hi|hello|hey|hiya|morning|good (morning|afternoon|evening)|you there\??|test)\W*$/i.test(t))
+    return '🧭 Hi — I\'m here. Send me a reg for the full picture on a job, "status" for the whole workshop, or a note with a reg and I\'ll put it on the job.';
   if (/^(status|report|summary|update|how are we|what'?s (going on|happening)\??)$/i.test(t)) return mgReportText(R, cfg, R.jobs, (cfg.settings && cfg.settings.limits) || {}, 'now');
   var flat = t.replace(/[^a-z0-9]/gi, '').toUpperCase();
   var hits = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
