@@ -192,7 +192,7 @@ function todo(l) {
   if (a.optedOut) return { done: true, who: 'Nothing', what: 'They asked us to stop messaging.' };
   if (s.contacted) return { done: true, who: 'Done', what: 'Contacted by ' + a.contactedBy + (a.contactedHow ? ' — ' + a.contactedHow : '') + ' · ' + ago(a.contactedAt) + ' ago' +
     (l.jobId ? '. Carry on with the job in the CRM.' : '.') + extra };
-  if (s.noAnswer) return { who: 'Service adviser', what: 'Called — no answer' + (a.noAnswers > 1 ? ' (' + a.noAnswers + ' times)' : '') + '. Send the "we called you, please call us back" message, then call again.' + extra };
+  if (s.noAnswer) return { who: 'Service adviser', what: 'Called — no answer' + (a.noAnswers > 1 ? ' (' + a.noAnswers + ' times)' : '') + '. Sarah has messaged them that we called — call again later.' + extra };
   if (s.k === 'need') {
     if (a.handedOverAt && a.handover) {
       const to = String(a.handover.to || 'staff').toLowerCase();
@@ -230,7 +230,7 @@ function status(l) {
   const waiting = last.dir === 'in' && !CLOSER.test(last.text) && !old;
   // The adviser pressed "Contacted" after the last message — off their list until the customer writes again
   if (a.contactedAt && a.contactedAt >= tOf(last)) return { k: 'wait', t: 'Contacted · ' + String(a.contactedBy || '').split(' ')[0], contacted: true };
-  if (a.noAnswerAt && a.noAnswerAt >= tOf(last) && !(a.contactedAt > a.noAnswerAt)) return { k: 'need', t: 'No answer' + (a.noAnswers > 1 ? ' ×' + a.noAnswers : '') + ' · ' + ago(a.noAnswerAt), noAnswer: true };
+  if (a.noAnswerAt && a.noAnswerAt >= tOf(msgsOf(l).filter(m => m.dir === 'in').slice(-1)[0]) && !(a.contactedAt > a.noAnswerAt)) return { k: 'need', t: 'No answer' + (a.noAnswers > 1 ? ' ×' + a.noAnswers : '') + ' · ' + ago(a.noAnswerAt), noAnswer: true };
   if (old) return { k: 'wait', t: 'Quiet ' + ago(tOf(last)) };
   const mins = waiting ? Math.round((Date.now() - tOf(last)) / 60e3) : 0;
   if (a.handedOverAt && waiting) return { k: 'need', t: 'Needs you · ' + ago(tOf(last)) };
@@ -493,9 +493,23 @@ async function logCall(cid, outcome) {
       if (outcome === 'noanswer') { a.noAnswerAt = now; a.noAnswers = (a.noAnswers || 0) + (x.id === c.id ? 1 : 0); }
       return Object.assign({}, x, j.made ? { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME } : {}, { agent: a });
     });
+    // No answer → Sarah drops them a WhatsApp straight away
+    let sent = false;
+    if (outcome === 'noanswer' && c.phone) {
+      const tries = ((c.agent || {}).noAnswers || 0) + 1, fn = String(nameOf(c)).split(' ')[0];
+      const hi = /[a-z]/i.test(fn) && !/^\+?\d/.test(fn) ? 'Hi ' + fn : 'Hi there';
+      const text = tries > 1
+        ? hi + ', it\'s Sarah from KITH Cars again — we\'ve just tried calling you again but couldn\'t get through. Just reply here with a good time and we\'ll ring you back, or let us know here how you\'d like to go ahead.'
+        : hi + ', it\'s Sarah from KITH Cars 👋 We\'ve just tried to give you a call but couldn\'t get through. When\'s a good time to ring you back? Or just reply here and we\'ll sort it for you.';
+      const m = B.queue({ kind: 'message', leadId: c.id, jobId: j.id, phone: c.phone, email: c.email, text: text, route: ['whatsapp', 'sms'], idSuffix: '-ai' + now }, 'ai');
+      OUT = [m].concat(OUT);
+      LEADS = LEADS.map(x => x.id === c.id ? B.addMessage(x, { dir: 'out', channel: m.route[0], text: m.text, status: 'queued', msgId: m.id, by: 'ai' }) : x);
+      sent = true;
+    }
     await saveBoth();
+    if (sent) { try { const jj = await getJob(j.id); if (jj) { (jj.log = jj.log || []).push({ t: B.ts(), s: '💬 Sarah sent the "we called you, please call us back" message' }); await putJob(jj); } } catch (e) {} }
     CALLBOX = null;
-    toast('✓ Saved' + (j.made ? ' — and put in the CRM at 1 · Intake' + (j.reg ? '' : ' (no reg yet)') : ' — noted on the CRM job'));
+    toast('✓ Saved' + (sent ? ' — Sarah is messaging them that we called' : '') + (j.made ? ' — and put in the CRM at 1 · Intake' + (j.reg ? '' : ' (no reg yet)') : ' — noted on the CRM job'));
     render();
   } catch (e) { LEADS = lb; toast('⚠ ' + e.message); }
   finally { BUSY = false; }
