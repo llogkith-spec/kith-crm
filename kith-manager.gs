@@ -68,7 +68,7 @@
    ============================================================================= */
 
 var MG_VERSION = '3.1';
-var MG_AGENTS = { Joseph: '\n— Joseph, KITH Manager', Aisha: '\n— Aisha, KITH Accounts' };
+var MG_AGENTS = { Joseph: '\n— Joseph, KITH Manager', Aisha: '\n— Aisha, KITH Accounts', Sarah: '\n— Sarah, KITH Cars' };
 
 function mgMode() {
   var m = String(apProp('MANAGER', 'test')).toLowerCase().trim();
@@ -292,7 +292,8 @@ function mgrStep(out, now) {
     return true;
   };
 
-  if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
+  if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });
+  apSafe(function () { alStep(R, leads, cfg, live); });   // 0b. customer chats that need Logan → his WhatsApp; his reply → Sarah words it and sends it   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
   ['Joseph', 'Aisha'].forEach(function (ag) { Object.keys(R.inbox[ag]).forEach(function (wa) { R.inbox[ag][wa].forEach(function (m) { if (/\b(sop|rate ?card|price ?list)\b/i.test(m.text) && R.logan && wa === R.logan.wa) m.used = true; }); }); });   // SOP messages never answer a sign-off
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
   // 1 Dec 2026: Apps Script stops a run at 6 min. Past 2½ min Joseph leaves the rest of the jobs
@@ -335,7 +336,7 @@ function mgrStep(out, now) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -1646,3 +1647,105 @@ function mgRepliedSince(R, wa, t) {
 function mgVehLine(j) { var v = [j.make, j.model].filter(Boolean).join(' '); return mgReg(j) + (v ? ' (' + v + ')' : ''); }
 function mgAge(ms) { var m = Math.round(ms / 60e3); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }
 function mgTrimKeys(o, n) { var k = Object.keys(o).sort(); while (k.length > n) delete o[k.shift()]; }
+
+/* ----------------------------- Sarah asks Logan on WhatsApp (1 Dec 2026, Logan) */
+// "Get the messages to me on WhatsApp, I just respond, then Sarah words what I said."
+// A customer chat that needs a person → Logan gets ONE at a time: who, what they said, why
+// Sarah handed it over, and a number. He replies "12 yes drop it after 4" → Sarah turns it into
+// a proper reply, sends it to the customer, puts it in the chat, and marks it spoken to.
+// "12 skip" = already dealt with. No reply in AL_WAIT_MIN → the next one comes anyway.
+var AL_WAIT_MIN = 15, AL_FROM = 7, AL_TO = 23, AL_MAX_AGE_H = 72;
+function alStep(R, leads, cfg, live) {
+  var L = R.logan; if (!L || !L.wa) return;
+  var st = R.askLogan = mgCopy(cfg.askLogan, { open: {}, next: 1, handled: 0, lastSent: 0 });
+  st.open = st.open || {};
+  // 1. Logan's answers: "12 …" / "#12 …" / "12 skip"
+  var mine = (R.inbox.Joseph[L.wa] || []).concat(R.inbox.Aisha[L.wa] || []).sort(function (a, b) { return a.t - b.t; });
+  mine.forEach(function (m) {
+    if (m.used || m.t <= (st.handled || 0)) return;
+    var mm = String(m.text).trim().match(/^#?(\d{1,3})\b[\s:.,-]*([\s\S]*)$/);
+    if (!mm || !st.open[mm[1]]) return;
+    m.used = true; st.handled = Math.max(st.handled || 0, m.t);
+    var ask = st.open[mm[1]], words = mm[2].trim();
+    delete st.open[mm[1]];
+    var l = leads.filter(function (x) { return x && x.id === ask.leadId; })[0];
+    if (!l) { R.sayNow(L, '#' + mm[1] + ': I can\'t find that chat any more.', null, 'Sarah'); return; }
+    if (!words || /^(skip|done|dealt with|ignore|no)\b/i.test(words)) {
+      if (live) alMark(l.id, null, 'Logan: dealt with (skip)');
+      R.sayNow(L, '#' + mm[1] + ' ' + (l.name || '') + ': marked as dealt with.', null, 'Sarah');
+      return;
+    }
+    var text = alWord(R, l, words);
+    var num = apIntl(l.phone);
+    if (!num) { R.sayNow(L, '#' + mm[1] + ': no mobile number on that chat — reply from KITH Chats.', null, 'Sarah'); return; }
+    var msg = apMsg({ kind: 'message', leadId: l.id, phone: num, route: ['whatsapp', 'sms'], idSuffix: '-lg' + mm[1], text: text });
+    msg.by = 'Logan (via Sarah)';
+    if (live) { R.msgs.push(msg); alMark(l.id, msg, 'Logan replied on WhatsApp: ' + apOneLine(words, 120)); }
+    R.sayNow(L, '✓ Sent to ' + (l.name || num) + ':\n"' + text + '"', null, 'Sarah');
+    mgAct(R, 'answer', null, 'Logan', mgT(R) + 'Logan answered ' + (l.name || num) + ' through Sarah: "' + apOneLine(words, 60) + '"', null, text, 'Joseph');
+  });
+  // 2. The next chat for Logan — one at a time, in his hours
+  var h = +apLondon(new Date(R.now), 'H');
+  if (h < AL_FROM || h >= AL_TO) return;
+  var waiting = Object.keys(st.open).filter(function (k) { return R.now - st.open[k].sentAt < AL_WAIT_MIN * 60e3; });
+  if (waiting.length) return;
+  Object.keys(st.open).forEach(function (k) { if (R.now - st.open[k].sentAt > 24 * 3600e3) delete st.open[k]; });
+  var asked = {}; Object.keys(st.open).forEach(function (k) { asked[st.open[k].leadId + ':' + st.open[k].lastIn] = 1; });
+  var staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean);
+  var next = leads.filter(function (l) { return alNeeds(l, R.now, staffNums) && !asked[l.id + ':' + alLastIn(l).t] && !(l.agent && l.agent.askedLoganFor === alLastIn(l).t); })
+    .sort(function (a, b) { return alLastIn(b).t - alLastIn(a).t; })[0];
+  if (!next) return;
+  var code = String(st.next || 1); st.next = (+code % 99) + 1;
+  var a = next.agent || {}, ins = (next.messages || []).filter(function (m) { return m && m.dir === 'in'; }).slice(-3);
+  var why = a.handover && a.handover.reason ? apOneLine(a.handover.reason, 160) : 'waiting for a person';
+  var text = '📨 #' + code + ' ' + (next.name || next.phone) + (next.reg ? ' · ' + next.reg : '') + ' · waiting ' + mgAge(R.now - alLastIn(next).t) + '\n' +
+    'They said: ' + ins.map(function (m) { return '"' + apOneLine(m.text, 200) + '"'; }).join(' ') + '\n' +
+    'Why it\'s with you: ' + why + '\n\n' +
+    'Reply "' + code + ' …what to tell them…" and I\'ll word it and send it. Or "' + code + ' skip" if it\'s dealt with.';
+  if (!R.sayNow(L, text, null, 'Sarah')) return;
+  st.open[code] = { leadId: next.id, name: next.name || '', sentAt: R.now, lastIn: alLastIn(next).t };
+  st.lastSent = R.now;
+  if (live) apSafe(function () { alMark(next.id, null, null, alLastIn(next).t); });
+}
+function alLastIn(l) { var m = (l.messages || []).filter(function (x) { return x && x.dir === 'in'; }).slice(-1)[0]; return m || { t: 0 }; }
+// Needs a person: the customer wrote last, Sarah handed it over (or it's a website/email chat she can't answer),
+// nobody has spoken to them since, not junk / trade / STOP / staff, and not older than 3 days
+function alNeeds(l, now, staffNums) {
+  if (!l || l.deleted || l.state === 'junk' || l.quiet) return false;
+  var a = l.agent || {}, ms = l.messages || [], last = ms[ms.length - 1];
+  if (!last || last.dir !== 'in' || !last.t || now - last.t > AL_MAX_AGE_H * 3600e3) return false;
+  if (a.optedOut || a.trade || (a.contactedAt && a.contactedAt >= last.t) || (a.outcomeAt && a.outcomeAt >= last.t)) return false;
+  if (staffNums.indexOf(apIntl(l.phone)) >= 0) return false;
+  if (/^(ok|okay|thanks?|thank you|cheers|ta|great|perfect|👍|👌)[\s!.]*$/i.test(String(last.text || '').trim())) return false;
+  return !!a.handedOverAt || (l.channel && l.channel !== 'whatsapp') || (a.paused && now - last.t > 10 * 60e3);
+}
+// Logan's words → a short customer reply in Sarah's voice (ex VAT, no promises he didn't make)
+function alWord(R, l, words) {
+  var fallback = String(words).trim().replace(/^./, function (c) { return c.toUpperCase(); }) + '\n— KITH Cars';
+  try {
+    var ins = (l.messages || []).slice(-8).map(function (m) { return (m.dir === 'in' ? 'CUSTOMER: ' : 'KITH: ') + apOneLine(m.text, 300); }).join('\n');
+    var out = mgLLM('You are Sarah at KITH Cars, a garage in Hackbridge. The owner, Logan, has told you what to say to a customer. ' +
+      'Write the WhatsApp reply to the customer: friendly, short (1-3 sentences), UK English, first name if known. Say ONLY what Logan said — add no prices, dates, ' +
+      'promises or facts he did not give. Prices are always "+ VAT" unless Logan said otherwise. No greeting fluff, no emojis. End with "— Sarah, KITH Cars". ' +
+      'Reply with the message text only.',
+      'Customer: ' + (l.name || 'unknown') + (l.reg ? ' (' + l.reg + ')' : '') + '\nRecent chat:\n' + ins + '\n\nLogan says to tell them: ' + words);
+    out = String(out || '').trim().replace(/^"|"$/g, '');
+    return out && out.length < 900 ? out : fallback;
+  } catch (e) { return fallback; }
+}
+// On the chat: the reply in the thread, spoken to (off Needs you / into Closing), and what was asked
+function alMark(leadId, msg, note, askedFor) {
+  apCasRow('__leads__', function (data) {
+    data = data || {}; var leads = data.leads || [], hit = false;
+    leads.forEach(function (l) {
+      if (!l || l.id !== leadId) return; hit = true;
+      var a = l.agent = l.agent || {};
+      if (askedFor) { a.askedLoganFor = askedFor; return; }
+      if (msg) l.messages = (l.messages || []).concat([Object.assign(apThreadMsg(msg), { by: 'Logan (via Sarah)' })]).slice(-250);
+      a.contactedAt = Date.now(); a.contactedBy = 'Logan'; a.contactedHow = '📱 Logan on WhatsApp (via Sarah)';
+      a.calls = (a.calls || []).concat([{ at: Date.now(), by: 'Logan', outcome: msg ? 'messaged' : 'dealt-with', note: note || '' }]);
+    });
+    return hit ? data : null;
+  });
+}
+
