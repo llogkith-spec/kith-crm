@@ -1106,7 +1106,7 @@ function apStepSend(out, now) {
       var x = JSON.parse(JSON.stringify(m));
       if (r.cancel) { x.status = 'cancelled'; x.error = r.cancel; x.cancelledAt = apTs(); return x; }
       x.tries = (x.tries || 0) + 1;
-      if (r.ok) { x.status = 'sent'; x.sentVia = (r.via === 'sms' ? 'text' : 'whatsapp' + (r.viaTemplate ? ' (template)' : '')) + ' · autopilot'; x.sentAt = apTs(); x.waId = r.id || ''; }
+      if (r.ok) { x.status = 'sent'; x.sentVia = (r.via === 'sms' ? 'text' : 'whatsapp' + (r.viaTemplate ? ' (template)' : '')) + ' · autopilot'; x.sentAt = apTs(); x.waId = r.id || ''; if (r.tplError) { x.tplError = r.tplError; x.sentVia += ' · window closed, may not arrive'; } }
       else { x.error = r.error; x.lastTry = apTs(); if (x.tries >= 5 || r.permanent) x.status = 'stuck'; }
       return x;
     });
@@ -1188,9 +1188,10 @@ function apSendWA(to, text, tpl, doc, windowOpen) {
     var p0 = (tpl[1] || []).map(function (p) { return apOneLine(p, 250); });
     var r0 = sendMessage({ to: to, useTemplate: true, template: tpl[0], params: p0, document: tpl[2] || doc || undefined });
     if (r0.ok) return { ok: true, id: r0.id, viaTemplate: true };
+    var tplError = 'template ' + tpl[0] + ' refused: ' + apOneLine(r0.error || '?', 200);
   }
   var r = sendMessage(doc ? { to: to, text: text, document: doc } : { to: to, text: text });
-  if (r.ok) return { ok: true, id: r.id };
+  if (r.ok) return { ok: true, id: r.id, tplError: tplError || '' };
   if (r.needsTemplate) {
     if (!tpl) return { ok: false, error: 'outside the 24-hour window and there is no template for this message', permanent: true };
     var params = (tpl[1] || []).map(function (p) { return apOneLine(p, 250); });
