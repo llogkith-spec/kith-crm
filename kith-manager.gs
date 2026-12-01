@@ -1457,6 +1457,15 @@ function mgEditQuote(R, j, edit, q, said) {
     edit.newTotal = Math.round(edit.total * 100) / 100;
     desc = 'total £' + old.toFixed(2) + ' → £' + edit.newTotal.toFixed(2);
   }
+  // 1 Dec 2026 (stress test): a typo by WhatsApp ("price £0", "labour 9999 hours") never reaches the quote
+  var silly = !(edit.newTotal > 0) || (edit.labour != null && (edit.labour < 0.1 || edit.labour > 40)) ||
+              edit.newTotal < 20 || edit.newTotal > 25000 || (old > 0 && (edit.newTotal < old * 0.2 || edit.newTotal > old * 5));
+  if (silly) {
+    var who = R.staff.filter(function (p) { return p.name === by; })[0] || R.logan;
+    if (who) R.sayNow(who, '🧭 ' + mgVehLine(j) + ': "' + apOneLine(said, 80) + '" would make it ' + desc + ' — that looks wrong, so I haven\'t changed it. If it\'s right, change it in the CRM.', j);
+    mgAct(R, 'note', j, by, by + ' asked for ' + desc + ' — refused as a likely typo');
+    return;
+  }
   if (!R.live) { mgAct(R, 'edit', j, by, '(test) ' + by + ' asked for ' + desc + ' — would change it and send it back for YES'); return; }
   var saved = apCasJob(j.id, function (x) {
     if (x.stage !== 'signoff') return null;
