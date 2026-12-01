@@ -74,7 +74,7 @@ function doGet(e) {
     if (p['hub.verify_token'] === P('VERIFY_TOKEN')) return ContentService.createTextOutput(p['hub.challenge'] || '');
     return ContentService.createTextOutput('wrong verify token');
   }
-  return json({ ok: true, relay: 'kith', version: 6 });
+  return json({ ok: true, relay: 'kith', version: 7 });
 }
 
 /* --------------------------------------------------------------- POST ----- */
@@ -109,7 +109,7 @@ function doPost(e) {
   if (!P('SHARED_SECRET') || body.secret !== P('SHARED_SECRET')) return json({ ok: false, error: 'wrong secret' });
 
   if (body.action === 'ping') {
-    return json({ ok: true, version: 6, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
+    return json({ ok: true, version: 7, echoes: true, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
       ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
       sentThisHour: countThisHour(false) });
   }
@@ -269,6 +269,9 @@ function handleWebhook(body) {
       var names = {};
       (v.contacts || []).forEach(function (c) { names[c.wa_id] = (c.profile && c.profile.name) || ''; });
       (v.messages || []).forEach(function (m) { saveIncoming(m, names[m.from] || ''); });
+      // 1 Dec 2026 (Logan): messages typed on the WhatsApp Business app on the KITH phone
+      // (coexistence). Meta sends them as "smb_message_echoes" — they go in the chat too.
+      (v.message_echoes || []).forEach(function (m) { try { saveEcho(m); } catch (e) { console.error(e); } });
     });
   });
 }
@@ -392,6 +395,35 @@ function saveIncoming(m, name, channel) {
       catch (err3) { parkIncoming(m, name, channel, String(err3 && err3.message || err3)); }
     }
   }
+}
+// A message the team sent from the WhatsApp Business app on the phone: added to that
+// customer's chat as an outgoing staff message, so KITH Chats shows it and stops saying
+// "Needs you". Never creates a new lead on its own unless the customer has none.
+function saveEcho(m) {
+  var to = String(m.to || '').replace(/\D/g, '');
+  if (!to || !m.id) return;
+  var seen = CacheService.getScriptCache(), key = 'echo-' + m.id;
+  if (seen.get(key)) return;
+  var ms = (parseInt(m.timestamp, 10) * 1000) || Date.now();
+  var text = msgText(m);
+  leadsCas(function (data) {
+    data = data || {}; var leads = Array.isArray(data.leads) ? data.leads : [];
+    if (leads.some(function (l) { return l && (l.messages || []).some(function (x) { return x && x.waId === m.id; }); })) return null;
+    var mine = leads.filter(function (l) { return l && !l.deleted && digits(l.phone) === to; })
+      .sort(function (a, b) { return (b.t || 0) - (a.t || 0); })[0];
+    var msg = { dir: 'out', channel: 'whatsapp', at: 'just now', t: ms, text: text, waId: m.id, status: 'sent', by: 'KITH phone (WhatsApp app)', fromPhone: true };
+    if (mine) {
+      mine.messages = (mine.messages || []).concat([msg]).slice(-250);
+      mine.t = Math.max(mine.t || 0, ms);
+    } else {
+      leads.unshift({ id: 'LD' + ms + Math.random().toString(36).slice(2, 5), channel: 'whatsapp', source: 'whatsapp',
+        handle: '+' + to, name: '', phone: '+' + to, email: '', reg: '', year: null, make: '', model: '',
+        what: '', state: 'new', jobId: '', notes: '', by: 'relay/phone', at: 'just now', t: ms, messages: [msg] });
+    }
+    data.leads = trimLeads(leads, 2000);
+    return data;
+  });
+  seen.put(key, '1', 21600);
 }
 // v6: nothing is ever dropped. Every save route failed (database down?) → keep the
 // raw WhatsApp in Script Properties; replayParked() (run by the autopilot every
