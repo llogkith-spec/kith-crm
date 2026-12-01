@@ -38,6 +38,10 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec 23:3x: **The "KITH whatsapp" Apps Script project holds ONLY** KITH WhatsApp relay.gs, kith-autopilot.gs,
+  kith-manager.gs, kith-sop-joseph.gs, test.gs. `kith-feeds.gs` (and kith-range.gs / kith-sales.gs) go in their OWN
+  project — together with the relay they fail ("Identifier 'GRAPH' has already been declared") and stop Sarah/Joseph.
+  Runs stopped 23:26 after a paste — suspected this.
 - 1 Dec 23:3x (Logan): **Joseph/Aisha answer within a minute.** The relay runs a fast pass (`mgFastReply`) the moment a
   staff WhatsApp is saved — named messages ("Joseph, …"), YES/NO, "12 …" answers. Same `ap-running` marker as the
   minute run, so never both at once. Unnamed follow-ups still wait for the minute run (they may be chase answers).
