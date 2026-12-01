@@ -24,8 +24,6 @@ Read this first. Update it when you finish. Newest first. No customer details (p
       and this NOW.md to GitHub. Supabase → Edge Functions → brain → paste `brain.ts` → Deploy. Apps Script: paste
       `kith-manager.gs`; + → Script → `kith-sop-joseph` → paste; Save; New version → Deploy.
       Then SOP editor → Bodywork → **"Set the 1 Dec rulebook prices"** → Save & publish.
-- [ ] **Courtesy car is £40 + VAT a day** (Logan, 1 Dec). Sarah told a customer "£40 a day" and the business terms
-      still say £30 + VAT — KITH Chats / Sarah chat to fix.
 
 ## Requests waiting for a chat
 - **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
@@ -94,6 +92,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 21:50 Courtesy car £40 + VAT a day: KITH Chats sales script fixed (Sarah's adviser.ts already said £40).
 - 22:00 Autopilot tests green again: relay v8 saves the working template language (setProperty), the test's fake properties couldn't. Test-only fix — live code was fine.
 - 21:5x Relay v8: template language fallback — tries the saved code, then en_GB, en, en_US on Meta
   error 132001 and remembers the one that works (Script property `TPL_LANG_<name>`). Fixes
