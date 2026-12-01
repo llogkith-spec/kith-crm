@@ -4,6 +4,8 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 
 ## Waiting on Logan (manual steps Claude can't do)
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
+      into **kith-manager.gs** (line 1 MANAGER), Save. Gives: Sarah sends you the chats that need you on WhatsApp.
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
       into the **kith-manager.gs** file in Apps Script and Save (no new deployment needed). Joseph/Aisha then follow
       the conversation (see their own messages) and WhatsApp invoice changes wait on the job for one tap.
 - [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
@@ -35,6 +37,10 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec (Logan): **Chats that need a person come to Logan on WhatsApp**, one at a time, 07:00–23:00:
+  "📨 #12 name · reg · waiting … They said … Why it's with you …". He replies "12 what to tell them" →
+  Sarah words it (only what he said, prices + VAT) and sends it, it goes in the chat, chat marked spoken
+  to. "12 skip" = dealt with. No answer in 15 min → the next one comes. State: `askLogan` in `__manager__`.
 - 1 Dec (Logan): **Sarah follows up quiet quotes.** A customer given a price (range/quote/estimate) who goes quiet
   gets a WhatsApp nudge from Sarah after **2 days**, and a last one **5 days later** — then stops. Never: trade
   contacts, suppliers, opted out, won/lost, booked-or-later jobs, or a chat with their question still waiting.
@@ -105,6 +111,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 22:5x Joseph/manager: "Sarah asks Logan" (`alStep` at the end of kith-manager.gs). Tests 170 pass. Needs manager paste.
 - 22:55 **Joseph/Aisha follow the conversation:** the AI now sees what Joseph/Aisha last sent that person (outbox, 48 h)
   and the jobs in it, so "make this clearer / what does each involve" is answered about those jobs, never "which job?".
   **Invoice changes on WhatsApp** (Sudha/Logan → Joseph/Aisha) are saved as `accountsNotes` on the job and show under

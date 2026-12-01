@@ -635,5 +635,32 @@ console.log('40. Replies to what Joseph/Aisha sent; an invoice change waits on t
   ok(an && /450/.test(an.text) && an.done === false, 'the change waits on the job as an accounts note');
 }
 
+console.log('41. Sarah asks Logan on WhatsApp; his reply goes to the customer');
+{
+  const leads = [
+    { id: 'C1', name: 'Kirt', phone: '447700955501', reg: 'SD70SKF', channel: 'whatsapp', agent: { handedOverAt: '2026-11-30T15:00:00Z', handover: { to: 'director', reason: 'wants to drop the car after 4' } },
+      messages: [{ dir: 'in', t: T('2026-11-30T15:00:00Z'), text: 'Can I drop it off after 4?' }] },
+    { id: 'C2', name: 'Mor', phone: '447700955502', channel: 'whatsapp', agent: { handedOverAt: '2026-11-30T15:05:00Z', handover: { to: 'adviser', reason: 'insurance payout' } },
+      messages: [{ dir: 'in', t: T('2026-11-30T15:05:00Z'), text: 'Insurance only gives me 300' }] }];
+  const w = world({ leads });
+  w.run('2026-11-30T15:10:00Z');
+  const asks = to(w, L).filter(m => /^📨 #/.test(m.text));
+  ok(asks.length === 1 && /#1 Mor/.test(asks[0].text) && /Insurance only gives me 300/.test(asks[0].text) && /— Sarah, KITH Cars/.test(asks[0].text), 'one chat at a time, newest first, with what they said');
+  w.run('2026-11-30T15:12:00Z');
+  ok(to(w, L).filter(m => /^📨 #/.test(m.text)).length === 1, 'waits for his answer');
+  w.staffSays(L, '2026-11-30T15:13:00Z', '1 we can do 300 plus vat for the back door');
+  w.run('2026-11-30T15:14:00Z');
+  const cust = w.outbox().filter(m => m.to === '447700955502');
+  ok(cust.length === 1 && /300 plus vat/i.test(cust[0].text) && cust[0].by === 'Logan (via Sarah)', 'customer gets his answer');
+  const mor = w.rows.__leads__.data.leads.find(l => l.id === 'C2');
+  ok(mor.agent.contactedAt && mor.messages.some(m => m.dir === 'out' && m.by === 'Logan (via Sarah)'), 'in the chat and marked spoken to');
+  ok(to(w, L).some(m => /^✓ Sent to Mor/.test(m.text)), 'Logan told it went');
+  ok(to(w, L).filter(m => /^📨 #2 Kirt/.test(m.text)).length === 1, 'then the next one');
+  w.staffSays(L, '2026-11-30T15:15:00Z', '2 skip');
+  w.run('2026-11-30T15:16:00Z');
+  ok(w.rows.__leads__.data.leads.find(l => l.id === 'C1').agent.contactedAt && !w.outbox().some(m => m.to === '447700955501'), 'skip = dealt with, nothing sent');
+  w.run('2026-11-30T23:30:00Z');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
