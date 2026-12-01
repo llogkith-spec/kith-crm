@@ -378,6 +378,7 @@ function apAgentOwns(l) {
   if (apIsStaff(l.phone)) return false;
   var a = l.agent || {};
   if (a.paused) return false;                               // staff pressed "Take over"
+  if (l.quiet) return false;                                // 1 Dec 2026: trade / known contact — people only
   if (a.fallback && a.fallback === apTriageHash(l)) return false;   // adviser kept failing on this message
   return true;
 }
@@ -1086,6 +1087,11 @@ function apRangeWhyNot(j, leads, now) {
 
 /* ================================================================== 3 SEND */
 var AP_SEND_BUDGET_MS = 240e3;
+var AP_QUIET_OK = ['quote', 'estimate', 'message', 'invoice', 'receipt', 'staff_ping'];
+function apIsQuiet(to, getLeads) {
+  var n = apIntl(to); if (!n) return false;
+  return (getLeads() || []).some(function (l) { return l && l.quiet && apIntl(l.phone) === n; });
+}
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
   var due = box.filter(function (m) {
@@ -1108,7 +1114,11 @@ function apStepSend(out, now) {
     if (m.jobId) { if (!(m.jobId in jobsById)) jobsById[m.jobId] = (apGetRow(m.jobId).data || null); ctx.job = jobsById[m.jobId]; }
     // A quote is only sent if the CRM still says it hasn't gone — someone may
     // have sent it by hand, or the customer may already have said no.
-    var why = m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
+    // 1 Dec 2026 (Logan): trade / known contacts (e.g. another garage's manager) get no automatic
+    // messages — only what a person sends and quotes Logan approved.
+    var quiet = AP_QUIET_OK.indexOf(m.kind) < 0 && apIsQuiet(m.to, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); });
+    var why = quiet ? 'trade contact — no automatic messages' :
+      m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
       m.kind === 'agent_reply' && ctx.lead && apPhoneHuman(ctx.lead, (m.t || 0) - 5 * 60e3) ? 'a person replied from the KITH phone' :
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
     if (why) { results[m.id] = { ok: false, cancel: why }; out.notes.push(m.id + ' cancelled: ' + why); return; }
