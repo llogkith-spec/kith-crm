@@ -3,39 +3,55 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Paste `kith-manager.gs` AND `kith-relay.gs`** (Raw links above; line 1 MANAGER / RELAY), Save, then
-      Deploy → Manage deployments → ✏ → New version → Deploy (the relay is the web app). Gives Joseph v3.2:
-      answers within seconds, moves jobs when Logan/Sudha say so, invoice changes reported back.
-- [ ] **Paste the latest `kith-manager.gs` and `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs ·
-      https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs) → Save. Turns on: auto-send small quotes, review + referral messages, day-14 win-back.
+Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub files always hold everything).
+
+**Tonight — Sarah + Joseph stopped 23:26:**
+- [ ] **Apps Script "KITH whatsapp" project: keep ONLY** KITH WhatsApp relay.gs, kith-autopilot.gs, kith-manager.gs,
+      kith-sop-joseph.gs, test.gs. Delete anything else (esp. a file whose code says FEEDS). `test.gs` must hold no old
+      copy of the relay / autopilot / manager code. Line 1 of every file now says which it is: RELAY / AUTOPILOT /
+      MANAGER / SOP-JOSEPH (FEEDS = wrong project).
+- [ ] **Paste all four from Raw** (one go — covers every earlier "paste" item):
+      https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs ·
+      https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs ·
+      https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs ·
+      https://github.com/llogkith-spec/kith-crm/blob/main/kith-sop-joseph.gs → Save.
+      Relay only: Deploy → Manage deployments → ✏ → New version → Deploy.
+- [ ] **Check it's running** (2 min): `__msgcfg__.autopilot.at` and `__manager__.heartbeat` (version 3.2) show a
+      time after the paste. If not: run `autopilotSetup` once; still not → Script properties need `MANAGER=on` + `ANTHROPIC_API_KEY`.
+- [ ] Put `kith-feeds.gs` in its OWN Apps Script project.
+
+**Next few days:**
+- [ ] **Joseph & Aisha page → "Waiting for Logan":** sign-offs waiting (YES/NO). Some may clear by themselves
+      (retail mechanical ≤ £300 inc VAT now auto-sends).
+- [ ] **CRM: delete / merge the reg-less duplicates Sarah made before the fix** (two examples in the KITH Chats chat; Elvis spotted them).
+- [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number, then refresh the CRM page.
+- [ ] **Staff & hours:** add the mechanic whose mobile is in the AI-team handover (role mechanic), and press "Not a job" on his chat.
+- [ ] **Tomorrow when shifts start:** check staff get Joseph's messages (relay v8 template-language fallback, untested live).
+- [ ] **KITH Chats:** "📱 Answered on the phone" / "✓ Spoken to them" on chats handled on the phone before 1 Dec evening.
+- [ ] **Team: log every call** with 📞 Log call / notes so chats show as contacted.
 - [ ] **Meta → Message templates → Create** `kith_review_request`, Utility, English (UK), body:
       `Hi {{1}}, thank you for choosing KITH Cars for your {{2}}. If you're happy with the work, a quick Google review would really help us: https://g.page/r/ — paste KITH's review link — Thank you, KITH Cars`
-      (samples: John / BMW X3). Until approved, review requests only reach customers inside the 24 h window (others go by text if Twilio is on).
-- [ ] **Open the funnel page:** https://llogkith-spec.github.io/kith-crm/kith-funnel.html (director PIN) — leads → reply → priced → booked → paid, by channel and week.
-- [ ] **Check-in stage has 71 cars (76 of the 81 on-site cars have old TechMan numbers)** — say which are really still here; the rest need moving on so the mechanics' list is right.
-- [ ] **Paste the latest `kith-manager.gs`** (Raw link above) — Joseph reports invoice changes back on WhatsApp.
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
-      into **kith-manager.gs** (line 1 MANAGER), Save. Gives: "👍 Got it — REG … is on the job" after every answer.
-      Also includes the stress-test fixes (a bad booked time can no longer stop Joseph) — and paste `kith-autopilot.gs` too (below).
-- [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
-      into **kith-autopilot.gs** (line 1 AUTOPILOT), Save. Gives: Sarah stops making reg-less duplicate jobs.
-- [ ] **CRM: delete / merge the reg-less duplicates Sarah already made** (e.g. Mina's at 1B Price Range next to
-      her WM17VJU job; Jammoy's no-reg job next to his LO23OLC job). Elvis spotted them.
-- [ ] **KITH Chats:** "📱 Answered on the phone" on chats already handled on the phone (trade contacts done 22:20).
-- [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** 32 jobs waiting for Logan's sign-off (YES/NO).
-- [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number, and refresh the CRM page.
+      (samples: John / BMW X3). Until approved, review requests only reach customers inside the 24 h window.
+      (`kith_quote_follow_up` is already submitted — just waiting for Meta.)
+- [ ] **Check-in stage has 71 cars (76 of the 81 on-site cars have old TechMan numbers)** — say which are really still here.
 - [ ] **Export from TechMan before access ends** (CSV/Excel): customers, vehicles, every invoice (no., date, reg,
       net, VAT, total, paid), outstanding invoices one line each, job history → "Pricing/CRM" chat to import.
+- [ ] **Open the funnel page:** https://llogkith-spec.github.io/kith-crm/kith-funnel.html (director PIN).
 
-Already done today (don't re-ask): autopilot + manager + relay v7 pasted, `smb_message_echoes` subscribed,
-`adviser.ts` deployed (21:43), phone sync verified, courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303).
-The 21:54 "Add files via upload" put back an older Waiting list — restored 22:20. **Uploads: don't upload NOW.md from a chat; let the chat push it.**
+Already done today (don't re-ask): `smb_message_echoes` subscribed, `adviser.ts` deployed (21:43), phone sync verified,
+courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade contacts set, quote follow-up template submitted.
+**Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
-- **Autopilot stopped 16:13 — CAUSE FOUND (KITH Chats chat, 17:25):** Logan's screenshot shows the
-  Apps Script file `kith-autopilot.gs` contains the **relay** code (line 1 "KITH WHATSAPP … RELAY v6"),
-  so `autopilotRun` no longer exists and the 1-minute trigger fails. **FIXED 17:32** (re-pasted + autopilotSetup). Sarah, triage and Joseph/Aisha
-  are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
+- **Runs stopped 23:26** after a paste — suspected kith-feeds.gs added to the KITH whatsapp project (confirmed in code:
+  relay + feeds together = "Identifier 'GRAPH' has already been declared"). Fix is Logan's (list above). The 16:13 stop
+  (relay pasted into the autopilot file) was fixed 17:32.
+
+## Current rule where older handovers disagree (1 Dec 23:5x)
+- Invoice changes on WhatsApp: **Joseph applies them** via an open CRM; "Use this" is only the fallback when he can't parse it.
+- Joseph **does move stages when Logan or Sudha says so**; he still can't approve, take payment or message customers.
+- Sarah: **adds to the customer's open job (same mobile)**; a new job (reg or not) only when there's no open one.
+- Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
 - 1 Dec 23:3x: **The "KITH whatsapp" Apps Script project holds ONLY** KITH WhatsApp relay.gs, kith-autopilot.gs,
@@ -141,6 +157,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:5x Handover tidy: line 1 of each Apps Script file names it (RELAY / AUTOPILOT / MANAGER / SOP-JOSEPH / FEEDS = own project); relay + manager version headers corrected (comments only, no paste needed for this alone); Waiting list de-duplicated; contradictions between the three handovers settled above.
 - 00:10 Stress test round 2 (`kith-agents.stress.js` sections 6–15) found and fixed in `kith-manager.gs`:
   **one waiting sign-off messaged Logan every 30 min all night (48 a day)** → now 8am–8pm only, reminders 30 min / 1 h / 2 h / then every 4 h (6 a day);
   **auto-approved quote with no mobile told Logan every minute** → once per job, no retry;

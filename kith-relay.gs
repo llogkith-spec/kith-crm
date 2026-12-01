@@ -1,5 +1,5 @@
-/* =============================================================================
-   KITH WHATSAPP + TEXT + EMAIL + STRIPE RELAY  ·  kith-relay.gs  ·  v6 (30 Nov 2026)
+/* RELAY · kith-relay.gs · v8 · goes in the "KITH whatsapp" project (the web app: Deploy → New version after pasting) ====
+   KITH WHATSAPP + TEXT + EMAIL + STRIPE RELAY  ·  kith-relay.gs  ·  v8 (1 Dec 2026)
    =============================================================================
    Paste this whole file into a Google Apps Script project, set the Script
    Properties below, and Deploy → New deployment → Web app:
