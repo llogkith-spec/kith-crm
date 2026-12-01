@@ -3,6 +3,9 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste `kith-manager.gs` AND `kith-relay.gs`** (Raw links above; line 1 MANAGER / RELAY), Save, then
+      Deploy → Manage deployments → ✏ → New version → Deploy (the relay is the web app). Gives Joseph v3.2:
+      answers within seconds, moves jobs when Logan/Sudha say so, invoice changes reported back.
 - [ ] **Paste the latest `kith-manager.gs` and `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs ·
       https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs) → Save. Turns on: auto-send small quotes, review + referral messages, day-14 win-back.
 - [ ] **Meta → Message templates → Create** `kith_review_request`, Utility, English (UK), body:
@@ -35,6 +38,13 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec 23:3x (Logan): **Joseph/Aisha answer within a minute.** The relay runs a fast pass (`mgFastReply`) the moment a
+  staff WhatsApp is saved — named messages ("Joseph, …"), YES/NO, "12 …" answers. Same `ap-running` marker as the
+  minute run, so never both at once. Unnamed follow-ups still wait for the minute run (they may be chase answers).
+- 1 Dec (Logan): **Joseph moves jobs on the CRM when Logan or Sudha (director/workshop role) tells him** ("move AB12CDE
+  to accounts"); logged on the job. Others are told to ask Sudha or Logan.
+- 1 Dec: Handed-over / non-WhatsApp / taken-over chats reach Logan only as "📨 #N" (Sarah asks Logan, complaints first
+  with 🚨); the old "💬 Needs you" ping now only covers WhatsApp chats nobody answered for 5 min.
 - 1 Dec (Logan, "do it all now"): **Joseph auto-sends small quotes.** Retail mechanical quotes up to **£300 inc VAT**
   (`autoSendLimit`, 0 = off; margin ≥ 20% `autoSendMinMarginPct`) are approved by Joseph and sent by Sarah without Logan's
   sign-off. Still to Logan: bodywork, trade/fleet/insurance/warranty, total outside the range given, a part with no price,
@@ -126,6 +136,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:3x Joseph v3.2 (kith-manager.gs) + relay fast-pass hook (kith-relay.gs). Tests: manager 201, relay 29.
 - 23:35 **Fix-the-leaks pack** (growth-pack): Joseph auto-approves retail mechanical quotes ≤ £300 (`kith-manager.gs`);
   Sarah's day-after-payment review + referral message (`mgReviewAsk`, template `kith_review_request` mapped in `kith-autopilot.gs`);
   day-14 win-back follow-up (`AP_FOLLOWUP_DAYS` [2,5,7]); new **kith-funnel.html** (director PIN): leads → reply (median time) →
