@@ -3,13 +3,10 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Paste the latest `kith-relay.gs` — relay v8** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs)
-      into **KITH WhatsApp relay.gs** (line 1 says RELAY), Save, Deploy → Manage deployments → ✏ → New version → Deploy.
-      Staff templates stop failing on the language (no Meta change needed) → staff get Joseph/Aisha any time.
-- [ ] **KITH Chats:** "🤝 Trade contact" on the Wallington Cars manager's chat (and other trade contacts);
-      "📱 Answered on the phone" on chats already handled on the phone.
-- [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; add mobile numbers to the
-      4 jobs Joseph lists as "no mobile number".
+- [ ] **KITH Chats:** "📱 Answered on the phone" on chats already handled on the phone (trade contacts done 22:20).
+- [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** 32 jobs waiting for Logan's sign-off (YES/NO).
+- [ ] **STJ payment reminders:** 2 of Joseph's "no mobile" jobs are STJ's own bills — Logan to say whether Sarah
+      should chase those at all, and to which number.
 - [ ] **Paul, Ali, Elvis:** each send any WhatsApp to the KITH number, and refresh the CRM page.
 - [ ] **Pricing brain + bodywork rulebook** ("Uploading photos for pricing" chat): files are now on GitHub (21:54 upload).
       Supabase → Edge Functions → **brain** → paste `brain.ts` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/brain.ts) → Deploy.
@@ -92,6 +89,9 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 22:20 Trade contacts set in KITH Chats (the B2B garage manager, a supplier, the STJ contact) — Sarah and the
+  automatic messages stay out. Mobiles added to 2 of the 4 "no mobile" jobs from those customers' earlier jobs.
+  Relay v8 pasted by Logan.
 - 22:1x KITH Chats: Closing tab (Won / Lost / Chase in 2 days); "Answered on the phone" button renamed
   "✓ Spoken to them" (covers calls). Live on GitHub Pages — refresh the page.
 - Photo quotes (21:20): photos are read as far + close + angle of the SAME damage (Brain was counting 5 panels on a
