@@ -474,8 +474,12 @@ function mgMoveTo(R, j, to, why, extra) {
 }
 // Sarah tells the customer their car is ready (she owns customer messages)
 // Old jobs (stage reached before customerMsgsFrom) get no automatic customer messages
+// 1 Dec 2026 (Logan): STJ (St Joseph's Travel) is Logan's own company — Sarah never chases its bills
+var MG_OWN_CO_RE = /\bstj\b|st\.?\s*joseph'?s|\bmrs\.?\s*nava\b/i;
+function mgOwnCompany(j) { return MG_OWN_CO_RE.test([j && j.name, j && j.custType, j && j.account, j && j.company].filter(Boolean).join(' ')); }
 function mgCustomerOk(R, j, kind) {
   if (!R.S.customerMsgs) return false;
+  if (kind === 'payrem' && mgOwnCompany(j)) return false;
   if (kind === 'noshow' || kind === 'rebook') return true;
   var from = Date.parse(R.S.customerMsgsFrom || '') || 0;
   return !from || mgStageSince(j) >= from;
