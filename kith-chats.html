@@ -548,7 +548,7 @@ function scriptHtml(l) {
     priceLine = '“I\'m getting the exact price worked out for you now — I\'ll send it over on WhatsApp' + (l.reg || (j && j.reg) ? '' : ' — can I just grab your reg?') + '”';
     offerLine = !o ? 'Account customer — no book-in offer.' : o.onJob ? '“And your ' + esc(o.label.toLowerCase()) + ' (' + offTxt + ') comes off it.”' : '“And when you book in with me, I\'ll take <b>' + money(o.amt) + '</b> off the final bill.”';
   }
-  if (o && o.onJob && o.pct > 5 && !body) price += '<div class="warnx">⚠ ' + o.pct + '% off a job with no bodywork — the % offer is for bodywork only. Check with Logan before quoting this price.</div>';
+  if (o && o.onJob && o.pct > 5 && !body && !(j && j.discount && j.discount.approvedBy)) price += '<div class="warnx">⚠ ' + o.pct + '% off a job with no bodywork — the % offer is for bodywork only. Check with Logan before quoting this price.</div>';
   const g = body ? '1-year guarantee on bodywork' : '3-month guarantee on the work';
   return '<div class="script"><span class="tw">Sales script' + (l.jobId ? ' · from CRM job' : '') + '</span>' + price +
     '<ol>' +
