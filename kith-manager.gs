@@ -250,10 +250,12 @@ function mgrStep(out, now) {
       R.lastAsk[p.wa] = { agent: agent, t: now };
       return true;
     }
+    // only real (live) messages count towards the cap — test-mode runs used it up on 1 Dec
     var hour = (R.sentLog[p.wa] || []).filter(function (t) { return t > now - 3600e3; });
+    if (!live) hour = [];
     if ((R.sentRun[p.wa] || 0) >= MG_LIMIT.perPersonRun || hour.length >= MG_LIMIT.perPersonHour) { R.held++; return false; }
     R.sentRun[p.wa] = (R.sentRun[p.wa] || 0) + 1;
-    R.sentLog[p.wa] = hour.concat([now]);
+    if (live) R.sentLog[p.wa] = hour.concat([now]);
     R.msgs.push(live ? apMsg({ kind: kind || 'manager', jobId: j ? j.id : '', phone: p.wa, route: ['whatsapp'], idSuffix: '-mg' + R.msgs.length + (j ? j.id : ''), text: text + MG_AGENTS[agent] }) : null);
     R.lastAsk[p.wa] = { agent: agent, t: now };
     return true;
