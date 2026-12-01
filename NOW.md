@@ -3,6 +3,8 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-autopilot.gs`** (Raw from GitHub) into Apps Script and Save —
+      Sarah offering more days. Check: CRM ⚙ Settings → Channels → "Days Sarah can offer" lists days.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
 - [ ] **Supabase:** paste the updated `adviser.ts` (Sarah) if not done yet (from the
@@ -22,6 +24,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   API key — check Apps Script Executions for the error before changing anything else.
 
 ## Decisions (standing rules)
+- 1 Dec: **Sarah books as many as possible.** The daily car limit no longer blocks a day —
+  she offers the soonest working days (Mon–Sat, today until 3pm), busy or not. Joseph still
+  warns Logan when a day goes over its labour hours. (`kith-autopilot.gs`, needs the paste)
 - 1 Dec: **Percentage discounts over 5% are bodywork only** (the 30% offer). The CRM now
   only takes them off bodywork lines. A % discount Logan approves on a mechanical job is
   marked `approvedBy` and kept.
@@ -37,6 +42,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 16:30 Sarah always has days to offer: soonest working days, no daily car limit (was showing "none — the calendar looks full").
 - 16:17 Logan pasted the latest kith-relay / kith-autopilot / kith-manager, redeployed, and added ANTHROPIC_API_KEY — Joseph & Aisha AI replies and photo saving should now be live.
 - Joseph/Aisha (Workshop-manager chat, #274–#282): template first when a staff window is
   closed (and the refusal reason saved on the outbox message); remote (non-UK) staff only

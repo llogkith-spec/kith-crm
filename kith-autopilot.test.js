@@ -520,7 +520,7 @@ console.log('10. Sarah books into the CRM calendar');
       handover: null, intent: 'booking', booking: { date: b.lead.free_days[0].date, time: '09:00', job: 'Full service', fixed_price: false } }));
     w.run();
     const fd = w.calls.adviser[0].lead.free_days.map(f => f.date);
-    ok(fd.length >= 3 && !fd.includes(day(d2)), 'free days skip the full day');
+    ok(fd.length >= 3 && fd.includes(day(d2)), 'a day at the car limit is still offered (1 Dec: book as many as possible)');
     ok(fd.every(ds => new Date(ds + 'T12:00:00Z').getUTCDay() !== 0), 'no Sundays offered');
     const l = w.get('__leads__').leads[0], j = w.get('JLW1');
     ok(j && j.stage === 'booked' && j.bookedFor === fd[0] && j.bookedTime === '09:00' && j.bookSide === 'mechanical', 'job on the calendar');
@@ -531,13 +531,11 @@ console.log('10. Sarah books into the CRM calendar');
     ok(!box.some(m => m.kind === 'booking_reminder' && m.notBefore), 'no separate held reminder — the 6pm sweep sends it');
   }
   {
-    // a day that's full is refused and Sarah offers others
+    // 1 Dec 2026 (Logan): a day at the car limit still takes the booking
     const w = mk(() => ({ reply: 'You’re booked in.', wants_range: false, fields: { reg: 'AB12CDE' }, handover: null, intent: 'booking',
       booking: { date: day(d2), time: '10:00', job: 'Full service' } }));
     w.run();
-    ok(!w.get('JLW1'), 'no job for a full day');
-    const sent = w.calls.meta.find(m => m.to === '447706941991');
-    ok(sent && /just been taken/.test(sent.text.body), 'customer offered other days');
+    ok(w.get('JLW1') && w.get('JLW1').bookedFor === day(d2), 'booked even though the day already had 2 cars');
   }
   {
     // no reg → never books
@@ -691,6 +689,21 @@ console.log('17. 24-hour window worked out from the chats (Meta accepts free tex
   w.run();
   const sends = w.calls.meta.filter(m => m.to === '447700900321' || m.to === '447700900999');
   ok(sends.length >= 2 && sends.every(m => m.type === 'template'), 'no message in 23h → template first (got ' + sends.map(m => m.type).join(',') + ')');
+}
+
+console.log('18. Sarah always has days to offer — the soonest working days, busy or not');
+{
+  const w = world({ jobs: [] });
+  const ctx = w.ctx || w;
+  const now = Date.UTC(2026, 11, 1, 10, 0, 0);          // Tue 1 Dec 2026, 10:00
+  ctx._apCal = { jobs: ['a','b','c'].map(x => ({ id: x, stage: 'booked', bookedFor: '2026-12-02', bookSide: 'mechanical' }))
+    .concat(['d','e','f'].map(x => ({ id: x, stage: 'booked', bookedFor: '2026-12-01', bookSide: 'mechanical' }))), cap: { mechanical: 3, bodywork: 2 } };
+  const f = ctx.apFreeDays('mechanical', 6, now);
+  ok(f.length === 6, 'always 6 days, even when some are at the limit (got ' + f.length + ')');
+  ok(f[0].date === '2026-12-01' && f[0].full && f[1].date === '2026-12-02', 'today and tomorrow offered even with 3 cars on (got ' + f.map(x => x.date).join(',') + ')');
+  ok(!f.some(x => x.date === '2026-12-06'), 'no Sundays');
+  ctx._apCal = null; ctx.apCalendar = () => { throw new Error('read failed'); };
+  ok(ctx.apFreeDays('mechanical', 6, now).length === 6, 'calendar unreadable: still offers working days');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
