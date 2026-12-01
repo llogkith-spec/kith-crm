@@ -903,22 +903,57 @@ function mgNote(R, p, agent, text) {
   return (agent === 'Aisha' ? '💷 ' : '🧭 ') + 'Noted on ' + mgVehLine(j) + (j.name ? ' (' + j.name + ')' : '') +  ' — it\'s on the job history in the CRM.' + '\nNow at: ' + (MG_STAGE_NAME[j.stage] || j.stage) + '.';
 }
 function mgAnswer(R, cfg, q) {
-  var t = String(q || '').trim();
-  if (/^(hi|hello|hey|hiya|morning|good (morning|afternoon|evening)|you there\??|test)\W*$/i.test(t))
-    return '🧭 Hi — I\'m here. Send me a reg for the full picture on a job, "status" for the whole workshop, or a note with a reg and I\'ll put it on the job.';
-  if (/^(status|report|summary|update|how are we|what'?s (going on|happening)\??)$/i.test(t)) return mgReportText(R, cfg, R.jobs, (cfg.settings && cfg.settings.limits) || {}, 'now');
+  var t = String(q || '').trim(), lim = (cfg.settings && cfg.settings.limits) || {};
+  var menu = 'You can ask me:\n• a reg (e.g. AB12CDE) or "the Golf" — everything on that job\n• "status" — the whole workshop now\n• "waiting" — what needs your YES\n• "stuck" — jobs over their time and who has them\n• "today" — today\'s bookings and labour hours\n• "Aisha, what do we owe?" / "Aisha, who owes us?" — money';
+  if (/^(hi|hello|hey|hiya|yo|morning|afternoon|evening|good (morning|afternoon|evening)|you there\??|test|joseph)\W*$/i.test(t)) {
+    var w = mgWaiting(R), st = mgStuck(R, lim);
+    return '🧭 Hi ' + (R.logan ? R.logan.name : '') + ' — I\'m on it.\n' + w.signoff.length + ' to sign off · ' + w.done.length + ' "is it done?" · ' + st.length + ' jobs over time.\n\n' + menu;
+  }
+  if (/^(help|\?|what can you do\??|menu|commands?|options)\W*$/i.test(t)) return '🧭 ' + menu;
+  if (/^(status|report|summary|update|how are we|what'?s (going on|happening)\??)\W*$/i.test(t)) return mgReportText(R, cfg, R.jobs, lim, 'now');
+  if (/^(waiting|sign ?offs?|to sign|approvals?|what needs me|my list)\W*$/i.test(t)) {
+    var w2 = mgWaiting(R);
+    if (!w2.signoff.length && !w2.done.length) return '🧭 Nothing waiting for you right now.';
+    return '🧭 Waiting for you:' + (w2.signoff.length ? '\n\nSign off (reply YES <reg> or NO <reg> + what to change):\n' + w2.signoff.slice(0, 15).map(function (j) {
+      return '• ' + mgVehLine(j) + ' · £' + ((parseFloat(j.quote) || parseFloat(j.finalEst) || 0).toFixed(2)) + ' · ' + mgAge(R.now - mgStageSince(j)); }).join('\n') : '') +
+      (w2.done.length ? '\n\nIs it done? (reply YES <reg> / NO <reg>):\n' + w2.done.slice(0, 10).map(function (q2) { return '• ' + q2.reg + ' — ' + q2.who + ' said "' + apOneLine(q2.said, 50) + '"'; }).join('\n') : '');
+  }
+  if (/^(stuck|late|over ?time|behind|who'?s late|problems?)\W*$/i.test(t)) {
+    var s2 = mgStuck(R, lim);
+    if (!s2.length) return '🧭 Nothing is over its time right now.';
+    return '🧭 Over time (' + s2.length + '):\n' + s2.slice(0, 15).map(function (j) {
+      var rule = MG_STAGE_RULES[j.stage], o = rule ? mgOwners(j, rule, R.staff)[0] : null, c = ((j[R.key] || {}).chases || []).slice(-1)[0];
+      return '• ' + mgReg(j) + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' · ' + mgAge(R.now - mgStageSince(j)) + (o ? ' · ' + o.name : '') + (c && c.reply ? ' — "' + apOneLine(c.reply, 50) + '"' : c ? ' — chased, no reply' : '');
+    }).join('\n');
+  }
+  if (/^(today|bookings?|booked( today)?|diary|who'?s in( today)?)\W*$/i.test(t)) {
+    var td = apLondon(new Date(R.now), 'yyyy-MM-dd'), bk = R.jobs.filter(function (j) { return j.bookedFor === td; }), dh = mgDayHours(R);
+    return '🧭 Today (' + td + '): ' + bk.length + ' booked · ' + (Math.round((dh[td] || 0) * 10) / 10) + '/' + (parseFloat(R.S.capacityHours) || 24) + ' labour hours' +
+      (bk.length ? '\n' + bk.slice(0, 20).map(function (j) { return '• ' + (j.bookedTime || '--:--') + ' ' + mgVehLine(j) + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + (j.mechanic ? ' · ' + j.mechanic : ''); }).join('\n') : '');
+  }
   var flat = t.replace(/[^a-z0-9]/gi, '').toUpperCase();
   var hits = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
   if (!hits.length) {
-    var words = t.toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 3 && !/^(the|what|whats|with|happening|about|how|is|going|status|job|car|update|joseph)$/.test(w); });
+    var words = t.toLowerCase().split(/[^a-z0-9]+/).filter(function (w3) { return w3.length >= 3 && !/^(the|what|whats|with|happening|about|how|is|going|status|job|car|update|joseph|please|can|you|tell|me|on|for)$/.test(w3); });
     hits = R.jobs.filter(function (j) {
       var hay = [j.make, j.model, j.name, j.reg].join(' ').toLowerCase();
-      return words.length && words.every(function (w) { return hay.indexOf(w) >= 0; });
+      return words.length && words.every(function (w3) { return hay.indexOf(w3) >= 0; });
     });
   }
-  if (!hits.length) return 'I couldn\'t find a live job matching "' + apOneLine(t, 40) + '". Send me the reg, or "status" for the full picture.';
-  if (hits.length > 1) return 'A few jobs match "' + apOneLine(t, 40) + '":\n' + hits.slice(0, 8).map(function (j) { return '• ' + mgVehLine(j) + ' · ' + (j.name || '') + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage); }).join('\n') + '\nSend me the reg.';
+  if (!hits.length) return '🧭 I\'m not sure what you mean by "' + apOneLine(t, 40) + '".\n\n' + menu;
+  if (hits.length > 1) return '🧭 A few jobs match "' + apOneLine(t, 40) + '":\n' + hits.slice(0, 8).map(function (j) { return '• ' + mgVehLine(j) + ' · ' + (j.name || '') + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage); }).join('\n') + '\nSend me the reg.';
   return mgJobStatus(R, hits[0]);
+}
+function mgWaiting(R) {
+  return { signoff: R.jobs.filter(function (j) { return j.stage === 'signoff'; }).sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); }),
+           done: R.pending.filter(function (q) { return q.type === 'done' && !q.answer; }) };
+}
+function mgStuck(R, lim) {
+  return R.jobs.filter(function (j) {
+    var rule = MG_STAGE_RULES[j.stage]; if (!rule || rule.signoff || (rule.check && !rule.check(j))) return false;
+    var since = rule.booked ? mgBookedDue(j, R.now) : mgStageSince(j), dyn = rule.dyn ? rule.dyn(j) : 0;
+    return since && R.now - since >= (dyn || parseFloat(lim[j.stage]) || rule.min) * 60e3;
+  }).sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); });
 }
 // Everything about one job: stage, owner, last answer, booking, POs, SOs, money
 function mgJobStatus(R, j) {

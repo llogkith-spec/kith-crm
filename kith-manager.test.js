@@ -547,5 +547,19 @@ console.log('31. A blank number on the page falls back to the code');
   ok(w.outbox().some(m => m.to === '254791757606' && /ELV1/.test(m.text)), 'Elvis chased on 254791757606');
 }
 
+console.log('32. Talking to Joseph: hi, help, waiting, stuck, today, and anything else');
+{
+  const w = world({ jobs: [{ id: 'T1', reg: 'SG1OFF', stage: 'signoff', stageAt: T('2026-11-30T08:00:00Z'), quote: 200 },
+                           { id: 'T2', reg: 'PO1LATE', stage: 'po', stageAt: T('2026-11-30T05:00:00Z') },
+                           { id: 'T3', reg: 'BK1TDY', stage: 'booked', stageAt: T('2026-11-20T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '14:00', srtLines: [{ op: 'Clutch', charged: 4 }] }] });
+  const say = (at, txt) => { w.staffSays(L, at, txt); w.run(at.replace(/:00Z$/, ':30Z')); const m = to(w, L).filter(x => !/^🧭 Sign-off:/.test(x.text)); return m[0].text; };
+  ok(/^🧭 Hi Logan — I'm on it\.\n1 to sign off · 0 "is it done\?" · 1 jobs over time/.test(say('2026-11-30T09:00:00Z', 'Joseph hi')), 'hi: a quick summary and the menu');
+  ok(/You can ask me:/.test(say('2026-11-30T09:01:00Z', 'Joseph, help')), 'help: the menu');
+  ok(/Sign off .*\n• SG1OFF · £200\.00/.test(say('2026-11-30T09:02:00Z', 'Joseph waiting')), 'waiting: what needs a YES');
+  ok(/Over time \(1\):\n• PO1LATE · POs to raise/.test(say('2026-11-30T09:03:00Z', 'Joseph, stuck')), 'stuck: over-time jobs and who has them');
+  ok(/1 booked · 4\/24 labour hours\n• 14:00 BK1TDY/.test(say('2026-11-30T09:04:00Z', 'Joseph today')), 'today: bookings and labour');
+  ok(/not sure what you mean by "fish".*You can ask me/s.test(say('2026-11-30T09:05:00Z', 'Joseph fish')), 'anything else: the menu, not "couldn\'t find"');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
