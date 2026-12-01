@@ -368,7 +368,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
   <button class="tab" onclick="openTimings()">⏱ Timings</button>
   <button class="tab" onclick="openBulkStage()">⚡ Bulk Update</button>
   <button class="tab" onclick="openAccountsView()">&#128202; Accounts</button>
-  <button class="tab" onclick="openStatements()">🏢 B2B Statements</button><button class="tab" onclick="openAgedDebt()">💷 Money owed (TechMan)</button>
+  <button class="tab" onclick="openStatements()">🏢 B2B Statements</button><button class="tab" onclick="openAgedDebt()">💷 Money owed</button>
   <button class="tab" onclick="openSettings()">⚙ Settings</button>
   <button class="tab" onclick="openActivityFeed()" id="tab-activity" style="display:none">📊 Activity</button>
   <button class="tab" onclick="openMgmtDash()" id="tab-mgmt" style="display:none">🎯 Dashboard</button>
@@ -382,7 +382,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 </div>
 <div id="v-pipe" style="display:none;padding:10px 10px 90px"></div>
 <div id="v-board"><div class="board-wrap"><div class="board" id="board"></div></div></div>
-<div id="v-list" style="display:none"><div class="list-wrap"><table class="ltable"><thead><tr><th>Reg</th><th>Customer</th><th>Vehicle</th><th>Stage</th><th>Techman</th><th>Work</th><th></th></tr></thead><tbody id="list-body"></tbody></table></div></div>
+<div id="v-list" style="display:none"><div class="list-wrap"><table class="ltable"><thead><tr><th>Reg</th><th>Customer</th><th>Vehicle</th><th>Stage</th><th>Job no.</th><th>Work</th><th></th></tr></thead><tbody id="list-body"></tbody></table></div></div>
 
 <div class="mob-nav" id="mob-nav">
   <button onclick="mobGo(this,()=>openPipeline())" class="on"><span>🧭</span>Pipeline</button>
@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v26.7 \u00b7 1 Dec';
+const BUILD='v26.8 \u00b7 1 Dec';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -5895,7 +5895,7 @@ function cleanupGroups(){
     {k:'A',title:'Finished on 3 Aug under the old system',why:'"All orders raised" — in the old pipeline that was the last step',list:A,tick:true,act:'finished'},
     {k:'B',title:'Moved to POs on 3 Aug with no "complete" line',why:'Same afternoon as the ones above — probably finished, check them',list:B,tick:false,act:'finished'},
     {k:'C',title:'Copies of a job that is further along',why:'Same Techman number (or same reg + work) already further on — closed as a duplicate of that one',list:C,tick:true,act:'dupe'},
-    {k:'D',title:'Booked more than 30 days ago and nothing since',why:'Booking date long gone — almost certainly done and invoiced in Techman',list:D,tick:false,act:'finished'},
+    {k:'D',title:'Booked more than 30 days ago and nothing since',why:'Booking date long gone — almost certainly done and invoiced',list:D,tick:false,act:'finished'},
     {k:'E',title:'Estimates with nothing for 30+ days',why:'Never went anywhere — close as lost (no response)',list:E,tick:false,act:'lost'}
   ].filter(g=>g.list.length);
 }
@@ -6160,7 +6160,7 @@ function renderList(){
       '<td>'+escHtml(j.name||'')+'<br><span style="font-size:11px;color:var(--dim)">'+escHtml(j.phone||'')+'</span></td>'+
       '<td style="font-size:12px">'+escHtml(vehDesc(j,false))+'</td>'+
       '<td><span class="badge '+s.badge+'">'+s.label+'</span></td>'+
-      '<td style="font-family:\'Courier New\',monospace;font-size:12px;color:var(--blue)">'+(j.tmJob||'—')+'</td>'+
+      '<td style="font-family:\'Courier New\',monospace;font-size:12px;color:var(--blue)">'+(jobNo(j)||j.tmJob||'—')+'</td>'+
       '<td style="font-size:12px;color:var(--dim);max-width:180px">'+escHtml(String(j.work||'').slice(0,55))+(String(j.work||'').length>55?'…':'')+'</td>'+
       '<td><button class="btn btn-ghost btn-xs" onclick="event.stopPropagation();openJob(\''+j.id+'\')">Open</button></td>'+
     '</tr>';
@@ -6675,6 +6675,9 @@ function jobH(j){
 }
 
 function tmH(j){
+  // 1 Dec 2026 (Logan): TechMan is no longer used — only show an old TechMan number if a job has one
+  if(!j.tmJob)return '';
+  return '<div style="font-size:11px;color:var(--faint)">Old TechMan ref: <span style="font-family:monospace;color:var(--blue)">'+escHtml(j.tmJob)+'</span></div>';
   const hasTM=j.tmJob;
   // Small card when TechMan is already linked OR customer hasn't agreed yet
   if(hasTM || !j.customerYesAt){
@@ -7930,7 +7933,7 @@ function estAutoWhyNot(j){
   if(j.declined&&!j.declined.closed)return 'declined';
   if(j.autoHold)return 'auto-pilot held on this job';
   if(!j.signedOff)return 'not signed off';
-  if(!(j.estimateDocs||[]).length)return 'no Techman PDF attached';
+  if(!(j.estimateDocs||[]).length)return 'no estimate PDF made yet';
   if(!estPhone(j))return 'no mobile number';
   if(j.estimateSentMs&&j.estimateSentMs>=(j.stageAt||0))return 'already sent';
   if(j.estAutoFail&&j.estAutoFail.stageAt===(j.stageAt||0))return 'automatic send failed — send it by hand';
@@ -8180,6 +8183,26 @@ var INV_FILES={};
 // 25 Nov 2026 (Logan): KITH Cars Ltd Metro Bank business account — on every invoice
 function invBank(){const b=(CHANNELS&&CHANNELS.bank)||{};return {name:b.name||'KITH CARS LTD',bank:b.bank||'Metro Bank',sort:b.sort||'23-05-80',acc:b.acc||'56074252',iban:b.iban||'GB93MYMB23058056074252',bic:b.bic||'MYMBGB2L'};}
 function invNo(j){return j.invoiceNo||('KI'+String(j.id||'').replace(/^J/,''));}
+// 1 Dec 2026 (Logan): TechMan is gone — the CRM is the only record of invoices,
+// so every new invoice gets the next number in one unbroken run (INV-1001,
+// INV-1002 …) from the shared row __invnos__. Two screens can't take the same one.
+// Invoices already made keep the number they were sent with.
+async function allocInvoiceNo(j){
+  if(!j)return '';
+  if(j.invoiceNo)return j.invoiceNo;
+  if((j.invoiceDocs||[]).length||j.invSentAt){j.invoiceNo=invNo(j);return j.invoiceNo;}   // already went out as KI…
+  let no='';
+  await casWrite('__invnos__',d=>{
+    const map=Object.assign({},(d&&d.map)||{});
+    if(map[j.id]){no='INV-'+map[j.id];return Object.assign({},d,{map});}
+    const next=Math.max(1000,(d&&d.next)||1000)+1;
+    map[j.id]=next;no='INV-'+next;
+    return {map,next};
+  });
+  j.invoiceNo=no;
+  j.log=j.log||[];j.log.push({t:ts(),s:'🧾 Invoice number '+no+' given'+(currentUser?' ['+currentUser.name+']':'')});
+  return no;
+}
 function invDueDays(j){const m=String(j.payTerms||'').match(/(\d+)\s*days?/i);return m?parseInt(m[1]):0;}
 function invDocData(j){
   const d=estDocData(j);
@@ -8216,7 +8239,7 @@ function invDocHTML(j){
         '<div style="margin-top:10px"><a href="https://'+KITH_CO.web+'" style="color:#1a4fd8">'+KITH_CO.web+'</a></div></div>'+
     '</div>'+
     '<table style="margin-top:14px;border-collapse:collapse;font-size:12px">'+row('Invoice Date:',dt(at))+
-      row('Payment Due:',days?dt(due)+' ('+days+' days)':'On collection')+row('Job Ref:',j.tmJob||'')+'</table>'+
+      row('Payment Due:',days?dt(due)+' ('+days+' days)':'On collection')+row('Job Ref:',jobNo(j)||j.tmJob||'')+'</table>'+
     '<div style="display:flex;gap:30px;margin-top:18px">'+
       '<div style="flex:1"><div style="font-size:16px;margin-bottom:6px">Invoice To</div>'+
         (company?'<div style="font-weight:700">'+escHtml(company)+'</div>':'')+'<div>'+escHtml(j.name||'')+'</div>'+
@@ -8260,12 +8283,12 @@ function invSig(j){const d=invDocData(j);return d.total.toFixed(2)+'/'+d.paid.to
 // 25 Nov 2026 (Logan): the car's mileage always goes on the invoice
 function invMileage(j){const m=j.mileageOut||j.mileage||(j.checkIn&&j.checkIn.mileage)||(j.healthCheck&&j.healthCheck.mileage)||'';return String(m).replace(/[^0-9]/g,'')?Number(String(m).replace(/[^0-9]/g,'')).toLocaleString('en-GB'):'';}
 function invLast(j){const a=j.invoiceDocs||[];return a[a.length-1]||null;}
-function printInvDoc(id){
+async function printInvDoc(id){
   const j=jobs.find(x=>x.id===id)||gj();if(!j)return;
-  if(!j.invDocAt){j.invDocAt=Date.now();if(!j.invoiceNo)j.invoiceNo=invNo(j);save(j);}
   const w=window.open('','_blank');
+  if(!j.invDocAt||!j.invoiceNo){if(!j.invDocAt)j.invDocAt=Date.now();try{await allocInvoiceNo(j);}catch(e){}save(j);}
   if(!w){alert('Allow pop-ups for the CRM to see the invoice.');return;}
-  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invoice '+escHtml(invNo(j))+' — '+escHtml(j.reg||'')+'</title>'+
+  w.document.open();w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invoice '+escHtml(invNo(j))+' — '+escHtml(j.reg||'')+'</title>'+
     '<style>@page{size:A4;margin:10mm}body{margin:0;background:#fff}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>'+
     invDocHTML(j)+'<script>setTimeout(function(){window.print();},300);<\/script></body></html>');
   w.document.close();
@@ -8275,7 +8298,7 @@ async function makeInvPdf(id,btn){
   if(!(parseFloat(j.quote)>0)&&!confirm('This job has no final price (£0). Make the invoice anyway?'))return;
   if(btn){btn.disabled=true;btn.textContent='Making the invoice…';}
   try{
-    if(!j.invoiceNo)j.invoiceNo=invNo(j);
+    if(!j.invoiceNo)await allocInvoiceNo(j);
     if(!j.invDocAt)j.invDocAt=Date.now();
     const h2p=await loadHtml2Pdf();
     const box=document.createElement('div');
@@ -8730,11 +8753,11 @@ function estDocPanelH0(j,open){
   if(estTwo(j))return mk+estDocPanelTwoH(j,open);
   return mk+estDocPanelOneH(j,open);
 }
-function makeInvoiceNow(id){
+async function makeInvoiceNow(id){
   const j=jobs.find(x=>x.id===id)||gj();if(!j)return;
   if(estTwo(j)&&!j.twoPriceChoice){alert('This job has two prices (main dealer and non-dealer). Pick the one the customer went with first, then make the invoice.');return;}
-  if(!confirm('Make the invoice for '+(j.reg||'this car')+'?\n\nThe estimate becomes invoice '+invNo(j)+' and the job moves to 18 · Accounts.'))return;
-  if(!j.invoiceNo)j.invoiceNo=invNo(j);
+  if(!confirm('Make the invoice for '+(j.reg||'this car')+'?\n\nThe estimate becomes an invoice with the next invoice number, and the job moves to 18 · Accounts.'))return;
+  if(!j.invoiceNo){try{await allocInvoiceNo(j);}catch(e){alert('Could not get an invoice number — check the connection and try again.');return;}}
   if(!j.invDocAt)j.invDocAt=Date.now();
   if(!j.completedAt)j.completedAt=Date.now();
   j.log=j.log||[];j.log.push({t:ts(),s:'🧾 Invoice '+j.invoiceNo+' made from the estimate'+(currentUser?' ['+currentUser.name+']':'')});
@@ -11454,11 +11477,11 @@ function renderMyNextJob(){
     bar.style.cssText='padding:9px 16px;border-bottom:1px solid var(--border);font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:'+(mine.length?'rgba(201,162,39,.16)':'var(--surface2)');
     if(mine.length){
       const j=mine[0];
-      const started=!!j.tmJob;
+      const started=!!(j.tmJob||j.startedAt||parseFloat(j.srt)>0||parseFloat(j.labourCost)>0||srtLines(j).length);
       bar.innerHTML='<strong style="color:var(--gold)">'+(started?'\u25b6 Working on':'\ud83d\udd14 Your next job')+'</strong> '+
         '<span style="font-family:monospace;font-weight:800">'+escHtml(j.reg||'')+'</span> '+
         '<span style="color:var(--dim)">'+escHtml(String(j.work||'').slice(0,70))+'</span>'+
-        (started?'':'<span style="color:var(--amber);font-size:11px">\u2014 enter the Techman job number to start</span>')+
+        (started?'':'<span style="color:var(--amber);font-size:11px">\u2014 open it and start pricing</span>')+
         '<button class="btn btn-gold btn-xs" onclick="openJob(\''+j.id+'\')">Open</button>'+
         (waiting?'<span style="color:var(--faint);font-size:11px;margin-left:auto">'+waiting+' waiting after this</span>':'');
       if(!started){
@@ -18272,7 +18295,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-12-01-1515';
+const CRM_BUILD='2026-12-01-1530';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
@@ -18918,12 +18941,8 @@ function confirmLost(){
 
 function bookTechman(){
   const j=gj();if(!j)return;
-  if(!j.tmJob){
-    const n=prompt('Enter Techman Job # to book in:','TM-');
-    if(!n||!n.trim())return;
-    j.tmJob=n.trim();
-  }
-  mv('booked','Customer confirmed — Job '+j.tmJob+' booked into Techman');
+  // 1 Dec 2026: no TechMan number any more — the CRM's own job number (KC-…) is the reference
+  mv('booked','Customer confirmed — booked in'+(jobNo(j)?' ('+jobNo(j)+')':''));
 }
 
 function joelDone(){
