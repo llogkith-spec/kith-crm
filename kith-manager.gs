@@ -263,6 +263,13 @@ function mgrStep(out, now) {
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
             mechanics: apSafe(function () { return (apGetRow('__mechanics__').data || {}).mechanics || []; }, []) };
   R.inbox = mgInbound(leads, cfg.lastAsk || {});
+  // 1 Dec 2026 (stress test): a reply already taken as the answer to one chase stays used in later
+  // runs — before, the same "done" could answer a different job's chase every run (and send a receipt each time).
+  R.usedMsgs = mgCopy(cfg.usedMsgs, {});
+  Object.keys(R.usedMsgs).forEach(function (k) { if (R.usedMsgs[k] < now - 3 * 864e5) delete R.usedMsgs[k]; });
+  ['Joseph', 'Aisha'].forEach(function (a) { Object.keys(R.inbox[a]).forEach(function (wa) {
+    R.inbox[a][wa].forEach(function (x) { if (R.usedMsgs[wa + ':' + x.t]) x.used = true; });
+  }); });
   R.leadsByPhone = {}; leads.forEach(function (l) { var n = l && apIntl(l.phone); if (n) R.leadsByPhone[n] = l; });
   jobs.forEach(function (j) { R.jobsById[j.id] = j; });
   // R.sayNow: answers, warnings and reports — never held. R.say: chases and pings — capped per person.
@@ -339,7 +346,7 @@ function mgrStep(out, now) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -370,7 +377,8 @@ function mgJob(R, j, rule, limit) {
       patch = mgOnReply(R, j, rule, last, rep);
       // 1 Dec 2026 (Logan): "why isn't Joseph replying" — every answer gets a one-line receipt saying which job it went on
       var by = R.staff.filter(function (p) { return p.name === last.name; })[0];
-      if (by && R.live) R.sayNow(by, '👍 Got it — ' + mgVehLine(j) + (j.name ? ' · ' + j.name : '') + ': "' + apOneLine(rep.text, 120) + '" is on the job.' +
+      // stress test: a reply picked up later (e.g. overnight) is logged on the job but gets no 3am receipt
+      if (by && R.live && R.now - rep.t <= 30 * 60e3) R.sayNow(by, '👍 Got it — ' + mgVehLine(j) + (j.name ? ' · ' + j.name : '') + ': "' + apOneLine(rep.text, 120) + '" is on the job.' +
         '\nIf that was about a different car, send it again with the reg.', j, agent);
     }
   }
@@ -1622,7 +1630,7 @@ function mgReplyAfter(R, agent, wa, t, reg) {
   if (!R.regs) { R.regs = {}; (R.jobs || []).forEach(function (j) { var g = mgReg(j); if (g && g !== 'JOB' && g.length >= 3) R.regs[g] = 1; }); }
   var other = function (x) { var f = flat(x); return Object.keys(R.regs).some(function (g) { return g !== reg && f.indexOf(g) >= 0; }); };
   var m = (reg && c.filter(function (x) { return flat(x).indexOf(reg) >= 0; })[0]) || c.filter(function (x) { return !other(x); })[0] || null;
-  if (m) m.used = true;
+  if (m) { m.used = true; if (R.usedMsgs) R.usedMsgs[wa + ':' + m.t] = R.now; }
   return m;
 }
 function mgStageSince(j) {
