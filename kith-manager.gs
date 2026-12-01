@@ -162,7 +162,10 @@ var MG_PAGE = 1000;                   // Supabase's max rows per request
 function mgStaff(cfg) {
   var list = cfg && Array.isArray(cfg.staff) && cfg.staff.length ? cfg.staff : MG_STAFF_DEFAULT;
   return list.filter(function (p) { return p && p.name && !p.left; }).map(function (p) {
-    var x = JSON.parse(JSON.stringify(p)); x.wa = apIntl(x.wa); x.roles = x.roles || []; x.alwaysFor = x.alwaysFor || []; return x;
+    var x = JSON.parse(JSON.stringify(p)); x.wa = apIntl(x.wa); x.roles = x.roles || []; x.alwaysFor = x.alwaysFor || [];
+    // 1 Dec 2026 (Logan): remote staff are only chased while they're actually logged into the CRM
+    if (x.crmOnline == null) x.crmOnline = !!x.wa && x.wa.indexOf('44') !== 0;
+    return x;
   });
 }
 function mgrStaffNumbers() {
@@ -172,8 +175,22 @@ function mgrStaffNumbers() {
 }
 function mgLogan(staff) { return staff.filter(function (p) { return p.roles.indexOf('director') >= 0; })[0] || null; }
 function mgHas(p, role) { return !!p && p.roles.indexOf(role) >= 0; }
+var MG_SEEN = null, MG_ONLINE_MIN = 30;
+// Who has had the CRM open recently (rows __seen__<name>, written by the CRM every 2 min)
+function mgLoadSeen() {
+  var r = apSb('jobs?select=id,data&id=like.__seen__*&limit=100');
+  MG_SEEN = {};
+  if (r.code < 300 && Array.isArray(r.data)) r.data.forEach(function (x) { var d = x.data || {}; if (d.name) MG_SEEN[String(d.name).toLowerCase()] = Number(d.ms) || Date.parse(d.at) || 0; });
+  return MG_SEEN;
+}
+function mgOnline(p, now) {
+  if (!p || !p.crmOnline || !MG_SEEN || !Object.keys(MG_SEEN).length) return true;   // no presence data yet → don't block
+  var seen = MG_SEEN[String(p.crmName || p.name).toLowerCase()] || 0;
+  return now - seen <= MG_ONLINE_MIN * 60e3;
+}
 function mgOnShift(p, now, role) {
   if (!p) return false;
+  if (!mgOnline(p, now)) return false;
   if (p.always || (role && p.alwaysFor.indexOf(role) >= 0)) return true;
   if (p.off && p.off.indexOf(apLondon(new Date(now), 'yyyy-MM-dd')) >= 0) return false;
   var tz = p.tz || 'Europe/London', d = new Date(now);
@@ -216,6 +233,7 @@ function mgrStep(out, now) {
   var S = {}; Object.keys(MG_SETTINGS_DEFAULT).forEach(function (k) { S[k] = cfg.settings && cfg.settings[k] != null ? cfg.settings[k] : MG_SETTINGS_DEFAULT[k]; });
   var limits = (cfg.settings && cfg.settings.limits) || {};
   var staff = mgStaff(cfg);
+  apSafe(function () { mgLoadSeen(); });
   apSafe(function () { CacheService.getScriptCache().put('mg-staff-nums', staff.map(function (p) { return p.wa; }).filter(Boolean).join(','), 21600); });
 
   var leads = (apGetRow('__leads__').data || {}).leads || [];

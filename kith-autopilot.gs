@@ -165,7 +165,7 @@ function autopilotRun() {
     if (out.mode === 'off') { apHeartbeat(out); return out; }
     if (out.mode === 'on' && !apWhatsAppReady()) out.notes.push('AUTOPILOT is on but META_TOKEN / PHONE_ID are missing — working in test mode until they are set');
     var now = Date.now();
-    _apCal = null;
+    _apCal = null; _apLastIn = null;
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
@@ -1084,7 +1084,7 @@ function apStepSend(out, now) {
     // message) goes as a text through Twilio, the PDF as a link.
     var route = m.route || [], r;
     if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady()) {
-      r = apSendWA(m.to, m.text, tpl, doc);
+      r = apSendWA(m.to, m.text, tpl, doc, apWindowOpen(m.to, now, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); }));
       if (!r.ok && route.indexOf('sms') >= 0 && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
         var rs = apSendSms(m.to, m.smsText || m.text, doc);
         if (rs.ok) r = rs; else r.error = r.error + ' · text: ' + rs.error;
@@ -1168,8 +1168,27 @@ function apQuoteWhyNot(j, m) {
 
 // One WhatsApp message through the relay's sendMessage(), falling back to
 // the template when Meta says the 24-hour window is closed.
-function apSendWA(to, text, tpl, doc) {
+// 1 Dec 2026: Meta ACCEPTS a free-text message outside the 24-hour window and only
+// fails it later (131047), so staff never got Joseph's messages. We now check the
+// window ourselves: no message from that number in the last 23 hours → template first.
+var _apLastIn = null;
+function apWindowOpen(to, now, getLeads) {
+  if (!_apLastIn) {
+    _apLastIn = {};
+    (getLeads() || []).forEach(function (l) {
+      var n = l && apIntl(l.phone); if (!n) return;
+      (l.messages || []).forEach(function (m) { if (m && m.dir === 'in') { var t = m.t || Date.parse(m.at) || 0; if (t > (_apLastIn[n] || 0)) _apLastIn[n] = t; } });
+    });
+  }
+  return (_apLastIn[apIntl(to)] || 0) > now - 23 * 3600e3;
+}
+function apSendWA(to, text, tpl, doc, windowOpen) {
   if (typeof sendMessage !== 'function') return { ok: false, error: 'kith-relay.gs is not in this project', permanent: true };
+  if (windowOpen === false && tpl) {
+    var p0 = (tpl[1] || []).map(function (p) { return apOneLine(p, 250); });
+    var r0 = sendMessage({ to: to, useTemplate: true, template: tpl[0], params: p0, document: tpl[2] || doc || undefined });
+    if (r0.ok) return { ok: true, id: r0.id, viaTemplate: true };
+  }
   var r = sendMessage(doc ? { to: to, text: text, document: doc } : { to: to, text: text });
   if (r.ok) return { ok: true, id: r.id };
   if (r.needsTemplate) {
