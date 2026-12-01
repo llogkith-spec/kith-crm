@@ -688,7 +688,6 @@ console.log('43. Invoice change made in the CRM → Joseph tells the person');
   ok(w.outbox().length === n, 'told once');
 }
 
-<<<<<<< HEAD
 console.log('AUTO-SEND. Small retail mechanical quotes go out without Logan');
 {
   const base = { make: 'VW', model: 'Golf', name: 'Jo Bloggs', phone: '07700944444', stageAt: T('2026-11-30T10:00:00Z'), assignedEstimator: 'Elvis',
@@ -731,7 +730,8 @@ console.log('REVIEW. The day after it is paid, Sarah asks for a review + gives t
   ok(w.job('RV1').reviewSentAt, 'marked on the job');
   w.run('2026-12-01T11:05:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'only once');
   w.run('2026-12-01T19:30:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'not out of hours');
-=======
+}
+
 console.log('44. Joseph moves jobs when Logan tells him; not for others');
 {
   const w = world({ jobs: [{ id: 'MV1', reg: 'AB12CDE', make: 'Ford', model: 'Focus', stage: 'inprog', stageAt: T('2026-11-30T09:00:00Z') }] });
@@ -754,7 +754,6 @@ console.log('45. Fast pass (relay, straight away): answers named messages, no jo
   ok(to(w, L).some(m => /all good/.test(m.text)), 'answered straight away');
   ok(!w.outbox().some(m => /FA51AST/.test(m.text)), 'no chases in the fast pass');
   ok(w.mgr().heartbeat.fast === true, 'marked fast');
->>>>>>> 1ca8380 (Joseph: answers staff straight away (relay fast pass), moves jobs for Logan/Sudha, invoice wording; Needs-you chats only via 📨 #N)
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
