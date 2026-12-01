@@ -123,6 +123,10 @@ var AP_TEMPLATES = {
     var j = ctx.job || {};
     return ['kith_booking_reminder', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'during opening hours']];
   },
+  follow_up: function (m, ctx) {
+    var l = ctx.lead || {};
+    return ['kith_quote_follow_up', [apFirst(l.name || ''), m.veh || 'your car']];
+  },
   staff_ping: function (m) {
     return ['kith_staff_alert', [apOneLine(m.text, 200)]];
   },
@@ -171,6 +175,7 @@ function autopilotRun() {
     if (apOn('AP_RANGE'))  apStepRange(out, now);
     if (apOn('AP_ONWAY'))  apStepOnWay(out, now);
     if (apOn('AP_REMIND')) apStepReminders(out, now);
+    if (apOn('AP_FOLLOWUP')) apStepFollowUp(out, now);
     // 30 Nov 2026: the AI manager (kith-manager.gs) — chases staff, asks Logan, sends the reports
     if (apOn('AP_MANAGER') && typeof mgrStep === 'function') {
       try { mgrStep(out, now); } catch (e) { out.notes.push('manager: ' + String(e && e.message || e)); }
@@ -254,6 +259,83 @@ function apStepReminders(out, now) {
     });
   });
   if (msgs.length) apQueue(msgs);
+}
+
+/* ---------------------------------------------------------- follow-ups -- */
+// 1 Dec 2026 (Logan): "a follow-up Sarah does, like after 2 days". A customer who was given a
+// price (range, quote or estimate) and then went quiet gets a friendly nudge from Sarah after
+// 2 days, and a last one 5 days after that. Never: trade contacts, opted out, won/lost, booked
+// or later jobs, junk, staff, or a chat with a question still waiting on us. A reply puts the
+// chat back to normal. Mon–Sat 9am–6pm only. Template outside the 24h window: kith_quote_follow_up.
+var AP_FOLLOWUP_DAYS = [2, 5];                 // first after 2 days quiet, second 5 days after the first
+var AP_FOLLOWUP_MAX = 8;                       // per run
+var AP_FOLLOWUP_PAST = ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog'].concat(AP_DONE_STAGES);
+function apFollowWhyNot(l, now, stageOf) {
+  if (!l || l.deleted || l.state === 'junk' || l.quiet || apIsSupplier(l)) return 'skip';
+  if (!/^447\d{9}$/.test(apIntl(l.phone)) || apIsStaff(l.phone)) return 'no mobile / staff';
+  var a = l.agent || {}, msgs = (l.messages || []).filter(function (m) { return m && m.text; });
+  if (a.optedOut || apIsStopReply(l)) return 'opted out';
+  if (a.outcome && (a.outcomeAt || 0) >= ((msgs[msgs.length - 1] || {}).t || 0)) return 'won/lost';
+  if (l.jobId && AP_FOLLOWUP_PAST.indexOf(stageOf(l.jobId)) >= 0) return 'booked or done';
+  var last = msgs[msgs.length - 1]; if (!last || !last.t) return 'no messages';
+  var priced = !!apLeadRange(l) || !!a.rangeSent || msgs.some(function (m) { return m.dir === 'out' && (/£\s?\d/.test(m.text) || /estimate|quote/i.test(m.kind || '')); });
+  if (!priced) return 'no price given yet';
+  if (last.dir === 'in' && /\?/.test(last.text)) return 'their question is waiting on us';
+  var fu = a.followUps || [], lastFu = fu[fu.length - 1];
+  if (fu.length >= AP_FOLLOWUP_DAYS.length) return 'already followed up twice';
+  if (lastFu && (last.t || 0) > (lastFu.t || 0) + 60e3) {
+    if (last.dir === 'in') return 'they replied after the follow-up';
+  }
+  var quiet = now - last.t, need = AP_FOLLOWUP_DAYS[fu.length] * 864e5;
+  if (quiet < need) return 'not quiet long enough';
+  return '';
+}
+function apStepFollowUp(out, now) {
+  var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
+  if (wd === 7 || h < 9 || h >= 18) return;                     // Mon–Sat 9am–6pm
+  var cache = apSafe(function () { return CacheService.getScriptCache(); }, null);
+  if (cache && cache.get('ap-followup')) return;                // every 30 min is plenty
+  if (cache) cache.put('ap-followup', '1', 1800);
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  var stages = {}, ids = leads.filter(function (l) { return l && l.jobId; }).map(function (l) { return l.jobId; });
+  for (var i = 0; i < ids.length; i += 80) {
+    var r = apSb('jobs?select=id,data-%3E%3Estage&id=in.(' + ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')');
+    if (r.code < 300 && Array.isArray(r.data)) r.data.forEach(function (x) { stages[x.id] = x.stage || ''; });
+  }
+  var stageOf = function (id) { return stages[id] || ''; };
+  var due = leads.filter(function (l) { return !apFollowWhyNot(l, now, stageOf); }).slice(0, AP_FOLLOWUP_MAX);
+  if (!due.length) return;
+  var msgs = [], byLead = {};
+  due.forEach(function (l) {
+    var n = ((l.agent || {}).followUps || []).length, fn = apFirst(l.name);
+    var veh = [l.make, l.model].filter(Boolean).join(' ') || (l.reg ? String(l.reg).toUpperCase() : 'your car');
+    var text = n === 0
+      ? 'Hi ' + fn + ', just checking in about the price we sent for ' + veh + '. Any questions, or would you like me to get you booked in? We\'ve got space this week. — Sarah, KITH Cars'
+      : 'Hi ' + fn + ', last nudge from me about ' + veh + ' — if you\'d like to go ahead just reply here and I\'ll get you booked in. If it\'s not for now, no problem at all. — Sarah, KITH Cars';
+    var m = apMsg({ kind: 'follow_up', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp'], idSuffix: '-fu' + n + String(l.id).replace(/\W/g, ''), text: text });
+    m.veh = veh;
+    msgs.push(m); byLead[l.id] = { m: m, n: n };
+  });
+  var done = {};
+  apCasRow('__leads__', function (data) {
+    data = data || {};
+    data.leads = (data.leads || []).map(function (l) {
+      var x = l && byLead[l.id];
+      if (!x || apFollowWhyNot(l, now, stageOf)) return l;        // changed meanwhile
+      l = JSON.parse(JSON.stringify(l)); l.agent = l.agent || {};
+      l.agent.followUps = (l.agent.followUps || []).concat([{ t: now, n: x.n + 1, msgId: x.m.id }]);
+      l.messages = (l.messages || []).concat([apThreadMsg(x.m)]).slice(-100);
+      done[l.id] = 1;
+      return l;
+    });
+    return data;
+  });
+  var send = msgs.filter(function (m) { return done[m.leadId]; });
+  send.forEach(function (m) {
+    if (m.jobId) apSafe(function () { apCasJob(m.jobId, function (j) { j.log = (j.log || []).concat([{ t: apTs(), s: '⏰ Sarah followed up (no reply for ' + (byLead[m.leadId].n ? '5 more' : '2') + ' days)' }]); return j; }); });
+  });
+  if (send.length) apQueue(send);
+  out.followUps = send.length;
 }
 
 function apStepOnWay(out, now) {
@@ -378,7 +460,7 @@ function apAgentOwns(l) {
   if (apIsStaff(l.phone)) return false;
   var a = l.agent || {};
   if (a.paused) return false;                               // staff pressed "Take over"
-  if (l.quiet) return false;                                // 1 Dec 2026: trade / known contact — people only
+  if (l.quiet || apIsSupplier(l)) return false;            // 1 Dec 2026: trade contact / supplier — people only
   if (a.fallback && a.fallback === apTriageHash(l)) return false;   // adviser kept failing on this message
   return true;
 }
@@ -1093,7 +1175,13 @@ var AP_SEND_BUDGET_MS = 240e3;
 var AP_QUIET_OK = ['quote', 'estimate', 'message', 'invoice', 'receipt', 'staff_ping'];
 function apIsQuiet(to, getLeads) {
   var n = apIntl(to); if (!n) return false;
-  return (getLeads() || []).some(function (l) { return l && l.quiet && apIntl(l.phone) === n; });
+  return (getLeads() || []).some(function (l) { return l && (l.quiet || apIsSupplier(l)) && apIntl(l.phone) === n; });
+}
+// 1 Dec 2026 (Logan): "no need to respond to suppliers" — businesses we buy from get no reply
+// from Sarah and no automatic messages; the chat still goes to accounts / the adviser.
+var AP_SUPPLIER_RE = /\b(reliance|croydon\s*auto\s*colou?rs?|capital\s*colou?rs?|recovery\s*uncle|croydon\s*(&|and)\s*purley\s*tyres?)\b/i;
+function apIsSupplier(l) {
+  return !!l && (l.customerType === 'Supplier' || AP_SUPPLIER_RE.test([l.name, l.waName, l.company].filter(Boolean).join(' ')));
 }
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
