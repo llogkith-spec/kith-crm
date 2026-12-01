@@ -42,6 +42,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   kith-manager.gs, kith-sop-joseph.gs, test.gs. `kith-feeds.gs` (and kith-range.gs / kith-sales.gs) go in their OWN
   project — together with the relay they fail ("Identifier 'GRAPH' has already been declared") and stop Sarah/Joseph.
   Runs stopped 23:26 after a paste — suspected this.
+- 1 Dec: **Sign-off reminders to Logan: 8am–8pm only, spaced 30 min → 1 h → 2 h → every 4 h** (was every 30 min, day and night). Reports still list what's waiting.
 - 1 Dec 23:3x (Logan): **Joseph/Aisha answer within a minute.** The relay runs a fast pass (`mgFastReply`) the moment a
   staff WhatsApp is saved — named messages ("Joseph, …"), YES/NO, "12 …" answers. Same `ap-running` marker as the
   minute run, so never both at once. Unnamed follow-ups still wait for the minute run (they may be chase answers).
@@ -140,6 +141,12 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 00:10 Stress test round 2 (`kith-agents.stress.js` sections 6–15) found and fixed in `kith-manager.gs`:
+  **one waiting sign-off messaged Logan every 30 min all night (48 a day)** → now 8am–8pm only, reminders 30 min / 1 h / 2 h / then every 4 h (6 a day);
+  **auto-approved quote with no mobile told Logan every minute** → once per job, no retry;
+  **a failed read of Joseph's memory made him run blank and resend things** → he skips that minute;
+  **WhatsApp sign-off edits accepted silly numbers** (£0, 9999 hours, £10m) → refused with a "looks wrong" reply;
+  a run whose state save failed no longer resends what it already sent. Manager tests 202 ✓, stress ✓. Needs the `kith-manager.gs` paste.
 - 23:3x Joseph v3.2 (kith-manager.gs) + relay fast-pass hook (kith-relay.gs). Tests: manager 201, relay 29.
 - 23:35 **Fix-the-leaks pack** (growth-pack): Joseph auto-approves retail mechanical quotes ≤ £300 (`kith-manager.gs`);
   Sarah's day-after-payment review + referral message (`mgReviewAsk`, template `kith_review_request` mapped in `kith-autopilot.gs`);
