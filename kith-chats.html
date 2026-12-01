@@ -286,11 +286,14 @@ function chats() {
 }
 const chatOf = id => chats().find(c => c.id === id || (c._ids || []).includes(id));
 
+// Not contacted = no person at KITH has messaged them, logged a call, or put it in the CRM (oldest first)
+const untouched = l => l.state !== 'junk' && !l.jobId && !((l.agent || {}).calls || []).length && !(l.agent || {}).contactedAt &&
+  !msgsOf(l).some(m => m.dir !== 'in' && !isAi(m) && !isAuto(m));
 /* ---------- list ---------- */
 function renderTabs() {
   const all = chats().filter(l => l.state !== 'junk');
-  const n = { need: all.filter(l => status(l).k === 'need').length, ai: all.filter(l => status(l).k === 'ai').length, all: all.length };
-  $('tabs').innerHTML = [['need', 'Needs you'], ['ai', 'Sarah has it'], ['all', 'All']].map(([k, t]) =>
+  const n = { need: all.filter(l => status(l).k === 'need').length, fresh: all.filter(untouched).length, ai: all.filter(l => status(l).k === 'ai').length, all: all.length };
+  $('tabs').innerHTML = [['need', 'Needs you'], ['fresh', 'Not contacted'], ['ai', 'Sarah has it'], ['all', 'All']].map(([k, t]) =>
     '<button class="tab ' + (TAB === k ? 'on' : '') + '" data-t="' + k + '">' + t + '<b>' + n[k] + '</b></button>').join('');
   $('tabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { TAB = b.dataset.t; render(); });
 }
@@ -298,6 +301,7 @@ function renderList() {
   const q = Q.toLowerCase().replace(/\s+/g, '');
   let rows = chats().filter(l => l.state !== 'junk' || TAB === 'all');
   if (q) rows = rows.filter(l => [l.name, l.phone, l.reg, l.what].concat(msgsOf(l).map(m => m.text)).join(' ').toLowerCase().replace(/\s+/g, '').includes(q));
+  else if (TAB === 'fresh') rows = rows.filter(untouched).sort((a, b) => tOf(lastOf(a)) - tOf(lastOf(b)));
   else if (TAB !== 'all') rows = rows.filter(l => status(l).k === TAB);
   $('list').innerHTML = rows.length ? rows.slice(0, 300).map(l => {
     const s = status(l), last = lastOf(l), nm = nameOf(l);
@@ -308,7 +312,7 @@ function renderList() {
       '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') +
       (l.jobId ? '<span class="st job">In CRM</span>' : '<span class="st need">Not in CRM</span>') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
       (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' : '') + '</div></div>';
-  }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : 'No chats.') + '</div>';
+  }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : TAB === 'fresh' ? 'Every chat has been contacted. 👍' : 'No chats.') + '</div>';
   $('list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { SEL = r.dataset.id; $('app').classList.add('chat'); render(true); });
 }
 
