@@ -62,6 +62,11 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 1 Dec (Logan): **Every customer goes on the CRM straight away.** Any customer enquiry on any channel becomes a CRM job
+  at 1 · Intake from the first message (`apStepToCrm`, switch `AP_TOCRM`), or is linked to their open job (same mobile).
+  Sarah keeps the chat; the job carries her range and is marked `sarahLead` — Joseph doesn't chase estimators on it until
+  Sarah hands over (`aiHandover`). Out: staff, suppliers/trade contacts, "Not a job", parts/accounts/director chats,
+  ambiguous/spam with nothing to price, chats quiet over 7 days. Up to 6 a minute (the last 7 days fill in first).
 - 1 Dec 23:5x (Logan): **Who gets a handover depends on the job.** Complaints → Logan straight away (🚨, as now).
   Everything else → the advisers (Elvis / Paul / Ali) in their hours; if nobody picks it up in **15 min** → Logan.
   Outside advisers' hours (evenings / Sundays) → Logan, as now. **Joseph's chasing stays as it is** (chase, again
@@ -170,6 +175,9 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:55 **Every customer on the CRM** (`kith-autopilot.gs` apStepToCrm + `kith-manager.gs` intake check): Sarah was selling
+  to people who never reached the CRM. Tests: autopilot 163, manager 201, agents stress 2308 ✓. Auto-send also skips jobs with
+  no mobile (on top of the 00:10 once-per-job fix). Needs the manager + autopilot paste.
 - 23:5x Logan's answers recorded: handover routing rule (Decisions) + build queue in order (Requests).
 - 23:5x Joseph v3.3 `ciStep` (+ `noCustomerMsg` guard in mgCustomerOk) (kith-manager.gs): check-in tidy — the ~71 cars in check-in before 2 Dec go to Logan 10 at a time; gone → Work complete (no customer message, Sudha invoices), here → kept + never asked again, lost → Lost. Runs until 20 Dec. Tests 218 pass. Needs manager paste.
 - 23:5x Handover tidy: line 1 of each Apps Script file names it (RELAY / AUTOPILOT / MANAGER / SOP-JOSEPH / FEEDS = own project); relay + manager version headers corrected (comments only, no paste needed for this alone); Waiting list de-duplicated; contradictions between the three handovers settled above.

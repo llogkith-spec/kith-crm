@@ -14,7 +14,7 @@ function world(opts) {
   const stamp = () => new Date(Date.UTC(2026, 10, 13, 12, 0, 0) + (++clock)).toISOString();
   const put = (id, data) => { rows[id] = { data: JSON.parse(JSON.stringify(data)), updated_at: stamp() }; };
   const props = Object.assign({ SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123',
-    AUTOPILOT: 'test' }, opts.props || {});
+    AUTOPILOT: 'test', AP_TOCRM: 'off' }, opts.props || {});
   const calls = { meta: [], brain: [], triage: [], adviser: [], patches: 0 };
   let conflictOnce = opts.conflictOnce || null;   // row id to bump once between read and write
   const W = {
@@ -796,6 +796,35 @@ console.log('23. Two chat records for one number: a phone reply on one stops Sar
   w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
   w.run();
   ok(w.calls.adviser.length === 0, 'Sarah stays out — the phone reply is on the other record');
+}
+
+console.log('24. Every customer enquiry goes on the CRM straight away (AP_TOCRM)');
+{
+  const w = world({ props: { AP_TOCRM: 'on', AP_AGENT: 'off', AP_TRIAGE: 'off', AP_RANGE: 'off', AP_FOLLOWUP: 'off', AP_MANAGER: 'off' } });
+  const tri = { category: 'adviser', is_ambiguous: false };
+  w.put('__leads__', { leads: [
+    lead({ id: 'C1', channel: 'whatsapp', phone: '+447700900301', reg: '', make: '', model: '', what: 'how much for a service on my golf', triage: tri,
+      agent: { rangeSent: '£180–£250', brain: { lo: 180, hi: 250 }, rangeAt: NOW - 30e3 }, messages: [{ dir: 'in', text: 'how much for a service on my golf', t: NOW - 60e3 }] }),
+    lead({ id: 'C2', channel: 'whatsapp', phone: '+447700900302', triage: { category: 'parts' }, reg: '', what: 'invoice attached', messages: [{ dir: 'in', text: 'invoice attached', t: NOW - 60e3 }] }),
+    lead({ id: 'C3', channel: 'whatsapp', phone: '+447700900303', quiet: { by: 'L' }, messages: [{ dir: 'in', text: 'mate can you call me', t: NOW - 60e3 }] }),
+    lead({ id: 'C4', channel: 'whatsapp', phone: '+447700900304', state: 'junk', messages: [{ dir: 'in', text: 'buy followers', t: NOW - 60e3 }] }),
+    lead({ id: 'C5', channel: 'email', phone: '+447700900305', triage: tri, messages: [{ dir: 'in', text: 'old one', t: NOW - 10 * 864e5 }], t: NOW - 10 * 864e5 }),
+    lead({ id: 'C6', channel: 'instagram', phone: '', triage: { category: 'unsure', is_ambiguous: true }, reg: '', make: '', model: '', what: '', messages: [{ dir: 'in', text: '🔥', t: NOW - 60e3 }] })
+  ] });
+  w.run();
+  const leads = w.get('__leads__').leads, byId = id => leads.find(x => x.id === id);
+  const j1 = w.get(byId('C1').jobId || 'none');
+  ok(j1 && j1.stage === 'intake' && j1.sarahLead && j1.source === 'WhatsApp', 'WhatsApp customer → CRM job at Intake straight away, marked Sarah\'s');
+  ok(j1 && j1.rangeLow === 180 && j1.rangeHigh === 250, 'Sarah\'s range is on the job');
+  ['C2', 'C3', 'C4', 'C5', 'C6'].forEach(id => ok(!byId(id).jobId, id + ' stays off the CRM (parts / trade / junk / old / spam)'));
+  w.run(); ok(Object.keys(w.rows).filter(k => /^JL/.test(k)).length === 1, 'never made twice');
+  // existing open job for the same mobile → linked, no second card
+  const w2 = world({ props: { AP_TOCRM: 'on', AP_AGENT: 'off', AP_TRIAGE: 'off', AP_RANGE: 'off', AP_FOLLOWUP: 'off', AP_MANAGER: 'off' } });
+  w2.put('J55', job({ id: 'J55', phone: '07700 900306', stage: 'contacted' }));
+  w2.put('__leads__', { leads: [lead({ id: 'D1', channel: 'whatsapp', phone: '+447700900306', triage: tri, messages: [{ dir: 'in', text: 'any update?', t: NOW - 60e3 }] })] });
+  w2.run();
+  ok(w2.get('__leads__').leads[0].jobId === 'J55' && !Object.keys(w2.rows).some(k => /^JL/.test(k)), 'same mobile, open job → linked to it');
+  ok(!w2.get('J55').sarahLead && /linked to this job/.test(JSON.stringify(w2.get('J55').log)), 'note on the existing job, still owned by the team');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
