@@ -511,13 +511,20 @@ function scriptHtml(l) {
   if (l.jobId && j === undefined) return '<div class="script"><span class="tw">Sales script</span><div class="cw">Loading the price from the CRM…</div></div>';
   const work = [(j && j.work), l.what].filter(Boolean)[0] || '';
   const body = /body|panel|dent|bumper|scratch|scuff|bootlid|boot lid|wing|door|paint|respray|crash|accident/i.test(work + ' ' + ((j && (j.jobType || j.type)) || ''));
-  const fn = String(nameOf(l)).split(' ')[0], name = /[a-z]/i.test(fn) && !/^\+?\d/.test(fn) ? fn : '';
+  const fn = String(nameOf(l)).split(' ')[0], name = /[a-z]/i.test(fn) && fn.length > 1 && !/^\+?\d/.test(fn) ? fn : '';
   const car = [(j && j.make) || l.make, (j && j.model) || l.model].filter(Boolean).join(' ') || ((j && j.reg) || l.reg ? 'car (' + ((j && j.reg) || l.reg) + ')' : 'car');
   const p = priceOf(l, j), o = offerOf(l, j, work);
   const off = v => o.pct ? v * o.pct / 100 : o.amt;
   const offTxt = o.pct ? o.pct + '% off' : money(o.amt) + ' off';
   let price, priceLine, offerLine;
-  if (p && p.kind === 'quote') {
+  if (p && p.kind === 'quote' && o.onJob) {
+    // the CRM's quote already has the job's discount taken off — work back to the full price
+    const full = o.pct ? (o.pct < 100 && !(j.discount && j.discount.scope) ? p.v / (1 - o.pct / 100) : 0) : p.v + o.amt;
+    price = (full ? '<div class="pr"><span>Full price</span><b>' + money(full) + '</b><em>inc VAT · before discount</em></div>' : '') +
+      '<div class="pr off"><span>Their price</span><b>' + money(p.v) + '</b><em>' + esc(o.label) + ' · ' + offTxt + ' already off' + (p.signed ? ' · signed off' : ' · not signed off yet') + '</em></div>';
+    priceLine = (full ? '“Normally it\'s <b>' + money(full) + '</b>, but ' : '“') + 'with the ' + esc(o.label.toLowerCase()) + ' it comes to <b>' + money(p.v) + '</b> including VAT — parts, labour, everything.”';
+    offerLine = '“That\'s ' + offTxt + ' already taken off for you' + (full ? ' — you\'re saving <b>' + money(full - p.v) + '</b>' : '') + '.”';
+  } else if (p && p.kind === 'quote') {
     price = '<div class="pr"><span>Price</span><b>' + money(p.v) + '</b><em>inc VAT' + (p.signed ? ' · signed off' : ' · not signed off yet') + '</em></div>' +
       '<div class="pr off"><span>With the offer</span><b>' + money(Math.max(0, p.v - off(p.v))) + '</b><em>' + esc(o.label) + ' · ' + offTxt + '</em></div>';
     priceLine = '“It comes to <b>' + money(p.v) + '</b> including VAT — parts, labour, everything.”';
@@ -579,7 +586,7 @@ async function logCall(cid, outcome) {
     let sent = false;
     if (outcome === 'noanswer' && c.phone) {
       const tries = ((c.agent || {}).noAnswers || 0) + 1, fn = String(nameOf(c)).split(' ')[0];
-      const hi = /[a-z]/i.test(fn) && !/^\+?\d/.test(fn) ? 'Hi ' + fn : 'Hi there';
+      const hi = /[a-z]/i.test(fn) && fn.length > 1 && !/^\+?\d/.test(fn) ? 'Hi ' + fn : 'Hi there';
       const text = tries > 1
         ? hi + ', it\'s Sarah from KITH Cars again — we\'ve just tried calling you again but couldn\'t get through. Just reply here with a good time and we\'ll ring you back, or let us know here how you\'d like to go ahead.'
         : hi + ', it\'s Sarah from KITH Cars 👋 We\'ve just tried to give you a call but couldn\'t get through. When\'s a good time to ring you back? Or just reply here and we\'ll sort it for you.';
