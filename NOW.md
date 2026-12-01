@@ -3,11 +3,6 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
-      into **kith-manager.gs** (line 1 MANAGER), Save. Gives: Sarah sends you the chats that need you on WhatsApp.
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
-      into the **kith-manager.gs** file in Apps Script and Save (no new deployment needed). Joseph/Aisha then follow
-      the conversation (see their own messages) and WhatsApp invoice changes wait on the job for one tap.
 - [ ] **KITH Chats:** "📱 Answered on the phone" on chats already handled on the phone (trade contacts done 22:20).
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** 32 jobs waiting for Logan's sign-off (YES/NO).
 - [ ] **STJ payment reminders:** 2 of Joseph's "no mobile" jobs are STJ's own bills — Logan to say whether Sarah
