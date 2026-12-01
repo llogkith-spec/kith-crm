@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-manager.gs`** (Raw link above) — Joseph reports invoice changes back on WhatsApp.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
       into **kith-manager.gs** (line 1 MANAGER), Save. Gives: "👍 Got it — REG … is on the job" after every answer.
       Also includes the stress-test fixes (a bad booked time can no longer stop Joseph) — and paste `kith-autopilot.gs` too (below).
@@ -27,6 +28,10 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec 23:1x (Logan): **Joseph makes WhatsApp invoice changes himself** (replaces "wait for one tap" for Logan/Sudha).
+  An open CRM (first name A–Z of whoever has it open, last 3 min) applies the change with the "Ask Joseph" rules;
+  Joseph then WhatsApps what changed + new total + the job link ("press Make PDF, then send it"). Anything it can't
+  parse stays under "Ask Joseph to change the invoice" and Joseph says so. Needs a CRM open somewhere.
 - 1 Dec (Elvis/Logan): **Sarah never makes a second job for a customer who already has an open one.**
   Handover/booking looks up an open job by the same mobile (or the lead's returning job) and adds the note there.
   Same in KITH Chats ("Put in CRM", Log call) and the old inbox: same mobile + open job → linked, no new card.
@@ -105,6 +110,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:2x `josephInvoiceWorker` (index.html, live) + `mgInvoiceNews` (kith-manager.gs). Tests 179 pass.
 - 23:1x Joseph/Aisha: a message taken as the answer to a chase now gets a receipt naming the job
   ("👍 Got it — REG: "…" is on the job. If that was about a different car, send it again with the reg").
   Logan's 23:01–23:02 messages were taken as chase answers silently — looked like Joseph ignoring him.
