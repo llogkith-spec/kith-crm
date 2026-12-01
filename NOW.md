@@ -4,15 +4,8 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 
 ## Waiting on Logan (manual steps Claude can't do)
 - [ ] **KITH Chats:** press "🤝 Trade contact" on the Wallington Cars manager's chat (and any other trade contacts).
-- [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
-      into the Apps Script file **kith-autopilot.gs** (line 1 must say AUTOPILOT), Save — Sarah stops when
-      someone types on the phone, and trade contacts get no automatic messages. Works once the relay v7 steps below are done too.
 - [ ] **Joseph & Aisha page → "Waiting for Logan" tab:** clear the waiting items; and add
       mobile numbers to the 4 jobs Joseph lists as "no mobile number".
-- [ ] **Supabase:** paste the latest `adviser.ts` (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/adviser.ts)
-      into Edge Functions → adviser → Code, Deploy. Gives: warranty wording + Sarah never turns away
-      suspension (or anything not on her "don't do" list).
-
 - [ ] **Meta → WhatsApp Manager → Message templates → `kith_staff_alert`:** add an
       **English (UK)** language version with the same wording (Meta error #132001 "Template
       name does not exist in the translation" — the relay sends `en_GB`). Until then staff
@@ -101,6 +94,7 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 21:43 Logan says he pasted the latest `kith-autopilot.gs` and deployed the latest `adviser.ts` in Supabase — all of tonight's Sarah fixes (context, phone stop, suspension, bodywork times, trade contacts, warranty) should be live. Not yet confirmed by a test.
 - 21:40 Checked live: phone-typed messages reach KITH Chats (20:34, 21:02 saved); Joseph runs the
   one-job-at-a-time code (`openAsk` in `__manager__`). Restored NOW.md lines the 20:42 "Add files via
   upload" overwrote (relay v7 pasted 20:35, `smb_message_echoes` subscribed 20:33, autopilot re-pasted +
