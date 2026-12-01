@@ -57,7 +57,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', customerMsgs: true, customerMsgsFrom: '', limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -518,6 +518,33 @@ console.log('30. Sudha can ask and tell Joseph / Aisha');
   w.run('2026-11-30T10:05:00Z');
   ok(to(w, SU).some(m => /which job is that for/.test(m.text)), 'no reg → asks which job');
   ok(!to(w, L).some(m => /Noted on|which job/.test(m.text)), 'Logan not bothered with it');
+}
+
+console.log('30. Customer messages switched off (the default)');
+{
+  const w = world({ settings: { customerMsgs: false }, jobs: [{ id: 'Q1', reg: 'OFF1', name: 'Ann', phone: '07700944444', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z'), srtLines: [{ op: 'Service', charged: 2 }] },
+    { id: 'Q2', reg: 'OFF2', name: 'Ray', phone: '07700966666', stage: 'receivable', stageAt: T('2026-11-28T10:00:00Z'), quote: 250 },
+    { id: 'Q3', reg: 'OFF3', name: 'Bob', phone: '07700955555', stage: 'done', stageAt: T('2026-11-27T15:00:00Z'), readyMsgSent: '27 Nov 2026, 15:00' },
+    { id: 'Q4', reg: 'OFF4', name: 'Lee', phone: '07700933333', stage: 'booked', stageAt: T('2026-11-20T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '09:00' }] });
+  w.run('2026-11-30T10:05:00Z'); w.run('2026-11-30T12:05:00Z');
+  ok(!w.outbox().some(m => ['progress', 'payrem', 'collect', 'noshow', 'rebook', 'car_ready'].includes(m.kind)), 'no customer messages at all');
+  ok(!w.mgr().activity.some(a => /no mobile number/.test(a.text)), 'and no notes about them');
+  ok(to(w, SU).length >= 1, 'staff chasing still works');
+  const w2 = world({ settings: { customerMsgs: true, customerMsgsFrom: '2026-11-29T00:00:00Z' }, jobs: [
+    { id: 'O1', reg: 'OLD1', name: 'Old', phone: '07700911112', stage: 'receivable', stageAt: T('2026-11-20T10:00:00Z'), quote: 100 },
+    { id: 'O2', reg: 'NEW1', name: 'New', phone: '07700911113', stage: 'receivable', stageAt: T('2026-11-29T10:00:00Z'), quote: 100 },
+    { id: 'O3', reg: 'OLDB', name: 'Lee', phone: '07700933334', stage: 'booked', stageAt: T('2026-11-10T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '09:00' }] });
+  w2.run('2026-11-30T10:05:00Z');
+  ok(w2.outbox().filter(m => m.kind === 'payrem').map(m => m.to).join() === '447700911113', 'old jobs get no payment reminder, new ones do');
+  ok(w2.outbox().some(m => m.kind === 'noshow'), 'no-shows always go');
+}
+
+console.log('31. A blank number on the page falls back to the code');
+{
+  const w = world({ staff: [{ name: 'Elvis', wa: '', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' }, { name: 'Logan', wa: '', roles: ['director'], always: true }],
+    jobs: [{ id: 'EL1', reg: 'ELV1', stage: 'labour', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w.run('2026-11-30T09:05:00Z');
+  ok(w.outbox().some(m => m.to === '254791757606' && /ELV1/.test(m.text)), 'Elvis chased on 254791757606');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
