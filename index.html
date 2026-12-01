@@ -1267,6 +1267,7 @@ function startSeenPing(){
     }catch(e){}
   };
   ping(); _seenTimer=setInterval(ping,120000);
+  setTimeout(josephInvoiceWorker,8000); setInterval(josephInvoiceWorker,60000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)ping();});
 }
 async function sbUpsert(rows){
@@ -8472,6 +8473,45 @@ function invJosephNoteDone(id,i,how){
   n.done=true;n.doneAt=ts();n.doneBy=currentUser?currentUser.name:'';if(how)n.how=how;
   j.log=j.log||[];j.log.push({t:ts(),s:'🧾 WhatsApp invoice request from '+(n.by||'?')+' '+(how==='dismissed'?'dismissed':'done')+(currentUser?' ['+currentUser.name+']':'')});
   save(j);try{forceRenderDetail();}catch(e){renderDetail();}
+}
+// 1 Dec 2026 (Logan): "get Joseph to amend the invoice on the CRM and tell me when it's done".
+// Invoice changes Logan or Sudha send Joseph/Aisha on WhatsApp are made here automatically by
+// ONE open CRM (the first name, A–Z, of whoever has had it open in the last 3 min), with the same
+// rules as the "Ask Joseph" box. Joseph then WhatsApps them what changed and the new total.
+const IJ_TRUSTED=['logan','logkith','sudha'];
+async function josephInvoiceWorker(){
+  try{
+    if(!currentUser||!currentUser.name||document.hidden||typeof _ijParse!=='function')return;
+    const r=await fetch(SB_URL+'/rest/v1/jobs?select=data&id=like.__seen__*',{headers:SB_HDR});if(!r.ok)return;
+    const live=(await r.json()).map(x=>x.data||{}).filter(d=>d.name&&Date.now()-(d.ms||0)<3*60e3).map(d=>String(d.name)).sort();
+    if(!live.length||live[0]!==String(currentUser.name))return;
+    (jobs||[]).forEach(j=>{
+      const notes=j.accountsNotes||[];let changed=false;
+      notes.forEach((n,i)=>{
+        if(!n||n.done||n.autoAt||!IJ_TRUSTED.includes(String(n.by||'').toLowerCase()))return;
+        const text=String(n.text||'').replace(/^\s*(please\s+)?(amend|change|fix|update|edit)\s+(the\s+)?invoices?\s*(for\s+[A-Z0-9 ]{4,9})?\s*[:\-—,]?\s*/i,'').replace(new RegExp('\\b'+String(j.reg||'#').replace(/\s+/g,'\\s*')+'\\b','i'),'').trim();
+        n.autoAt=ts();changed=true;
+        let P;try{P=_ijParse(j,text);}catch(e){n.result={done:[],miss:[text],err:String(e.message||e)};return;}
+        let before=0,after=0;try{before=estDocData(j).total;}catch(e){}
+        const done=[];
+        try{
+          P.own.forEach(a=>{
+            if(a.k==='invNote')j.invNote=(j.invNote?j.invNote+'\n':'')+a.v;
+            else if(a.k==='custPO'){j.custPO=a.v;if(!/\bPO\b/i.test(j.invNote||''))j.invNote=('Your PO: '+a.v+(j.invNote?'\n'+j.invNote:''));}
+            else j[a.k]=a.v;
+            done.push(a.label);
+          });
+          if(P.acts.length){_qeApplyTo(j,P.acts);done.push(...P.acts.map(a=>a.label));reprice(j);}
+        }catch(e){n.result={done:[],miss:[text],err:String(e.message||e)};return;}
+        try{after=estDocData(j).total;}catch(e){after=before;}
+        n.result={done,miss:P.miss||[],before,after};
+        if(done.length){n.done=true;n.doneAt=ts();n.doneBy='Joseph (auto)';n.how='auto';
+          j.log=j.log||[];j.log.push({t:ts(),s:'🧭 Joseph changed the invoice for '+n.by+' (WhatsApp): '+done.join(' · ')+(after!==before?' · total £'+before.toFixed(2)+' → £'+after.toFixed(2):'')});
+          j.invoicePdfStale=true;}
+      });
+      if(changed)save(j);
+    });
+  }catch(e){console.warn('Joseph invoice worker',e);}
 }
 function invJosephApply(id){
   const j=jobs.find(x=>x.id===id);const w=window._ij;if(!j||!w||w.id!==id)return;

@@ -293,7 +293,8 @@ function mgrStep(out, now) {
   };
 
   if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });
-  apSafe(function () { alStep(R, leads, cfg, live); });   // 0b. customer chats that need Logan → his WhatsApp; his reply → Sarah words it and sends it   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
+  apSafe(function () { alStep(R, leads, cfg, live); });
+  apSafe(function () { mgInvoiceNews(R, jobs, live); });   // 0c. invoice changes the CRM made for Logan/Sudha → tell them   // 0b. customer chats that need Logan → his WhatsApp; his reply → Sarah words it and sends it   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
   ['Joseph', 'Aisha'].forEach(function (ag) { Object.keys(R.inbox[ag]).forEach(function (wa) { R.inbox[ag][wa].forEach(function (m) { if (/\b(sop|rate ?card|price ?list)\b/i.test(m.text) && R.logan && wa === R.logan.wa) m.used = true; }); }); });   // SOP messages never answer a sign-off
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
   // 1 Dec 2026: Apps Script stops a run at 6 min. Past 2½ min Joseph leaves the rest of the jobs
@@ -1759,6 +1760,31 @@ function alMark(leadId, msg, note, askedFor) {
       a.calls = (a.calls || []).concat([{ at: Date.now(), by: 'Logan', outcome: msg ? 'messaged' : 'dealt-with', note: note || '' }]);
     });
     return hit ? data : null;
+  });
+}
+
+/* --------------------------- invoice changes made in the CRM → tell the person (1 Dec 2026) */
+// The open CRM makes the WhatsApp invoice change (index.html josephInvoiceWorker) and leaves
+// n.result on the note. Joseph tells whoever asked: what changed, the new total, and the link.
+var MG_CRM_URL = 'https://llogkith-spec.github.io/kith-crm/?job=';
+function mgInvoiceNews(R, jobs, live) {
+  (jobs || []).forEach(function (j) {
+    (j.accountsNotes || []).forEach(function (n, i) {
+      if (!n || !n.autoAt || n.toldAt || !n.result) return;
+      var p = R.staff.filter(function (x) { return String(x.name).toLowerCase() === String(n.by || '').toLowerCase() || (/^logkith$/i.test(n.by) && x === R.logan); })[0];
+      if (!p || !p.wa) return;
+      var r = n.result, d = r.done || [];
+      var text = d.length
+        ? '🧾 ' + mgVehLine(j) + ' — invoice changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
+          (r.after && r.after !== r.before ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT' : '') +
+          ((r.miss || []).length ? '\nCouldn\'t do: ' + r.miss.join(' · ') + ' — passed to the estimator.' : '') +
+          '\n\nOpen it, press Make PDF, then send it: ' + MG_CRM_URL + encodeURIComponent(j.id)
+        : '🧾 ' + mgVehLine(j) + ' — I couldn\'t work out the invoice change: "' + apOneLine(n.text, 120) + '". It\'s waiting on the job under "Ask Joseph to change the invoice". ' +
+          'Or send it like: ' + mgReg(j) + ' remove the wiper blades · ' + mgReg(j) + ' total 450 inc vat · ' + mgReg(j) + ' mileage 84210';
+      if (!R.sayNow(p, text, j, 'Joseph')) return;
+      if (live) apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (m && m.autoAt === n.autoAt) m.toldAt = apTs(); return x; }); });
+      n.toldAt = apTs();
+    });
   });
 }
 
