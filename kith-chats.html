@@ -542,6 +542,18 @@ async function putJob(job) {
   if (!r.ok) throw new Error('CRM returned ' + r.status);
 }
 // Make the job if there isn't one; returns its id
+const OPEN_DONE = ['lost', 'done', 'accounts', 'receivable', 'review', 'followup', 'junk'];
+async function openJobByPhone(phone) {
+  const d = String(phone || '').replace(/\D/g, ''); if (d.length < 10) return '';
+  const last = d.slice(-10);
+  try {
+    const r = await fetch(REST() + 'jobs?select=id,stage:data->>stage,merged:data->>mergedInto,del:data->>deleted,up:data->>updatedAt&or=(data->>phone.ilike.*' + last + '*,data->>waNumber.ilike.*' + last + '*)&limit=20', { headers: HDR() });
+    if (!r.ok) return '';
+    const hit = (await r.json()).filter(x => x.id && x.id.indexOf('__') !== 0 && x.stage && !OPEN_DONE.includes(x.stage) && !x.merged && !(x.del && x.del !== 'false'))
+      .sort((a, b) => String(b.up || '').localeCompare(String(a.up || '')))[0];
+    return hit ? hit.id : '';
+  } catch (e) { return ''; }
+}
 async function ensureJob(c, extra) {
   if (c.jobId) {
     const pics = photosOf(c).map(m => m.media.url);
@@ -553,6 +565,20 @@ async function ensureJob(c, extra) {
       if (extra || add.length) await putJob(j);
     }
     return { id: c.jobId, made: false };
+  }
+  // 1 Dec 2026 (Logan): never a second card — a customer with an open job on the same mobile uses that job
+  const open = await openJobByPhone(c.phone);
+  if (open) {
+    const j = await getJob(open);
+    if (j) {
+      j.log = j.log || [];
+      if (extra) { j.log.push(extra.log); Object.assign(j, extra.fields || {}); }
+      const pics = photosOf(c).map(m => m.media.url), had = j.photoLinks || [], add = pics.filter(u => !had.includes(u));
+      if (add.length) j.photoLinks = had.concat(add);
+      j.log.push({ t: B.ts(), s: '💬 Linked to the KITH Chats conversation [' + ME + '] — same mobile, so no new card' });
+      await putJob(j);
+    }
+    return { id: open, made: false, linked: true };
   }
   const job = jobFromChat(c);
   if (extra) { job.log.push(extra.log); Object.assign(job, extra.fields || {}); }
@@ -665,7 +691,7 @@ async function logCall(cid, outcome) {
       a.calls = (a.calls || []).filter(k => !(k.at === now && k.by === ME)).concat(x.id === c.id ? [entry] : []);
       if (outcome === 'spoke' || outcome === 'messaged') { a.contactedAt = now; a.contactedBy = ME; a.contactedHow = OUTCOME[outcome]; }
       if (outcome === 'noanswer') { a.noAnswerAt = now; a.noAnswers = (a.noAnswers || 0) + (x.id === c.id ? 1 : 0); }
-      return Object.assign({}, x, j.made ? { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME } : {}, { agent: a });
+      return Object.assign({}, x, (j.made || j.linked) ? { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME } : {}, { agent: a });
     });
     // No answer → Sarah drops them a WhatsApp straight away
     let sent = false;
@@ -697,7 +723,7 @@ async function putInCrm(cid) {
     const j = await ensureJob(c);
     patchChat(c, x => Object.assign({}, x, { state: 'job', jobId: j.id, jobAt: B.ts(), jobBy: ME }));
     await saveBoth();
-    toast('✓ In the CRM at 1 · Intake' + (j.reg ? '' : ' — no reg yet, get it from them'));
+    toast(j.linked ? '✓ Linked to their open CRM job ' + j.id + ' — no new card' : '✓ In the CRM at 1 · Intake' + (j.reg ? '' : ' — no reg yet, get it from them'));
     render();
   } catch (e) { LEADS = lb; toast('⚠ ' + e.message); }
   finally { BUSY = false; }
