@@ -74,7 +74,7 @@ function doGet(e) {
     if (p['hub.verify_token'] === P('VERIFY_TOKEN')) return ContentService.createTextOutput(p['hub.challenge'] || '');
     return ContentService.createTextOutput('wrong verify token');
   }
-  return json({ ok: true, relay: 'kith', version: 2 });
+  return json({ ok: true, relay: 'kith', version: 6 });
 }
 
 /* --------------------------------------------------------------- POST ----- */
@@ -109,7 +109,7 @@ function doPost(e) {
   if (!P('SHARED_SECRET') || body.secret !== P('SHARED_SECRET')) return json({ ok: false, error: 'wrong secret' });
 
   if (body.action === 'ping') {
-    return json({ ok: true, version: 5, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
+    return json({ ok: true, version: 6, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
       ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
       sentThisHour: countThisHour(false) });
   }

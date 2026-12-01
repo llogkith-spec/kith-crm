@@ -7310,6 +7310,7 @@ async function testRelay(){
     if(out)out.innerHTML='<div style="font-size:11px;margin-top:4px">'+
       line(true,'Relay answered')+line(!!d.email,'Email sending (relay v3)'+(d.email?'':' \u2014 paste kith-relay.gs v3 and deploy a new version'))+
       line(r.token,'Meta token')+line(r.phoneId,'WhatsApp number')+line(r.key,'Can write to the inbox')+
+      line(!!d.media,'Customer photos saved (WhatsApp pictures, videos, voice notes)'+(d.media?'':' \u2014 paste kith-relay.gs v6 and deploy a new version'))+
       line(!!d.stripe,'Card payment links (Stripe)'+(d.stripe?'':(d.version>=5?' \u2014 add STRIPE_KEY':' \u2014 paste kith-relay.gs v5 and deploy a new version')))+
       line(!!d.sms,'Text messages (Twilio) for customers without WhatsApp'+(d.sms?'':(d.version>=4?' \u2014 add TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM':' \u2014 paste kith-relay.gs v4 and deploy a new version')))+
       '<div id="ch-ap" style="margin-top:4px;color:var(--faint)">Checking the autopilot and Sarah\u2026</div>'+
