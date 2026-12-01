@@ -883,7 +883,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <script src="kith-rules.js"></script>
 <script src="kith-bot.js"></script>
 <script>
-const BUILD='v26.4 \u00b7 1 Dec';
+const BUILD='v26.5 \u00b7 1 Dec';
 try{document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('build-tag');if(b)b.textContent=BUILD;});}catch(e){}
 // On phone, boot into the list view, not the 27-column Kanban board.
 try{document.addEventListener('DOMContentLoaded',()=>{
@@ -8184,7 +8184,7 @@ function invDocData(j){
   const d=estDocData(j);
   const r2=n=>Math.round((parseFloat(n)||0)*100)/100;
   const want=r2(j.quote);
-  if(want>0&&Math.abs(want-d.total)>0.01){
+  if(want>0&&Math.abs(want-d.total)>0.05){
     const diff=want-d.total, ex=r2(j.vatExempt?diff:diff/1.2);
     d.labour.push({code:diff<0?'DISC':'ADJ',desc:diff<0?'Discount':'Agreed price adjustment',qty:1,unit:ex,total:ex});
     d.lt=r2(d.lt+ex);d.sub=r2(d.sub+ex);d.vat=r2(want-d.sub);d.total=want;
@@ -12629,6 +12629,9 @@ function brainStale(j){
   return want!==String(j.work||'').trim();      // cached before the words were sent
 }
 function brainRate(bj){const c=parseFloat(bj&&bj.customRate);if(c>0)return c;const R=sopRates();return R[bj&&bj.tier]||R.TOP||70;}
+// SOP: bulbs, tyres and wipers have NO 0.5h minimum (KITH_SOP.minimums.exemptCategories)
+function brainMinExempt(bj){let ex=['bulb','tyre','wiper'];try{const e=KITH_SOP&&KITH_SOP.minimums&&KITH_SOP.minimums.exemptCategories;if(Array.isArray(e)&&e.length)ex=e;}catch(x){}
+  const t=String((bj&&(bj.job_label||bj.op||''))||'').toLowerCase();return ex.some(c=>new RegExp('\\b'+String(c).toLowerCase()+'s?\\b').test(t));}
 function sopRates(){try{return (KITH_SOP&&KITH_SOP.rates)||{LOW:50,MED:60,TOP:70,BODY:90};}catch(e){return {LOW:50,MED:60,TOP:70,BODY:90};}}
 // the working behind a line: book hours (after the minimum) × multiplier × rate
 function brainCalc(j,bj){
@@ -12638,7 +12641,7 @@ function brainCalc(j,bj){
     const c=_brainCustType(j);if(c==='trade')threshold=1.5;const t=KITH_SOP&&KITH_SOP.customers&&KITH_SOP.customers[c]&&KITH_SOP.customers[c].threshold;if(t)threshold=t;}catch(e){}
   const rate=brainRate(bj);
   let minH=0.5;try{const m=KITH_SOP&&KITH_SOP.minimums&&parseFloat(KITH_SOP.minimums.labourHours);if(m)minH=m;}catch(e){}
-  const hh=bj.paired?h:Math.max(h,minH),mult=bj.paired?1:(hh<threshold?lower:upper);
+  const hh=(bj.paired||brainMinExempt(bj))?h:Math.max(h,minH),mult=bj.paired?1:(hh<threshold?lower:upper);
   return {h,hh,mult,rate,charged:Math.round(hh*mult*100)/100,tier:bj.tier||'TOP'};
 }
 // 23 Nov 2026: type the labour £ for any Brain line (null = back to the worked-out price)
@@ -12671,7 +12674,7 @@ function brainRecalc(j,bj){
   if(bj.paired){bj.labour_ex_vat=Math.round(h*rate*100)/100;return;}
   // SOP: the minimum applies to the book hours, THEN the multiplier
   let minH=0.5;try{const m=KITH_SOP&&KITH_SOP.minimums&&parseFloat(KITH_SOP.minimums.labourHours);if(m)minH=m;}catch(e){}
-  const hh=Math.max(h,minH);
+  const hh=brainMinExempt(bj)?h:Math.max(h,minH);
   bj.labour_ex_vat=Math.round(hh*(hh<threshold?lower:upper)*rate*100)/100;
 }
 // ── PAIR RULE (SOP v8, closed list of three) ─────────────────────────
@@ -18223,7 +18226,7 @@ function notify(msg,kind){
 // which is how the fixed storage error kept appearing. Every few
 // minutes, compare this page's build with the one on GitHub and ask
 // people to reload. A tab in the background reloads itself.
-const CRM_BUILD='2026-12-01-1340';
+const CRM_BUILD='2026-12-01-1440';
 let _updateShown=false;
 async function checkForUpdate(){
   try{
