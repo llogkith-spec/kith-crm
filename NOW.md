@@ -49,6 +49,9 @@ Read this first. Update it when you finish. Newest first. No customer details (p
   are all down until fixed. Nothing wrong in the repo code (all 3 files parse together).
 
 ## Decisions (standing rules)
+- 1 Dec (Logan): **KITH Chats has a Closing tab.** "✓ Spoken to them" (calls, KITH phone) takes a chat
+  off Needs you and puts it in Closing. Closing = spoken to, not won or lost yet. ✅ Won / ❌ Lost takes
+  it off every list until the customer writes again; ⏰ Chase in 2 days puts it back on top then.
 - 1 Dec: **Sarah reads the chat in context.** Messages a person typed (phone, inbox, CRM) are shown to
   her as "KITH TEAM (a person)" — she follows their lead and never restarts the script; a customer
   answering a person, or any money figure (insurance payout, budget), → one-line "I'll pass that on" +
@@ -109,6 +112,8 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 22:1x KITH Chats: Closing tab (Won / Lost / Chase in 2 days); "Answered on the phone" button renamed
+  "✓ Spoken to them" (covers calls). Live on GitHub Pages — refresh the page.
 - Photo quotes (21:20): photos are read as far + close + angle of the SAME damage (Brain was counting 5 panels on a
   2-panel job); dents now small +£50 / big +£100. SOP editor labels + rulebook button updated to match.
 - Photo quotes (21:15): no blend is charged into a panel that is being painted anyway (Brain names where each blend goes);

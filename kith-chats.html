@@ -42,7 +42,7 @@ button,input,textarea{font:inherit;color:inherit}
 .row .l3{display:flex;gap:.35rem;margin-top:.3rem;flex-wrap:wrap}
 .st{font:600 .66rem "IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.05em;padding:.12rem .45rem;border-radius:4px;white-space:nowrap}
 .st.need{background:var(--stop-bg);color:var(--stop)}.st.ai{background:var(--go-bg);color:var(--go)}.st.wait{background:var(--card-2);color:var(--ink-3)}
-.st.reg{background:var(--gold-bg);color:var(--gold)}.st.job{background:var(--blue-bg);color:var(--blue)}
+.st.done{background:var(--go-bg);color:var(--go)}.st.reg{background:var(--gold-bg);color:var(--gold)}.st.job{background:var(--blue-bg);color:var(--blue)}
 /* chat */
 .main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
 .empty{margin:auto;color:var(--ink-3);text-align:center;padding:2rem}
@@ -238,6 +238,8 @@ function status(l) {
   const a = l.agent || {}, last = lastOf(l);
   if (!last) return { k: 'wait', t: 'No messages' };
   if (a.optedOut) return { k: 'wait', t: 'Said STOP' };
+  // 1 Dec (Logan): won / lost from the Closing tab — off every list until the customer writes again
+  if (a.outcome && (a.outcomeAt || 0) >= tOf(last)) return { k: 'done', t: a.outcome === 'won' ? '✅ Won' : '❌ Lost' };
   const old = Date.now() - tOf(last) > 3 * DAY;
   const waiting = last.dir === 'in' && !CLOSER.test(last.text) && !old;
   // The adviser pressed "Contacted" after the last message — off their list until the customer writes again
@@ -298,11 +300,14 @@ const chatOf = id => chats().find(c => c.id === id || (c._ids || []).includes(id
 // Not contacted = no person at KITH has messaged them, logged a call, or put it in the CRM (oldest first)
 const untouched = l => l.state !== 'junk' && !l.jobId && !((l.agent || {}).calls || []).length && !(l.agent || {}).contactedAt &&
   !msgsOf(l).some(m => m.dir !== 'in' && !isAi(m) && !isAuto(m));
+// Closing = someone at KITH has spoken to them, not yet won or lost, and nothing waiting on a person
+const closing = l => l.state !== 'junk' && !untouched(l) && status(l).k !== 'need' && status(l).k !== 'done' && !(l.agent || {}).optedOut;
+const chaseDue = l => { const c = (l.agent || {}).chaseAt; return !c || c <= Date.now(); };
 /* ---------- list ---------- */
 function renderTabs() {
   const all = chats().filter(l => l.state !== 'junk');
-  const n = { need: all.filter(l => status(l).k === 'need').length, fresh: all.filter(untouched).length, ai: all.filter(l => status(l).k === 'ai').length, all: all.length };
-  $('tabs').innerHTML = [['need', 'Needs you'], ['fresh', 'Not contacted'], ['ai', 'Sarah has it'], ['all', 'All']].map(([k, t]) =>
+  const n = { need: all.filter(l => status(l).k === 'need').length, fresh: all.filter(untouched).length, close: all.filter(closing).length, ai: all.filter(l => status(l).k === 'ai').length, all: all.length };
+  $('tabs').innerHTML = [['need', 'Needs you'], ['fresh', 'Not contacted'], ['close', 'Closing'], ['ai', 'Sarah has it'], ['all', 'All']].map(([k, t]) =>
     '<button class="tab ' + (TAB === k ? 'on' : '') + '" data-t="' + k + '">' + t + '<b>' + n[k] + '</b></button>').join('');
   $('tabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { TAB = b.dataset.t; render(); });
 }
@@ -311,6 +316,7 @@ function renderList() {
   let rows = chats().filter(l => l.state !== 'junk' || TAB === 'all');
   if (q) rows = rows.filter(l => [l.name, l.phone, l.reg, l.what].concat(msgsOf(l).map(m => m.text)).join(' ').toLowerCase().replace(/\s+/g, '').includes(q));
   else if (TAB === 'fresh') rows = rows.filter(untouched).sort((a, b) => tOf(lastOf(a)) - tOf(lastOf(b)));
+  else if (TAB === 'close') rows = rows.filter(closing).sort((a, b) => (chaseDue(b) - chaseDue(a)) || (tOf(lastOf(b)) - tOf(lastOf(a))));
   else if (TAB !== 'all') rows = rows.filter(l => status(l).k === TAB);
   $('list').innerHTML = rows.length ? rows.slice(0, 300).map(l => {
     const s = status(l), last = lastOf(l), nm = nameOf(l);
@@ -321,10 +327,16 @@ function renderList() {
       '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') + (l.quiet ? '<span class="st wait">Trade</span>' : '') +
       (l.jobId ? '<span class="st job">In CRM</span>' : '<span class="st need">Not in CRM</span>') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
       (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' +
-        '<button class="btn" data-phone="' + esc(l.id) + '" style="margin-top:.35rem;font-size:.75rem;padding:.2rem .55rem" title="Someone already answered this on the KITH phone\'s WhatsApp app">📱 Answered on the phone</button>' : '') + '</div></div>';
-  }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : TAB === 'fresh' ? 'Every chat has been contacted. 👍' : 'No chats.') + '</div>';
+        '<button class="btn" data-phone="' + esc(l.id) + '" style="margin-top:.35rem;font-size:.75rem;padding:.2rem .55rem" title="You called them, or answered on the KITH phone — takes it off Needs you and moves it to Closing">✓ Spoken to them</button>' : '') +
+      (TAB === 'close' && !q ? '<div class="td">' + ((l.agent || {}).chaseAt && !chaseDue(l) ? '⏰ Chase ' + new Date(l.agent.chaseAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : (l.agent || {}).chaseAt ? '⏰ Chase today' : 'Spoken to · ' + esc(status(l).t)) + '</div>' +
+        '<div style="display:flex;gap:.35rem;margin-top:.35rem;flex-wrap:wrap">' +
+        '<button class="btn" data-out="won" data-oid="' + esc(l.id) + '" style="font-size:.75rem;padding:.2rem .55rem">✅ Won / booked</button>' +
+        '<button class="btn" data-out="lost" data-oid="' + esc(l.id) + '" style="font-size:.75rem;padding:.2rem .55rem">❌ Lost</button>' +
+        '<button class="btn" data-out="later" data-oid="' + esc(l.id) + '" style="font-size:.75rem;padding:.2rem .55rem">⏰ Chase in 2 days</button></div>' : '') + '</div></div>';
+  }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : TAB === 'fresh' ? 'Every chat has been contacted. 👍' : TAB === 'close' ? 'Nothing to close right now. 👍' : 'No chats.') + '</div>';
   $('list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { SEL = r.dataset.id; $('app').classList.add('chat'); render(true); });
   $('list').querySelectorAll('[data-phone]').forEach(b => b.onclick = e => { e.stopPropagation(); answeredOnPhone(b.dataset.phone); });
+  $('list').querySelectorAll('[data-out]').forEach(b => b.onclick = e => { e.stopPropagation(); setOutcome(b.dataset.oid, b.dataset.out); });
 }
 
 /* ---------- one chat ---------- */
@@ -467,6 +479,20 @@ function setQuiet(cid, on) {
 // 1 Dec 2026 (Logan): chats already answered on the KITH phone's WhatsApp app before the phone
 // sync (relay v7 echoes) was switched on. Marks it contacted (out of "Needs you") and Sarah
 // stays off it — a person has the chat. "Let Sarah reply" turns her back on.
+// Closing tab: won / lost takes it off every list (until the customer writes again); later = back on top in 2 days
+function setOutcome(cid, k) {
+  const c = chatOf(cid), now = Date.now();
+  act(() => {
+    LEADS = LEADS.map(x => {
+      if (!c || x.id !== c.id) return x;
+      const a = Object.assign({}, x.agent || {});
+      if (k === 'later') { a.chaseAt = now + 2 * 864e5; }
+      else { a.outcome = k; a.outcomeAt = now; a.outcomeBy = ME; delete a.chaseAt; }
+      a.calls = (a.calls || []).concat([{ at: now, by: ME, outcome: k === 'won' ? 'won' : k === 'lost' ? 'lost' : 'chase-later', note: k === 'won' ? 'Won / booked' : k === 'lost' ? 'Lost' : 'Chase again in 2 days' }]);
+      return Object.assign({}, x, { agent: a });
+    });
+  }, k === 'won' ? '✅ Marked won' : k === 'lost' ? '❌ Marked lost' : '⏰ Back on top of Closing in 2 days');
+}
 function answeredOnPhone(cid) {
   const c = chatOf(cid), now = Date.now();
   act(() => {
@@ -474,11 +500,11 @@ function answeredOnPhone(cid) {
       if (!c || x.id !== c.id) return x;
       const a = Object.assign({}, x.agent || {});
       a.calls = (a.calls || []).concat([{ at: now, by: ME, outcome: 'messaged', note: 'Answered on the KITH phone (WhatsApp app)' }]);
-      a.contactedAt = now; a.contactedBy = ME; a.contactedHow = '📱 Answered on the KITH phone';
+      a.contactedAt = now; a.contactedBy = ME; a.contactedHow = '📞 Spoken to (call or KITH phone)';
       a.paused = ME; a.pausedAt = new Date(now).toISOString();
       return Object.assign({}, x, { agent: a });
     });
-  }, 'Marked as answered on the phone — Sarah stays off this chat');
+  }, 'Spoken to — off Needs you, now in Closing. Sarah stays off this chat');
 }
 
 /* ---------- into the CRM ----------
