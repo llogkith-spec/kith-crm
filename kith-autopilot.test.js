@@ -706,5 +706,31 @@ console.log('18. Sarah always has days to offer — the soonest working days, bu
   ok(ctx.apFreeDays('mechanical', 6, now).length === 6, 'calendar unreadable: still offers working days');
 }
 
+console.log('19. Someone types on the KITH phone → Sarah stays out of that chat');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'] });
+  w.put('__leads__', { leads: [waLead({ messages: [
+    { dir: 'in', channel: 'whatsapp', text: 'How much for the bumper?', t: NOW - 40 * 60e3 },
+    { dir: 'out', channel: 'whatsapp', text: '£245 ex vat', t: NOW - 30 * 60e3, by: 'KITH phone (WhatsApp app)', fromPhone: true },
+    { dir: 'in', channel: 'whatsapp', text: 'Okay great, I will get back to you', t: NOW - 20 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  ok(w.calls.adviser.length === 0, 'Sarah does not answer, even after the 10-minute staff wait');
+  ok(w.ctx.apAgentWhyNot(w.get('__leads__').leads[0], NOW) === 'a person is chatting from the KITH phone', 'reason shown');
+  const l2 = Object.assign({}, w.get('__leads__').leads[0], { agent: { resumedAtMs: NOW - 10 * 60e3 } });
+  ok(w.ctx.apAgentWhyNot(l2, NOW) !== 'a person is chatting from the KITH phone', '"Let Sarah reply" switches her back on');
+}
+{
+  // Sarah's reply already queued, then the team replies from the phone → hers is cancelled
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447706941991'] });
+  w.put('__leads__', { leads: [waLead({ messages: [
+    { dir: 'in', channel: 'whatsapp', text: 'How much?', t: NOW - 3 * 60e3 },
+    { dir: 'out', channel: 'whatsapp', text: '£245 ex vat', t: NOW - 60e3, fromPhone: true }] })] });
+  w.put('__outbox__', { msgs: [{ id: 'm-ai1', kind: 'agent_reply', leadId: 'W1', to: '447706941991', route: ['whatsapp'], status: 'queued', text: 'I will pass this to the estimator', t: NOW - 2 * 60e3 }] });
+  w.put('__msgcfg__', {});
+  w.run();
+  ok(!w.calls.meta.some(m => m.to === '447706941991' && /estimator/.test(JSON.stringify(m))), 'queued Sarah message not sent');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
