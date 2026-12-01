@@ -674,5 +674,18 @@ console.log('41. STJ is Logan\'s own company: no payment reminders');
   ok(w.ctx.mgCustomerOk(R, { name: 'Narian', stageAt: Date.now() }, 'payrem') === true, 'other customers still get them');
 }
 
+console.log('43. Invoice change made in the CRM → Joseph tells the person');
+{
+  const w = world({ jobs: [{ id: 'IV1', reg: 'K6YTN', make: 'Ford', model: 'Focus', stage: 'accounts', stageAt: T('2026-11-30T09:00:00Z'),
+    accountsNotes: [{ at: 'x', by: 'Logan', text: 'total 450 inc vat', done: true, autoAt: '30 Nov 2026, 10:00', result: { done: ['Total → £450.00 inc VAT'], miss: [], before: 540, after: 450 } },
+                    { at: 'y', by: 'Sudha', text: 'make it nicer', autoAt: '30 Nov 2026, 10:00', result: { done: [], miss: ['make it nicer'] } }] }] });
+  w.run('2026-11-30T10:01:00Z');
+  ok(to(w, L).some(m => /K6YTN \(Ford Focus\) — invoice changed/.test(m.text) && /£540\.00 → £450\.00/.test(m.text) && /\?job=IV1/.test(m.text)), 'Logan told what changed, new total, link');
+  ok(to(w, SU).some(m => /couldn't work out the invoice change/.test(m.text)), 'Sudha told it needs a clearer change');
+  ok(w.job('IV1').accountsNotes.every(n => n.toldAt), 'marked as told');
+  const n = w.outbox().length; w.run('2026-11-30T10:02:00Z');
+  ok(w.outbox().length === n, 'told once');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
