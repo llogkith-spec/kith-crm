@@ -3,6 +3,8 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs)
+      into **kith-manager.gs** (line 1 MANAGER), Save. Gives: "👍 Got it — REG … is on the job" after every answer.
 - [ ] **Paste the latest `kith-autopilot.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs)
       into **kith-autopilot.gs** (line 1 AUTOPILOT), Save. Gives: Sarah stops making reg-less duplicate jobs.
 - [ ] **CRM: delete / merge the reg-less duplicates Sarah already made** (e.g. Mina's at 1B Price Range next to
@@ -102,6 +104,10 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 23:1x Joseph/Aisha: a message taken as the answer to a chase now gets a receipt naming the job
+  ("👍 Got it — REG: "…" is on the job. If that was about a different car, send it again with the reg").
+  Logan's 23:01–23:02 messages were taken as chase answers silently — looked like Joseph ignoring him.
+  Also: Joseph's 22:56 reply to Logan failed at Meta with (#131000) Something went wrong (one-off).
 - 23:1x KITH Chats + old inbox: "Put in CRM" / Log call link to the customer's open job (same mobile)
   instead of making a new card. Live on GitHub Pages.
 - 23:0x Autopilot: `apOpenJobFor()` — handovers and bookings use the customer's open job (same mobile,

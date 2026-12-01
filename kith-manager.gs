@@ -365,6 +365,10 @@ function mgJob(R, j, rule, limit) {
       st.round++; st.anchor = rep.t; changed = true;
       mgAct(R, 'reply', j, last.name, last.name + ' replied to ' + agent + ': "' + apOneLine(rep.text, 160) + '"', null, null, agent);
       patch = mgOnReply(R, j, rule, last, rep);
+      // 1 Dec 2026 (Logan): "why isn't Joseph replying" — every answer gets a one-line receipt saying which job it went on
+      var by = R.staff.filter(function (p) { return p.name === last.name; })[0];
+      if (by && R.live) R.sayNow(by, '👍 Got it — ' + mgVehLine(j) + (j.name ? ' · ' + j.name : '') + ': "' + apOneLine(rep.text, 120) + '" is on the job.' +
+        '\nIf that was about a different car, send it again with the reg.', j, agent);
     }
   }
   if (!changed && !rule.signoff) {

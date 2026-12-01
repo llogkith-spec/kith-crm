@@ -106,8 +106,10 @@ console.log('2. Paul replies with a reason — logged, chase stops');
   w.staffSays(P, '2026-11-30T10:10:00Z', 'waiting on the supplier to call back');
   w.run('2026-11-30T10:11:00Z');
   ok(w.job('J2').log.some(l => /Paul replied to Joseph: "waiting on the supplier/.test(l.s)), 'reason on the job');
-  w.run('2026-11-30T10:40:00Z'); ok(w.outbox().length === 1, 'no second chase after a reply');
-  w.run('2026-11-30T12:12:00Z'); ok(w.outbox().length === 2, 'asked again once the limit passes after the reply');
+  ok(to(w, P).some(m => /^👍 Got it — RS1: "waiting on the supplier/.test(m.text)), 'Paul gets a receipt saying which job');
+  const chases = () => w.outbox().filter(m => !/^👍 Got it/.test(m.text)).length;
+  w.run('2026-11-30T10:40:00Z'); ok(chases() === 1, 'no second chase after a reply');
+  w.run('2026-11-30T12:12:00Z'); ok(chases() === 2, 'asked again once the limit passes after the reply');
 }
 
 console.log('3. Sudha says done → Work Complete, Sarah tells the customer');
