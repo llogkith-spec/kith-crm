@@ -111,6 +111,7 @@ The 21:54 "Add files via upload" put back an older Waiting list — restored 22:
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 22:45 **Website (kithcars-v2) PR 12 + 13 merged.** Accident claim form → CRM job at 1 · Intake + Qdos PDF from the claim email. Bodywork quote asks about the next panel and charges blends; website fallback prices set to the 1 Dec rulebook (panels £250, bonnet/roof/boot/rear quarter £300, scratches full price, dents +£50/+£100, SUV +£20, trim £100, blends £50). Website tests pass. kith-crm PR #222 (Meta lead emails) is superseded — main's kith-feeds.gs already reads Meta alerts.
 - 22:5x Joseph/manager: "Sarah asks Logan" (`alStep` at the end of kith-manager.gs). Tests 170 pass. Needs manager paste.
 - 22:55 **Joseph/Aisha follow the conversation:** the AI now sees what Joseph/Aisha last sent that person (outbox, 48 h)
   and the jobs in it, so "make this clearer / what does each involve" is answered about those jobs, never "which job?".
