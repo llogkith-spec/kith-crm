@@ -119,7 +119,7 @@ var MG_SETTINGS_DEFAULT = {
 // naming the person on the job; `again` = own chase-again minutes; `agent` =
 // who asks (Joseph by default); `check(j)` false = nothing missing, skip.
 var MG_STAGE_RULES = {
-  intake:    { role: 'estimator', min: 60,  who: 'assignedEstimator', ask: 'it has been in Intake over an hour and isn\'t priced yet. What\'s holding it up?' },
+  intake:    { role: 'estimator', min: 60,  who: 'assignedEstimator', check: function (j) { return !(j.sarahLead && !j.aiHandover); }, ask: 'it has been in Intake over an hour and isn\'t priced yet. What\'s holding it up?' },
   range:     { role: 'estimator', min: 60,  who: 'assignedEstimator', ask: 'it still needs its price range. What\'s holding it up?' },
   labour:    { role: 'estimator', min: 60,  who: 'assignedEstimator', ask: 'the labour estimate isn\'t done after an hour. What\'s holding it up?' },
   parts:     { role: 'parts',     min: 60,  who: 'partsBy',           ask: 'the parts aren\'t priced after an hour. What\'s holding it up?' },
@@ -1329,6 +1329,7 @@ function mgAutoSendWhyNot(R, j) {
   var lim = mgAutoLimit(R), amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
   if (!lim) return 'auto-send off';
   if (!amt) return 'no total';
+  if (!apJobNumber(j)) return 'no mobile';
   if (amt > lim) return 'over £' + lim;
   if (!mgRetail(j)) return 'not retail';
   if (aiWarrantyJob(j) || /insur/i.test(String(j.custType || ''))) return 'insurance/warranty';

@@ -50,6 +50,7 @@
      AP_RANGE           on | off   intake-form range step     (default on)
      AP_SEND            on | off   outbox sender step         (default on)
      AP_AGENT           on | off   AI adviser on WhatsApp     (default on)
+     AP_TOCRM           on | off   every customer enquiry → CRM job at 1 · Intake (default on)
      AP_MANAGER         on | off   AI manager (kith-manager.gs, own MANAGER switch) (default on)
      AP_MAX_AGE_HOURS   oldest message/job it will act on     (default 24)
      INBOX_URL          link put in staff pings (default the GitHub page)
@@ -176,6 +177,7 @@ function autopilotRun() {
     _apCal = null; _apLastIn = null;
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
+    if (apOn('AP_TOCRM'))  apStepToCrm(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
     if (apOn('AP_ONWAY'))  apStepOnWay(out, now);
     if (apOn('AP_REMIND')) apStepReminders(out, now);
@@ -695,8 +697,11 @@ function apStepAgent(out, now) {
   // A customer already on a job: Sarah's retail / trade call fills a blank customer type
   Object.keys(applied).forEach(function (id) {
     var p = patches[id], jid = p.lead && p.lead.jobId;
-    if (!jid || !(p.agent && p.agent.custType)) return;
-    apSafe(function () { apCasJob(jid, function (x) { return apSetCustType(x, p.agent) ? x : null; }); });
+    if (!jid || !p.agent) return;
+    apSafe(function () { apCasJob(jid, function (x) {
+      var a = p.agent.custType ? apSetCustType(x, p.agent) : false;
+      var b = apCarryRange(x, apLeadRange(Object.assign({}, p.lead, { agent: p.agent })), 'Sarah on WhatsApp');   // her range lands on the job
+      return a || b ? x : null; }); });
   });
   Object.keys(applied).forEach(function (id) {
     var p = patches[id]; if (!p.crm || p.booking) return;
@@ -704,6 +709,62 @@ function apStepAgent(out, now) {
     catch (e) { out.notes.push('CRM update failed for ' + id + ': ' + e.message); }
   });
   if (newMsgs.length) apQueue(newMsgs);
+}
+
+/* ============================================== 1b EVERY CUSTOMER ON THE CRM
+   1 Dec 2026 (Logan): "all customers should enter the CRM straight away" — Sarah
+   was chatting, pricing and chasing people who never showed on the CRM unless she
+   handed them over or booked them. Now every customer enquiry, on any channel,
+   becomes a CRM job at 1 · Intake (or is linked to their open job, same mobile) as
+   soon as it comes in. Sarah keeps talking to them; the job carries her range and
+   Joseph doesn't chase the estimators while Sarah still owns it (sarahLead).
+   Out: staff, suppliers, trade contacts, "Not a job"/junk, spam/ambiguous chats
+   with nothing to price, and chats older than AP_TOCRM_DAYS. */
+var AP_TOCRM_DAYS = 7, AP_TOCRM_MAX = 6;
+function apToCrmWhyNot(l, now) {
+  if (!l || !l.id || l.deleted || l.junk || l.state === 'junk' || l.mergedInto) return 'junk/deleted';
+  if (l.jobId) return 'already on the CRM';
+  if (apIsStaff(l.phone)) return 'staff';
+  if (l.quiet || apIsSupplier(l)) return 'trade contact / supplier';
+  var ins = (l.messages || []).filter(function (m) { return m && m.dir === 'in' && !AP_NOISE_RE.test(String(m.text || '')); });
+  var lastIn = ins.length ? Math.max.apply(null, ins.map(function (m) { return m.t || 0; })) : (l.t || 0);
+  if (!lastIn || now - lastIn > AP_TOCRM_DAYS * 864e5) return 'too old';
+  if (!ins.length && !l.what && !l.message_text) return 'nothing said yet';
+  var t = l.triage || {}, a = l.agent || {};
+  var priceable = !!(l.reg || a.rangeSent || a.custType || t.is_rapid_fire || l.make || l.what);
+  // Parts / accounts / director chats (suppliers, trade admin, bills) stay out, as with Sarah's handovers
+  var ho = String((a.handover && a.handover.to) || '');
+  if (/^(parts|accounts|director)$/.test(ho) || /^(parts|accounts|director)$/.test(String(t.category || ''))) { if (!a.rangeSent && !(l.reg && t.is_rapid_fire)) return 'not a sales enquiry'; }
+  if (t.is_ambiguous && !priceable) return 'ambiguous / spam';
+  if (!t.category && !a.custType && !a.rangeSent && !l.reg && l.channel !== 'website') return 'not triaged yet';
+  return '';
+}
+function apStepToCrm(out, now) {
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  var due = leads.filter(function (l) { return !apToCrmWhyNot(l, now); }).slice(0, AP_TOCRM_MAX);
+  var made = {};
+  due.forEach(function (l) {
+    try {
+      var open = apOpenJobFor(l), jobId = open || 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '');
+      var ch = String(l.channel || 'inbox'), chName = { whatsapp: 'WhatsApp', sms: 'Text', website: 'Website', email: 'Email', instagram: 'Instagram', facebook: 'Facebook', messenger: 'Facebook', tiktok: 'TikTok' }[ch] || ch;
+      var reg = String(l.reg || '').toUpperCase().replace(/\s+/g, '');
+      apAgentToCrm(l, { jobId: jobId, isNew: !open, reg: reg, source: chName, sarahLead: !open,
+        note: open ? '💬 New ' + chName + ' enquiry from this customer — linked to this job' : '🆕 ' + chName + ' enquiry — on the CRM from the first message. Sarah is talking to them; this job follows the chat.' },
+        { what: l.what || l.message_text || '' }, l.agent);
+      made[l.id] = jobId;
+    } catch (e) { out.notes.push('to CRM failed for ' + l.id + ': ' + e.message); }
+  });
+  if (!Object.keys(made).length) return;
+  apCasRow('__leads__', function (data) {
+    data = data || {};
+    data.leads = (data.leads || []).map(function (x) {
+      if (!x || !made[x.id] || x.jobId) return x;
+      x = JSON.parse(JSON.stringify(x)); x.jobId = made[x.id]; x.state = 'job'; x.jobAt = apTs(); x.jobBy = 'Autopilot (every customer on the CRM)';
+      return x;
+    });
+    return data;
+  });
+  out.toCrm = Object.keys(made).length;
 }
 
 // 1 Dec 2026 (Elvis/Logan): a customer who already has an open job (same mobile) gets
@@ -735,23 +796,25 @@ function apAgentToCrm(l, crm, fields, agent) {
       if (!job.reg && crm.reg) { job.reg = crm.reg; job.log.push({ t: apTs(now), s: 'Reg ' + crm.reg + ' given on WhatsApp' }); }
       var add = pics.filter(function (u) { return (job.photoLinks || []).indexOf(u) < 0; });
       if (add.length) job.photoLinks = (job.photoLinks || []).concat(add);
-      job.aiHandover = { at: now.toISOString(), note: crm.note };
+      if (!crm.sarahLead && crm.source == null) { job.aiHandover = { at: now.toISOString(), note: crm.note }; delete job.sarahLead; }
       apCarryRange(job, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
       apSetCustType(job, agent || l.agent);
       job.updatedAt = now.toISOString();
       return job;
     }
-    var log = [{ t: apTs(now), s: 'Taken in from WhatsApp by the AI adviser' }];
+    var src = crm.source || 'WhatsApp';
+    var log = [{ t: apTs(now), s: crm.source ? 'Put on the CRM from the first ' + src + ' message (Autopilot)' : 'Taken in from WhatsApp by the AI adviser' }];
     (l.messages || []).filter(function (m) { return m.dir === 'in'; }).slice(-6).forEach(function (m) {
-      log.push({ t: m.at || apTs(now), s: '💬 WhatsApp: ' + apOneLine(m.text, 200) });
+      log.push({ t: m.at || apTs(now), s: '💬 ' + src + ': ' + apOneLine(m.text, 200) });
     });
     if (agent && agent.rangeSent) log.push({ t: apTs(now), s: '📤 Range ' + agent.rangeSent + ' sent to the customer by the AI adviser' });
     log.push({ t: apTs(now), s: crm.note });
     if (!crm.reg) log.push({ t: apTs(now), s: '⚠ No reg yet — get it from the customer' });
     var j = { id: crm.jobId, reg: crm.reg, name: String(l.name || fields.name || ''), phone: String(l.phone || ''), email: String(l.email || ''),
       make: String(l.make || ''), model: String(l.model || ''), work: String(fields.what || l.what || ''), stage: 'intake', stageAt: now.getTime(),
-      source: 'WhatsApp', leadId: l.id, enquiredAt: l.at || '', wa: true, by: 'AI adviser', parts: [], payments: [], log: log,
-      aiHandover: { at: now.toISOString(), note: crm.note }, createdAt: now.toISOString(), updatedAt: now.toISOString() };
+      source: src, leadId: l.id, enquiredAt: l.at || '', wa: /whatsapp/i.test(src), by: crm.source ? 'Autopilot' : 'AI adviser', parts: [], payments: [], log: log,
+      createdAt: now.toISOString(), updatedAt: now.toISOString() };
+    if (crm.sarahLead) j.sarahLead = true; else j.aiHandover = { at: now.toISOString(), note: crm.note };
     if (pics.length) j.photoLinks = pics;
     apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
     apSetCustType(j, agent || l.agent);
