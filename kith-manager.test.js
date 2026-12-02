@@ -1148,5 +1148,32 @@ console.log('54. "brake grease to £2" changes the PART (cost, markup added), no
   ok(Math.abs(w0.ctx.mgMarkup(2, { name: 'BRAKE GREASE' }, job) - 2) > 0.001, 'and markup sits on the £2 cost');
 }
 
+console.log('55. "undo" puts back Joseph\'s last invoice change (Logan 2 Dec: "can we not just say undo")');
+{
+  const base = { make: 'Merc', model: 'E220', name: 'Undo Test', phone: '07700900900', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 600, labourCost: 280,
+    srtLines: [{ op: 'Front brake pads and discs replacement', book: 2, charged: 2 }], parts: [{ name: 'BRAKE GREASE', price: 10, price1: 10, chosenSupplier: 1 }] };
+  const w = world({ jobs: [Object.assign({ id: 'U1', reg: 'UN69DOO' }, JSON.parse(JSON.stringify(base))), Object.assign({ id: 'U2', reg: 'UN70DOO' }, JSON.parse(JSON.stringify(base)))] });
+  w.rows.__jobnos__ = { data: { map: { U1: 1985, U2: 1990 }, next: 2000 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(SU, '2026-11-30T10:00:20Z', 'KC-1985 brake labour to 2');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  ok(w.job('U1').srtLines[0].labour === 2, 'the wrong change went in (as happened live)');
+  w.staffSays(SU, '2026-11-30T10:01:20Z', 'undo');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
+  ok(w.job('U1').srtLines[0].labour == null && w.job('U1').labourCost === 280 && w.job('U1').quote === 600, '"undo" puts the labour and total back');
+  ok(to(w, SU).some(m => /undone/.test(m.text) && /Make PDF/.test(m.text)), 'Sudha is told, and to make the PDF again');
+  w.staffSays(SU, '2026-11-30T10:02:20Z', 'undo');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:02:25Z'), true);
+  ok(to(w, SU).some(m => /Nothing to undo/.test(m.text)), 'a second undo: nothing left to undo, and he says so');
+  w.staffSays(SU, '2026-11-30T10:03:20Z', 'KC-1990 brake grease to 2');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:03:25Z'), true);
+  w.staffSays(SU, '2026-11-30T10:04:20Z', 'KC-1990 undo');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:04:25Z'), true);
+  ok(w.job('U2').parts[0].price === 10, '"KC-1990 undo" puts that job\'s part back');
+  w.staffSays(EL, '2026-11-30T10:05:20Z', 'undo');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:05:25Z'), true);
+  ok(!to(w, EL).some(m => /undone/.test(m.text)), 'Elvis can\'t undo (only Logan and Sudha change invoices)');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
