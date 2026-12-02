@@ -2039,7 +2039,13 @@ function mgReplyAfter(R, agent, wa, t, reg) {
   var flat = function (x) { return x.text.replace(/\s+/g, '').toUpperCase(); };
   // a reply that names ANOTHER job's reg is never taken as the answer for this one
   if (!R.regs) { R.regs = {}; (R.jobs || []).forEach(function (j) { var g = mgReg(j); if (g && g !== 'JOB' && g.length >= 3) R.regs[g] = 1; }); }
-  var other = function (x) { var f = flat(x); return Object.keys(R.regs).some(function (g) { return g !== reg && f.indexOf(g) >= 0; }); };
+  // 2 Dec 2026 (live): "Joseph move KC-1985 to accounts" was filed as Logan's answer to a chase on ANOTHER car.
+  // A KC number, job id, invoice number or swipe-reply that points at a different job means it isn't this job's answer.
+  var other = function (x) {
+    var f = flat(x); if (Object.keys(R.regs).some(function (g) { return g !== reg && f.indexOf(g) >= 0; })) return true;
+    var hits = mgKcJobs(R, x.text); return hits.length > 0 && !hits.some(function (h) { return mgReg(h) === reg; });
+  };
+  c = c.filter(function (x) { var hits = mgKcJobs(R, x.text); return !hits.length || hits.some(function (h) { return mgReg(h) === reg; }); });
   var m = (reg && c.filter(function (x) { return flat(x).indexOf(reg) >= 0; })[0]) || c.filter(function (x) { return !other(x); })[0] || null;
   if (m) { m.used = true; if (R.usedMsgs) R.usedMsgs[wa + ':' + m.t] = R.now; }
   return m;

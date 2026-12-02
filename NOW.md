@@ -194,6 +194,10 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 14:0x **"Joseph move KC-… to accounts" was filed on another car** (kith-manager.gs `mgReplyAfter`): Logan's message was
+  taken as his answer to an open chase on a different reg. Now a message that names another job by KC number, job id, invoice
+  number or swipe-reply is never that chase's answer. Checked live: KC numbers are unique (2,021 jobs, no duplicates) and each
+  points at the right job. Test 53. Needs the `kith-manager.gs` paste.
 - 2 Dec 13:5x **Sudha's invoice request fixed** (kith-manager.gs `mgIjParse`): "Please add DPF solutions …" wasn't read (polite
   lead-ins now dropped); "Invoice number : K1…" given as a REFERENCE was written over the job's invoice number (now only changes
   with a change word, and K1…/KI… count as the same); an invoice number (KI…, K1…, INV-…) now finds its job like a reg/KC/name;
