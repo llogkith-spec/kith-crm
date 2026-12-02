@@ -77,6 +77,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 2 Dec (Logan): **Sudha has the same rights as Logan** to move jobs, change invoices/estimates and undo Joseph's changes. Only sign-offs are Logan's.
 - 2 Dec (Logan): **a part price given to Joseph is always the COST** ("brake grease to £2", "add part … £12") — markup goes on top. A labour line "to £N" is the final ex-VAT price.
 - 2 Dec: the "not signed off" stage block stays for everyone but Logan. Instead of a dead end, staff get "Ask Logan now" (Joseph sends it urgently). No PO before Logan's sign-off and the customer's OK.
 - 2 Dec 00:38 (Logan): **Joseph never guesses between jobs.** Same reg on 2+ open jobs → he asks which (numbered list), then does it.
@@ -197,6 +198,11 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 17:2x **Sudha's undo + repeat replies** (kith-manager.gs): "Joseph i want you to undo this job number: KC-…" wasn't
+  seen as an undo, and Joseph's AI told her "only Logan can undo/move jobs" — 3 times (16:42, 16:46, 16:56). Now any short
+  message from Logan or Sudha with "undo" is an undo; the AI is told Sudha has the same rights as Logan (moves, invoice and
+  estimate changes, undo; only sign-offs are Logan's); and a message Joseph has answered is marked used at once so it's never
+  answered again. Test 56. Needs the `kith-manager.gs` paste.
 - 2 Dec 15:4x **"undo" for Joseph's invoice / estimate changes** (kith-manager.gs `mgUndoStep`, Logan: "can we not just say undo"):
   every WhatsApp change now saves the job's lines, parts, totals and invoice fields first (`ijUndo`); "undo", "KC-… undo" or a
   swipe-reply "undo" from Logan or Sudha within 24 h puts them back and says so (Make PDF again). A plain "undo" from Logan
