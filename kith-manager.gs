@@ -643,8 +643,8 @@ function mgAnswers(R) {
       var eq = null, erest = String(ea[2] || '');
       var eqs = [];
       eso.forEach(function (x) { var r = x.reg.replace(/\s+/g, '').toUpperCase(); if (r && erest.replace(/\s+/g, '').toUpperCase().indexOf(r) === 0) { eqs.push(x); if (!eq) { eq = x; erest = erest.replace(new RegExp('^' + r.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, ''); } } });
-      var ekc = String(m.text).match(/\bKC[-\s]?(\d{2,6})\b/i);
-      if (eqs.length > 1 && ekc) { eq = eqs.filter(function (x) { return R.jobsById[x.jobId] && mgKc(R, R.jobsById[x.jobId]) === 'KC-' + ekc[1]; })[0] || eq; erest = erest.replace(/\bKC[-\s]?\d{2,6}\b[\s,:\-—]*/i, '').trim(); }
+      var ekc = String(m.text).match(/\bKC\s*[-–#]?\s*(\d{2,6})\b/i);
+      if (eqs.length > 1 && ekc) { eq = eqs.filter(function (x) { return R.jobsById[x.jobId] && mgKc(R, R.jobsById[x.jobId]) === 'KC-' + ekc[1]; })[0] || eq; erest = erest.replace(/\bKC\s*[-–#]?\s*\d{2,6}\b[\s,:\-—]*/i, '').trim(); }
       else if (eqs.length > 1 && erest && mgIjParse(R.jobsById[eq.jobId] || {}, erest).acts.length) {
         m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
         var ewho = R.staff.filter(function (x) { return x.wa === wa; })[0];
@@ -682,9 +682,9 @@ function mgAnswers(R) {
       });
       // one reg, two jobs waiting (e.g. bodywork + a valet): never guess
       if (qs.length > 1) {
-        var kc = String(m.text).match(/\bKC[-\s]?(\d{2,6})\b/i);
+        var kc = String(m.text).match(/\bKC\s*[-–#]?\s*(\d{2,6})\b/i);
         var byKc = kc ? qs.filter(function (x) { return R.jobsById[x.jobId] && mgKc(R, R.jobsById[x.jobId]) === 'KC-' + kc[1]; })[0] : null;
-        if (byKc) { q = byKc; note = note.replace(/\bKC[-\s]?\d{2,6}\b[\s,:\-—]*/i, '').trim(); }
+        if (byKc) { q = byKc; note = note.replace(/\bKC\s*[-–#]?\s*\d{2,6}\b[\s,:\-—]*/i, '').trim(); }
         else {
           m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
           var awho = R.staff.filter(function (x) { return x.wa === wa; })[0];
@@ -1042,7 +1042,7 @@ function mgInvMsg(R, p, text) {
   if (!p || (MG_IJ_TRUSTED.indexOf(String(p.name || '').toLowerCase()) < 0 && p !== R.logan)) return null;
   var kc = mgKcJobs(R, text);
   if (kc.length === 1) {
-    var kr = String(text || '').replace(/\bKC[\s\-]?\d{3,6}\b|\bJ\d{5,7}\b/gi, ' ').replace(new RegExp('\\b' + (mgReg(kc[0]) || '#').split('').join('\\s*') + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
+    var kr = String(text || '').replace(/\bKC\s*[-–#]?\s*\d{3,6}\b|\bJ\d{5,7}\b/gi, ' ').replace(new RegExp('\\b' + (mgReg(kc[0]) || '#').split('').join('\\s*') + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
     var KP = mgIjParse(kc[0], kr); return (KP.own.length || KP.acts.length) ? { j: kc[0], rest: kr } : null;
   }
   var t = String(text || '').trim(), m = t.match(/^([A-Za-z0-9]{2,4})\s?([A-Za-z0-9]{2,4})?\b[\s,:\-—]*(.*)$/);
@@ -1054,7 +1054,7 @@ function mgInvMsg(R, p, text) {
     if (!pk.job && !pk.many) continue;
     if (pk.many) { var acc = pk.many.filter(function (x) { return x.stage === 'accounts'; }); if (acc.length === 1) pk = { job: acc[0] }; }   // the invoice in accounts, if only one is (#357)
     var rest = k === 0 ? m[3] : t.slice(m[1].length).replace(/^[\s,:\-—]+/, '');
-    rest = rest.replace(/\bKC[-\s]?\d{2,6}\b[\s,:\-—]*/i, '').trim();
+    rest = rest.replace(/\bKC\s*[-–#]?\s*\d{2,6}\b[\s,:\-—]*/i, '').trim();
     var P = mgIjParse(pk.job || pk.many[0], rest);
     if (P.own.length || P.acts.length) return pk.job ? { j: pk.job, rest: rest } : { many: pk.many, rest: rest };
   }
@@ -1093,7 +1093,7 @@ function mgQuestions(R, cfg) {
         if (m.t < R.now - 6 * 3600e3) return false;
         var mk = p.wa + ':' + m.t;   // the same message can sit in both Joseph's and Aisha's inbox — handle it once
         if (!m.used && !R.usedMsgs[mk] && m.t > seen && mgInvMsg(R, p, m.text)) return true;   // Joseph or Aisha — whoever they last spoke to
-        if (!m.used && !R.usedMsgs[mk] && m.t > seen && R.which[p.wa] && m.t > R.which[p.wa].t && /^\s*(?:no\.?|number|job)?\s*\d{1,2}\s*[.)]?\s*$|\bKC[-\s]?\d{2,6}\b/i.test(m.text)) return true;   // "AB12CDE total 450" — Logan / Sudha
+        if (!m.used && !R.usedMsgs[mk] && m.t > seen && R.which[p.wa] && m.t > R.which[p.wa].t && /^\s*(?:no\.?|number|job)?\s*\d{1,2}\s*[.)]?\s*$|\bKC\s*[-–#]?\s*\d{2,6}\b/i.test(m.text)) return true;   // "AB12CDE total 450" — Logan / Sudha
         // an answer to something asked for Logan still goes back to him, even if it also closed a chase
         if (m.used) return !!(rel && m.t > rel.t && m.t > Math.max(seen, R.handled[fk]));
         if (m.named) return m.t > seen;
@@ -1278,7 +1278,7 @@ function mgNameStrip(R, j, text) {
 }
 function mgPickReg(R, reg, text) {
   var list = mgJobsForReg(R, reg); if (!list.length) return {};
-  var kc = String(text || '').match(/\bKC[-\s]?(\d{2,6})\b/i);
+  var kc = String(text || '').match(/\bKC\s*[-–#]?\s*(\d{2,6})\b/i);
   if (kc) { var hit = list.filter(function (j) { return mgKc(R, j) === 'KC-' + kc[1] || j.id === kc[0]; })[0]; if (hit) return { job: hit }; }
   return list.length === 1 ? { job: list[0] } : { many: list };
 }
@@ -1302,7 +1302,7 @@ function mgAskWhich(R, p, req, list) {
 // Their answer → do the held request on that job. true when the message was the answer.
 function mgWhichAnswer(R, p, m) {
   var w = R.which[p.wa]; if (!w || m.t <= w.t) return false;
-  var t = String(m.text || '').trim(), n = t.match(/^(?:no\.?|number|job)?\s*(\d{1,2})\s*[.)]?\s*$/i), kc = t.match(/\bKC[-\s]?(\d{2,6})\b/i);
+  var t = String(m.text || '').trim(), n = t.match(/^(?:no\.?|number|job)?\s*(\d{1,2})\s*[.)]?\s*$/i), kc = t.match(/\bKC\s*[-–#]?\s*(\d{2,6})\b/i);
   var jobs = w.ids.map(function (id) { return R.jobsById[id]; }).filter(Boolean), j = null;
   if (n && +n[1] >= 1 && +n[1] <= w.ids.length) j = R.jobsById[w.ids[+n[1] - 1]];
   else if (kc) j = jobs.filter(function (x) { return mgKc(R, x) === 'KC-' + kc[1]; })[0];
@@ -2034,7 +2034,7 @@ function mgIsRequest(t) {
 function mgReplyAfter(R, agent, wa, t, reg) {
   // 1 Dec 2026 (Logan): "please tell me what each job involved" is a question for them, not the answer — leave it for mgQuestions
   var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)) && !mgIsRequest(x.text) &&
-    !(R.which && R.which[wa] && x.t > R.which[wa].t && /^\s*(?:no\.?|number|job)?\s*\d{1,2}\s*[.)]?\s*$|\bKC[-\s]?\d{2,6}\b/i.test(x.text)) &&   // an answer to "which job?"
+    !(R.which && R.which[wa] && x.t > R.which[wa].t && /^\s*(?:no\.?|number|job)?\s*\d{1,2}\s*[.)]?\s*$|\bKC\s*[-–#]?\s*\d{2,6}\b/i.test(x.text)) &&   // an answer to "which job?"
     !mgInvMsg(R, (R.staff || []).filter(function (s) { return s.wa === wa; })[0], x.text); });   // "AB12CDE total 450" is an instruction, not a chase reply
   var flat = function (x) { return x.text.replace(/\s+/g, '').toUpperCase(); };
   // a reply that names ANOTHER job's reg is never taken as the answer for this one
@@ -2093,7 +2093,7 @@ function mgInvNoKey(v) { return String(v || '').toUpperCase().replace(/\s+/g, ''
 function mgKcJobs(R, text) {
   var t = String(text || ''), out = [], seen = {};
   var add = function (j) { if (j && !seen[j.id]) { seen[j.id] = 1; out.push(j); } };
-  (t.match(/\bKC[\s\-]?(\d{3,6})\b/gi) || []).forEach(function (k) {
+  (t.match(/\bKC\s*[-–#]?\s*(\d{3,6})\b/gi) || []).forEach(function (k) {
     var n = k.replace(/\D/g, ''); (R.jobs || []).forEach(function (j) { if (String((R.jobNos || {})[j.id] || '') === n) add(j); }); });
   (t.match(/\bJ\d{5,7}\b/g) || []).forEach(function (id) { add((R.jobs || []).filter(function (j) { return j.id === id; })[0]); });
   // 2 Dec 2026 (Sudha): an invoice number finds its job too — KI254134, K1254134, INV-1001
@@ -2341,8 +2341,12 @@ function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase()
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [];
   String(text || '').split(/\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
-    .map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (c) {
+    .map(function (x) { return x.trim(); }).filter(Boolean)
+    // "pads to £35 and discs to £80" — two prices joined by "and" are two changes
+    .reduce(function (acc, x) { var parts2 = x.split(/\s+and\s+/i); return acc.concat(parts2.length > 1 && parts2.every(function (y) { return /\d/.test(y); }) ? parts2 : [x]); }, [])
+    .forEach(function (c) {
       // 2 Dec 2026 (live, Sudha): "Please add DPF solutions" wasn't read — polite lead-ins are dropped first
+      c = c.replace(/[\s,.!]+(?:please|pls|plz|thanks|thank you|cheers|ta)[\s.!]*$/i, '');
       for (var lead = 0; lead < 3; lead++) c = c.replace(/^(?:please|pls|plz|kindly|can you|could you|can u|would you|joseph,?|aisha,?|hi joseph,?|i need (?:you )?to|we need to|need to|i want (?:you )?to|just|also)\s+/i, '');
       var lc = c.toLowerCase(), m;
       if ((m = lc.match(/\b(?:mileage|miles|odometer)\b\D*(\d[\d,]*)/))) { var v = m[1].replace(/,/g, ''); own.push({ k: 'mileageOut', v: v, label: 'Mileage on the invoice → ' + Number(v).toLocaleString('en-GB') }); return; }
@@ -2358,7 +2362,7 @@ function mgIjParse(j, text) {
         return; }
       if ((m = c.match(/^(?:add (?:a )?note|note|put on the invoice|write)\s*[:\-]?\s*(.+)$/i))) { own.push({ k: 'invNote', v: m[1].trim(), label: 'Note on the invoice → "' + m[1].trim() + '"' }); return; }
       // 2 Dec 2026 (Logan): remove a job or a part
-      if (/^(remove|delete|take (off|out)|drop|get rid|no )/.test(lc)) {
+      if (/^(remove|delete|take (off|out)|drop|get rid|no |lose )/.test(lc) || /^take\b.*\b(off|out)$/.test(lc)) {
         var h = mgQuickFind(j, c);
         if (h.length) h.forEach(function (x) { acts.push({ type: 'remove', x: x, label: 'Remove ' + (x.kind === 'part' ? 'part' : 'labour') + ': ' + x.name }); });
         else miss.push(c);
@@ -2381,6 +2385,34 @@ function mgIjParse(j, text) {
       // regs and other letter+digit codes are never money, and an "approved quote" line is news, not a change.
       if (/\bapproved?\b/.test(lc) && !/£/.test(c)) { return; }
       var cm = c.replace(/\b(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]+\b/g, ' ');
+      // 2 Dec 2026 (stress test): "brake grease should be £2", "make the brake grease £2", "pads cost £35",
+      // "diagnostic should be 45" — a message that names ONE part or labour line and gives a price sets THAT line,
+      // whatever the wording; only "total / bill / make it / the invoice" means the whole total. Two lines equally
+      // named ("oil" = oil filter or engine oil) → not guessed, it's reported back so they can say which.
+      var money = cm.match(/£\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:pounds?|quid|\+\s*vat|ex vat)|\b(?:to|at|=|be|is|cost|costs|price|of)\s*£?\s*(\d+(?:\.\d+)?)\s*$|^\D*?\s(\d+(?:\.\d+)?)\s*$/i);
+      if (money && !/\b(total|bill|come to|comes to|overall|whole|invoice|quote|make it|everything)\b/.test(lc) && !/\d\s*(h|hrs?|hours?)\b|\brate\b|per hour|mileage|miles\b/.test(lc)) {
+        var mv = parseFloat(money[1] || money[2] || money[3] || money[4]);
+        var nw = mgQeWords(c.replace(/£?\s*\b\d+(?:\.\d+)?\b(?!.*\b\d)/, ' ').replace(/\b(amend|change|changed|pricing|price|prices|cost|costs|set|make|should|the|to|at|be|is|of|it|pounds?|quid|vat|ex|inc|plus)\b/ig, ' '));
+        var hit2 = function (names) { return nw.filter(function (a) { return names.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; };
+        var cand = [];
+        (j.parts || []).forEach(function (p, i) { var n = hit2(mgQeWords(p.name)); if (n) cand.push({ kind: 'part', i: i, n: n, full: n === mgQeWords(p.name).length, name: p.name }); });
+        mgSrt(j).forEach(function (l, i) { var n = hit2(mgQeWords(l.op)); if (n) cand.push({ kind: 'labour', i: i, n: n, full: n === mgQeWords(l.op).length, name: l.op }); });
+        if (/\blabou?r\b/i.test(c)) cand = cand.filter(function (x) { return x.kind === 'labour'; });
+        else if (/\bparts?\b/i.test(c)) cand = cand.filter(function (x) { return x.kind === 'part'; });
+        if (cand.length && mv > 0) {
+          var top = Math.max.apply(null, cand.map(function (x) { return x.n; }));
+          var best2 = cand.filter(function (x) { return x.n === top; });
+          if (best2.length > 1) { var fullOnes = best2.filter(function (x) { return x.full; }); if (fullOnes.length === 1) best2 = fullOnes; }
+          if (best2.length > 1) { var pOnly = best2.filter(function (x) { return x.kind === 'part'; }); if (pOnly.length === 1 && best2.length === 2) best2 = pOnly; }
+          if (best2.length === 1) {
+            var b2 = best2[0];
+            if (b2.kind === 'part') acts.push({ type: 'setpart', i: b2.i, cost: mv, label: 'Part "' + b2.name + '" → cost £' + mv.toFixed(2) + ' (markup added)' });
+            else acts.push({ type: 'setlab', i: b2.i, v: mv, label: 'Labour "' + b2.name + '" → £' + mv.toFixed(2) + ' ex VAT' });
+            return;
+          }
+          miss.push(c + ' (which one: ' + best2.map(function (x) { return x.name; }).join(' / ') + '?)'); return;
+        }
+      }
       if (/\b(come to|comes to|total|bill|make it|should be|quote|price it|charge)\b/.test(lc) && !isNaN(mgQeNum(cm)) && !/\b(labour|part)\b.*\bto\b/.test(lc) && !/\d\s*(h|hrs?|hours?)\b/.test(lc)) {
         var val = mgQeNum(cm), inc = /\binc|including|with vat\b/.test(lc) && !/\b(plus|\+|ex|exc|excluding)\s*vat\b/.test(lc);
         acts.push({ type: 'target', ex: inc ? val / 1.2 : val, label: 'Bring the total to £' + (inc ? val / 1.2 : val).toFixed(2) + ' + VAT = £' + (inc ? val : val * 1.2).toFixed(2) + ' inc VAT (labour adjusted)' }); return; }
@@ -2590,7 +2622,9 @@ var CI_WORDS = ('a b c d e f g h i j and but except apart from not the rest all 
   'canceled cancel no show coming these those they them both none of yes ok all\'s its it\'s car cars').split(' ');
 function ciIsAnswer(text) {
   var w = String(text || '').toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
-  return w.length > 0 && w.length <= 20 && w.every(function (x) { return CI_WORDS.indexOf(x) >= 0; });
+  // stress test 2 Dec: a bare "done", "ok" or "yes" must never clear a whole batch — it has to name letters or all / rest
+  return w.length > 0 && w.length <= 20 && w.every(function (x) { return CI_WORDS.indexOf(x) >= 0; }) &&
+    (w.some(function (x) { return /^([a-j]|all|rest|others|everything|none|both)$/.test(x); }) || (w.length === 1 && /^(gone|here|lost)$/.test(w[0])));
 }
 function ciParse(text, letters) {
   if (!ciIsAnswer(text)) return null;
