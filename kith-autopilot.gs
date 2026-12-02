@@ -175,6 +175,9 @@ function autopilotRun() {
     if (out.mode === 'on' && !apWhatsAppReady()) out.notes.push('AUTOPILOT is on but META_TOKEN / PHONE_ID are missing — working in test mode until they are set');
     var now = Date.now();
     _apCal = null; _apLastIn = null;
+    // 2 Dec 2026 (Logan: "Joseph takes forever"): staff WhatsApps that came in while the last run was busy are
+    // answered FIRST (Joseph's quick pass, before Sarah's slower AI work), and again at the end of this run.
+    apJosephQuick(out, cache);
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_TOCRM'))  apStepToCrm(out, now);
@@ -189,6 +192,7 @@ function autopilotRun() {
     // 30 Nov 2026: WhatsApps the relay couldn't save (database down) are parked and retried here
     if (typeof replayParked === 'function') { try { var rp = replayParked(); if (rp.replayed || rp.waiting) out.notes.push('parked WhatsApps: ' + rp.replayed + ' saved, ' + rp.waiting + ' still waiting'); } catch (e) {} }
     if (apOn('AP_SEND'))   apStepSend(out, now);
+    apJosephQuick(out, cache);                      // anything staff sent during this run
     apHeartbeat(out);
   } catch (e) {
     out.error = String(e && e.message || e);
@@ -198,6 +202,18 @@ function autopilotRun() {
     lock.releaseLock();
   }
   return out;
+}
+
+// Joseph's quick pass inside the minute run, only when a staff message arrived while a run was going.
+function apJosephQuick(out, cache, at) {
+  if (!apOn('AP_MANAGER') || typeof mgrStep !== 'function' || !cache.get('mg-fast-pending')) return;
+  cache.remove('mg-fast-pending');
+  try {
+    _apCal = null; _apLastIn = null;
+    var t = at || Date.now();
+    mgrStep(out, t, true);
+    if (apOn('AP_SEND')) apStepSend(out, t);
+  } catch (e) { out.notes.push('joseph quick: ' + String(e && e.message || e)); }
 }
 
 /* ======================================================= BOOKED TODAY */

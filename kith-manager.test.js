@@ -958,6 +958,9 @@ console.log('46. KC job numbers: Joseph knows them; a reg with several jobs is n
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
   ok(w.job('J665849').mileageOut === '12345' && !w.job('J461873').mileageOut, 'the KC number picks the exact job');
   ok(to(w, L).some(m => /invoice changed/.test(m.text)), 'and Logan is told');
+  w.staffSays(L, '2026-11-30T10:02:20Z', 'KC-1650 mileage 999');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:02:25Z'), true);
+  ok(w.job('J461873').mileageOut === '999', 'just the KC number, no reg, is enough');
   const R = { jobs: [w.job('J466445'), w.job('J461873')], jobNos: { J466445: 1674, J461873: 1650 } };
   ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', job: 'KC-1674', text: 'x' }).id === 'J466445', 'AI note with job KC-1674 lands on that job');
   ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', text: 'x' }) === null, 'AI note with only a shared reg lands nowhere (Joseph must ask)');
@@ -994,6 +997,22 @@ console.log('45. One reg, several open jobs → Joseph asks which, then does it 
   w.run('2026-11-30T15:01:00Z');
   for (let t = T('2026-11-30T15:02:00Z'); t <= T('2026-11-30T17:10:00Z'); t += 10 * 60e3) w.run(new Date(t).toISOString());
   ok(to(w, L).filter(m => /Still need to know which WJ12AAA job/.test(m.text)).length === 1, 'no answer in 2 h → one reminder');
+}
+
+console.log('47. A staff message during a busy minute run is answered by that run, not the next (live 2 Dec)');
+{
+  const base = { make: 'Ford', model: 'Focus', name: 'Sam', phone: '07700900190', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 540, labourCost: 300,
+    srtLines: [{ op: 'Clutch', book: 3, charged: 3 }], parts: [] };
+  const w = world({ jobs: [Object.assign({ id: 'B1', reg: 'QB12AAA' }, base)] });
+  w.run('2026-11-30T10:00:00Z');
+  const c = w.ctx.CacheService.getScriptCache();
+  c.put('ap-running', 'someone', 120);
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'QB12AAA mileage 12345');
+  const r = w.ctx.mgFastReply(L);
+  ok(r && /as soon as it can/.test(r.skipped || '') && c.get('mg-fast-pending'), 'busy run → flag left for it');
+  c.remove('ap-running');
+  w.ctx.apJosephQuick({ notes: [] }, c, T('2026-11-30T10:00:40Z'));
+  ok(w.job('B1').mileageOut === '12345' && !c.get('mg-fast-pending'), 'the run answers it straight away and clears the flag');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
