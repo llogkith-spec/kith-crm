@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Bad total on old job J032899 (stress test 2 Dec 14:4x):** Joseph's wrong-job change (#354 bug) left it at **£559,734** quote / £466,423 labour, a wiper-blade line, and moved it from Booked to Quote sent. Only Logan was messaged — the customer got the right bumper quote. Undo: quote £108, labour £90, remove the wiper line, back to Booked. Needs Logan's OK (a chat's live write was blocked) — or fix it in the CRM.
 - [ ] **AI calculator (Brain) is DOWN — redeploy it (2 Dec 14:2x).** Checked live: the `brain` function gives no answer at all (not even the 1-second CORS check, 65 s then nothing); `adviser` and `inbox-ingest` answer in 0.3 s. The code on GitHub is fine (builds cleanly). Fix: Supabase → Edge Functions → **brain** → Code → paste Raw https://github.com/llogkith-spec/kith-crm/blob/main/brain.ts → **Deploy**; then Logs if it still fails.
 - [ ] **Sign off the job the adviser asked about at 11:23 (2 Dec)** — reply YES <reg> to Joseph, or Approve on the Sign-Off stage. Then the customer has to OK the quote before the PO stage.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — estimate + invoice edits by WhatsApp, the fix for a YES approving the wrong sign-off, and "which job?" when a reg has two open jobs.
@@ -195,6 +196,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 14:4x Stress test (read-only): all 8 test suites pass (≈2,200 checks + 1,482 stress); every page and Apps Script file builds; CRM loads 2,022 jobs; no duplicate invoice numbers (next INV-1006); Joseph v3.3 + autopilot running (14:27 / 14:22). Found: Brain down (see Waiting), J032899 bad total, check-in tidy batch waiting on Logan since 01:04, 48 open jobs with no reg, 232 open with no customer type, 4 bookings in the past not checked in.
 - 2 Dec 14:3x CRM: when the Brain doesn't answer, the job says "the Brain is not answering (down on Supabase, not your internet) — tell Logan; price by hand" instead of "Failed to fetch" (job panel + Ask-the-Brain line).
 - 2 Dec 14:0x **"Joseph move KC-… to accounts" was filed on another car** (kith-manager.gs `mgReplyAfter`): Logan's message was
   taken as his answer to an open chase on a different reg. Now a message that names another job by KC number, job id, invoice
