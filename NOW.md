@@ -38,6 +38,14 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 **Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
+- **2 Dec 13:4x — checked live (this chat, read-only):** (1) **autopilot + Joseph stopped at 13:29** (heartbeat not updated
+  since; Logan to check Executions/Triggers). (2) **Sudha says Joseph doesn't work.** Her requests today came as a **photo** of
+  an invoice + a **TechMan invoice number** ("add DPF solutions and delete pricing, invoice K…"), then a reg on its own.
+  Joseph can't read photos or invoice numbers, and the change and the reg came in separate messages. **To build (manager chat):**
+  (a) Joseph reads photos staff send (Claude vision) — invoice/estimate screenshots → which job + what to change;
+  (b) the invoice number on a job (`invoiceNo`, and old TechMan numbers) finds the job like a reg/KC/name;
+  (c) a request and the reg sent in the next message(s) within ~10 min are one request;
+  (d) "Hi Joseph, I have some invoices to amend" gets an instant friendly reply saying how to send them.
 - **For the "Uploading photos for pricing" (Brain) chat — live 2 Dec 13:16:** the CRM's labour Brain shows "No AI estimate — the Brain could not reach it (Failed to fetch)" for an adviser (job: catalytic converter + both oxygen sensors). "Failed to fetch" = the browser got no answer with CORS headers: usually the `brain` function timing out / hitting a resource limit / failing to boot after the 1 Dec 22:55 deploy, or the adviser's network. Check Supabase → Edge Functions → brain → Logs around 13:16 UK; if every call fails, redeploy the last good `brain.ts`. Also: the CRM page could say the HTTP status / "timed out" instead of "Failed to fetch".
 - **DONE 2 Dec 00:5x (this chat, #KC):** one reg, several open jobs → Joseph asks which. Joseph now knows the CRM's KC numbers
   (`__jobnos__`); "KC-1674" or the job id in a message picks that exact job; a reg-first invoice change on a reg with
