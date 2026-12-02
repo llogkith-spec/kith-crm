@@ -827,5 +827,23 @@ console.log('24. Every customer enquiry goes on the CRM straight away (AP_TOCRM)
   ok(!w2.get('J55').sarahLead && /linked to this job/.test(JSON.stringify(w2.get('J55').log)), 'note on the existing job, still owned by the team');
 }
 
+console.log('25. Quiet after all three follow-ups + 7 days → Lost on the CRM');
+{
+  const ctx = world({}).ctx;
+  const D = 864e5, mk = (id, lastFuDaysAgo, replied, jobId) => lead({ id, phone: '+4477009004' + id.slice(-2), jobId,
+    agent: { followUps: [{ t: NOW - 20 * D }, { t: NOW - 15 * D }, { t: NOW - lastFuDaysAgo * D }] },
+    messages: [{ dir: 'in', text: 'price?', t: NOW - 22 * D }].concat(replied ? [{ dir: 'in', text: 'still thinking', t: NOW - 1 * D }] : []) });
+  ok(ctx.apQuietLostDue(mk('Q1', 8, false, 'JQ1'), NOW), 'all 3 sent, 8 days quiet → due');
+  ok(!ctx.apQuietLostDue(mk('Q2', 5, false, 'JQ2'), NOW), 'only 5 days since the last → not yet');
+  ok(!ctx.apQuietLostDue(mk('Q3', 8, true, 'JQ3'), NOW), 'they replied → never');
+  ok(!ctx.apQuietLostDue(Object.assign(mk('Q4', 8, false, 'JQ4'), { agent: { followUps: [{ t: NOW - 9 * D }, { t: NOW - 8 * D }] } }), NOW), 'only 2 follow-ups → not yet');
+  const w = world({ props: { AP_AGENT: 'off', AP_TRIAGE: 'off', AP_RANGE: 'off', AP_MANAGER: 'off' } });
+  w.put('JQ1', job({ id: 'JQ1', stage: 'contacted' })); w.put('JQ5', job({ id: 'JQ5', stage: 'booked' }));
+  w.put('__leads__', { leads: [mk('Q1', 8, false, 'JQ1'), mk('Q5', 8, false, 'JQ5')] });
+  w.ctx.apStepQuietLost({ notes: [] }, NOW);
+  ok(w.get('JQ1').stage === 'lost' && /follow-ups/.test(w.get('JQ1').lostReason) && w.get('JQ1').noCustomerMsg, 'sales job → Lost, reason on it, no customer message');
+  ok(w.get('JQ5').stage === 'booked', 'a booked job is never touched');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

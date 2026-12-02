@@ -185,6 +185,7 @@ function autopilotRun() {
     if (apOn('AP_ONWAY'))  apStepOnWay(out, now);
     if (apOn('AP_REMIND')) apStepReminders(out, now);
     if (apOn('AP_FOLLOWUP')) apStepFollowUp(out, now);
+    if (apOn('AP_FOLLOWUP')) apStepQuietLost(out, now);
     // 30 Nov 2026: the AI manager (kith-manager.gs) — chases staff, asks Logan, sends the reports
     if (apOn('AP_MANAGER') && typeof mgrStep === 'function') {
       try { mgrStep(out, now); } catch (e) { out.notes.push('manager: ' + String(e && e.message || e)); }
@@ -313,6 +314,39 @@ function apFollowWhyNot(l, now, stageOf) {
   if (quiet < need) return 'not quiet long enough';
   return '';
 }
+/* ---------- 2 Dec 2026 (Logan): quiet after every follow-up → Lost ----------
+   A customer who got all of Sarah's follow-ups (day 2, 5, 14) and still said nothing
+   for 7 more days moves to Lost on the CRM — "No reply after Sarah's follow-ups".
+   Only jobs still in sales (not booked or later); no message to the customer. */
+var AP_QUIET_LOST_DAYS = 7, AP_SALES_STAGES = ['intake', 'range', 'labour', 'parts', 'contacted', 'waiting', 'waiting2', 'later'];
+function apQuietLostDue(l, now) {
+  var fu = (l && l.agent && l.agent.followUps) || [];
+  if (!l || !l.jobId || fu.length < AP_FOLLOWUP_DAYS.length) return false;
+  var lastFu = Math.max.apply(null, fu.map(function (f) { return f.t || 0; }));
+  var lastIn = Math.max.apply(null, [0].concat((l.messages || []).filter(function (m) { return m && m.dir === 'in'; }).map(function (m) { return m.t || 0; })));
+  return !!lastFu && lastIn < lastFu && now - lastFu >= AP_QUIET_LOST_DAYS * 864e5;
+}
+function apStepQuietLost(out, now) {
+  var cache = apSafe(function () { return CacheService.getScriptCache(); }, null);
+  if (cache && cache.get('ap-quietlost')) return;               // hourly is plenty
+  if (cache) cache.put('ap-quietlost', '1', 3600);
+  var leads = (apGetRow('__leads__').data || {}).leads || [], n = 0;
+  leads.filter(function (l) { return apQuietLostDue(l, now); }).slice(0, 20).forEach(function (l) {
+    apSafe(function () {
+      apCasJob(l.jobId, function (x) {
+        if (!x || AP_SALES_STAGES.indexOf(x.stage) < 0 || x.customerYesAt) return null;
+        var t = apTs(now);
+        x.stageHistory = x.stageHistory || []; x.stageHistory.push({ stage: 'lost', at: t, by: 'Autopilot (no reply after Sarah\'s follow-ups)' });
+        x.stage = 'lost'; x.stageAt = now; x.lostAt = now; x.lostReason = 'No reply after Sarah\'s follow-ups';
+        x.noCustomerMsg = true;
+        x.log = x.log || []; x.log.push({ t: t, s: '✕ Lost — no reply after Sarah\'s 3 follow-ups (day 2, 5, 14) and 7 more quiet days' });
+        n++; return x;
+      });
+    });
+  });
+  if (n) out.quietLost = n;
+}
+
 function apStepFollowUp(out, now) {
   var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
   if (wd === 7 || h < 9 || h >= 18) return;                     // Mon–Sat 9am–6pm
