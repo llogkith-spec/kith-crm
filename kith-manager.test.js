@@ -797,5 +797,36 @@ console.log('44. Check-in tidy: Joseph asks Logan which old check-in cars are st
 }
 
 
+console.log('40. Invoice changes on WhatsApp with no CRM page open');
+{
+  const base = { reg: 'IV12ABC', make: 'Ford', model: 'Focus', name: 'Sam', phone: '07700900150', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'),
+    quote: 540, labourCost: 300, srtLines: [{ op: 'Clutch', book: 3, charged: 3 }, { op: 'Brake pads', book: 1, charged: 1 }], parts: [{ name: 'Clutch kit', price: 125 }] };
+  const note = (by, text) => ({ at: '30 Nov 2026, 09:00', by, text, done: false });
+  const w = world({ jobs: [
+    Object.assign({ id: 'I1', accountsNotes: [note('Sudha', 'mileage 84210 and PO number 4471 and total 450 inc vat')] }, base),
+    Object.assign({ id: 'I2', accountsNotes: [note('Logan', 'IV12ABD labour rate 60')] }, base, { reg: 'IV12ABD' }),
+    Object.assign({ id: 'I3', accountsNotes: [note('Logan', 'remove the wiper blades')] }, base, { reg: 'IV12ABE' }),
+    Object.assign({ id: 'I4', accountsNotes: [note('Paul', 'total 10 inc vat')] }, base, { reg: 'IV12ABF' }),
+    Object.assign({ id: 'I5', accountsNotes: [note('Logan', 'total 450 inc vat')], discount: { type: 'pct', value: 10 } }, base, { reg: 'IV12ABG' }),
+    Object.assign({ id: 'I6', accountsNotes: [note('Logan', 'total 5 inc vat')] }, base, { reg: 'IV12ABH' }),
+    Object.assign({ id: 'I7', accountsNotes: [note('Logan', 'brake pads to 90')] }, base, { reg: 'IV12ABJ' }) ] });
+  w.run('2026-11-30T10:00:00Z');
+  const j1 = w.job('I1');
+  ok(j1.mileageOut === '84210' && j1.custPO === '4471' && /Your PO: 4471/.test(j1.invNote || ''), 'mileage, PO and note changed without the CRM');
+  ok(Math.abs(j1.quote - 450) < 0.01 && Math.abs(j1.labourCost - 225) < 0.01, 'total 450 inc VAT → labour 300 → 225, quote 540 → 450');
+  ok(j1.accountsNotes[0].done && j1.accountsNotes[0].autoAt && j1.invoicePdfStale, 'note marked done, PDF marked to remake');
+  ok(to(w, SU).some(m => /invoice changed/.test(m.text) && /£540\.00 → £450\.00/.test(m.text)), 'Sudha told what changed and the new total');
+  const j2 = w.job('I2');
+  ok(Math.abs(j2.labourCost - 240) < 0.01 && Math.abs(j2.quote - 468) < 0.01, 'labour rate 60 on 4 h → labour £240, quote 540 → 468 (reg in the message ignored)');
+  ok(!w.job('I3').accountsNotes[0].done && w.job('I3').accountsNotes[0].serverSkip && to(w, L).some(m => /needs the CRM/.test(m.text) && /IV12ABE/.test(m.text)), 'removing a part waits for the CRM — Logan told');
+  ok(!w.job('I4').accountsNotes[0].autoAt && w.job('I4').quote === 540, 'Paul can\'t change invoices');
+  ok(w.job('I5').quote === 540 && /discount/.test(w.job('I5').accountsNotes[0].serverSkip || ''), 'a job with a discount waits for the CRM');
+  ok(w.job('I6').quote === 540 && !!w.job('I6').accountsNotes[0].serverSkip, '"total 5" refused, left for the CRM');
+  const j7 = w.job('I7');
+  ok(j7.srtLines[1].fixed && j7.srtLines[1].labour === 90 && Math.abs(j7.labourCost - 315) < 0.01 && Math.abs(j7.quote - 558) < 0.01, 'brake pads labour £75 → £90 fixed, quote +£18');
+  const n0 = w.outbox().length; w.run('2026-11-30T10:01:00Z');
+  ok(w.outbox().length === n0, 'nothing done or said twice the next minute');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

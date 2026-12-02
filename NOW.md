@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — Joseph changes invoices with no CRM open.
 Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub files always hold everything).
 
 **Done 2 Dec 00:00 (Logan):** project has only the 5 right files (test.gs is fine — two small test functions), all four
@@ -35,8 +36,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 
 ## Requests waiting for a chat
 - **Build queue from Logan's answers (1 Dec 23:5x), in this order:**
-  1. **Joseph makes WhatsApp invoice changes with NO CRM page open** — move the "Ask Joseph" invoice rules from
-     `index.html josephInvoiceWorker` server-side (Apps Script). → "Workshop manager AI bot" chat. **FIRST.**
+  1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
+     kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
   3. **One page for everything** — chats, jobs, chases, sign-offs, all three agents in one view. → "KITH Chats" chat.
   4. **Sarah on Facebook / Instagram / email.** → "KITH Chats" chat.
@@ -46,7 +47,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   = "Identifier 'GRAPH' has already been declared"; keep them apart.
 
 ## Current rule where older handovers disagree (1 Dec 23:5x)
-- Invoice changes on WhatsApp: **Joseph applies them** via an open CRM; "Use this" is only the fallback when he can't parse it.
+- Invoice changes on WhatsApp: **Joseph applies them himself** (no CRM needed, 2 Dec) except parts added/removed, discounts and odd totals → an open CRM / "Use this".
 - Joseph **does move stages when Logan or Sudha says so**; he still can't approve, take payment or message customers.
 - Sarah: **adds to the customer's open job (same mobile)**; a new job (reg or not) only when there's no open one.
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
@@ -165,6 +166,11 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 00:30 **Build queue #1: Joseph changes invoices with no CRM open** (`mgInvoiceServer`, kith-manager.gs). From Logan/Sudha's
+  WhatsApp notes he now does himself: mileage, PO / order number, payment terms, invoice number, invoice note, labour rate,
+  a labour line's price, "total £X (inc/ex VAT)" — same rules as the CRM box, total = quote ± labour change × VAT, PDF marked
+  to remake, the person told what changed + new total. Left for an open CRM ("Use this") and the person told why: parts
+  added/removed, a job with a discount, the MOT fee line, a new total under 20% / over 5× the old one. Tests 230 ✓, stress ✓.
 - 23:55 **Every customer on the CRM** (`kith-autopilot.gs` apStepToCrm + `kith-manager.gs` intake check): Sarah was selling
   to people who never reached the CRM. Tests: autopilot 163, manager 201, agents stress 2308 ✓. Auto-send also skips jobs with
   no mobile (on top of the 00:10 once-per-job fix). Needs the manager + autopilot paste.
