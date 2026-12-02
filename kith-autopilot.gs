@@ -717,7 +717,8 @@ function apStepAgent(out, now) {
     apSafe(function () { apCasJob(jid, function (x) {
       var a = p.agent.custType ? apSetCustType(x, p.agent) : false;
       var b = apCarryRange(x, apLeadRange(Object.assign({}, p.lead, { agent: p.agent })), 'Sarah on WhatsApp');   // her range lands on the job
-      return a || b ? x : null; }); });
+      var c = apSyncLeadToJob(x, p.lead, p.fields);                 // reg, name, car, work, new messages, photos
+      return a || b || c ? x : null; }); });
   });
   Object.keys(applied).forEach(function (id) {
     var p = patches[id]; if (!p.crm || p.booking) return;
@@ -836,6 +837,35 @@ function apAgentToCrm(l, crm, fields, agent) {
     apSetCustType(j, agent || l.agent);
     return j;
   });
+}
+
+// 2 Dec 2026 (Logan): "does Sarah take all the details, then it goes to the CRM?" — the job is
+// made at the first message, so everything Sarah learns AFTER that has to follow it onto the job:
+// reg, name, car, what it needs (blanks only — never overwrites staff), each new customer message
+// in the job log, and new photos. Returns true if the job changed.
+function apSyncLeadToJob(job, l, fields) {
+  if (!job || !l) return false;
+  var f = fields || {}, ch = false, t = apTs(), log = job.log = job.log || [];
+  var src = { whatsapp: 'WhatsApp', sms: 'Text', email: 'Email', instagram: 'Instagram', facebook: 'Facebook', messenger: 'Facebook' }[l.channel] || 'WhatsApp';
+  var reg = String(f.reg || l.reg || '').toUpperCase().replace(/\s+/g, '');
+  if (reg && !job.reg) { job.reg = reg; log.push({ t: t, s: 'Reg ' + reg + ' given on ' + src + ' (Sarah)' }); ch = true; }
+  var name = f.name && apRealName(f.name) ? f.name : (l.nameFrom === 'customer' ? l.name : '');
+  if (name && (!job.name || /^(whatsapp customer|customer|unknown)$/i.test(String(job.name)))) { job.name = String(name); ch = true; }
+  if (!job.name && l.name) { job.name = String(l.name); ch = true; }
+  ['make', 'model'].forEach(function (k) { var v = f[k] || l[k]; if (v && !job[k]) { job[k] = String(v); ch = true; } });
+  var what = f.what || l.what;
+  if (what && !job.work) { job.work = String(what); log.push({ t: t, s: 'What it needs (from ' + src + '): ' + apOneLine(what, 160) }); ch = true; }
+  var since = job.chatSyncT || 0, newest = since;
+  (l.messages || []).filter(function (m) { return m && m.dir === 'in' && (m.t || 0) > since && String(m.text || '').trim(); }).slice(-8).forEach(function (m) {
+    if (!since && (m.t || 0) <= Date.parse(job.createdAt || '') ) return;   // already copied when the job was made
+    log.push({ t: m.at || t, s: '💬 ' + src + ': ' + apOneLine(m.text, 200) }); ch = true;
+  });
+  (l.messages || []).forEach(function (m) { if (m && m.dir === 'in' && (m.t || 0) > newest) newest = m.t; });
+  if (newest > since) { job.chatSyncT = newest; ch = true; }
+  var add = apLeadPhotos(l).filter(function (u) { return (job.photoLinks || []).indexOf(u) < 0; });
+  if (add.length) { job.photoLinks = (job.photoLinks || []).concat(add); log.push({ t: t, s: '📷 ' + add.length + ' photo' + (add.length > 1 ? 's' : '') + ' from the customer on ' + src }); ch = true; }
+  if (ch) job.updatedAt = new Date().toISOString();
+  return ch;
 }
 
 // The customer's saved WhatsApp photos (relay v6) — shown on the CRM job card
