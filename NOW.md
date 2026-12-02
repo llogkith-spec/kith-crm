@@ -38,6 +38,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 **Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
+- **LIVE 2 Dec 13:4x — ALL Supabase edge functions time out (504 after 150 s), checked from the CRM page + Supabase logs:** `brain` and `adviser` (Sarah) — every call since at least 12:47, even the browser's OPTIONS preflight. Each function boots in ~20 ms, then never answers. The database itself answers in 0.2 s; status.supabase.com shows no incident. Not a code change (CRM + brain.ts unchanged today). So: CRM labour Brain = "Failed to fetch", and Sarah's AI replies are not going out. Next: Supabase support ticket (Pro plan) + try redeploying one function from the dashboard; until then staff answer WhatsApp leads by hand.
 - **2 Dec 13:4x — checked live (this chat, read-only):** (1) **autopilot + Joseph stopped at 13:29** (heartbeat not updated
   since; Logan to check Executions/Triggers). (2) **Sudha says Joseph doesn't work.** Her requests today came as a **photo** of
   an invoice + a **TechMan invoice number** ("add DPF solutions and delete pricing, invoice K…"), then a reg on its own.
