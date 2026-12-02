@@ -12547,11 +12547,16 @@ async function brainSupabase(j){
     return null;
   }catch(e){
     delete j._brainAIPending;j._brainTriedMs=Date.now();
-    j._brainErr='could not reach it ('+(e&&e.message||'network error')+')';
+    j._brainErr=brainDownMsg(e);
     try{renderDetail();}catch(e2){}
     return null;
   }
 }
+// 2 Dec 2026: 'Failed to fetch' = the Brain didn't answer at all (Supabase function down), not this computer
+function brainDownMsg(e){const m=String(e&&e.message||'network error');
+  return /failed to fetch|load failed|networkerror/i.test(m)&&navigator.onLine!==false
+    ?'the Brain is not answering (it is down on Supabase, not your internet) \u2014 tell Logan; price this job by hand for now'
+    :'could not reach it ('+m+')';}
 function brainRetry(id){
   const j=jobs.find(x=>x.id===id);if(!j)return;
   delete j.brainAI;delete j._brainTriedMs;delete j._brainErr;delete j._brainAIPending;
@@ -13468,7 +13473,7 @@ async function brainAskLine(j,desc){
     save(j);renderDetail();
     if(typeof toast==='function')toast('\ud83e\udde0 Added \u2014 parts for it go on the parts list when you apply');
   }catch(e){
-    if(st){st.textContent='\u26a0 The Brain could not price that ('+e.message+') \u2014 type a price instead.';st.style.color='var(--red)';}
+    if(st){st.textContent='\u26a0 The Brain could not price that: '+brainDownMsg(e)+'.';st.style.color='var(--red)';}
   }
 }
 function brainAddLine(id){
