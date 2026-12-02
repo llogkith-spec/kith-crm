@@ -280,6 +280,7 @@ function mgrStep(out, now, fast) {
   // 1 Dec 2026 (stress test): a reply already taken as the answer to one chase stays used in later
   // runs — before, the same "done" could answer a different job's chase every run (and send a receipt each time).
   R.usedMsgs = mgCopy(cfg.usedMsgs, {});
+  R.which = mgCopy(cfg.which, {});
   Object.keys(R.usedMsgs).forEach(function (k) { if (R.usedMsgs[k] < now - 3 * 864e5) delete R.usedMsgs[k]; });
   ['Joseph', 'Aisha'].forEach(function (a) { Object.keys(R.inbox[a]).forEach(function (wa) {
     R.inbox[a][wa].forEach(function (x) { if (R.usedMsgs[wa + ':' + x.t]) x.used = true; });
@@ -359,6 +360,7 @@ function mgrStep(out, now, fast) {
   mgDaily(R);                                           // 7. Sudha's three checks
   }
   mgQuestions(R, cfg);                                  // 8. staff asking / telling Joseph / Aisha
+  if (!fast) mgWhichRemind(R);                          // 8b. "which job?" not answered in 2 h → one reminder
   if (!fast) {
   mgReports(R, cfg, jobs, limits);                      // 9. Logan's reports
   mgWarn(R, cfg);                                       // 10. warn anyone who keeps ignoring messages
@@ -376,7 +378,7 @@ function mgrStep(out, now, fast) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; if (R.ciTidy) data.ciTidy = R.ciTidy; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; if (R.ciTidy) data.ciTidy = R.ciTidy; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; if (R.which) data.which = R.which; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -632,7 +634,16 @@ function mgAnswers(R) {
       var ea = String(m.text || '').trim().match(/^(?:(yes|y|yep|yeah|ok|approve|approved|no|n|nope)\b[\s,.:-]*)?(.*)$/i);
       var eso = byNum[wa].filter(function (q) { return q.type === 'signoff' && !q.answer && q.t < m.t; });
       var eq = null, erest = String(ea[2] || '');
-      eso.forEach(function (x) { var r = x.reg.replace(/\s+/g, '').toUpperCase(); if (!eq && r && erest.replace(/\s+/g, '').toUpperCase().indexOf(r) === 0) { eq = x; erest = erest.replace(new RegExp('^' + r.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, ''); } });
+      var eqs = [];
+      eso.forEach(function (x) { var r = x.reg.replace(/\s+/g, '').toUpperCase(); if (r && erest.replace(/\s+/g, '').toUpperCase().indexOf(r) === 0) { eqs.push(x); if (!eq) { eq = x; erest = erest.replace(new RegExp('^' + r.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, ''); } } });
+      var ekc = String(m.text).match(/\bKC[-\s]?(\d{2,6})\b/i);
+      if (eqs.length > 1 && ekc) { eq = eqs.filter(function (x) { return R.jobsById[x.jobId] && mgKc(R, R.jobsById[x.jobId]) === 'KC-' + ekc[1]; })[0] || eq; erest = erest.replace(/\bKC[-\s]?\d{2,6}\b[\s,:\-—]*/i, '').trim(); }
+      else if (eqs.length > 1 && erest && mgIjParse(R.jobsById[eq.jobId] || {}, erest).acts.length) {
+        m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
+        var ewho = R.staff.filter(function (x) { return x.wa === wa; })[0];
+        mgAskWhich(R, ewho, { kind: 'estimate', text: erest, said: m.text, yes: !!ea[1] && !/^(no|n|nope)$/i.test(ea[1]) }, eqs.map(function (x) { return R.jobsById[x.jobId]; }).filter(Boolean));
+        return;
+      }
       if (!eq && eso.length === 1 && ea[1]) eq = eso[0];
       var ej = eq && R.jobsById[eq.jobId];
       if (ej && erest) {
@@ -657,10 +668,23 @@ function mgAnswers(R) {
       var rest = String(a[2] || '').trim();
       var mine = byNum[wa].filter(function (q) { return !q.answer && q.t < m.t; });
       var q = null, note = rest;
+      var qs = [];
       mine.forEach(function (x) {
         var r = x.reg.replace(/\s+/g, '').toUpperCase(), flat = rest.replace(/\s+/g, '').toUpperCase();
-        if (!q && r && flat.indexOf(r) === 0) { q = x; note = rest.replace(new RegExp('^' + r.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, ''); }
+        if (r && flat.indexOf(r) === 0) { qs.push(x); if (!q) { q = x; note = rest.replace(new RegExp('^' + r.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, ''); } }
       });
+      // one reg, two jobs waiting (e.g. bodywork + a valet): never guess
+      if (qs.length > 1) {
+        var kc = String(m.text).match(/\bKC[-\s]?(\d{2,6})\b/i);
+        var byKc = kc ? qs.filter(function (x) { return R.jobsById[x.jobId] && mgKc(R, R.jobsById[x.jobId]) === 'KC-' + kc[1]; })[0] : null;
+        if (byKc) { q = byKc; note = note.replace(/\bKC[-\s]?\d{2,6}\b[\s,:\-—]*/i, '').trim(); }
+        else {
+          m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
+          var awho = R.staff.filter(function (x) { return x.wa === wa; })[0];
+          mgAskWhich(R, awho, { kind: 'answer', type: qs[0].type, yes: yes, note: note, said: m.text, by: qs[0].to || 'Logan' }, qs.map(function (x) { return R.jobsById[x.jobId]; }).filter(Boolean));
+          return;
+        }
+      }
       if (!q && mine.length === 1) q = mine[0];
       if (!q) return;
       m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
@@ -1011,13 +1035,13 @@ function mgInvMsg(R, p, text) {
   var cands = [String(m[1] + (m[2] || '')).toUpperCase(), String(m[1]).toUpperCase()];
   for (var k = 0; k < cands.length; k++) {
     var reg = cands[k]; if (reg.length < 4) continue;
-    var same = R.jobs.filter(function (x) { var r = mgReg(x); return r && r !== 'JOB' && r === reg; });
-    if (same.length > 1) same = same.filter(function (x) { return x.stage === 'accounts'; });   // the invoice in accounts, if only one is
-    if (same.length !== 1) { if (same.length > 1 || R.jobs.some(function (x) { return mgReg(x) === reg; })) return null; continue; }   // several → Joseph asks which (AI route)
-    var j = same[0];
+    var pk = mgPickReg(R, reg, t);
+    if (!pk.job && !pk.many) continue;
+    if (pk.many) { var acc = pk.many.filter(function (x) { return x.stage === 'accounts'; }); if (acc.length === 1) pk = { job: acc[0] }; }   // the invoice in accounts, if only one is (#357)
     var rest = k === 0 ? m[3] : t.slice(m[1].length).replace(/^[\s,:\-—]+/, '');
-    var P = mgIjParse(j, rest);
-    if (P.own.length || P.acts.length) return { j: j, rest: rest };
+    rest = rest.replace(/\bKC[-\s]?\d{2,6}\b[\s,:\-—]*/i, '').trim();
+    var P = mgIjParse(pk.job || pk.many[0], rest);
+    if (P.own.length || P.acts.length) return pk.job ? { j: pk.job, rest: rest } : { many: pk.many, rest: rest };
   }
   return null;
 }
@@ -1046,7 +1070,9 @@ function mgQuestions(R, cfg) {
       var rel = R.relay[p.wa];
       var batch = (R.inbox[agent][p.wa] || []).filter(function (m) {
         if (m.t < R.now - 6 * 3600e3) return false;
-        if (agent === 'Joseph' && !m.used && m.t > seen && mgInvMsg(R, p, m.text)) return true;   // "AB12CDE total 450" — Logan / Sudha
+        var mk = p.wa + ':' + m.t;   // the same message can sit in both Joseph's and Aisha's inbox — handle it once
+        if (!m.used && !R.usedMsgs[mk] && m.t > seen && mgInvMsg(R, p, m.text)) return true;   // Joseph or Aisha — whoever they last spoke to
+        if (!m.used && !R.usedMsgs[mk] && m.t > seen && R.which[p.wa] && m.t > R.which[p.wa].t && /^\s*(?:no\.?|number|job)?\s*\d{1,2}\s*[.)]?\s*$|\bKC[-\s]?\d{2,6}\b/i.test(m.text)) return true;   // "AB12CDE total 450" — Logan / Sudha
         // an answer to something asked for Logan still goes back to him, even if it also closed a chase
         if (m.used) return !!(rel && m.t > rel.t && m.t > Math.max(seen, R.handled[fk]));
         if (m.named) return m.t > seen;
@@ -1056,12 +1082,17 @@ function mgQuestions(R, cfg) {
       batch.forEach(function (m) { R.handled[hk] = Math.max(R.handled[hk] || 0, m.t); R.handled[fk] = Math.max(R.handled[fk], m.t); });
       batch = batch.filter(function (m) { return !/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text) || m.text.split(/\s+/).length > 6; });
       if (!batch.length) return;
+      // their answer to "which job?" → the held request is done on that job
+      if (R.which[p.wa]) batch = batch.filter(function (m) { return !mgWhichAnswer(R, p, m); });
+      if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
-      var inv = agent === 'Joseph' ? batch.filter(function (m) { return mgInvMsg(R, p, m.text); }) : [];
+      var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
       if (inv.length) {
         var ids = [];
         inv.forEach(function (m) {
           var hit = mgInvMsg(R, p, m.text);
+          m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
+          if (hit.many) { mgAskWhich(R, p, { kind: 'invoice', text: hit.rest, said: m.text }, hit.many); return; }
           if (R.live) apSafe(function () { apCasJob(hit.j.id, function (x) {
             x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(hit.rest).slice(0, 500), said: String(m.text).slice(0, 500), done: false, via: 'whatsapp-reg' }]);
             return x; }); });
@@ -1186,32 +1217,126 @@ function mgBrainContext(R, cfg, p, agent, text) {
   L.push('\nTHEIR NEW MESSAGE:\n' + text);
   return L.join('\n');
 }
+/* ------------------- one reg, several open jobs → Joseph ASKS which (2 Dec 2026, Logan) */
+// Seen live: a reg had a bodywork job and a valet. Joseph never guesses — he lists them and holds the request;
+// "1" / "2" / the job number → he does it on that job. A job number (KC-1674) in the first message skips the question.
+function mgJobsForReg(R, reg) {
+  reg = String(reg || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); if (reg.length < 4) return [];
+  return (R.jobs || []).filter(function (x) { var r = mgReg(x); return r && r !== 'JOB' && r === reg && x.stage !== 'lost' && !x.mergedInto; })
+    .map(function (x) { return R.jobsById[x.id] || x; });
+}
+// → { job } (one, or named by its KC number) · { many: [jobs] } · {} (none)
+function mgPickReg(R, reg, text) {
+  var list = mgJobsForReg(R, reg); if (!list.length) return {};
+  var kc = String(text || '').match(/\bKC[-\s]?(\d{2,6})\b/i);
+  if (kc) { var hit = list.filter(function (j) { return mgKc(R, j) === 'KC-' + kc[1] || j.id === kc[0]; })[0]; if (hit) return { job: hit }; }
+  return list.length === 1 ? { job: list[0] } : { many: list };
+}
+function mgJobDesc(j) {
+  var w = String(j.work || j.what || '').trim() || mgSrt(j).map(function (l) { return l.op; }).filter(Boolean).join(', ') || String(j.labourDesc || '').split('\n')[0];
+  return apOneLine(w || 'job', 50);
+}
+function mgWhichList(R, list) {
+  return list.slice(0, 9).map(function (j, i) {
+    var q = parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
+    return (i + 1) + ') ' + (mgKc(R, j) || mgReg(j)) + ' ' + mgJobDesc(j) + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + (q ? ' · £' + q.toFixed(2) : '');
+  }).join('\n');
+}
+function mgAskWhich(R, p, req, list) {
+  if (!p || !p.wa) return;
+  req.t = R.now; req.ids = list.slice(0, 9).map(function (j) { return j.id; }); req.reg = mgReg(list[0]); req.by = p.name;
+  R.which[p.wa] = req;
+  R.sayNow(p, '🧭 ' + req.reg + ' has ' + list.length + ' open jobs — which one?\n' + mgWhichList(R, list) + '\n\nReply 1' + (list.length > 1 ? ', 2' : '') + ' or the job number and I\'ll do it on that one.', null);
+  mgAct(R, 'ask', null, p.name, mgT(R) + 'Asked ' + p.name + ' which ' + req.reg + ' job ("' + apOneLine(req.said || req.text || '', 60) + '")');
+}
+// Their answer → do the held request on that job. true when the message was the answer.
+function mgWhichAnswer(R, p, m) {
+  var w = R.which[p.wa]; if (!w || m.t <= w.t) return false;
+  var t = String(m.text || '').trim(), n = t.match(/^(?:no\.?|number|job)?\s*(\d{1,2})\s*[.)]?\s*$/i), kc = t.match(/\bKC[-\s]?(\d{2,6})\b/i);
+  var jobs = w.ids.map(function (id) { return R.jobsById[id]; }).filter(Boolean), j = null;
+  if (n && +n[1] >= 1 && +n[1] <= w.ids.length) j = R.jobsById[w.ids[+n[1] - 1]];
+  else if (kc) j = jobs.filter(function (x) { return mgKc(R, x) === 'KC-' + kc[1]; })[0];
+  if (!j) return false;
+  delete R.which[p.wa];
+  m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
+  mgAct(R, 'note', j, p.name, p.name + ' chose ' + (mgKc(R, j) || mgReg(j)) + ' for: "' + apOneLine(w.said || w.text || '', 60) + '"');
+  if (w.kind === 'invoice') {
+    if (R.live) apSafe(function () { apCasJob(j.id, function (x) { x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(w.text).slice(0, 500), said: String(w.said || '').slice(0, 500), done: false, via: 'whatsapp-which' }]); return x; }); });
+    if (R.live) mgInvoiceNow(R, [j.id]);
+  } else if (w.kind === 'estimate') {
+    var q = R.pending.filter(function (x) { return x.type === 'signoff' && !x.answer && x.jobId === j.id; })[0];
+    var EP = mgIjParse(j, w.text);
+    if (q && EP.acts.length) mgEstimateEdit(R, j, EP, q, p.name, w.said, !!w.yes);
+    else { if (R.live) apSafe(function () { apCasJob(j.id, function (x) { x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(w.text).slice(0, 500), said: String(w.said || '').slice(0, 500), done: false, via: 'whatsapp-which' }]); return x; }); }); if (R.live) mgInvoiceNow(R, [j.id]); }
+  } else if (w.kind === 'answer') {
+    var q2 = R.pending.filter(function (x) { return x.type === w.type && !x.answer && x.jobId === j.id; })[0];
+    if (!q2) { R.sayNow(p, '🧭 ' + (mgKc(R, j) || mgReg(j)) + ' isn\'t waiting for that any more.', j); return true; }
+    q2.answer = w.yes ? 'yes' : 'no'; q2.answeredAt = R.now; q2.note = apOneLine(w.note || '', 300);
+    if (q2.type === 'signoff') mgSignoffAnswer(R, j, w.yes, w.note || '', w.by, w.said); else mgDoneAnswer(R, j, w.yes, w.by, w.said, q2);
+  } else if (w.kind === 'move') {
+    if (j.stage !== w.to) mgDoMove(R, p, j, w.to);
+    R.sayNow(p, '🧭 Done — ' + (mgKc(R, j) || mgReg(j)) + ' is now at ' + (MG_STAGE_NAME[w.to] || w.to) + '.', j);
+  } else {
+    mgDoNote(R, p, w.agent || 'Joseph', j, w.text, w.said);
+    R.sayNow(p, '🧭 Got it — on ' + (mgKc(R, j) || mgReg(j)) + ' (' + mgJobDesc(j) + ').', j);
+  }
+  return true;
+}
+// Still no answer after 2 h → one reminder; after 24 h it's dropped
+function mgWhichRemind(R) {
+  Object.keys(R.which).forEach(function (wa) {
+    var w = R.which[wa], p = R.staff.filter(function (x) { return x.wa === wa; })[0];
+    if (!w || !p || R.now - w.t > 24 * 3600e3) { delete R.which[wa]; return; }
+    if (!w.reminded && R.now - w.t >= 2 * 3600e3) {
+      w.reminded = R.now;
+      var list = w.ids.map(function (id) { return R.jobsById[id]; }).filter(Boolean);
+      if (list.length) R.sayNow(p, '🧭 Still need to know which ' + w.reg + ' job for "' + apOneLine(w.said || w.text || '', 60) + '":\n' + mgWhichList(R, list) + '\n\nReply 1, 2 or the job number.', null);
+    }
+  });
+}
+function mgDoNote(R, p, agent, j, noteText, said) {
+  var icon = agent === 'Aisha' ? '💷 ' : '🧭 ';
+  var line = icon + p.name + ' → ' + agent + ': ' + apOneLine(noteText, 300);
+  var money = agent === 'Aisha' || /invoice|amend|credit|refund|discount|£|paid|payment|deposit|total|labour rate|remove|add part/i.test(noteText + ' ' + (said || ''));
+  if (R.live) apSafe(function () { apCasJob(j.id, function (x) {
+    x.log = (x.log || []).concat([{ t: apTs(), s: line }]);
+    if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(noteText).slice(0, 500), said: String(said || '').slice(0, 500), done: false }]);
+    return x; }); });
+  if (money) (R.invTouched = R.invTouched || []).push(j.id);
+  mgAct(R, 'note', j, p.name, mgT(R) + agent + ' noted: "' + apOneLine(noteText, 80) + '"', null, null, agent);
+}
+function mgDoMove(R, p, j, to) {
+  var fn = mgMoveTo(R, j, to, p.name + ' asked on WhatsApp');
+  if (R.live) apSafe(function () {
+    var saved = apCasJob(j.id, function (x) { fn(x); x.log = (x.log || []).concat([{ t: apTs(), s: '🧭 Joseph moved this to ' + MG_STAGE_NAME[to] + ' — ' + p.name + ' asked on WhatsApp' }]); return x; });
+    if (saved && fn.after) fn.after(saved);
+  });
+}
 function mgBrainDo(R, p, agent, text, b) {
   var icon = agent === 'Aisha' ? '💷 ' : '🧭 ', byName = {};
   (R.staff || []).forEach(function (s) { byName[String(s.name).toLowerCase()] = s; });
   (b.notes || []).slice(0, 3).forEach(function (n) {
-    var j = mgPickJob(R, n);
-    if (!j || !n.text) return;
-    var line = icon + p.name + ' → ' + agent + ': ' + apOneLine(n.text, 300);
-    var money = agent === 'Aisha' || /invoice|amend|credit|refund|discount|£|paid|payment|deposit|total|labour rate|remove|add part/i.test(n.text + ' ' + text);
-    if (R.live) apSafe(function () { apCasJob(j.id, function (x) {
-      x.log = (x.log || []).concat([{ t: apTs(), s: line }]);
-      if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(n.text).slice(0, 500), said: String(text).slice(0, 500), done: false }]);
-      return x; }); });
-    if (money) (R.invTouched = R.invTouched || []).push(j.id);
-    mgAct(R, 'note', j, p.name, mgT(R) + agent + ' noted: "' + apOneLine(n.text, 80) + '"', null, null, agent);
+    if (!n || !n.text) return;
+    var j = mgPickJob(R, n);   // its "job" (KC-…) first, then the reg (#357)
+    if (!j) {
+      var pk = mgPickReg(R, String(n.reg || '').replace(/\s+/g, '').toUpperCase(), n.text + ' ' + text);
+      if (pk.many) { mgAskWhich(R, p, { kind: 'note', agent: agent, text: n.text, said: text }, pk.many); return; }
+      j = pk.job;
+    }
+    if (j) mgDoNote(R, p, agent, j, n.text, text);
   });
   // 1 Dec 2026 (Logan): Joseph moves jobs on the CRM when Logan or Sudha tells him to
   var canMove = p === R.logan || mgHas(p, 'director') || mgHas(p, 'workshop');
   (b.moves || []).slice(0, 5).forEach(function (mv) {
-    var j = mgPickJob(R, mv);
     var to = String(mv && mv.to || '').toLowerCase().trim();
-    if (!canMove || !j || !MG_STAGE_NAME[to] || to === j.stage) return;
-    var fn = mgMoveTo(R, j, to, p.name + ' asked on WhatsApp');
-    if (R.live) apSafe(function () {
-      var saved = apCasJob(j.id, function (x) { fn(x); x.log = (x.log || []).concat([{ t: apTs(), s: '🧭 Joseph moved this to ' + MG_STAGE_NAME[to] + ' — ' + p.name + ' asked on WhatsApp' }]); return x; });
-      if (saved && fn.after) fn.after(saved);
-    });
+    if (!canMove || !MG_STAGE_NAME[to]) return;
+    var j = mgPickJob(R, mv);
+    if (!j) {
+      var pk = mgPickReg(R, String(mv && mv.reg || '').replace(/\s+/g, '').toUpperCase(), text);
+      if (pk.many) { mgAskWhich(R, p, { kind: 'move', to: to, said: text }, pk.many); return; }
+      j = pk.job;
+    }
+    if (j && to !== j.stage) mgDoMove(R, p, j, to);
   });
   if (R.relay[p.wa]) delete R.relay[p.wa];
   (b.messages || []).slice(0, 3).forEach(function (m) {
@@ -1853,7 +1978,9 @@ function mgIsRequest(t) {
 }
 function mgReplyAfter(R, agent, wa, t, reg) {
   // 1 Dec 2026 (Logan): "please tell me what each job involved" is a question for them, not the answer — leave it for mgQuestions
-  var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)) && !mgIsRequest(x.text); });
+  var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)) && !mgIsRequest(x.text) &&
+    !(R.which && R.which[wa] && x.t > R.which[wa].t && /^\s*(?:no\.?|number|job)?\s*\d{1,2}\s*[.)]?\s*$|\bKC[-\s]?\d{2,6}\b/i.test(x.text)) &&   // an answer to "which job?"
+    !mgInvMsg(R, (R.staff || []).filter(function (s) { return s.wa === wa; })[0], x.text); });   // "AB12CDE total 450" is an instruction, not a chase reply
   var flat = function (x) { return x.text.replace(/\s+/g, '').toUpperCase(); };
   // a reply that names ANOTHER job's reg is never taken as the answer for this one
   if (!R.regs) { R.regs = {}; (R.jobs || []).forEach(function (j) { var g = mgReg(j); if (g && g !== 'JOB' && g.length >= 3) R.regs[g] = 1; }); }
