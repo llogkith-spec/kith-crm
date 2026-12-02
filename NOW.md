@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 2 Dec (Logan): **the AI agents must understand typos, poor grammar and second-language English** — staff text fast. Fix words only when one word is clearly meant; a reg typo only when one open car matches.
 - 2 Dec (Logan): **Sudha has the same rights as Logan** to move jobs, change invoices/estimates and undo Joseph's changes. Only sign-offs are Logan's.
 - 2 Dec (Logan): **a part price given to Joseph is always the COST** ("brake grease to £2", "add part … £12") — markup goes on top. A labour line "to £N" is the final ex-VAT price.
 - 2 Dec: the "not signed off" stage block stays for everyone but Logan. Instead of a dead end, staff get "Ask Logan now" (Joseph sends it urgently). No PO before Logan's sign-off and the customer's OK.
@@ -199,6 +200,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 23:5x **Joseph understands typos and poor grammar** (kith-manager.gs, auto-deployed): `mgFixWords` puts misspelt words right against his own words + that job's line/part names before reading a change ("remoev the brake grese", "milage", "invoce number", "take of the diagnostc"); `mgJobsForReg` finds a car from a reg one slip off (O/0, I/1, a letter missed/swapped) only when exactly one open car is that close; the AI is told to expect typos / second-language English / voice typing, and writes invoice notes in the standard phrases so they always apply. Tests 334 / 30 / 163.
 - 2 Dec 23:4x **Two Joseph fixes so the last hand-fixes go by WhatsApp** (kith-manager.gs, auto-deployed): (1) "invoice number to KI…" now works when it was wrongly typed K1… (was treated as the same number and ignored); (2) "<line> N hours" on a labour line that was wrongly set to a fixed £ puts it back to hours at the job's rate (was refused as "a fixed price"). Tests 321 / 30 / 163 pass.
 - 2 Dec 18:3x **Auto-deploy is live** — run #1 green (code pushed), `DEPLOYMENT_ID` secret added 18:38. **Logan never pastes Apps Script again**; every "paste kith-manager.gs" item in this file is now done by the merge itself. CLAUDE.md rule 7 updated.
 - 2 Dec 18:4x **Auto-deploy to Apps Script** (`.github/workflows/apps-script-deploy.yml`, `tools/apps-script-sync.js`,
