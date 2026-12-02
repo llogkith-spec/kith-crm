@@ -37,6 +37,13 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 **Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
+- **NEXT for the "Workshop manager AI bot" chat (Logan, 2 Dec 00:3x): the same WhatsApp edits on the ESTIMATE, not just the invoice.**
+  Seen live: Logan sent "Yes <reg> add wiper blades it costs 12 pounds" on a job in sign-off. Joseph took it as YES
+  (approved the quote at the old total) and only *noted* the wipers for the adviser. Wanted:
+  (1) job before accounts (sign-off / estimate stages) → the change goes on the **estimate/quote** with the same rules
+  (Brain hours, part cost + markup), then the job is re-checked; job in accounts → the invoice (as #350);
+  (2) **"YES <reg> + a change" = make the change first, then approve the NEW total** (Sarah must never send the old price);
+  Joseph's reply shows old → new total. Same people only (Logan, Sudha).
 - ✅ **Invoice changes answered within seconds** — DONE 2 Dec 01:15, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - ✅ **Full invoice edits by WhatsApp (no CRM open)** — DONE 2 Dec 00:55, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - **Build queue from Logan's answers (1 Dec 23:5x), in this order:**
@@ -57,6 +64,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 2 Dec 00:3x (Logan): **WhatsApp edits work on whichever is live** — estimate/quote before accounts, invoice in accounts.
+  "YES <reg> + a change" applies the change, then approves the new total.
 - 2 Dec 00:1x (Logan): **WhatsApp invoice changes cover everything** — hours, add/remove jobs (Brain hours), add/remove
   parts. Applied straight away, Joseph reports back. Part prices given on WhatsApp are cost; markup added by Joseph.
 - 1 Dec (Logan): **Every customer goes on the CRM straight away.** Any customer enquiry on any channel becomes a CRM job
