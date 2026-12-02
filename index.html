@@ -916,6 +916,7 @@ const STAFF=KithCore.base();
 KithCore.staff().then(function(list){
   STAFF.length=0; list.forEach(function(p){STAFF.push(p);});
   try{ if(typeof currentUser!=='undefined'&&!currentUser&&document.getElementById('login-grid'))buildLoginGrid(); }catch(e){}
+  try{ refreshMyRoles(true); }catch(e){}
 });
 
 
@@ -1022,6 +1023,16 @@ try{
     currentUser=raw.startsWith('{')?JSON.parse(raw):STAFF.find(s=>s.name===raw)||null;
   }
 }catch(e){localStorage.removeItem('kith_user');}
+// 2 Dec 2026: the saved login kept the roles someone had on the day they logged in, so a role added
+// later (Elvis → Parts) never reached that device. Their roles now come from the current staff list.
+function refreshMyRoles(redraw){
+  if(!currentUser||!currentUser.name)return;
+  const s=STAFF.find(x=>x.name===currentUser.name);if(!s)return;
+  const before=JSON.stringify([currentUser.roles,currentUser.filter]);
+  currentUser.roles=(s.roles||[]).slice();if(s.filter)currentUser.filter=s.filter;if(s.label)currentUser.label=s.label;
+  if(JSON.stringify([currentUser.roles,currentUser.filter])!==before){safeSet('kith_user',JSON.stringify(currentUser));if(redraw)try{if(typeof render==='function')render();}catch(e){}}
+}
+try{refreshMyRoles();}catch(e){}
 setTimeout(()=>{try{if(currentUser)startSeenPing();}catch(e){}},3000);
 
 function buildLoginGrid(){
