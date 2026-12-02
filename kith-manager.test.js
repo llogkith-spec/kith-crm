@@ -942,5 +942,26 @@ console.log('44. A YES for one sign-off never approves another one on the next r
   ok(w.job('Y2').stage === 'signoff' && !w.outbox().some(m => m.to === '447700900192'), 'the other one is still waiting — not approved by the same YES');
 }
 
+console.log('46. KC job numbers: Joseph knows them; a reg with several jobs is never guessed (live 2 Dec)');
+{
+  const base = { make: 'Ford', model: 'Focus', name: 'Mrs N', phone: '07700900180', quote: 540, labourCost: 300, stageAt: T('2026-11-30T08:00:00Z'),
+    srtLines: [{ op: 'Service', book: 3, charged: 3 }], parts: [{ name: 'Oil filter', price: 10 }] };
+  const w = world({ jobs: [Object.assign({ id: 'J466445', reg: 'YY66UEU', stage: 'contacted', work: 'bodywork front bumper' }, base),
+                          Object.assign({ id: 'J461873', reg: 'YY66UEU', stage: 'accounts', work: 'front tyres' }, base),
+                          Object.assign({ id: 'J665849', reg: 'YY66UEU', stage: 'accounts', work: 'service' }, base)] });
+  w.rows.__jobnos__ = { data: { map: { J466445: 1674, J461873: 1650, J665849: 1660 }, next: 1700 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'YY66UEU mileage 12345');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  ok(!w.job('J461873').mileageOut && !w.job('J665849').mileageOut, 'two jobs in accounts on one reg → no guess');
+  w.staffSays(L, '2026-11-30T10:01:20Z', 'YY66UEU KC-1660 mileage 12345');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
+  ok(w.job('J665849').mileageOut === '12345' && !w.job('J461873').mileageOut, 'the KC number picks the exact job');
+  ok(to(w, L).some(m => /invoice changed/.test(m.text)), 'and Logan is told');
+  const R = { jobs: [w.job('J466445'), w.job('J461873')], jobNos: { J466445: 1674, J461873: 1650 } };
+  ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', job: 'KC-1674', text: 'x' }).id === 'J466445', 'AI note with job KC-1674 lands on that job');
+  ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', text: 'x' }) === null, 'AI note with only a shared reg lands nowhere (Joseph must ask)');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
