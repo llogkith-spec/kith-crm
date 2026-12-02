@@ -889,14 +889,14 @@ console.log('42. Invoice changes answered within seconds: a reg first counts, sa
 
 console.log('44. A job number or reg in an invoice note is never read as the total (live bug 2 Dec)');
 {
-  const j = { reg: 'YY66UEU', quote: 472.8, srtLines: [{ op: 'Front bumper', book: 3, charged: 3 }], parts: [] };
+  const j = { reg: 'ZZ66AAA', quote: 472.8, srtLines: [{ op: 'Front bumper', book: 3, charged: 3 }], parts: [] };
   const w = world({ jobs: [] });
-  let p = w.ctx.mgIjParse(j, 'Logan approved quote (bodywork - front bumper, J466445). Also add wiper blades at £12 to the quote');
-  ok(!p.acts.some(a => a.type === 'target'), 'no "total £466,445" from the job number');
+  let p = w.ctx.mgIjParse(j, 'Logan approved quote (bodywork - front bumper, J400001). Also add wiper blades at £12 to the quote');
+  ok(!p.acts.some(a => a.type === 'target'), 'no "total £400,001" from the job number');
   ok(p.acts.some(a => a.type === 'addpart' && a.cost === 12), 'the wiper blades still added at £12 cost');
   p = w.ctx.mgIjParse(j, 'total 450 inc vat');
   ok(p.acts.some(a => a.type === 'target' && Math.abs(a.ex - 375) < 0.01), 'a real total still works');
-  p = w.ctx.mgIjParse(j, 'quote should be 600 for J466445');
+  p = w.ctx.mgIjParse(j, 'quote should be 600 for J400001');
   ok(p.acts.some(a => a.type === 'target' && a.ex === 600), 'the money, not the job number, when both are there');
 }
 
@@ -946,24 +946,24 @@ console.log('46. KC job numbers: Joseph knows them; a reg with several jobs is n
 {
   const base = { make: 'Ford', model: 'Focus', name: 'Mrs N', phone: '07700900180', quote: 540, labourCost: 300, stageAt: T('2026-11-30T08:00:00Z'),
     srtLines: [{ op: 'Service', book: 3, charged: 3 }], parts: [{ name: 'Oil filter', price: 10 }] };
-  const w = world({ jobs: [Object.assign({ id: 'J466445', reg: 'YY66UEU', stage: 'contacted', work: 'bodywork front bumper' }, base),
-                          Object.assign({ id: 'J461873', reg: 'YY66UEU', stage: 'accounts', work: 'front tyres' }, base),
-                          Object.assign({ id: 'J665849', reg: 'YY66UEU', stage: 'accounts', work: 'service' }, base)] });
-  w.rows.__jobnos__ = { data: { map: { J466445: 1674, J461873: 1650, J665849: 1660 }, next: 1700 }, updated_at: 'x' };
+  const w = world({ jobs: [Object.assign({ id: 'J400001', reg: 'ZZ66AAA', stage: 'contacted', work: 'bodywork front bumper' }, base),
+                          Object.assign({ id: 'J400002', reg: 'ZZ66AAA', stage: 'accounts', work: 'front tyres' }, base),
+                          Object.assign({ id: 'J400003', reg: 'ZZ66AAA', stage: 'accounts', work: 'service' }, base)] });
+  w.rows.__jobnos__ = { data: { map: { J400001: 1674, J400002: 1650, J400003: 1660 }, next: 1700 }, updated_at: 'x' };
   w.run('2026-11-30T10:00:00Z');
-  w.staffSays(L, '2026-11-30T10:00:20Z', 'YY66UEU mileage 12345');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'ZZ66AAA mileage 12345');
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
-  ok(!w.job('J461873').mileageOut && !w.job('J665849').mileageOut, 'two jobs in accounts on one reg → no guess');
-  w.staffSays(L, '2026-11-30T10:01:20Z', 'YY66UEU KC-1660 mileage 12345');
+  ok(!w.job('J400002').mileageOut && !w.job('J400003').mileageOut, 'two jobs in accounts on one reg → no guess');
+  w.staffSays(L, '2026-11-30T10:01:20Z', 'ZZ66AAA KC-1660 mileage 12345');
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
-  ok(w.job('J665849').mileageOut === '12345' && !w.job('J461873').mileageOut, 'the KC number picks the exact job');
+  ok(w.job('J400003').mileageOut === '12345' && !w.job('J400002').mileageOut, 'the KC number picks the exact job');
   ok(to(w, L).some(m => /invoice changed/.test(m.text)), 'and Logan is told');
   w.staffSays(L, '2026-11-30T10:02:20Z', 'KC-1650 mileage 999');
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:02:25Z'), true);
-  ok(w.job('J461873').mileageOut === '999', 'just the KC number, no reg, is enough');
-  const R = { jobs: [w.job('J466445'), w.job('J461873')], jobNos: { J466445: 1674, J461873: 1650 } };
-  ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', job: 'KC-1674', text: 'x' }).id === 'J466445', 'AI note with job KC-1674 lands on that job');
-  ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', text: 'x' }) === null, 'AI note with only a shared reg lands nowhere (Joseph must ask)');
+  ok(w.job('J400002').mileageOut === '999', 'just the KC number, no reg, is enough');
+  const R = { jobs: [w.job('J400001'), w.job('J400002')], jobNos: { J400001: 1674, J400002: 1650 } };
+  ok(w.ctx.mgPickJob(R, { reg: 'ZZ66AAA', job: 'KC-1674', text: 'x' }).id === 'J400001', 'AI note with job KC-1674 lands on that job');
+  ok(w.ctx.mgPickJob(R, { reg: 'ZZ66AAA', text: 'x' }) === null, 'AI note with only a shared reg lands nowhere (Joseph must ask)');
 }
 
 console.log('45. One reg, several open jobs → Joseph asks which, then does it on that one');
@@ -1053,6 +1053,28 @@ console.log('49. A WhatsApp swipe-reply to a message about a job is about that j
   ok(w.job('S2').mileageOut === '4321' && !w.job('S1').mileageOut, 'the quoted message\'s job gets the change, no reg or KC typed');
   const inb = w.ctx.mgInbound([{ phone: L, messages: [{ dir: 'in', t: 5, text: 'done', replyTo: 'wamid.X1' }] }], {}, { 'wamid.X1': { job: 'S2' } });
   ok(Object.values(inb.Joseph)[0][0].text === 'done [job S2]', 'the reply carries the job');
+}
+
+console.log('50. A customer\'s name finds their job, like a reg or KC number (Logan 2 Dec)');
+{
+  const base = { make: 'Ford', model: 'Focus', phone: '07700900500', quote: 540, labourCost: 300, stageAt: T('2026-11-30T08:00:00Z'),
+    srtLines: [{ op: 'Service', book: 3, charged: 3 }], parts: [] };
+  const w = world({ jobs: [Object.assign({ id: 'N1', reg: 'NM12AAA', name: 'Tariq Khan', stage: 'accounts' }, base),
+                          Object.assign({ id: 'N2', reg: 'NM12BBB', name: 'Mrs Okafor', stage: 'accounts' }, base),
+                          Object.assign({ id: 'N3', reg: 'NM12CCC', name: 'Mrs Okafor', stage: 'contacted' }, base),
+                          Object.assign({ id: 'N4', reg: 'NM12DDD', name: 'Will Brown', stage: 'accounts' }, base)] });
+  w.run('2026-11-30T10:00:00Z');
+  const R = { jobs: ['N1', 'N2', 'N3', 'N4'].map(id => w.job(id)) };
+  ok(w.ctx.mgNameJobs(R, 'Tariq job is done').map(j => j.id).join() === 'N1', 'first name alone finds Tariq Khan');
+  ok(w.ctx.mgNameJobs(R, 'mrs okafor add part bulb').length === 2, 'Mrs Okafor has two live jobs → both (Joseph asks)');
+  ok(w.ctx.mgNameJobs(R, 'I will chase the brown van').length === 0, 'everyday words that are names don\'t count');
+  ok(w.ctx.mgNameJobs(R, 'joseph is sudha in').length === 0, 'staff names don\'t count');
+  w.staffSays(L, '2026-11-30T10:00:20Z', "Tariq's mileage 12345");
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  ok(w.job('N1').mileageOut === '12345', 'an invoice change by name lands on that job');
+  w.staffSays(L, '2026-11-30T10:01:20Z', 'mrs okafor mileage 999');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
+  ok(w.job('N2').mileageOut === '999' && !w.job('N3').mileageOut, 'two jobs but only one in accounts → the invoice one');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

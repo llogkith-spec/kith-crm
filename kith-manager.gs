@@ -1043,6 +1043,12 @@ function mgInvMsg(R, p, text) {
     var P = mgIjParse(pk.job || pk.many[0], rest);
     if (P.own.length || P.acts.length) return pk.job ? { j: pk.job, rest: rest } : { many: pk.many, rest: rest };
   }
+  var nm = mgNameJobs(R, t);                                   // 2 Dec 2026: the customer's name instead of a reg
+  if (nm.length) {
+    if (nm.length > 1) { var nacc = nm.filter(function (x) { return x.stage === 'accounts'; }); if (nacc.length === 1) nm = nacc; }
+    var nrest = mgNameStrip(R, nm[0], t), NP = mgIjParse(nm[0], nrest);
+    if (NP.own.length || NP.acts.length) return nm.length === 1 ? { j: nm[0], rest: nrest } : { many: nm, rest: nrest };
+  }
   return null;
 }
 // Apply waiting invoice notes on these jobs now and tell the person (instead of on the next minute run)
@@ -1165,7 +1171,8 @@ function mgBrainSystem(R, agent) {
     'If their message refers back to something you or Aisha sent them ("make this clearer", "what does each one involve", "which ones?"), answer about THOSE jobs: reg, car, customer and the work on each, from the CRM data. Never ask "which job?" when the jobs are in what you sent.\n' +
     'Invoice changes (Sudha / Logan: "amend the invoice for AB12CDE — remove the wipers", "total should be 450 inc VAT", "invoice number 1234", "mileage 84210", "PO 4471"): put the change as a note on that job (notes array, with the reg, the change in plain words). The CRM then makes the change itself within a minute and you WhatsApp them what changed and the new total so they can double-check, press Make PDF and send it. Reply like: "On it — I\'ll message you as soon as AB12CDE\'s invoice is changed." Never say it is already changed, and never say it is only a note.\n' +
     'If someone sounds annoyed or something is going wrong (customer complaint, safety, car damaged, money missing), take it seriously and tell Logan straight away.\n\n' +
-    'Job numbers: every job has a KC number (KC-1674 — what the CRM card shows) and an id (J466445). When a reg has more than one live job, always put "job":"KC-…" in notes, moves and messages. If the person did not say which job and it is not obvious, do NOT guess and do NOT act: ask, listing them numbered as "KC-… · work · stage · £total". When they answer with a number or a KC number, do what they first asked on that job.\n' +
+    'People often name the CUSTOMER instead of the reg ("Tariq\'s job is done", "mrs okafor"). Find that customer in the jobs above and use that job\'s reg and KC number. If the customer has more than one live job, ask which (numbered KC list) — never guess.\n' +
+    'Job numbers: every job has a KC number (KC-1674 — what the CRM card shows) and an id (J400001). When a reg has more than one live job, always put "job":"KC-…" in notes, moves and messages. If the person did not say which job and it is not obvious, do NOT guess and do NOT act: ask, listing them numbered as "KC-… · work · stage · £total". When they answer with a number or a KC number, do what they first asked on that job.\n' +
     'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","job":"KC-1674 or empty","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","job":"KC-1674 or empty","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
     'notes and messages may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
 }
@@ -1189,6 +1196,7 @@ function mgBrainContext(R, cfg, p, agent, text) {
   var about = mgKcJobs(R, text);
   if (!about.length) about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
   if (!about.length && rel && rel.reg) about = R.jobs.filter(function (j) { return mgReg(j) === rel.reg; });
+  if (!about.length) about = mgNameJobs(R, text).slice(0, 9);          // 2 Dec 2026: by the customer's name
   if (!about.length && sent.length) {                                  // a reply to our last messages → those jobs
     var sentFlat = sent.slice(-4).map(function (m) { return m.text; }).join(' ').replace(/[^a-z0-9]/gi, '').toUpperCase();
     about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && sentFlat.indexOf(r) >= 0; });
@@ -1226,6 +1234,33 @@ function mgJobsForReg(R, reg) {
     .map(function (x) { return R.jobsById[x.id] || x; });
 }
 // → { job } (one, or named by its KC number) · { many: [jobs] } · {} (none)
+// 2 Dec 2026 (Logan): "Joseph must understand everything we text" — a customer's NAME finds their job(s) the same
+// way a reg or KC number does: "<name> job is done", "mrs <name> add part bulb £4". Whole words only; one name with
+// several live jobs → Joseph asks which. Staff names and everyday words that are also names never count.
+var MG_NAME_STOP = ('mr mrs ms miss dr the and car cars van ltd limited travel travels garage motors services company uk ' +
+  'joseph aisha sarah sudha logan elvis paul ali harith joel kith will mark bill grant rose may june april august frank hope joy ' +
+  'faith sunny young long short white black brown green bell hall wood king cook page park rich ward west north best done sent ' +
+  'back work here gone chase part parts total labour mileage invoice quote job jobs please thanks today').split(' ');
+function mgNameToks(name) {
+  return String(name || '').toLowerCase().replace(/['’]s\b/g, '').replace(/[^a-z ]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 3 && MG_NAME_STOP.indexOf(w) < 0; });
+}
+function mgNameJobs(R, text) {
+  var words = ' ' + String(text || '').toLowerCase().replace(/['’]s\b/g, '').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+  var full = [], part = [];
+  (R.jobs || []).forEach(function (j) {
+    if (!j || j.stage === 'lost' || j.stage === 'archived') return;
+    var toks = mgNameToks(j.name); if (!toks.length) return;
+    var hit = toks.filter(function (w) { return words.indexOf(' ' + w + ' ') >= 0; });
+    if (hit.length === toks.length) full.push(j);
+    else if (hit.some(function (w) { return w.length >= 4; })) part.push(j);
+  });
+  return full.length ? full : part;
+}
+function mgNameStrip(R, j, text) {
+  var t = ' ' + String(text || '') + ' ';
+  ['mr', 'mrs', 'ms', 'miss', 'dr'].concat(mgNameToks(j.name)).forEach(function (w) { t = t.replace(new RegExp('\\b' + w + '\\b[\\s,:\\-—\']*s?\\b', 'ig'), ' '); });
+  return t.replace(/\s+/g, ' ').trim();
+}
 function mgPickReg(R, reg, text) {
   var list = mgJobsForReg(R, reg); if (!list.length) return {};
   var kc = String(text || '').match(/\bKC[-\s]?(\d{2,6})\b/i);
@@ -1320,6 +1355,7 @@ function mgBrainDo(R, p, agent, text, b) {
     var j = mgPickJob(R, n);   // its "job" (KC-…) first, then the reg (#357)
     if (!j) {
       var pk = mgPickReg(R, String(n.reg || '').replace(/\s+/g, '').toUpperCase(), n.text + ' ' + text);
+      if (!pk.job && !pk.many) { var nn = mgNameJobs(R, text); pk = nn.length === 1 ? { job: nn[0] } : nn.length ? { many: nn } : pk; }
       if (pk.many) { mgAskWhich(R, p, { kind: 'note', agent: agent, text: n.text, said: text }, pk.many); return; }
       j = pk.job;
     }
@@ -1333,6 +1369,7 @@ function mgBrainDo(R, p, agent, text, b) {
     var j = mgPickJob(R, mv);
     if (!j) {
       var pk = mgPickReg(R, String(mv && mv.reg || '').replace(/\s+/g, '').toUpperCase(), text);
+      if (!pk.job && !pk.many) { var mn = mgNameJobs(R, text); pk = mn.length === 1 ? { job: mn[0] } : mn.length ? { many: mn } : pk; }
       if (pk.many) { mgAskWhich(R, p, { kind: 'move', to: to, said: text }, pk.many); return; }
       j = pk.job;
     }
@@ -2026,7 +2063,7 @@ function mgRepliedSince(R, wa, t) {
   return ['Joseph', 'Aisha'].some(function (a) { return (R.inbox[a][wa] || []).some(function (m) { return m.t > t; }); });
 }
 // 2 Dec 2026 (Logan): the CRM shows KC-1674 on every card — Joseph knows those numbers too, and a
-// KC number (or the job id, J466445) in a message picks that exact job, even when the reg has several.
+// KC number (or the job id, J400001) in a message picks that exact job, even when the reg has several.
 function mgKc(R, j) { var n = R && R.jobNos && j && R.jobNos[j.id]; return n ? 'KC-' + n : ''; }
 function mgKcJobs(R, text) {
   var t = String(text || ''), out = [], seen = {};
@@ -2305,7 +2342,7 @@ function mgIjParse(j, text) {
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
         miss.push(c); return; }
       if (/\b(rate|per hour|an hour|p\/h|\/h|ph)\b/.test(lc)) { var r = mgQeNum(c); if (r > 0) { acts.push({ type: 'rate', rate: r, label: 'Labour rate £' + r.toFixed(2) + '/h on the hourly lines' }); return; } }
-      // 2 Dec 2026 (live bug): "Logan approved quote (… J466445)" was read as "total £466,445" — job numbers,
+      // 2 Dec 2026 (live bug): "Logan approved quote (… J400001)" was read as "total £400,001" — job numbers,
       // regs and other letter+digit codes are never money, and an "approved quote" line is news, not a change.
       if (/\bapproved?\b/.test(lc) && !/£/.test(c)) { return; }
       var cm = c.replace(/\b(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]+\b/g, ' ');
