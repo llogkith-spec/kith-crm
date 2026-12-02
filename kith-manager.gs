@@ -934,6 +934,34 @@ function mgDaily(R) {
 // "Joseph, K6YTN parts arrived, ready for the ramp" · "Aisha, amend invoice for K6YTN to £450 + VAT" → a note on the job
 // 1 Dec 2026 (Logan): Sudha (and any staff on the manager page) can message them, not just Logan.
 var MG_ASK_RE = /\?\s*$|^(what|whats|what's|where|who|whose|how|when|why|which|is|are|has|have|can|could|did|does|do|any|status|report|summary|update|owe|owed|returns?)\b/i;
+// 2 Dec 2026 (Logan): "AB12CDE total 450 inc vat" from Logan / Sudha is an invoice change — no "Joseph," needed,
+// answered in the same pass (the fast pass too). → { j, rest } or null
+function mgInvMsg(R, p, text) {
+  if (!p || (MG_IJ_TRUSTED.indexOf(String(p.name || '').toLowerCase()) < 0 && p !== R.logan)) return null;
+  var t = String(text || '').trim(), m = t.match(/^([A-Za-z0-9]{2,4})\s?([A-Za-z0-9]{2,4})?\b[\s,:\-—]*(.*)$/);
+  if (!m) return null;
+  var cands = [String(m[1] + (m[2] || '')).toUpperCase(), String(m[1]).toUpperCase()];
+  for (var k = 0; k < cands.length; k++) {
+    var reg = cands[k]; if (reg.length < 4) continue;
+    var j = R.jobs.filter(function (x) { var r = mgReg(x); return r && r !== 'JOB' && r === reg; })[0];
+    if (!j) continue;
+    var rest = k === 0 ? m[3] : t.slice(m[1].length).replace(/^[\s,:\-—]+/, '');
+    var P = mgIjParse(j, rest);
+    if (P.own.length || P.acts.length) return { j: j, rest: rest };
+  }
+  return null;
+}
+// Apply waiting invoice notes on these jobs now and tell the person (instead of on the next minute run)
+function mgInvoiceNow(R, ids) {
+  var seen = {};
+  (ids || []).forEach(function (id) {
+    if (!id || seen[id]) return; seen[id] = 1;
+    var fresh = apSafe(function () { return apGetRow(id).data; }, null); if (!fresh) return;
+    fresh.id = fresh.id || id;
+    apSafe(function () { mgInvoiceServer(R, [fresh], R.live); });
+    apSafe(function () { mgInvoiceNews(R, [fresh], R.live); });
+  });
+}
 function mgQuestions(R, cfg) {
   R.brainCalls = 0; R.relay = mgCopy(cfg.relay, {});
   Object.keys(R.relay).forEach(function (k) { if (R.relay[k].t < R.now - 24 * 3600e3) delete R.relay[k]; });
@@ -948,6 +976,7 @@ function mgQuestions(R, cfg) {
       var rel = R.relay[p.wa];
       var batch = (R.inbox[agent][p.wa] || []).filter(function (m) {
         if (m.t < R.now - 6 * 3600e3) return false;
+        if (agent === 'Joseph' && m.t > seen && mgInvMsg(R, p, m.text)) return true;   // "AB12CDE total 450" — Logan / Sudha
         // an answer to something asked for Logan still goes back to him, even if it also closed a chase
         if (m.used) return !!(rel && m.t > rel.t && m.t > Math.max(seen, R.handled[fk]));
         if (m.named) return m.t > seen;
@@ -957,6 +986,22 @@ function mgQuestions(R, cfg) {
       batch.forEach(function (m) { R.handled[hk] = Math.max(R.handled[hk] || 0, m.t); R.handled[fk] = Math.max(R.handled[fk], m.t); });
       batch = batch.filter(function (m) { return !/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text) || m.text.split(/\s+/).length > 6; });
       if (!batch.length) return;
+      // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
+      var inv = agent === 'Joseph' ? batch.filter(function (m) { return mgInvMsg(R, p, m.text); }) : [];
+      if (inv.length) {
+        var ids = [];
+        inv.forEach(function (m) {
+          var hit = mgInvMsg(R, p, m.text);
+          if (R.live) apSafe(function () { apCasJob(hit.j.id, function (x) {
+            x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(hit.rest).slice(0, 500), said: String(m.text).slice(0, 500), done: false, via: 'whatsapp-reg' }]);
+            return x; }); });
+          ids.push(hit.j.id);
+          mgAct(R, 'invoice', hit.j, p.name, mgT(R) + p.name + ' asked for an invoice change: "' + apOneLine(m.text, 80) + '"');
+        });
+        if (R.live) mgInvoiceNow(R, ids);
+        batch = batch.filter(function (m) { return inv.indexOf(m) < 0; });
+        if (!batch.length) return;
+      }
       var text = batch.map(function (m) { return m.text; }).join('\n');
       var b = mgBrain(R, cfg, p, agent, text);
       var reply;
@@ -972,6 +1017,8 @@ function mgQuestions(R, cfg) {
       mgAct(R, 'answer', null, p.name, mgT(R) + agent + ' answered ' + p.name + ': "' + apOneLine(text, 60) + '"', null, reply, agent);
     });
   });
+  // invoice notes made while answering (AI notes / plain notes) → changed and reported in this same pass
+  if (R.live && R.invTouched && R.invTouched.length) mgInvoiceNow(R, R.invTouched.splice(0));
 }
 
 /* ------------------------------------------- Joseph & Aisha's brain (Claude) */
@@ -1079,6 +1126,7 @@ function mgBrainDo(R, p, agent, text, b) {
       x.log = (x.log || []).concat([{ t: apTs(), s: line }]);
       if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(n.text).slice(0, 500), said: String(text).slice(0, 500), done: false }]);
       return x; }); });
+    if (money) (R.invTouched = R.invTouched || []).push(j.id);
     mgAct(R, 'note', j, p.name, mgT(R) + agent + ' noted: "' + apOneLine(n.text, 80) + '"', null, null, agent);
   });
   // 1 Dec 2026 (Logan): Joseph moves jobs on the CRM when Logan or Sudha tells him to
@@ -1128,6 +1176,7 @@ function mgNote(R, p, agent, text) {
       return x;
     });
   });
+  if (money) (R.invTouched = R.invTouched || []).push(j.id);
   mgAct(R, 'note', j, p.name, mgT(R) + p.name + ' told ' + agent + ': "' + apOneLine(text, 80) + '"', null, null, agent);
   return (agent === 'Aisha' ? '💷 ' : '🧭 ') + 'Noted on ' + mgVehLine(j) + (j.name ? ' (' + j.name + ')' : '') +  ' — it\'s on the job history in the CRM.' + '\nNow at: ' + (MG_STAGE_NAME[j.stage] || j.stage) + '.' +
     (money ? '\nThe invoice change is waiting on the job — open it and tap "Use this" under 🧭 Ask Joseph to change the invoice: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'index.html?job=' + encodeURIComponent(j.id) : '');

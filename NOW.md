@@ -37,12 +37,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 **Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
-- **NEXT for the "Workshop manager AI bot" chat (Logan, 2 Dec 00:2x): WhatsApp invoice changes answered within seconds.**
-  Now: the message makes the note during the run, but `mgInvoiceServer` + `mgInvoiceNews` run *before* staff messages
-  are read (mgrStep ~l.323), so the change + reply wait for the next minute run (~1–2 min). And the fast pass only takes
-  messages that start "Joseph," (l.954). Wanted: (1) after staff messages are handled, run invoice apply + news again
-  in the same pass (fast pass included); (2) from Logan / Sudha, a message that starts with a reg and reads as an
-  invoice change counts as "named" for the fast pass. Until then: start the message with "Joseph," for the quickest reply.
+- ✅ **Invoice changes answered within seconds** — DONE 2 Dec 01:15, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - ✅ **Full invoice edits by WhatsApp (no CRM open)** — DONE 2 Dec 00:55, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - **Build queue from Logan's answers (1 Dec 23:5x), in this order:**
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
@@ -177,6 +172,11 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 01:15 **WhatsApp invoice changes answered within seconds** (`kith-manager.gs`, needs the paste). From Logan / Sudha a
+  message that starts with a reg ("AB12CDE total 450 inc vat", "AB12 CDE add part bulb £4.50") and reads as an invoice change
+  goes straight to the invoice editor — no "Joseph," needed, no AI round trip — and the instant (relay) pass changes it and
+  replies. Invoice notes made while Joseph answers other messages are applied + reported in the same pass (`mgInvoiceNow`),
+  not the next minute. Anyone else's "reg + total" isn't an invoice change; "reg + looks good" isn't taken as one. Tests 244 ✓.
 - 2 Dec 00:55 **Full WhatsApp invoice edits, no CRM open** (`kith-manager.gs`, needs the paste). On top of #347, Joseph now also:
   changes a job's hours ("clutch 4 hours" — at the job's own hourly rate), removes a job or part ("remove the brake pads" —
   same matching as the CRM), adds a part at COST with KITH's markup (CRM rules moved server-side: ladder from the live SOP
