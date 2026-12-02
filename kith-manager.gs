@@ -321,6 +321,7 @@ function mgrStep(out, now, fast) {
 
   if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });
   apSafe(function () { alStep(R, leads, cfg, live); });
+  apSafe(function () { mgUndoStep(R, jobs, live); });   // 0e. "undo" — puts back Joseph's last invoice / estimate change (2 Dec 2026)
   apSafe(function () { ciStep(R, jobs, cfg, live); });   // 0d. Logan tells Joseph which old check-in cars are really still here
   apSafe(function () { mgInvoiceServer(R, jobs, live); });   // 0c-i. WhatsApp invoice changes Joseph can make himself — no CRM page needed
   apSafe(function () { mgInvoiceNews(R, jobs, live); });   // 0c. invoice changes the CRM made for Logan/Sudha → tell them   // 0b. customer chats that need Logan → his WhatsApp; his reply → Sarah words it and sends it   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
@@ -2255,6 +2256,46 @@ function mgInvoiceNews(R, jobs, live) {
 // Parts added or removed (they need the markup rules) are left for an open CRM, as before —
 // Joseph says so. A job with a discount, or a VAT-free labour line being changed, is left too.
 var MG_IJ_TRUSTED = ['logan', 'logkith', 'sudha'];
+var MG_UNDO_KEYS = ['srtLines', 'parts', 'labourCost', 'quote', 'finalEst', 'srt', 'srtCharged', 'mileageOut', 'custPO', 'payTerms', 'invoiceNo', 'invNote', 'invoicePdfStale', 'estChangedAt'];
+// "undo" / "KC-1985 undo" / swipe-reply "undo" from Logan or Sudha → Joseph's last WhatsApp change on that job is put back.
+// A plain "undo" takes the newest of: their last invoice/estimate change (24 h), or Logan's last check-in tidy answer (left to ciStep).
+function mgUndoStep(R, jobs, live) {
+  (R.staff || []).concat(R.logan ? [R.logan] : []).forEach(function (p) {
+    if (!p || !p.wa || (MG_IJ_TRUSTED.indexOf(String(p.name || '').toLowerCase()) < 0 && p !== R.logan)) return;
+    var msgs = (R.inbox.Joseph[p.wa] || []).concat(R.inbox.Aisha[p.wa] || []).filter(function (m) {
+      return !m.used && m.t > R.now - 24 * 3600e3 && /^\s*(?:\S+(?:\s+\S+){0,3}\s+)?undo\b(?:\s+(?:that|it|the last (?:one|change)|last change|please))*\s*(?:\[job [^\]]+\])?\s*[.!]*\s*$/i.test(m.text) &&
+        !(R.usedMsgs && R.usedMsgs[p.wa + ':' + m.t]); });
+    msgs.forEach(function (m) {
+      var mine = function (j) { return j.ijUndo && j.ijUndo.at > R.now - 24 * 3600e3 && (String(j.ijUndo.by).toLowerCase() === String(p.name).toLowerCase() || (p === R.logan && /^(logan|logkith)$/i.test(j.ijUndo.by))); };
+      var named = mgKcJobs(R, m.text);
+      if (!named.length) named = mgNameJobs(R, m.text.replace(/undo/ig, ' '));
+      var target = named.length ? named.filter(mine) : jobs.filter(mine).sort(function (a, b) { return b.ijUndo.at - a.ijUndo.at; }).slice(0, 1);
+      if (!named.length && p === R.logan) {                          // a plain "undo" after a check-in tidy answer is ciStep's
+        var tidyAt = Math.max.apply(null, [0].concat(jobs.map(function (x) { var h = (x.stageHistory || []).slice(-1)[0]; return h && /check-in tidy/.test(h.by || '') ? h.at : 0; })));
+        if (tidyAt && (!target.length || tidyAt > target[0].ijUndo.at)) return;
+      }
+      m.used = true; if (R.usedMsgs) R.usedMsgs[p.wa + ':' + m.t] = R.now;
+      if (target.length !== 1) {
+        R.sayNow(p, '↩️ ' + (target.length ? 'More than one job has a change I could undo — send "undo" with the KC number.' :
+          'Nothing to undo — I haven\'t changed an invoice or estimate for you in the last day' + (named.length ? ' on ' + mgVehLine(named[0]) : '') + '.'), null, 'Joseph');
+        return;
+      }
+      var j = target[0], u = j.ijUndo;
+      var saved = !live ? null : apSafe(function () { return apCasJob(j.id, function (x) {
+        if (!x.ijUndo || x.ijUndo.at !== u.at) return null;
+        Object.keys(x.ijUndo.prev).forEach(function (k) { var v = x.ijUndo.prev[k]; if (v === null) delete x[k]; else x[k] = v; });
+        if (MG_INV_STAGES.indexOf(x.stage) >= 0) x.invoicePdfStale = true;
+        x.log = (x.log || []).concat([{ t: apTs(), s: '↩️ Joseph undid his last change for ' + p.name + ' (WhatsApp): ' + u.what }]);
+        x.ijUndone = x.ijUndo; delete x.ijUndo;
+        return x; }); }, null);
+      if (live && !saved) return;
+      if (saved) { Object.keys(saved).forEach(function (k) { j[k] = saved[k]; }); } else { delete j.ijUndo; }
+      mgAct(R, 'invoice', j, p.name, 'Undid: ' + u.what);
+      R.sayNow(p, '↩️ ' + mgVehLine(j) + ' — undone: ' + u.what + (u.after != null && u.before != null && u.after !== u.before ? '\nTotal back to £' + (+u.before).toFixed(2) + ' inc VAT' : '') +
+        (MG_INV_STAGES.indexOf(j.stage) >= 0 ? '\nPress Make PDF again before it goes out: ' : '\nOpen it: ') + MG_CRM_URL + encodeURIComponent(j.id), j, 'Joseph');
+    });
+  });
+}
 var MG_INV_STAGES = ['done', 'accounts', 'receivable', 'review', 'followup'];   // from here on it's the invoice; before, the estimate
 var MG_PAY_TERMS = ['On collection', '7 days', '14 days', '30 days', 'End of month'];
 var MG_QE_STOP = {}; 'remove delete take off out the and from estimate please pls also them all this that its for with lines line item items get rid drop dont need not any one two job jobs both too can you just put away cancel no'.split(' ').forEach(function (w) { MG_QE_STOP[w] = 1; });
@@ -2561,6 +2602,9 @@ function mgInvoiceServer(R, jobs, live) {
         var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null;
         var y = mgIjApply(x, P, R, bc); if (!y || y.why) return null;
         y = y.job; var m2 = y.accountsNotes[i];
+        // 2 Dec 2026 (Logan: "can we not just say undo"): keep what the job looked like before, so "undo" puts it back
+        var prev = {}; MG_UNDO_KEYS.forEach(function (k) { prev[k] = x[k] === undefined ? null : JSON.parse(JSON.stringify(x[k])); });
+        y.ijUndo = { at: Date.now(), by: n.by, what: done.join(' · '), before: res.before, after: res.after, prev: prev };
         m2.autoAt = apTs(); m2.done = true; m2.doneAt = apTs(); m2.doneBy = 'Joseph (auto, no CRM needed)'; m2.how = 'auto';
         m2.result = { done: done, miss: P.miss, before: res.before, after: res.after };
         // 2 Dec 2026: before accounts it's the estimate / quote that changes; in accounts, the invoice

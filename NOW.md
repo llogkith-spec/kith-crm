@@ -197,6 +197,11 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 15:4x **"undo" for Joseph's invoice / estimate changes** (kith-manager.gs `mgUndoStep`, Logan: "can we not just say undo"):
+  every WhatsApp change now saves the job's lines, parts, totals and invoice fields first (`ijUndo`); "undo", "KC-… undo" or a
+  swipe-reply "undo" from Logan or Sudha within 24 h puts them back and says so (Make PDF again). A plain "undo" from Logan
+  right after a check-in tidy answer still undoes the check-in batch (whichever was newer). Changes made BEFORE this paste
+  have no saved copy — those are fixed by hand. Test 55. Needs the `kith-manager.gs` paste.
 - 2 Dec 15:3x **Stress test of Joseph's message reader — 109 real-world phrasings** (new `kith-phrases.test.js`, run it
   with the others). Found and fixed 17: "brake grease should be £2" / "make the brake grease £2" / "brake grease £2" /
   "pads cost £35" / "diagnostic should be 45" were read as the WHOLE TOTAL or missed — now a message naming one part or
