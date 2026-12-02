@@ -184,6 +184,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 13:0x **Staff roles follow the staff list** (`index.html`, live): the saved login kept the roles a person had when they first logged in on that device, so a role added later never reached them. Now refreshed from the staff list on every load. Checked: Elvis (adviser + parts + estimator) can raise/edit POs and SOs and move POs to Raise / SOs / Raised. Moving a job INTO POs to Raise still needs Logan's sign-off and the customer's OK (by design).
 - 2 Dec 11:4x **"Not signed off" block → one tap asks Logan** (`index.html` live; `kith-manager.gs` needs the paste). Live: an adviser couldn't move a job past Sign-off to raise the PO (parts already ordered) and had to screenshot it to Logan; the popup told him to press Approve, which only Logan can. Now the block asks "Ask Logan now? Why is it urgent?" → `j.signoffAsk` → Joseph WhatsApps Logan the full sign-off within a minute (7am–10pm), headed "⚡ <name> is waiting on this sign-off — <why>", once per ask (no repeat for 30 min). Logan's YES/NO → the asker is told straight away. The block itself stays (no PO before sign-off + customer OK). Test 51.
 - 2 Dec 01:1x **Swipe-reply to Joseph = that job** (Logan: "just reply to the message saying done"). Relay keeps `replyTo` (Meta
   `context.id`); autopilot keeps WhatsApp id → job in row `__waref__` (newest 800; CRM skips it); Joseph adds "[job <id>]" to a
