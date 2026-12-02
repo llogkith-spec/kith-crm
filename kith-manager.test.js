@@ -887,5 +887,18 @@ console.log('42. Invoice changes answered within seconds: a reg first counts, sa
   ok(Math.abs(w.job('Q3').quote - 300) < 0.01 && to(w, L).some(m => /QF12AAC/.test(m.text) && /invoice changed/.test(m.text)), 'AI-made invoice note applied and reported in the same run');
 }
 
+console.log('44. A job number or reg in an invoice note is never read as the total (live bug 2 Dec)');
+{
+  const j = { reg: 'YY66UEU', quote: 472.8, srtLines: [{ op: 'Front bumper', book: 3, charged: 3 }], parts: [] };
+  const w = world({ jobs: [] });
+  let p = w.ctx.mgIjParse(j, 'Logan approved quote (bodywork - front bumper, J466445). Also add wiper blades at £12 to the quote');
+  ok(!p.acts.some(a => a.type === 'target'), 'no "total £466,445" from the job number');
+  ok(p.acts.some(a => a.type === 'addpart' && a.cost === 12), 'the wiper blades still added at £12 cost');
+  p = w.ctx.mgIjParse(j, 'total 450 inc vat');
+  ok(p.acts.some(a => a.type === 'target' && Math.abs(a.ex - 375) < 0.01), 'a real total still works');
+  p = w.ctx.mgIjParse(j, 'quote should be 600 for J466445');
+  ok(p.acts.some(a => a.type === 'target' && a.ex === 600), 'the money, not the job number, when both are there');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -2076,8 +2076,12 @@ function mgIjParse(j, text) {
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
         miss.push(c); return; }
       if (/\b(rate|per hour|an hour|p\/h|\/h|ph)\b/.test(lc)) { var r = mgQeNum(c); if (r > 0) { acts.push({ type: 'rate', rate: r, label: 'Labour rate £' + r.toFixed(2) + '/h on the hourly lines' }); return; } }
-      if (/\b(come to|comes to|total|bill|make it|should be|quote|price it|charge)\b/.test(lc) && !isNaN(mgQeNum(c)) && !/\b(labour|part)\b.*\bto\b/.test(lc) && !/\d\s*(h|hrs?|hours?)\b/.test(lc)) {
-        var val = mgQeNum(c), inc = /\binc|including|with vat\b/.test(lc) && !/\b(plus|\+|ex|exc|excluding)\s*vat\b/.test(lc);
+      // 2 Dec 2026 (live bug): "Logan approved quote (… J466445)" was read as "total £466,445" — job numbers,
+      // regs and other letter+digit codes are never money, and an "approved quote" line is news, not a change.
+      if (/\bapproved?\b/.test(lc) && !/£/.test(c)) { return; }
+      var cm = c.replace(/\b(?=[A-Za-z0-9]*[A-Za-z])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]+\b/g, ' ');
+      if (/\b(come to|comes to|total|bill|make it|should be|quote|price it|charge)\b/.test(lc) && !isNaN(mgQeNum(cm)) && !/\b(labour|part)\b.*\bto\b/.test(lc) && !/\d\s*(h|hrs?|hours?)\b/.test(lc)) {
+        var val = mgQeNum(cm), inc = /\binc|including|with vat\b/.test(lc) && !/\b(plus|\+|ex|exc|excluding)\s*vat\b/.test(lc);
         acts.push({ type: 'target', ex: inc ? val / 1.2 : val, label: 'Bring the total to £' + (inc ? val / 1.2 : val).toFixed(2) + ' + VAT = £' + (inc ? val : val * 1.2).toFixed(2) + ' inc VAT (labour adjusted)' }); return; }
       // 2 Dec 2026 (Logan): change a job's hours — "clutch 3.5 hours", "clutch hours to 3.5", "make the clutch 3.5h"
       var hh = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/) || (/\bhours?\b/.test(lc) && lc.match(/\b(?:to|=)\s*(\d+(?:\.\d+)?)\s*$/));

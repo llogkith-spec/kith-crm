@@ -181,6 +181,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 00:4x **Live bug fixed (kith-manager.gs `mgIjParse`):** Joseph read a job number in his own note ("approved quote … J466445") as "total £466,445" → asked for £559,734 inc VAT (the typo guard stopped it; nothing changed). Letter+digit codes (job nos, regs) are never money now, and an "approved quote" line is ignored. Test 44. Needs the `kith-manager.gs` paste.
 - 2 Dec 01:15 **WhatsApp invoice changes answered within seconds** (`kith-manager.gs`, needs the paste). From Logan / Sudha a
   message that starts with a reg ("AB12CDE total 450 inc vat", "AB12 CDE add part bulb £4.50") and reads as an invoice change
   goes straight to the invoice editor — no "Joseph," needed, no AI round trip — and the instant (relay) pass changes it and
