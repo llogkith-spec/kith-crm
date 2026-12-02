@@ -3,7 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — estimate + invoice edits by WhatsApp, and the fix for a YES approving the wrong sign-off.
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — estimate + invoice edits by WhatsApp, the fix for a YES approving the wrong sign-off, and "which job?" when a reg has two open jobs.
 - [x] 2 Dec 00:10 Logan pasted `kith-manager.gs` (v3.3 + invoice changes with no CRM open, #347). Don't re-ask.
 - [ ] **Test it:** WhatsApp Joseph a reg at the invoice stage + "mileage 12345" → "invoice changed" within a minute; then set the real mileage back.
 Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub files always hold everything).
@@ -40,15 +40,9 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - **DONE 2 Dec 00:5x (this chat, #KC):** one reg, several open jobs → Joseph asks which. Joseph now knows the CRM's KC numbers
   (`__jobnos__`); "KC-1674" or the job id in a message picks that exact job; a reg-first invoice change on a reg with
   several jobs is never guessed (only if exactly one is in accounts); the AI is told to list "KC-… · work · stage · £"
-  and wait. Notes / moves / messages from the AI carry "job":"KC-…". Test 46. Still open for the manager chat: a
-  2-hour reminder if Logan doesn't answer the "which job?" question.
-- **NEXT for the "Workshop manager AI bot" chat (Logan, 2 Dec 00:3x): the same WhatsApp edits on the ESTIMATE, not just the invoice.**
-  Seen live: Logan sent "Yes <reg> add wiper blades it costs 12 pounds" on a job in sign-off. Joseph took it as YES
-  (approved the quote at the old total) and only *noted* the wipers for the adviser. Wanted:
-  (1) job before accounts (sign-off / estimate stages) → the change goes on the **estimate/quote** with the same rules
-  (Brain hours, part cost + markup), then the job is re-checked; job in accounts → the invoice (as #350);
-  (2) **"YES <reg> + a change" = make the change first, then approve the NEW total** (Sarah must never send the old price);
-  Joseph's reply shows old → new total. Same people only (Logan, Sudha).
+  and wait. Notes / moves / messages from the AI carry "job":"KC-…". Test 46. The holding / "1"/"2" answer / 2-hour reminder part was
+  then finished by the manager chat (02:3x).
+- ✅ **One reg, several open jobs → Joseph ASKS which** — DONE 2 Dec 02:3x, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - ✅ **The same WhatsApp edits on the ESTIMATE** — DONE 2 Dec 01:45, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - ✅ **Invoice changes answered within seconds** — DONE 2 Dec 01:15, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - ✅ **Full invoice edits by WhatsApp (no CRM open)** — DONE 2 Dec 00:55, see Done. Next for this chat: #6 Aisha on the bank + VAT.
@@ -188,6 +182,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 02:3x **One reg, several open jobs → Joseph asks which** (`kith-manager.gs`, needs the paste). Invoice/estimate changes, YES/NO sign-offs, moves and notes: if the reg matches 2+ open jobs he never guesses — "🧭 <reg> has 2 open jobs — which one? 1) KC-… what · stage · £…" and holds it. Reply "1"/"2"/the KC number → done on that job (fast pass). A KC number in the first message skips the question. No answer in 2 h → one reminder; dropped after 24 h. Also: a reg-first invoice change now works whether Logan last spoke to Joseph or Aisha, and one message is never handled twice. Test 45; manager 266 ✓, stress 1 481 ✓.
 - 2 Dec 00:5x **Joseph knows KC numbers** (kith-manager.gs): live bug — Logan gave "KC-1674" and Joseph only knew ids (J466445) and listed 6 jobs. Now KC numbers are in his context, a KC number in a message picks that job, and he never guesses between jobs on one reg. Needs the `kith-manager.gs` paste.
 - 2 Dec 00:4x **Live bug fixed (kith-manager.gs `mgIjParse`):** Joseph read a job number in his own note ("approved quote … J466445") as "total £466,445" → asked for £559,734 inc VAT (the typo guard stopped it; nothing changed). Letter+digit codes (job nos, regs) are never money now, and an "approved quote" line is ignored. Test 44. Needs the `kith-manager.gs` paste.
 - 2 Dec 01:45 **WhatsApp edits on the ESTIMATE** (`kith-manager.gs` + one regex in `index.html`; manager needs the paste).

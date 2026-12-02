@@ -66,7 +66,7 @@ function world(opts) {
   put('__outbox__', { msgs: [] });
   (opts.jobs || []).forEach(j => put(j.id, j));
   return {
-    rows, ctx,
+    rows, ctx, put,
     run(at) { const out = { notes: [] }; ctx.mgrStep(out, T(at)); return out; },
     outbox() { return rows.__outbox__.data.msgs; },
     all() { return rows.__outbox__.data.msgs; },
@@ -961,6 +961,39 @@ console.log('46. KC job numbers: Joseph knows them; a reg with several jobs is n
   const R = { jobs: [w.job('J466445'), w.job('J461873')], jobNos: { J466445: 1674, J461873: 1650 } };
   ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', job: 'KC-1674', text: 'x' }).id === 'J466445', 'AI note with job KC-1674 lands on that job');
   ok(w.ctx.mgPickJob(R, { reg: 'YY66UEU', text: 'x' }) === null, 'AI note with only a shared reg lands nowhere (Joseph must ask)');
+}
+
+console.log('45. One reg, several open jobs → Joseph asks which, then does it on that one');
+{
+  const job = (id, reg, extra) => Object.assign({ id, reg, make: 'Audi', model: 'A3', name: 'Kay', phone: '07700900200', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'),
+    quote: 360, labourCost: 300, srtLines: [{ op: 'Front bumper respray', book: 3, charged: 3 }], parts: [] }, extra || {});
+  const w = world({ jobs: [job('W1', 'WJ12AAA', { work: 'bodywork front bumper' }), job('W2', 'WJ12AAA', { work: 'seat valeting', quote: 72, labourCost: 60, srtLines: [{ op: 'Valet', book: 1, charged: 1 }] }),
+    job('W3', 'WJ12BBB', { stage: 'signoff', work: 'bodywork rear bumper', estimateDocs: [{ kith: true, url: 'https://x/3.pdf', total: 360, at: '30 Nov 2026, 08:00' }], phone: '07700900203' }),
+    job('W4', 'WJ12BBB', { stage: 'signoff', work: 'alloy refurb', quote: 120, labourCost: 100, srtLines: [{ op: 'Alloy', book: 1, charged: 1 }], estimateDocs: [{ kith: true, url: 'https://x/4.pdf', total: 120, at: '30 Nov 2026, 08:00' }], phone: '07700900204' })] });
+  w.put('__jobnos__', { map: { W1: 1674, W2: 1675, W3: 1680, W4: 1681 } });
+  w.run('2026-11-30T14:40:00Z');
+  w.staffSays(L, '2026-11-30T14:41:00Z', 'WJ12AAA total 300 inc vat');
+  w.run('2026-11-30T14:42:00Z');
+  const ask = to(w, L).find(m => /WJ12AAA has 2 open jobs — which one\?/.test(m.text));
+  ok(ask && /1\) KC-1674 bodywork front bumper/.test(ask.text) && /2\) KC-1675 seat valeting/.test(ask.text), 'asks which, listing job numbers, what they are, stage and price');
+  ok(w.job('W1').quote === 360 && w.job('W2').quote === 72, 'nothing changed while it waits');
+  w.staffSays(L, '2026-11-30T14:43:00Z', '1');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T14:43:05Z'), true);
+  ok(Math.abs(w.job('W1').quote - 300) < 0.01 && w.job('W2').quote === 72, '"1" → done on the bodywork job only (fast pass)');
+  ok(to(w, L).some(m => /WJ12AAA/.test(m.text) && /invoice changed/.test(m.text) && /£360\.00 → £300\.00/.test(m.text)), 'and Logan told');
+  w.staffSays(L, '2026-11-30T14:44:00Z', 'WJ12AAA KC-1675 mileage 51234');
+  w.run('2026-11-30T14:45:00Z');
+  ok(w.job('W2').mileageOut === '51234' && !w.job('W1').mileageOut, 'a job number in the first message skips the question');
+  w.staffSays(L, '2026-11-30T14:46:00Z', 'YES WJ12BBB');
+  w.run('2026-11-30T14:47:00Z');
+  ok(w.job('W3').stage === 'signoff' && w.job('W4').stage === 'signoff' && to(w, L).some(m => /WJ12BBB has 2 open jobs/.test(m.text)), 'YES on a reg with two sign-offs: asks, approves nothing yet');
+  w.staffSays(L, '2026-11-30T14:48:00Z', '2');
+  w.run('2026-11-30T14:49:00Z');
+  ok(w.job('W4').stage !== 'signoff' && w.outbox().some(m => m.to === '447700900204') && w.job('W3').stage === 'signoff' && !w.outbox().some(m => m.to === '447700900203'), '"2" → the alloy job approved and sent; the bumper one still waits');
+  w.staffSays(L, '2026-11-30T15:00:00Z', 'WJ12AAA add part bulb £4.50');
+  w.run('2026-11-30T15:01:00Z');
+  for (let t = T('2026-11-30T15:02:00Z'); t <= T('2026-11-30T17:10:00Z'); t += 10 * 60e3) w.run(new Date(t).toISOString());
+  ok(to(w, L).filter(m => /Still need to know which WJ12AAA job/.test(m.text)).length === 1, 'no answer in 2 h → one reminder');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
