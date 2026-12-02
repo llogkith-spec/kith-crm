@@ -185,7 +185,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 2 Dec 01:1x **Swipe-reply to Joseph = that job** (Logan: "just reply to the message saying done"). Relay keeps `replyTo` (Meta
   `context.id`); autopilot keeps WhatsApp id → job in row `__waref__` (newest 800; CRM skips it); Joseph adds "[job <id>]" to a
   reply that quotes one of his job messages, so "done", "mileage 4321", "move to accounts" act on that job. "Needs you" pings are
-  now sent about their job. Test 49. **Needs: relay paste + Deploy → New version, autopilot paste, manager paste.**
+  now sent about their job. Test 49. **Pasted + deployed by Logan 2 Dec 01:10** (relay, autopilot, manager) — don't re-ask.
   Only works for messages Joseph sends from now on.
 - 2 Dec 01:0x **Live misfire fixed — check-in tidy** (kith-manager.gs `ciParse`/`ciStep`): Logan replied "Job is done and complete" to a
   "Needs you" ping and Joseph took it as "all gone" → 10 old check-in cars moved to Work complete. Now a check-in answer may only
