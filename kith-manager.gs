@@ -1137,6 +1137,9 @@ function mgQuestions(R, cfg) {
       }
       if (!reply) return;
       R.sayNow(p, reply, null, agent);
+      // 2 Dec 2026 (live): Sudha got the same reply 3 times (16:42, 16:46, 16:56) — a message Joseph has answered is
+      // marked used at once, so no later run (or the other agent's inbox) answers it again
+      batch.forEach(function (m) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; });
       mgAct(R, 'answer', null, p.name, mgT(R) + agent + ' answered ' + p.name + ': "' + apOneLine(text, 60) + '"', null, reply, agent);
     });
   });
@@ -1181,6 +1184,7 @@ function mgBrainSystem(R, agent) {
     'First work out what they actually want or what the real issue is, then deal with it. Use their name now and then, not every message. Plain text; a short list only when listing several jobs. Normally 1–6 lines.\n\n' +
     'Facts: use ONLY the CRM data you are given. Never invent a job, price, date, ETA or reply. If the data does not say, say so plainly and offer to find out — and do it by adding a message to the right staff member.\n' +
     'What you can do (in the JSON): reply; put notes on jobs (when someone tells you news about a job — parts arrived, customer called, price agreed); message staff (to chase someone, ask a question, or pass an answer back to Logan when you asked on his behalf).\n' +
+    'Sudha has the SAME rights as Logan to move jobs, change invoices and estimates, and undo your last change — never tell Sudha "only Logan can". Only sign-offs (YES/NO on a quote) are Logan\'s alone.\n' +
     'Moving jobs (ONLY when Logan or Sudha tells you to, e.g. "move AB12CDE to accounts", "K6YTN is booked in", "put it in progress"): add it to "moves" with the stage key — ' + Object.keys(MG_STAGE_NAME).map(function (k) { return k + '=' + MG_STAGE_NAME[k]; }).join(', ') + '. Say in your reply what you moved. If anyone else asks, tell them to ask Sudha or Logan.\n' +
     'What you cannot do: approve quotes, message customers (Sarah does customers — offer to have it put on the job for her), or pay anyone. For sign-offs Logan replies "YES <reg>" or "NO <reg> + what to change"; for "is it done?" Sudha or Logan replies "YES <reg>". Say that if relevant.\n' +
     'If a staff member is answering something you asked them for Logan, thank them, note it on the job, and send Logan the answer.\n' +
@@ -2263,7 +2267,9 @@ function mgUndoStep(R, jobs, live) {
   (R.staff || []).concat(R.logan ? [R.logan] : []).forEach(function (p) {
     if (!p || !p.wa || (MG_IJ_TRUSTED.indexOf(String(p.name || '').toLowerCase()) < 0 && p !== R.logan)) return;
     var msgs = (R.inbox.Joseph[p.wa] || []).concat(R.inbox.Aisha[p.wa] || []).filter(function (m) {
-      return !m.used && m.t > R.now - 24 * 3600e3 && /^\s*(?:\S+(?:\s+\S+){0,3}\s+)?undo\b(?:\s+(?:that|it|the last (?:one|change)|last change|please))*\s*(?:\[job [^\]]+\])?\s*[.!]*\s*$/i.test(m.text) &&
+      // 2 Dec 2026 (live): "Joseph i want you to undo this job number: KC-1985" wasn't seen as an undo — any short message
+      // from Logan or Sudha with the word "undo" is one now
+      return !m.used && m.t > R.now - 24 * 3600e3 && /\bundo\b/i.test(m.text) && String(m.text).split(/\s+/).length <= 20 &&
         !(R.usedMsgs && R.usedMsgs[p.wa + ':' + m.t]); });
     msgs.forEach(function (m) {
       var mine = function (j) { return j.ijUndo && j.ijUndo.at > R.now - 24 * 3600e3 && (String(j.ijUndo.by).toLowerCase() === String(p.name).toLowerCase() || (p === R.logan && /^(logan|logkith)$/i.test(j.ijUndo.by))); };

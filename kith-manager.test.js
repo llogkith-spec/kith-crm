@@ -1175,5 +1175,25 @@ console.log('55. "undo" puts back Joseph\'s last invoice change (Logan 2 Dec: "c
   ok(!to(w, EL).some(m => /undone/.test(m.text)), 'Elvis can\'t undo (only Logan and Sudha change invoices)');
 }
 
+console.log('56. Sudha can undo in her own words; the same reply is never sent twice (live 2 Dec)');
+{
+  const base = { make: 'Merc', model: 'E220', name: 'Undo Two', phone: '07700900950', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 600, labourCost: 280,
+    srtLines: [{ op: 'Front brake pads and discs replacement', book: 2, charged: 2 }], parts: [{ name: 'BRAKE GREASE', price: 10, price1: 10, chosenSupplier: 1 }] };
+  const w = world({ jobs: [Object.assign({ id: 'V1', reg: 'VV69AAA' }, base)] });
+  w.rows.__jobnos__ = { data: { map: { V1: 1985 }, next: 2000 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(SU, '2026-11-30T10:00:20Z', 'KC-1985 brake labour to 2');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  w.staffSays(SU, '2026-11-30T10:01:20Z', 'Joseph i want you to undo this job number: KC-1985');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
+  ok(w.job('V1').labourCost === 280, 'her own words undo it');
+  ok(to(w, SU).some(m => /undone/.test(m.text)), 'and she is told');
+  w.staffSays(SU, '2026-11-30T10:02:20Z', 'Joseph what is waiting on me');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:02:25Z'), true);
+  const n1 = to(w, SU).length;
+  w.run('2026-11-30T10:06:00Z'); w.run('2026-11-30T10:16:00Z');
+  ok(to(w, SU).length === n1, 'a message he has answered is never answered again by later runs');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
