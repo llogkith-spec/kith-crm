@@ -860,5 +860,32 @@ console.log('41. Full invoice edits by WhatsApp: hours, remove a job, add a part
   ok(w.job('F2').accountsNotes[0].done && to(w, SU).some(m => /FE12AAB/.test(m.text) && /invoice changed/.test(m.text)), 'Sudha\'s change done and she\'s told');
 }
 
+console.log('42. Invoice changes answered within seconds: a reg first counts, same pass, fast pass too');
+{
+  const base = { make: 'Ford', model: 'Focus', name: 'Sam', phone: '07700900170', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 540, labourCost: 300,
+    srtLines: [{ op: 'Clutch', book: 3, charged: 3 }, { op: 'Brake pads', book: 1, charged: 1 }], parts: [{ name: 'Clutch kit', price: 125 }] };
+  const w = world({ jobs: [Object.assign({ id: 'Q1', reg: 'QF12AAA' }, base), Object.assign({ id: 'Q2', reg: 'QF12AAB' }, base), Object.assign({ id: 'Q3', reg: 'QF12AAC' }, base)] });
+  w.run('2026-11-30T10:00:00Z');                                 // first run: no backlog
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'QF12 AAA total 450 inc vat');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);   // the relay's instant pass
+  ok(Math.abs(w.job('Q1').quote - 450) < 0.01, 'changed in the fast pass, no "Joseph," and a spaced reg');
+  ok(to(w, L).some(m => /QF12AAA/.test(m.text) && /invoice changed/.test(m.text) && /£540\.00 → £450\.00/.test(m.text)), 'Logan told in the same pass');
+  w.staffSays(SU, '2026-11-30T10:01:10Z', 'QF12AAB mileage 12345');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:15Z'), true);
+  ok(w.job('Q2').mileageOut === '12345' && to(w, SU).some(m => /QF12AAB/.test(m.text) && /invoice changed/.test(m.text)), 'Sudha the same');
+  w.staffSays(P, '2026-11-30T10:02:00Z', 'QF12AAC total 10 inc vat');
+  w.run('2026-11-30T10:02:30Z');
+  ok(w.job('Q3').quote === 540 && !(w.job('Q3').accountsNotes || []).length, 'Paul\'s "reg total" is not an invoice change');
+  const n0 = to(w, L).length;
+  w.staffSays(L, '2026-11-30T10:03:00Z', 'QF12AAC looks good');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:03:05Z'), true);
+  ok(!(w.job('Q3').accountsNotes || []).length && to(w, L).length === n0, 'a reg + something that isn\'t a change is not taken as one (and the fast pass leaves it)');
+  // the AI route: note made while answering → changed in the same run
+  w.ctx.mgLLM = () => JSON.stringify({ reply: 'On it.', notes: [{ reg: 'QF12AAC', text: 'total 300 inc vat' }], messages: [] });
+  w.staffSays(L, '2026-11-30T10:04:00Z', 'Joseph can you sort the invoice on the third Focus, should come to 300 with vat');
+  w.run('2026-11-30T10:04:30Z');
+  ok(Math.abs(w.job('Q3').quote - 300) < 0.01 && to(w, L).some(m => /QF12AAC/.test(m.text) && /invoice changed/.test(m.text)), 'AI-made invoice note applied and reported in the same run');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
