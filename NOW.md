@@ -196,6 +196,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 14:37 **Logan pasted `kith-manager.gs`** (matches main at #370: name lookup, Sudha's invoice fixes, KC-not-a-chase-reply). Don't re-ask. Staff guide + video for Sudha/Elvis made (Claude doc "Using Sarah, Joseph and Aisha").
 - 2 Dec 14:4x Stress test (read-only): all 8 test suites pass (≈2,200 checks + 1,482 stress); every page and Apps Script file builds; CRM loads 2,022 jobs; no duplicate invoice numbers (next INV-1006); Joseph v3.3 + autopilot running (14:27 / 14:22). Found: Brain down (see Waiting), J032899 bad total, check-in tidy batch waiting on Logan since 01:04, 48 open jobs with no reg, 232 open with no customer type, 4 bookings in the past not checked in.
 - 2 Dec 14:3x CRM: when the Brain doesn't answer, the job says "the Brain is not answering (down on Supabase, not your internet) — tell Logan; price by hand" instead of "Failed to fetch" (job panel + Ask-the-Brain line).
 - 2 Dec 14:0x **"Joseph move KC-… to accounts" was filed on another car** (kith-manager.gs `mgReplyAfter`): Logan's message was
