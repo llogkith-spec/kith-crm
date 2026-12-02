@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Sign off the job the adviser asked about at 11:23 (2 Dec)** — reply YES <reg> to Joseph, or Approve on the Sign-Off stage. Then the customer has to OK the quote before the PO stage.
 - [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — estimate + invoice edits by WhatsApp, the fix for a YES approving the wrong sign-off, and "which job?" when a reg has two open jobs.
 - [x] 2 Dec 00:10 Logan pasted `kith-manager.gs` (v3.3 + invoice changes with no CRM open, #347). Don't re-ask.
 - [ ] **Test it:** WhatsApp Joseph a reg at the invoice stage + "mileage 12345" → "invoice changed" within a minute; then set the real mileage back.
@@ -64,6 +65,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 2 Dec: the "not signed off" stage block stays for everyone but Logan. Instead of a dead end, staff get "Ask Logan now" (Joseph sends it urgently). No PO before Logan's sign-off and the customer's OK.
 - 2 Dec 00:38 (Logan): **Joseph never guesses between jobs.** Same reg on 2+ open jobs → he asks which (numbered list), then does it.
 - 2 Dec 00:3x (Logan): **WhatsApp edits work on whichever is live** — estimate/quote before accounts, invoice in accounts.
   "YES <reg> + a change" applies the change, then approves the new total.
@@ -182,6 +184,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 11:4x **"Not signed off" block → one tap asks Logan** (`index.html` live; `kith-manager.gs` needs the paste). Live: an adviser couldn't move a job past Sign-off to raise the PO (parts already ordered) and had to screenshot it to Logan; the popup told him to press Approve, which only Logan can. Now the block asks "Ask Logan now? Why is it urgent?" → `j.signoffAsk` → Joseph WhatsApps Logan the full sign-off within a minute (7am–10pm), headed "⚡ <name> is waiting on this sign-off — <why>", once per ask (no repeat for 30 min). Logan's YES/NO → the asker is told straight away. The block itself stays (no PO before sign-off + customer OK). Test 51.
 - 2 Dec 01:1x **Swipe-reply to Joseph = that job** (Logan: "just reply to the message saying done"). Relay keeps `replyTo` (Meta
   `context.id`); autopilot keeps WhatsApp id → job in row `__waref__` (newest 800; CRM skips it); Joseph adds "[job <id>]" to a
   reply that quotes one of his job messages, so "done", "mileage 4321", "move to accounts" act on that job. "Needs you" pings are
