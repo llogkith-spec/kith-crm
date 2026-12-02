@@ -36,6 +36,12 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 **Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
+- **NEXT for the "Workshop manager AI bot" chat — before #6 (Logan, 2 Dec 00:1x): Joseph does FULL invoice edits by WhatsApp,
+  no CRM open.** #347 covers mileage/PO/terms/labour rate/line price/total only. Logan wants Joseph to also:
+  change a job's hours; add a job (labour hours from the Brain + pricing SOP, same as the estimator); remove a job;
+  add / remove parts. Rules: **applied straight away** (no YES), then Joseph WhatsApps the new lines + old → new total
+  + job link. A part price Logan/Sudha give = **cost price; Joseph adds KITH's parts markup** (move the markup rules
+  server-side). Same people only (Logan, Sudha); typo guard (new total < ⅕ or > 5× old) still asks for the CRM.
 - **Build queue from Logan's answers (1 Dec 23:5x), in this order:**
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
@@ -54,6 +60,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 2 Dec 00:1x (Logan): **WhatsApp invoice changes cover everything** — hours, add/remove jobs (Brain hours), add/remove
+  parts. Applied straight away, Joseph reports back. Part prices given on WhatsApp are cost; markup added by Joseph.
 - 1 Dec (Logan): **Every customer goes on the CRM straight away.** Any customer enquiry on any channel becomes a CRM job
   at 1 · Intake from the first message (`apStepToCrm`, switch `AP_TOCRM`), or is linked to their open job (same mobile).
   Sarah keeps the chat; the job carries her range and is marked `sarahLead` — Joseph doesn't chase estimators on it until
