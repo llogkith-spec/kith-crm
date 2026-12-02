@@ -2391,6 +2391,18 @@ function mgIjParse(j, text) {
         if (lab.length === 1) { acts.push({ type: 'hours', i: lab[0].i, h: parseFloat(hh[1]), label: 'Hours "' + lab[0].name + '" → ' + parseFloat(hh[1]) + 'h' }); return; }
       }
       var sm = c.match(/^(.*?)\s+(?:to|at|=|for)\s*£?\s*(\d+(?:\.\d+)?)\s*(?:\+?\s*vat|ex vat)?$/i);
+      // 2 Dec 2026 (live, Sudha): "amend the pricing of brake grease to £2" set the LABOUR "front brake pads…" to £2 —
+      // only labour lines were looked at. Parts are checked too now; the better match wins (a tie goes to the part
+      // unless the message says labour). A part's price given here is its COST — the markup goes on top (Logan).
+      if (sm) {
+        var pw = mgQeWords(sm[1].replace(/\b(amend|change|pricing|price|cost|set|make)\b/ig, ' ')), pBest = -1, pS = 0, lS = 0;
+        var hitN = function (names) { return pw.filter(function (a) { return names.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; };
+        (j.parts || []).forEach(function (p, i) { var n = hitN(mgQeWords(p.name)); if (n > pS) { pS = n; pBest = i; } });
+        mgSrt(j).forEach(function (l) { var n = hitN(mgQeWords(l.op)); if (n > lS) lS = n; });
+        if (pBest >= 0 && (pS > lS || (pS === lS && !/\blabou?r\b/i.test(c)))) {
+          var pn = (j.parts[pBest].name || 'part');
+          acts.push({ type: 'setpart', i: pBest, cost: parseFloat(sm[2]), label: 'Part "' + pn + '" → cost £' + parseFloat(sm[2]).toFixed(2) + ' (markup added)' }); return; }
+      }
       if (sm) {
         var words = mgQeWords(sm[1].replace(/\blabou?r\b/ig, '')), best = -1, bs = 0;
         mgSrt(j).forEach(function (l, i) { var w = mgQeWords(l.op); var n = words.filter(function (a) { return w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; if (n > bs) { bs = n; best = i; } });
@@ -2459,6 +2471,11 @@ function mgIjApply(j, P, R, brainCache) {
         x.labourCost = r2((parseFloat(x.labourCost) || 0) + (bj.labour > 0 ? bj.labour : bj.h * rate0)); sync();
         bj.parts.forEach(function (pp) { x.parts = (x.parts || []).concat([{ name: pp.name, qty: 1, price1: pp.cost, supplier1: '', chosenSupplier: 1, price: pp.cost, addedBy: 'Joseph (Brain)', addedAt: apTs() }]); });
         extra.push('  ' + bj.op + ': ' + bj.h + 'h, labour £' + (bj.labour > 0 ? bj.labour : bj.h * rate0).toFixed(2) + (bj.parts.length ? ' + parts ' + bj.parts.map(function (pp) { return pp.name + ' (cost £' + pp.cost.toFixed(2) + ')'; }).join(', ') : ''));
+      }
+      if (a.type === 'setpart') {
+        var sp = (x.parts || [])[a.i]; if (!sp) return { why: 'part not found' };
+        if (!(a.cost > 0 && a.cost <= 5000)) return { why: '£' + a.cost + ' for a part looks wrong' };
+        sp.price = a.cost; sp['price' + (parseInt(sp.chosenSupplier, 10) || 1)] = a.cost; delete sp.sellOverride;
       }
       if (a.type === 'setlab') {
         var sl = mgSrt(x)[a.i]; if (!sl) return { why: 'labour line not found' }; if (sl.noVat) return { why: 'that line is the MOT fee' };

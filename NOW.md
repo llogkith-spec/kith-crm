@@ -77,6 +77,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 2 Dec (Logan): **a part price given to Joseph is always the COST** ("brake grease to £2", "add part … £12") — markup goes on top. A labour line "to £N" is the final ex-VAT price.
 - 2 Dec: the "not signed off" stage block stays for everyone but Logan. Instead of a dead end, staff get "Ask Logan now" (Joseph sends it urgently). No PO before Logan's sign-off and the customer's OK.
 - 2 Dec 00:38 (Logan): **Joseph never guesses between jobs.** Same reg on 2+ open jobs → he asks which (numbered list), then does it.
 - 2 Dec 00:3x (Logan): **WhatsApp edits work on whichever is live** — estimate/quote before accounts, invoice in accounts.
@@ -196,6 +197,10 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 15:1x **Live bug fixed — "brake grease to £2" set the brake LABOUR to £2** (kith-manager.gs `mgIjParse`/`mgIjApply`):
+  "X to £N" only looked at labour lines. Now parts are matched too and the better match wins (tie → the part, unless the
+  message says labour). A part price given this way is the COST; Joseph adds the markup (Logan). Test 54. Needs the
+  `kith-manager.gs` paste. The job's labour has to be put back by hand in the CRM (old value is in Joseph's change message / job log).
 - 2 Dec 14:37 **Logan pasted `kith-manager.gs`** (matches main at #370: name lookup, Sudha's invoice fixes, KC-not-a-chase-reply). Don't re-ask. Staff guide + video for Sudha/Elvis made (Claude doc "Using Sarah, Joseph and Aisha").
 - 2 Dec 14:4x Stress test (read-only): all 8 test suites pass (≈2,200 checks + 1,482 stress); every page and Apps Script file builds; CRM loads 2,022 jobs; no duplicate invoice numbers (next INV-1006); Joseph v3.3 + autopilot running (14:27 / 14:22). Found: Brain down (see Waiting), J032899 bad total, check-in tidy batch waiting on Logan since 01:04, 48 open jobs with no reg, 232 open with no customer type, 4 bookings in the past not checked in.
 - 2 Dec 14:3x CRM: when the Brain doesn't answer, the job says "the Brain is not answering (down on Supabase, not your internet) — tell Logan; price by hand" instead of "Failed to fetch" (job panel + Ask-the-Brain line).
