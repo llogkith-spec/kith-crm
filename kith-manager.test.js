@@ -1113,5 +1113,24 @@ console.log('52. Sudha\'s live request: "Please add …", an invoice number as a
   ok(w.ctx.mgKcJobs({ jobs: [w.job('J200001')], jobNos: {} }, 'K1200001 mileage 5').length === 1, 'an invoice number in a message finds the job');
 }
 
+console.log('53. A message naming another job by KC number is never filed as a chase answer (live 2 Dec)');
+{
+  const base = { make: 'VW', model: 'Crafter', name: 'Fleet Co', phone: '07700900700', quote: 300, labourCost: 200,
+    srtLines: [{ op: 'Service', book: 2, charged: 2 }], parts: [] };
+  const w = world({ jobs: [Object.assign({ id: 'C1', reg: 'CH57AAA', stage: 'soraised', stageAt: T('2026-11-28T08:00:00Z') }, base),
+                          Object.assign({ id: 'C2', reg: 'CH69BBB', stage: 'signoff', stageAt: T('2026-11-28T08:00:00Z') }, base)] });
+  w.rows.__jobnos__ = { data: { map: { C1: 1986, C2: 1985 }, next: 2000 }, updated_at: 'x' };
+  for (let i = 0; i < 4; i++) w.run('2026-11-30T1' + i + ':00:00Z');
+  w.staffSays(L, '2026-11-30T13:57:00Z', 'Joseph move KC-1985 to accounts now');
+  w.run('2026-11-30T13:58:00Z');
+  ok(!to(w, L).some(m => /Got it — CH57AAA/.test(m.text)), 'not filed on the other car');
+  ok(!(w.job('C1').log || []).some(l => /KC-1985/.test(l.s || '')), 'nothing about KC-1985 logged on the other job');
+  const RR = () => ({ inbox: { Joseph: { '447000': [{ t: 10, text: 'Joseph move KC-1985 to accounts now' }, { t: 11, text: 'done, collected' }] } },
+    jobs: [w.job('C1'), w.job('C2')], jobNos: { C1: 1986, C2: 1985 }, staff: [] });
+  const got = w.ctx.mgReplyAfter(RR(), 'Joseph', '447000', 5, 'CH57AAA');
+  ok(got && got.text === 'done, collected', 'the KC-1985 message is skipped; a plain answer is still taken for this car');
+  ok(w.ctx.mgReplyAfter(RR(), 'Joseph', '447000', 5, 'CH69BBB').text === 'Joseph move KC-1985 to accounts now', 'for the job it names, it still counts');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
