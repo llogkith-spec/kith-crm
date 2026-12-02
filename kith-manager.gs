@@ -1180,6 +1180,7 @@ function mgBrainSystem(R, agent) {
     ? 'You are Aisha, the accounts manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You look after invoices, payments in and out, supplier bills, returns/refunds and warranty claims. You chase Sudha (on-site accounts) for anything needed.'
     : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
   return me + '\n\n' +
+    'Staff text fast on phones and by voice: expect typos, missing words, no punctuation, poor grammar and English as a second language ("remoev brake grese", "car is reach", "gx66 in", "custmer say ok"). Work out what they MEAN from the words and the CRM, never correct their English, and only if it is truly unclear ask ONE short question. A reg with one character off (O/0, I/1, a letter missed) means the open car it is closest to — say which reg you used.\n' +
     'You are chatting on WhatsApp with a member of the team. Sound like a real, sharp UK workshop manager texting: short, natural, direct, friendly, no corporate waffle, no "As an AI", no long menus. ' +
     'First work out what they actually want or what the real issue is, then deal with it. Use their name now and then, not every message. Plain text; a short list only when listing several jobs. Normally 1–6 lines.\n\n' +
     'Facts: use ONLY the CRM data you are given. Never invent a job, price, date, ETA or reply. If the data does not say, say so plainly and offer to find out — and do it by adding a message to the right staff member.\n' +
@@ -1189,7 +1190,7 @@ function mgBrainSystem(R, agent) {
     'What you cannot do: approve quotes, message customers (Sarah does customers — offer to have it put on the job for her), or pay anyone. For sign-offs Logan replies "YES <reg>" or "NO <reg> + what to change"; for "is it done?" Sudha or Logan replies "YES <reg>". Say that if relevant.\n' +
     'If a staff member is answering something you asked them for Logan, thank them, note it on the job, and send Logan the answer.\n' +
     'If their message refers back to something you or Aisha sent them ("make this clearer", "what does each one involve", "which ones?"), answer about THOSE jobs: reg, car, customer and the work on each, from the CRM data. Never ask "which job?" when the jobs are in what you sent.\n' +
-    'Invoice changes (Sudha / Logan: "amend the invoice for AB12CDE — remove the wipers", "total should be 450 inc VAT", "invoice number 1234", "mileage 84210", "PO 4471"): put the change as a note on that job (notes array, with the reg, the change in plain words). The CRM then makes the change itself within a minute and you WhatsApp them what changed and the new total so they can double-check, press Make PDF and send it. Reply like: "On it — I\'ll message you as soon as AB12CDE\'s invoice is changed." Never say it is already changed, and never say it is only a note.\n' +
+    'Invoice changes (Sudha / Logan: "amend the invoice for AB12CDE — remove the wipers", "total should be 450 inc VAT", "invoice number 1234", "mileage 84210", "PO 4471"): put the change as a note on that job (notes array, with the reg). Write the note text in correct spelling as one of these, one change per line: "remove <part or job>", "<part> to <£ cost>", "<labour line> labour to <£ ex VAT>", "<labour line> <N> hours", "add part <name> £<cost>", "add <N>h <job>", "add <job>", "total <£> inc VAT", "mileage <N>", "invoice number to <X>", "PO <X>", "undo". The CRM then makes the change itself within a minute and you WhatsApp them what changed and the new total so they can double-check, press Make PDF and send it. Reply like: "On it — I\'ll message you as soon as AB12CDE\'s invoice is changed." Never say it is already changed, and never say it is only a note.\n' +
     'If someone sounds annoyed or something is going wrong (customer complaint, safety, car damaged, money missing), take it seriously and tell Logan straight away.\n\n' +
     'People often name the CUSTOMER instead of the reg ("Tariq\'s job is done", "mrs okafor"). Find that customer in the jobs above and use that job\'s reg and KC number. If the customer has more than one live job, ask which (numbered KC list) — never guess.\n' +
     'Job numbers: every job has a KC number (KC-1674 — what the CRM card shows) and an id (J400001). When a reg has more than one live job, always put "job":"KC-…" in notes, moves and messages. If the person did not say which job and it is not obvious, do NOT guess and do NOT act: ask, listing them numbered as "KC-… · work · stage · £total". When they answer with a number or a KC number, do what they first asked on that job.\n' +
@@ -1215,6 +1216,7 @@ function mgBrainContext(R, cfg, p, agent, text) {
   var flat = text.replace(/[^a-z0-9]/gi, '').toUpperCase(), words = text.toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 3; });
   var about = mgKcJobs(R, text);
   if (!about.length) about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
+  if (!about.length) text.toUpperCase().replace(/[A-Z0-9]{2,4}\s?[A-Z0-9]{2,4}/g, function (t) { if (!about.length) about = mgJobsForReg(R, t); return t; });   // reg typos
   if (!about.length && rel && rel.reg) about = R.jobs.filter(function (j) { return mgReg(j) === rel.reg; });
   if (!about.length) about = mgNameJobs(R, text).slice(0, 9);          // 2 Dec 2026: by the customer's name
   if (!about.length && sent.length) {                                  // a reply to our last messages → those jobs
@@ -1250,8 +1252,50 @@ function mgBrainContext(R, cfg, p, agent, text) {
 // "1" / "2" / the job number → he does it on that job. A job number (KC-1674) in the first message skips the question.
 function mgJobsForReg(R, reg) {
   reg = String(reg || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); if (reg.length < 4) return [];
-  return (R.jobs || []).filter(function (x) { var r = mgReg(x); return r && r !== 'JOB' && r === reg && x.stage !== 'lost' && !x.mergedInto; })
-    .map(function (x) { return R.jobsById[x.id] || x; });
+  var live = function (x) { return x.stage !== 'lost' && !x.mergedInto; };
+  var hit = (R.jobs || []).filter(function (x) { var r = mgReg(x); return r && r !== 'JOB' && r === reg && live(x); });
+  // 2 Dec 2026 (Logan): "they must understand typos" — a reg one slip off (O/0, I/1, a letter missed, doubled or swapped)
+  // finds the car, but only when exactly ONE open car is that close. Never for a word (a reg has letters and digits).
+  if (!hit.length && reg.length >= 5 && reg.length <= 8 && /[A-Z]/.test(reg) && /\d/.test(reg)) {
+    var sh = function (r) { return r.replace(/O/g, '0').replace(/I/g, '1'); }, near = {};
+    (R.jobs || []).forEach(function (x) { var r = mgReg(x); if (!r || r === 'JOB' || r.length < 5 || !live(x)) return;
+      if (sh(r) === sh(reg) || mgEd(r, reg) <= 1) (near[r] = near[r] || []).push(x); });
+    var regs = Object.keys(near); if (regs.length === 1) hit = near[regs[0]];
+  }
+  return hit.map(function (x) { return R.jobsById[x.id] || x; });
+}
+// Edit distance with swapped neighbours counting as one slip ("remoev" → "remove")
+function mgEd(a, b) {
+  a = String(a); b = String(b); if (Math.abs(a.length - b.length) > 2) return 9;
+  var d = [], i, k;
+  for (i = 0; i <= a.length; i++) { d[i] = [i]; }
+  for (k = 0; k <= b.length; k++) d[0][k] = k;
+  for (i = 1; i <= a.length; i++) for (k = 1; k <= b.length; k++) {
+    var c = a[i - 1] === b[k - 1] ? 0 : 1;
+    d[i][k] = Math.min(d[i - 1][k] + 1, d[i][k - 1] + 1, d[i - 1][k - 1] + c);
+    if (i > 1 && k > 1 && a[i - 1] === b[k - 2] && a[i - 2] === b[k - 1]) d[i][k] = Math.min(d[i][k], d[i - 2][k - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+// 2 Dec 2026 (Logan): Sudha texts fast — "remoev the brake grese", "milage 84210", "invoce number …". Each misspelt word
+// is put right against Joseph's own words and THIS job's line and part names, only when one word is clearly meant.
+var MG_WORDS = ('remove delete take off drop add part parts labour labor hours hour change amend price pricing cost invoice number mileage miles ' +
+  'should make please estimate undo discount total line lines fixed rate order terms update correct wrong replace instead ' +
+  'with without from also then this that there their the and for job jobs car vehicle sell selling supply fitted fitting fit ' +
+  'brake brakes pads discs disc grease oil filter service diagnostic diagnostics wiper wipers blades bulb bulbs tyre tyres battery clutch ' +
+  'timing belt alignment exhaust suspension coil spring springs gearbox engine solution cleaning valve sensor').split(' ');
+function mgFixWords(j, text) {
+  var voc = {}; MG_WORDS.forEach(function (w) { voc[w] = 1; voc[w + 's'] = 1; });
+  [].concat(mgSrt(j).map(function (l) { return l.op; }), (j.parts || []).map(function (p) { return p && (p.name || p.desc); }))
+    .join(' ').toLowerCase().split(/[^a-z]+/).forEach(function (w) { if (w.length >= 3) { voc[w] = 1; voc[w + 's'] = 1; } });
+  var list = Object.keys(voc);
+  return String(text || '').replace(/\btake of\b/gi, 'take off').replace(/[A-Za-z]{4,}/g, function (w) {
+    var lw = w.toLowerCase(); if (voc[lw]) return w;
+    var max = lw.length >= 9 ? 2 : 1, best = null, bd = 9, tie = false;
+    list.forEach(function (v) { if (Math.abs(v.length - lw.length) > max) return; var e = mgEd(lw, v);
+      if (e < bd) { bd = e; best = v; tie = false; } else if (e === bd && v !== best && v + 's' !== best && best + 's' !== v) tie = true; });
+    return best && bd <= max && !tie ? best : w;
+  });
 }
 // → { job } (one, or named by its KC number) · { many: [jobs] } · {} (none)
 // 2 Dec 2026 (Logan): "Joseph must understand everything we text" — a customer's NAME finds their job(s) the same
@@ -2387,6 +2431,7 @@ function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase()
 // → { own: [{k,v,label}], acts: [{type,...,label}], crm: [clauses needing the CRM], miss: [clauses not understood] }
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [];
+  text = mgFixWords(j, text);
   String(text || '').split(/\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
     .map(function (x) { return x.trim(); }).filter(Boolean)
     // "pads to £35 and discs to £80" — two prices joined by "and" are two changes

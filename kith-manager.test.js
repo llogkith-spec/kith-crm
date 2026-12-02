@@ -1202,5 +1202,32 @@ console.log('56. Sudha can undo in her own words; the same reply is never sent t
   ok(to(w, SU).length === n1, 'a message he has answered is never answered again by later runs');
 }
 
+console.log('57. Typos and poor grammar: Sudha texts fast, Joseph still gets it (Logan 2 Dec)');
+{
+  const base = { make: 'Ford', model: 'Fiesta', name: 'Typo Test', phone: '07700900950', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 600, labourCost: 280,
+    srtLines: [{ op: 'Front brake pads and discs replacement', book: 2, charged: 2 }, { op: 'Diagnostic', fixed: true, labour: 60 }],
+    parts: [{ name: 'BRAKE GREASE', price: 10, price1: 10, chosenSupplier: 1 }] };
+  const w = world({ jobs: [Object.assign({ id: 'TY1', reg: 'TY69OAB' }, JSON.parse(JSON.stringify(base))), Object.assign({ id: 'TY2', reg: 'XX70ZZZ' }, JSON.parse(JSON.stringify(base)))] });
+  const j = w.job('TY1');
+  const K = (t) => { const p = w.ctx.mgIjParse(j, t); return p.acts.map(a => a.type + (a.x ? ':' + a.x.kind : '')).concat(p.own.map(o => o.k)).join(','); };
+  ok(K('remoev the brake grese') === 'remove:part', '"remoev the brake grese" → remove the brake grease');
+  ok(K('brkes 3 hours') === 'hours', '"brkes 3 hours" → brakes 3 hours');
+  ok(K('milage 84210') === 'mileageOut', '"milage" → mileage');
+  ok(K('invoce number to KI1234') === 'invoiceNo', '"invoce number" → invoice number');
+  ok(K('pls take of the diagnostc') === 'remove:labour', '"pls take of the diagnostc" → remove the diagnostic');
+  ok(K('please add DPF solutions') === 'addjob', 'a plural is never "corrected" ("solutions")');
+  // a reg with one slip finds the car — only when exactly one open car is that close
+  w.run('2026-11-30T10:00:00Z');
+  ok(w.ctx.mgJobsForReg(w.R || { jobs: [w.job('TY1'), w.job('TY2')], jobsById: {} }, 'TY690AB').length === 1, 'O typed as 0 in the reg still finds the car');
+  ok(w.ctx.mgJobsForReg({ jobs: [w.job('TY1'), w.job('TY2')], jobsById: {} }, 'TY69OA').length === 1, 'a letter missed off the reg still finds the car');
+  ok(w.ctx.mgJobsForReg({ jobs: [w.job('TY1'), w.job('TY2')], jobsById: {} }, 'AB12CDE').length === 0, 'a reg that is nothing like any car finds nothing');
+  ok(w.ctx.mgJobsForReg({ jobs: [w.job('TY1'), w.job('TY2')], jobsById: {} }, 'remove').length === 0, 'a word is never read as a reg');
+  w.staffSays(SU, '2026-11-30T10:01:20Z', 'ty690ab remoev the brake grese');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
+  ok(!w.job('TY1').parts.length && w.job('TY1').quote < 600, 'end to end: reg typo + two word typos → the grease comes off that car');
+  ok(w.job('TY2').parts.length === 1, 'the other car is left alone');
+  ok(/typos/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI is told to expect typos and poor grammar');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
