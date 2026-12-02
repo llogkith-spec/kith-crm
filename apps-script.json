@@ -1,0 +1,11 @@
+{
+  "scriptId": "1uCUrpW2GBIgimwYH0bbQ74wzHWH1w7yGKEI0X5-14ODHEGf3quXGgcl-",
+  "deploymentId": "",
+  "files": {
+    "kith-relay.gs": "relay",
+    "kith-autopilot.gs": "autopilot",
+    "kith-manager.gs": "manager",
+    "kith-sop-joseph.gs": "sop-joseph"
+  },
+  "allowedExtra": ["test", "appsscript"]
+}
