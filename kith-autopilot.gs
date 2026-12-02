@@ -1381,6 +1381,7 @@ function apStepSend(out, now) {
     return data;
   });
   var byLead = {};
+  apSafe(function () { apRememberRefs(due, results); });
   due.forEach(function (m) { if (m.leadId && results[m.id] && results[m.id].ok) (byLead[m.leadId] = byLead[m.leadId] || {})[m.id] = results[m.id]; });
   if (Object.keys(byLead).length) {
     apCasRow('__leads__', function (data) {
@@ -1574,6 +1575,19 @@ function apMsg(o) {
     to: apIntl(o.phone), email: apIsEmail(o.email) ? String(o.email).trim() : '', route: route,
     text: String(o.text || '').trim(), smsText: String(o.smsText || o.text || '').trim(),
     status: 'queued', tries: 0, sentVia: '', error: '', by: 'Autopilot', at: apTs(now), t: now.getTime() };
+}
+// 2 Dec 2026 (Logan: "just reply to the message saying done"): WhatsApp message id → job, so a swipe-reply
+// to one of Joseph's messages is about that job. Newest 800 kept in the row __waref__.
+function apRememberRefs(due, results) {
+  var add = (due || []).filter(function (m) { var r = results[m.id]; return m.jobId && r && r.ok && r.id; });
+  if (!add.length) return;
+  apCasRow('__waref__', function (d) {
+    var map = (d && d.map) || {};
+    add.forEach(function (m) { map[results[m.id].id] = { job: m.jobId, t: Date.now() }; });
+    var keys = Object.keys(map).sort(function (a, b) { return map[b].t - map[a].t; });
+    keys.slice(800).forEach(function (k) { delete map[k]; });
+    return { map: map };
+  });
 }
 function apThreadMsg(m) {
   return { at: m.at, t: m.t, dir: 'out', channel: m.route[0], text: m.text, status: 'queued', msgId: m.id };

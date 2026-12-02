@@ -1038,5 +1038,22 @@ console.log('48. Check-in tidy: only real answers count; "undo" puts the last ba
   ok(to(w, L).filter(m => /Check-in tidy/.test(m.text)).length >= 2, 'and they are asked about again');
 }
 
+console.log('49. A WhatsApp swipe-reply to a message about a job is about that job (live 2 Dec)');
+{
+  const base = { make: 'Ford', model: 'Focus', name: 'Mrs N', phone: '07700900400', quote: 540, labourCost: 300, stageAt: T('2026-11-30T08:00:00Z'),
+    srtLines: [{ op: 'Service', book: 3, charged: 3 }], parts: [] };
+  const w = world({ jobs: [Object.assign({ id: 'S1', reg: 'SW12AAA', stage: 'accounts' }, base), Object.assign({ id: 'S2', reg: 'SW12AAA', stage: 'accounts' }, base)] });
+  w.rows.__waref__ = { data: { map: { 'wamid.X1': { job: 'S2', t: 1 } } }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  const Ld = w.rows.__leads__.data; let l = Ld.leads.find(x => x.phone === L);
+  if (!l) { l = { id: 'L' + L, phone: L, channel: 'whatsapp', messages: [] }; Ld.leads.push(l); }
+  l.messages.push({ dir: 'in', t: T('2026-11-30T10:00:20Z'), text: 'mileage 4321', replyTo: 'wamid.X1' });
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  w.run('2026-11-30T10:01:00Z');
+  ok(w.job('S2').mileageOut === '4321' && !w.job('S1').mileageOut, 'the quoted message\'s job gets the change, no reg or KC typed');
+  const inb = w.ctx.mgInbound([{ phone: L, messages: [{ dir: 'in', t: 5, text: 'done', replyTo: 'wamid.X1' }] }], {}, { 'wamid.X1': { job: 'S2' } });
+  ok(Object.values(inb.Joseph)[0][0].text === 'done [job S2]', 'the reply carries the job');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

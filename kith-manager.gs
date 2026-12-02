@@ -276,7 +276,7 @@ function mgrStep(out, now, fast) {
   // this run would redo the same work and send it all again — skip exactly what it already sent.
   R.skipKeys = {}; R.sentKeys = [];
   apSafe(function () { var u = JSON.parse(CacheService.getScriptCache().get('mg-unsaved') || '[]'); u.forEach(function (k) { R.skipKeys[k] = 1; }); });
-  R.inbox = mgInbound(leads, cfg.lastAsk || {});
+  R.inbox = mgInbound(leads, cfg.lastAsk || {}, apSafe(function () { return (apGetRow('__waref__').data || {}).map || {}; }, {}));
   // 1 Dec 2026 (stress test): a reply already taken as the answer to one chase stays used in later
   // runs — before, the same "done" could answer a different job's chase every run (and send a receipt each time).
   R.usedMsgs = mgCopy(cfg.usedMsgs, {});
@@ -975,7 +975,7 @@ function mgChats(R, leads) {
     var who = l.name && /[a-z]/i.test(l.name) ? l.name : (l.phone || l.handle || 'A customer');
     var complaint = /complain|unhappy|not happy|angry|disgust|terrible|rubbish|refund|ripped off|worse than|1 star|one star|review/i.test(String(last.text) + ' ' + ((a.handover && a.handover.reason) || ''));
     var ok = R.say(R.logan, (complaint ? '🚨 COMPLAINT · ' : '') + '💬 Needs you: ' + who + ' (' + apChannelLabel(l.channel) + (l.jobId ? ', live job' + (function (jj) { return jj ? ' ' + mgReg(jj) + (mgKc(R, jj) ? ' · ' + mgKc(R, jj) : '') : ''; })(R.jobsById[l.jobId]) : '') + ') — ' + why + ', waiting ' + mgAge(wait) + '.\n"' +
-      apOneLine(last.text, 200) + '"\nOpen the chat: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'kith-chats.html?chat=' + encodeURIComponent(l.id), null);
+      apOneLine(last.text, 200) + '"\nOpen the chat: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'kith-chats.html?chat=' + encodeURIComponent(l.id), R.jobsById[l.jobId] || null);
     if (!ok) return;
     sent++;
     R.chatPings[l.id] = { t: last.t, at: now };
@@ -1951,7 +1951,7 @@ function mgT(R) { return R.live ? '' : '(test — not sent) '; }
 function mgCopy(v, d) { return JSON.parse(JSON.stringify(v == null ? d : v)); }
 // Staff and Logan replying to Sarah's number, split between the two agents:
 // "Joseph …" / "Aisha …" pick one; no name → whoever messaged them last.
-function mgInbound(leads, lastAsk) {
+function mgInbound(leads, lastAsk, refs) {
   var by = { Joseph: {}, Aisha: {} };
   leads.forEach(function (l) {
     var n = l && apIntl(l.phone); if (!n) return;
@@ -1963,7 +1963,10 @@ function mgInbound(leads, lastAsk) {
       var hi = /^(hi|hey|hello|hiya|ok|okay|morning|good morning|afternoon|good afternoon|evening)?[\s,!.-]*(aisha|joseph)\b[\s,:.!-]*/i, mm = t.match(hi);
       var named = !!(mm && mm[2]);
       if (named) { agent = /^aisha$/i.test(mm[2]) ? 'Aisha' : 'Joseph'; t = t.slice(mm[0].length) || t; }
-      (by[agent][n] = by[agent][n] || []).push({ t: m.t, text: t, named: named });
+      // 2 Dec 2026: a swipe-reply to one of our messages about a job → "[job <id>]" so Joseph knows which job
+      var ref = m.replyTo && refs && refs[m.replyTo];
+      if (ref && ref.job && t.indexOf('[job ') < 0) t = t + ' [job ' + ref.job + ']';
+      (by[agent][n] = by[agent][n] || []).push({ t: m.t, text: t, named: named, quoted: !!ref });
     });
   });
   ['Joseph', 'Aisha'].forEach(function (a) { Object.keys(by[a]).forEach(function (k) { by[a][k].sort(function (x, y) { return x.t - y.t; }); }); });
@@ -2031,6 +2034,7 @@ function mgKcJobs(R, text) {
   (t.match(/\bKC[\s\-]?(\d{3,6})\b/gi) || []).forEach(function (k) {
     var n = k.replace(/\D/g, ''); (R.jobs || []).forEach(function (j) { if (String((R.jobNos || {})[j.id] || '') === n) add(j); }); });
   (t.match(/\bJ\d{5,7}\b/g) || []).forEach(function (id) { add((R.jobs || []).filter(function (j) { return j.id === id; })[0]); });
+  (t.match(/\[job ([^\]\s]+)\]/g) || []).forEach(function (k) { var id = k.slice(5, -1); add((R.jobs || []).filter(function (j) { return j.id === id; })[0]); });
   return out;
 }
 // a note / move / message from the AI: its "job" (KC-… or id) first, then the reg
