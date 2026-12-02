@@ -200,6 +200,10 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 23:5x **Sarah's details follow the job** (`kith-autopilot.gs` apSyncLeadToJob): since every customer goes on the CRM at
+  the first message, the job was stuck with what that first message said. Now each Sarah run copies onto the job: reg, name,
+  make/model, what it needs (blanks only — never over staff edits), every new customer message into the job log, and new photos.
+  Tests: autopilot 169, stress 1483 ✓.
 - 2 Dec 23:5x **Joseph understands typos and poor grammar** (kith-manager.gs, auto-deployed): `mgFixWords` puts misspelt words right against his own words + that job's line/part names before reading a change ("remoev the brake grese", "milage", "invoce number", "take of the diagnostc"); `mgJobsForReg` finds a car from a reg one slip off (O/0, I/1, a letter missed/swapped) only when exactly one open car is that close; the AI is told to expect typos / second-language English / voice typing, and writes invoice notes in the standard phrases so they always apply. Tests 334 / 30 / 163.
 - 2 Dec 23:4x **Two Joseph fixes so the last hand-fixes go by WhatsApp** (kith-manager.gs, auto-deployed): (1) "invoice number to KI…" now works when it was wrongly typed K1… (was treated as the same number and ignored); (2) "<line> N hours" on a labour line that was wrongly set to a fixed £ puts it back to hours at the job's rate (was refused as "a fixed price"). Tests 321 / 30 / 163 pass.
 - 2 Dec 18:3x **Auto-deploy is live** — run #1 green (code pushed), `DEPLOYMENT_ID` secret added 18:38. **Logan never pastes Apps Script again**; every "paste kith-manager.gs" item in this file is now done by the merge itself. CLAUDE.md rule 7 updated.
