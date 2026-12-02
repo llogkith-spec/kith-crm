@@ -1284,15 +1284,27 @@ var MG_WORDS = ('remove delete take off drop add part parts labour labor hours h
   'with without from also then this that there their the and for job jobs car vehicle sell selling supply fitted fitting fit ' +
   'brake brakes pads discs disc grease oil filter service diagnostic diagnostics wiper wipers blades bulb bulbs tyre tyres battery clutch ' +
   'timing belt alignment exhaust suspension coil spring springs gearbox engine solution cleaning valve sensor').split(' ');
+var MG_KEEP = ('paid said sent done gone came come told call called phoned rang ready today here back left right rear front side near over ' +
+  'wait want wants need needs have been will were what when where which while just also okay fine sure much many more less some same ' +
+  'same give gave took make made like live last next week days hour time mind find kind good bad cash card bank owes owed booked arrived ' +
+  'customer customers owner wife husband son daughter collect collected picked dropped keys key mot pass passed fail failed advisory').split(' ');
+// "remoev" ~ "remove": the same letters with two neighbours swapped
+function mgSwapOnly(a, b) { if (a.length !== b.length) return false; var d = []; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) d.push(i);
+  return d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]; }
 function mgFixWords(j, text) {
   var voc = {}; MG_WORDS.forEach(function (w) { voc[w] = 1; voc[w + 's'] = 1; });
   [].concat(mgSrt(j).map(function (l) { return l.op; }), (j.parts || []).map(function (p) { return p && (p.name || p.desc); }))
     .join(' ').toLowerCase().split(/[^a-z]+/).forEach(function (w) { if (w.length >= 3) { voc[w] = 1; voc[w + 's'] = 1; } });
-  var list = Object.keys(voc);
+  // real words people use that sit one letter off a job word ("paid" ~ "pair", "said" ~ "sand") are never touched
+  MG_KEEP.forEach(function (w) { voc[w] = 1; });
+  var list = Object.keys(voc).filter(function (w) { return MG_KEEP.indexOf(w) < 0; });
   return String(text || '').replace(/\btake of\b/gi, 'take off').replace(/[A-Za-z]{4,}/g, function (w) {
     var lw = w.toLowerCase(); if (voc[lw]) return w;
     var max = lw.length >= 9 ? 2 : 1, best = null, bd = 9, tie = false;
-    list.forEach(function (v) { if (Math.abs(v.length - lw.length) > max) return; var e = mgEd(lw, v);
+    list.forEach(function (v) { if (Math.abs(v.length - lw.length) > max) return;
+      // a short word with one letter swapped for another is too often a different real word — only longer ones
+      if (v.length === lw.length && lw.length < 6 && !mgSwapOnly(lw, v)) return;
+      var e = mgEd(lw, v);
       if (e < bd) { bd = e; best = v; tie = false; } else if (e === bd && v !== best && v + 's' !== best && best + 's' !== v) tie = true; });
     return best && bd <= max && !tie ? best : w;
   });
