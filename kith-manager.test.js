@@ -841,7 +841,10 @@ console.log('41. Full invoice edits by WhatsApp: hours, remove a job, add a part
     Object.assign({ id: 'F3', reg: 'FE12AAC', quote: 540, accountsNotes: [note('Logan', 'add part wiper blades £12')] }, JSON.parse(JSON.stringify(base))),
     Object.assign({ id: 'F4', reg: 'FE12AAD', quote: 540, accountsNotes: [note('Logan', 'add a timing belt')] }, JSON.parse(JSON.stringify(base))),
     Object.assign({ id: 'F5', reg: 'FE12AAE', quote: 540, accountsNotes: [note('Logan', 'add 1.5h wheel alignment and add part bulb 4.50')] }, JSON.parse(JSON.stringify(base))),
-    Object.assign({ id: 'F6', reg: 'FE12AAF', quote: 540, accountsNotes: [note('Logan', 'clutch 90 hours')] }, JSON.parse(JSON.stringify(base))) ] });
+    Object.assign({ id: 'F6', reg: 'FE12AAF', quote: 540, accountsNotes: [note('Logan', 'clutch 90 hours')] }, JSON.parse(JSON.stringify(base))),
+    // brake labour wrongly set to a fixed £2: "brake pads 2 hours" puts it back to hours at the job's £70/h
+    Object.assign(JSON.parse(JSON.stringify(base)), { id: 'F7', reg: 'FE12AAG', quote: 458.4, labourCost: 212, accountsNotes: [note('Sudha', 'brake pads 2 hours')],
+      srtLines: [{ op: 'Clutch replacement', book: 3, charged: 3 }, { op: 'Brake pads front', book: 1, charged: 1, fixed: true, labour: 2 }] }) ] });
   w.ctx.apBrain = () => ({ ok: true, data: { jobs: [{ job_label: 'Timing belt replacement', tier: 'TOP', srt_hours: 2.5, labour_ex_vat: 175, parts_lines: [{ part_label: 'Timing belt kit', net: 60 }] }] } });
   w.run('2026-11-30T10:00:00Z');
   const f1 = w.job('F1');
@@ -856,6 +859,9 @@ console.log('41. Full invoice edits by WhatsApp: hours, remove a job, add a part
   ok(to(w, L).some(m => /FE12AAD/.test(m.text) && /Timing belt replacement: 2\.5h/.test(m.text) && /£540\.00 → £843\.60/.test(m.text)), 'Logan told the new lines and old → new total');
   const f5 = w.job('F5');
   ok(f5.srtLines.length === 3 && f5.parts.length === 3 && Math.abs(f5.labourCost - 385) < 0.01, 'two changes in one message (1.5 h at £70 + a part)');
+  const f7 = w.job('F7'), b7 = f7.srtLines[1];
+  ok(!b7.fixed && b7.labour == null && b7.charged === 2 && Math.abs(f7.labourCost - 350) < 0.01 && Math.abs(f7.quote - 624) < 0.01,
+    'a wrongly fixed £2 brake line → 2 h at £70: labour 212 → 350, total 458.40 → 624');
   ok(w.job('F6').quote === 540 && /looks wrong/.test(w.job('F6').accountsNotes[0].serverSkip || ''), '"clutch 90 hours" refused');
   ok(w.job('F2').accountsNotes[0].done && to(w, SU).some(m => /FE12AAB/.test(m.text) && /invoice changed/.test(m.text)), 'Sudha\'s change done and she\'s told');
 }
@@ -1107,7 +1113,8 @@ console.log('52. Sudha\'s live request: "Please add …", an invoice number as a
   p = mgIjParseOf(j, 'invoice number to INV-1050');
   ok(p.own.some(o => o.k === 'invoiceNo' && o.v === 'INV-1050'), 'a real change ("to") still works');
   p = mgIjParseOf(Object.assign({}, j, { invoiceNo: 'K1200001' }), 'change the invoice number to KI200001');
-  ok(p.own.some(o => o.k === 'invoiceNo' && o.v === 'KI200001') === false, 'K1… and KI… count as the same number');
+  ok(p.own.some(o => o.k === 'invoiceNo' && o.v === 'KI200001'), 'a wrongly typed K1… can be put back to KI… ("invoice number to KI…")');
+  ok(!mgIjParseOf(Object.assign({}, j, { invoiceNo: 'KI200001' }), 'invoice number to KI200001').own.some(o => o.k === 'invoiceNo'), 'setting it to what it already is: no change');
   const w = world({ jobs: [Object.assign({ name: 'Test', phone: '07700900600', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 300, labourCost: 200 }, j)] });
   w.run('2026-11-30T10:00:00Z');
   ok(w.ctx.mgKcJobs({ jobs: [w.job('J200001')], jobNos: {} }, 'K1200001 mileage 5').length === 1, 'an invoice number in a message finds the job');
