@@ -5,20 +5,11 @@ Read this first. Update it when you finish. Newest first. No customer details (p
 ## Waiting on Logan (manual steps Claude can't do)
 Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub files always hold everything).
 
-**Tonight — Sarah + Joseph stopped 23:26:**
-- [ ] **Apps Script "KITH whatsapp" project: keep ONLY** KITH WhatsApp relay.gs, kith-autopilot.gs, kith-manager.gs,
-      kith-sop-joseph.gs, test.gs. Delete anything else (esp. a file whose code says FEEDS). `test.gs` must hold no old
-      copy of the relay / autopilot / manager code. Line 1 of every file now says which it is: RELAY / AUTOPILOT /
-      MANAGER / SOP-JOSEPH (FEEDS = wrong project).
-- [ ] **Paste all four from Raw** (one go — covers every earlier "paste" item):
-      https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs ·
-      https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs ·
-      https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs ·
-      https://github.com/llogkith-spec/kith-crm/blob/main/kith-sop-joseph.gs → Save.
-      Relay only: Deploy → Manage deployments → ✏ → New version → Deploy.
-- [ ] **Check it's running** (2 min): `__msgcfg__.autopilot.at` and `__manager__.heartbeat` (version 3.3) show a
-      time after the paste. If not: run `autopilotSetup` once; still not → Script properties need `MANAGER=on` + `ANTHROPIC_API_KEY`.
-- [ ] Put `kith-feeds.gs` in its OWN Apps Script project.
+**Done 2 Dec 00:00 (Logan):** project has only the 5 right files (test.gs is fine — two small test functions), all four
+pasted from Raw (manager v3.3), relay redeployed, `autopilotSetup` run → "trigger added (every minute). Mode: on. All
+properties present." Don't re-ask for this paste.
+- [ ] Confirm Executions shows autopilotRun "Completed" each minute (00:02 onwards).
+- [ ] Put `kith-feeds.gs` in its OWN Apps Script project (not urgent).
 
 **Next few days:**
 - [ ] **Joseph & Aisha page → "Waiting for Logan":** sign-offs waiting (YES/NO). Some may clear by themselves
@@ -51,9 +42,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   4. **Sarah on Facebook / Instagram / email.** → "KITH Chats" chat.
   5. **Phone deletes / edits synced into KITH Chats** (needs a relay paste). → "KITH Chats" chat.
   6. **Aisha on the bank (Metro) + VAT** (payroll later). → "Workshop manager AI bot" chat.
-- **Runs stopped 23:26** after a paste — suspected kith-feeds.gs added to the KITH whatsapp project (confirmed in code:
-  relay + feeds together = "Identifier 'GRAPH' has already been declared"). Fix is Logan's (list above). The 16:13 stop
-  (relay pasted into the autopilot file) was fixed 17:32.
+- **Runs stopped 23:26** — fixed 2 Dec 00:00 (clean re-paste of all four + autopilotSetup). Relay + feeds in one project
+  = "Identifier 'GRAPH' has already been declared"; keep them apart.
 
 ## Current rule where older handovers disagree (1 Dec 23:5x)
 - Invoice changes on WhatsApp: **Joseph applies them** via an open CRM; "Use this" is only the fallback when he can't parse it.
