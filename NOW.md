@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **WhatsApp Joseph the two invoice fixes (2 Dec 23:4x)** — the exact messages are in Logan's chat (not here: public repo). Then Make PDF and resend for the second job.
 - [ ] **Bad total on old job J032899 (stress test 2 Dec 14:4x):** Joseph's wrong-job change (#354 bug) left it at **£559,734** quote / £466,423 labour, a wiper-blade line, and moved it from Booked to Quote sent. Only Logan was messaged — the customer got the right bumper quote. Undo: quote £108, labour £90, remove the wiper line, back to Booked. Needs Logan's OK (a chat's live write was blocked) — or fix it in the CRM.
 - [ ] **AI calculator (Brain) is DOWN — redeploy it (2 Dec 14:2x).** Checked live: the `brain` function gives no answer at all (not even the 1-second CORS check, 65 s then nothing); `adviser` and `inbox-ingest` answer in 0.3 s. The code on GitHub is fine (builds cleanly). Fix: Supabase → Edge Functions → **brain** → Code → paste Raw https://github.com/llogkith-spec/kith-crm/blob/main/brain.ts → **Deploy**; then Logs if it still fails.
 - [ ] **Sign off the job the adviser asked about at 11:23 (2 Dec)** — reply YES <reg> to Joseph, or Approve on the Sign-Off stage. Then the customer has to OK the quote before the PO stage.
@@ -198,6 +199,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 23:4x **Two Joseph fixes so the last hand-fixes go by WhatsApp** (kith-manager.gs, auto-deployed): (1) "invoice number to KI…" now works when it was wrongly typed K1… (was treated as the same number and ignored); (2) "<line> N hours" on a labour line that was wrongly set to a fixed £ puts it back to hours at the job's rate (was refused as "a fixed price"). Tests 321 / 30 / 163 pass.
 - 2 Dec 18:3x **Auto-deploy is live** — run #1 green (code pushed), `DEPLOYMENT_ID` secret added 18:38. **Logan never pastes Apps Script again**; every "paste kith-manager.gs" item in this file is now done by the merge itself. CLAUDE.md rule 7 updated.
 - 2 Dec 18:4x **Auto-deploy to Apps Script** (`.github/workflows/apps-script-deploy.yml`, `tools/apps-script-sync.js`,
   `apps-script.json`): every merge to main that touches the relay / autopilot / manager / sop-joseph files runs the tests,

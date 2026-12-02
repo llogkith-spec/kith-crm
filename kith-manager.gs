@@ -2402,10 +2402,11 @@ function mgIjParse(j, text) {
         var t = MG_PAY_TERMS.filter(function (x) { return x.toLowerCase() === m[1]; })[0] || m[1].replace(/^./, function (ch) { return ch.toUpperCase(); });
         own.push({ k: 'payTerms', v: t, label: 'Payment terms → ' + t }); return; }
       // 2 Dec 2026 (live, Sudha): "Invoice number : K1254134" was her way of saying WHICH invoice — Joseph overwrote the
-      // number with it. Now it only changes with a change word ("to", "change", "should be", "new"…), never to itself.
+      // number with it. Now it only changes with a change word ("to", "change", "should be", "new"…), never to itself
+      // (exact match — so "invoice number to KI…" can put a wrongly typed K1… back, Logan 2 Dec).
       if ((m = c.match(/\binvoice\s*(?:no\.?|number|#)\s*(is|:|=|to|should be)?\s*([A-Za-z0-9\-]{3,})/i))) {
         var isChange = /\b(to|change|changed|set|should be|make it|new|update|correct|wrong)\b/i.test(c);
-        if (isChange && mgInvNoKey(m[2]) !== mgInvNoKey(mgInvNoOf(j))) own.push({ k: 'invoiceNo', v: m[2], label: 'Invoice number → ' + m[2] });
+        if (isChange && String(m[2]).toUpperCase() !== String(mgInvNoOf(j)).toUpperCase()) own.push({ k: 'invoiceNo', v: m[2], label: 'Invoice number → ' + m[2] });
         return; }
       if ((m = c.match(/^(?:add (?:a )?note|note|put on the invoice|write)\s*[:\-]?\s*(.+)$/i))) { own.push({ k: 'invNote', v: m[1].trim(), label: 'Note on the invoice → "' + m[1].trim() + '"' }); return; }
       // 2 Dec 2026 (Logan): remove a job or a part
@@ -2529,8 +2530,13 @@ function mgIjApply(j, P, R, brainCache) {
       if (a.type === 'rate') { var h = mgQeHrs(x); if (!(h > 0)) return { why: 'there are no hourly labour lines' }; x.labourCost = r2(mgQeFixed(x) + h * a.rate); }
       if (a.type === 'hours') {
         var l = mgSrt(x)[a.i]; if (!l) return { why: 'labour line not found' };
-        if (l.fixed) return { why: '"' + l.op + '" is a fixed price, not hours' };
         if (!(a.h > 0 && a.h <= 40)) return { why: a.h + ' hours looks wrong' };
+        // 2 Dec 2026 (Logan): "brakes 2 hours" on a line that was wrongly set to a fixed £ puts it back to hours at the job's rate
+        if (l.fixed) {
+          var fx = parseFloat(l.labour) || 0, rtf = mgQeHrs(x) > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / mgQeHrs(x) : rate0;
+          delete l.fixed; delete l.labour; delete l.priceManual; l.charged = a.h; if (!l.book) l.book = a.h;
+          x.labourCost = r2((parseFloat(x.labourCost) || 0) - fx + a.h * rtf); sync();
+          continue; }
         var oldH = parseFloat(l.charged) || parseFloat(l.book) || 0, rt = mgQeHrs(x) > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / mgQeHrs(x) : rate0;
         l.charged = a.h; x.labourCost = r2((parseFloat(x.labourCost) || 0) + (a.h - oldH) * rt); sync();
       }
