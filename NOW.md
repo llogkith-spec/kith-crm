@@ -44,7 +44,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   an invoice + a **TechMan invoice number** ("add DPF solutions and delete pricing, invoice K…"), then a reg on its own.
   Joseph can't read photos or invoice numbers, and the change and the reg came in separate messages. **To build (manager chat):**
   (a) Joseph reads photos staff send (Claude vision) — invoice/estimate screenshots → which job + what to change;
-  (b) the invoice number on a job (`invoiceNo`, and old TechMan numbers) finds the job like a reg/KC/name;
+  (b) DONE 13:5x — invoice numbers find the job;
   (c) a request and the reg sent in the next message(s) within ~10 min are one request;
   (d) "Hi Joseph, I have some invoices to amend" gets an instant friendly reply saying how to send them.
 - **For the "Uploading photos for pricing" (Brain) chat — live 2 Dec 13:16:** the CRM's labour Brain shows "No AI estimate — the Brain could not reach it (Failed to fetch)" for an adviser (job: catalytic converter + both oxygen sensors). "Failed to fetch" = the browser got no answer with CORS headers: usually the `brain` function timing out / hitting a resource limit / failing to boot after the 1 Dec 22:55 deploy, or the adviser's network. Check Supabase → Edge Functions → brain → Logs around 13:16 UK; if every call fails, redeploy the last good `brain.ts`. Also: the CRM page could say the HTTP status / "timed out" instead of "Failed to fetch".
@@ -194,6 +194,11 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 13:5x **Sudha's invoice request fixed** (kith-manager.gs `mgIjParse`): "Please add DPF solutions …" wasn't read (polite
+  lead-ins now dropped); "Invoice number : K1…" given as a REFERENCE was written over the job's invoice number (now only changes
+  with a change word, and K1…/KI… count as the same); an invoice number (KI…, K1…, INV-…) now finds its job like a reg/KC/name;
+  anything not understood ("delete pricing") is reported back, not guessed. Test 52. Needs the `kith-manager.gs` paste.
+  **One job's invoice number was overwritten this morning** — Logan/Sudha to set it back (instructions in chat, not here).
 - 2 Dec 13:0x **Staff roles follow the staff list** (`index.html`, live): the saved login kept the roles a person had when they first logged in on that device, so a role added later never reached them. Now refreshed from the staff list on every load. Checked: Elvis (adviser + parts + estimator) can raise/edit POs and SOs and move POs to Raise / SOs / Raised. Moving a job INTO POs to Raise still needs Logan's sign-off and the customer's OK (by design).
 - 2 Dec 11:4x **"Not signed off" block → one tap asks Logan** (`index.html` live; `kith-manager.gs` needs the paste). Live: an adviser couldn't move a job past Sign-off to raise the PO (parts already ordered) and had to screenshot it to Logan; the popup told him to press Approve, which only Logan can. Now the block asks "Ask Logan now? Why is it urgent?" → `j.signoffAsk` → Joseph WhatsApps Logan the full sign-off within a minute (7am–10pm), headed "⚡ <name> is waiting on this sign-off — <why>", once per ask (no repeat for 30 min). Logan's YES/NO → the asker is told straight away. The block itself stays (no PO before sign-off + customer OK). Test 51.
 - 2 Dec 01:1x **Swipe-reply to Joseph = that job** (Logan: "just reply to the message saying done"). Relay keeps `replyTo` (Meta

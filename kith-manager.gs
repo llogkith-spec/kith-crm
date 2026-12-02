@@ -2080,12 +2080,19 @@ function mgRepliedSince(R, wa, t) {
 // 2 Dec 2026 (Logan): the CRM shows KC-1674 on every card — Joseph knows those numbers too, and a
 // KC number (or the job id, J400001) in a message picks that exact job, even when the reg has several.
 function mgKc(R, j) { var n = R && R.jobNos && j && R.jobNos[j.id]; return n ? 'KC-' + n : ''; }
+// The invoice number a job has (or will have when the CRM makes the PDF): its own, or KI + the job id's digits
+function mgInvNoOf(j) { return (j && (j.invoiceNo || ('KI' + String(j.id || '').replace(/^J/, '')))) || ''; }
+// "K1254134" and "KI254134" are the same number (1 / I / l typed for each other)
+function mgInvNoKey(v) { return String(v || '').toUpperCase().replace(/\s+/g, '').replace(/^K[1IL]/, 'KI').replace(/^INV-?/, 'INV'); }
 function mgKcJobs(R, text) {
   var t = String(text || ''), out = [], seen = {};
   var add = function (j) { if (j && !seen[j.id]) { seen[j.id] = 1; out.push(j); } };
   (t.match(/\bKC[\s\-]?(\d{3,6})\b/gi) || []).forEach(function (k) {
     var n = k.replace(/\D/g, ''); (R.jobs || []).forEach(function (j) { if (String((R.jobNos || {})[j.id] || '') === n) add(j); }); });
   (t.match(/\bJ\d{5,7}\b/g) || []).forEach(function (id) { add((R.jobs || []).filter(function (j) { return j.id === id; })[0]); });
+  // 2 Dec 2026 (Sudha): an invoice number finds its job too — KI254134, K1254134, INV-1001
+  (t.match(/\b(?:K[I1l]\d{5,7}|INV-?\d{3,6})\b/gi) || []).forEach(function (no) {
+    var key = mgInvNoKey(no); (R.jobs || []).forEach(function (j) { if (mgInvNoKey(mgInvNoOf(j)) === key) add(j); }); });
   (t.match(/\[job ([^\]\s]+)\]/g) || []).forEach(function (k) { var id = k.slice(5, -1); add((R.jobs || []).filter(function (j) { return j.id === id; })[0]); });
   return out;
 }
@@ -2329,13 +2336,20 @@ function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [];
   String(text || '').split(/\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
     .map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (c) {
+      // 2 Dec 2026 (live, Sudha): "Please add DPF solutions" wasn't read — polite lead-ins are dropped first
+      for (var lead = 0; lead < 3; lead++) c = c.replace(/^(?:please|pls|plz|kindly|can you|could you|can u|would you|joseph,?|aisha,?|hi joseph,?|i need (?:you )?to|we need to|need to|i want (?:you )?to|just|also)\s+/i, '');
       var lc = c.toLowerCase(), m;
       if ((m = lc.match(/\b(?:mileage|miles|odometer)\b\D*(\d[\d,]*)/))) { var v = m[1].replace(/,/g, ''); own.push({ k: 'mileageOut', v: v, label: 'Mileage on the invoice → ' + Number(v).toLocaleString('en-GB') }); return; }
       if ((m = c.match(/\b(?:po\b|p\.o\.|purchase order\b|order\b)\s*(?:number|no\.?|#|ref(?:erence)?)?\s*(?:is|:|=|-)?\s*([A-Za-z0-9\-\/]{2,})/i))) { own.push({ k: 'custPO', v: m[1], label: 'Customer PO / order number → ' + m[1] }); return; }
       if ((m = lc.match(/\b(?:terms|payment terms|pay terms)\b.*?(on collection|7 days|14 days|30 days|end of month|[0-9]+ days)/))) {
         var t = MG_PAY_TERMS.filter(function (x) { return x.toLowerCase() === m[1]; })[0] || m[1].replace(/^./, function (ch) { return ch.toUpperCase(); });
         own.push({ k: 'payTerms', v: t, label: 'Payment terms → ' + t }); return; }
-      if ((m = c.match(/\binvoice\s*(?:no\.?|number|#)\s*(?:is|:|=|to|should be)?\s*([A-Za-z0-9\-]{3,})/i))) { own.push({ k: 'invoiceNo', v: m[1], label: 'Invoice number → ' + m[1] }); return; }
+      // 2 Dec 2026 (live, Sudha): "Invoice number : K1254134" was her way of saying WHICH invoice — Joseph overwrote the
+      // number with it. Now it only changes with a change word ("to", "change", "should be", "new"…), never to itself.
+      if ((m = c.match(/\binvoice\s*(?:no\.?|number|#)\s*(is|:|=|to|should be)?\s*([A-Za-z0-9\-]{3,})/i))) {
+        var isChange = /\b(to|change|changed|set|should be|make it|new|update|correct|wrong)\b/i.test(c);
+        if (isChange && mgInvNoKey(m[2]) !== mgInvNoKey(mgInvNoOf(j))) own.push({ k: 'invoiceNo', v: m[2], label: 'Invoice number → ' + m[2] });
+        return; }
       if ((m = c.match(/^(?:add (?:a )?note|note|put on the invoice|write)\s*[:\-]?\s*(.+)$/i))) { own.push({ k: 'invNote', v: m[1].trim(), label: 'Note on the invoice → "' + m[1].trim() + '"' }); return; }
       // 2 Dec 2026 (Logan): remove a job or a part
       if (/^(remove|delete|take (off|out)|drop|get rid|no )/.test(lc)) {

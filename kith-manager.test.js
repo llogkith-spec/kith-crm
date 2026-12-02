@@ -1096,5 +1096,22 @@ console.log('51. "Ask Logan now" from the CRM sign-off block: Joseph sends it at
   ok(to(w, EL).some(m => /✅ Logan signed off UA12SKD/.test(m.text)), 'Elvis is told straight away');
 }
 
+console.log('52. Sudha\'s live request: "Please add …", an invoice number as a reference, invoice numbers find the job (2 Dec)');
+{
+  const j = { id: 'J200001', reg: 'QX66AAA', srtLines: [{ op: 'DPF remove and refit', book: 2, charged: 2 }], parts: [] };
+  const w0 = world({ jobs: [] }); const mgIjParseOf = (jj, tx) => w0.ctx.mgIjParse(jj, tx);
+  let p = mgIjParseOf(j, 'Please add DPF solutions and delete pricing\nInvoice number : K1200001');
+  ok(!p.own.some(o => o.k === 'invoiceNo'), 'the invoice number she gave as a reference is NOT written over');
+  ok(p.acts.some(a => a.type === 'addjob' && /DPF solutions/i.test(a.job)), '"Please add DPF solutions" → add the job (Brain prices it)');
+  ok(p.miss.some(x => /pricing/i.test(x)), '"delete pricing" isn\'t guessed — reported back');
+  p = mgIjParseOf(j, 'invoice number to INV-1050');
+  ok(p.own.some(o => o.k === 'invoiceNo' && o.v === 'INV-1050'), 'a real change ("to") still works');
+  p = mgIjParseOf(Object.assign({}, j, { invoiceNo: 'K1200001' }), 'change the invoice number to KI200001');
+  ok(p.own.some(o => o.k === 'invoiceNo' && o.v === 'KI200001') === false, 'K1… and KI… count as the same number');
+  const w = world({ jobs: [Object.assign({ name: 'Test', phone: '07700900600', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 300, labourCost: 200 }, j)] });
+  w.run('2026-11-30T10:00:00Z');
+  ok(w.ctx.mgKcJobs({ jobs: [w.job('J200001')], jobNos: {} }, 'K1200001 mileage 5').length === 1, 'an invoice number in a message finds the job');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
