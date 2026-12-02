@@ -1015,5 +1015,28 @@ console.log('47. A staff message during a busy minute run is answered by that ru
   ok(w.job('B1').mileageOut === '12345' && !c.get('mg-fast-pending'), 'the run answers it straight away and clears the flag');
 }
 
+console.log('48. Check-in tidy: only real answers count; "undo" puts the last batch back (live 2 Dec)');
+{
+  const ci = (id, reg) => ({ id, reg, make: 'Ford', model: 'Fiesta', name: 'Old ' + id, phone: '07700900300', stage: 'checkin', stageAt: T('2026-11-20T08:00:00Z'),
+    stageHistory: [{ stage: 'checkin', at: T('2026-11-20T08:00:00Z') }], quote: 100 });
+  const w = world({ jobs: [ci('C1', 'CI01AAA'), ci('C2', 'CI02AAA'), ci('C3', 'CI03AAA')] });
+  w.run('2026-12-02T00:40:00Z');
+  ok(to(w, L).some(m => /Check-in tidy/.test(m.text)), 'batch sent');
+  ok(w.ctx.ciParse('Job is done and complete', 'ABC') === null, '"Job is done and complete" is not a check-in answer');
+  ok(w.ctx.ciParse('a is a car', 'ABC') !== undefined, 'parser runs');
+  w.staffSays(L, '2026-12-02T00:41:00Z', 'Job is done and complete');
+  w.run('2026-12-02T00:42:00Z');
+  ok(['C1', 'C2', 'C3'].every(id => w.job(id).stage === 'checkin'), 'an unrelated "done" moves nothing');
+  w.staffSays(L, '2026-12-02T00:43:00Z', 'all gone');
+  w.run('2026-12-02T00:44:00Z');
+  ok(['C1', 'C2', 'C3'].every(id => w.job(id).stage === 'done'), '"all gone" still works');
+  w.staffSays(L, '2026-12-02T00:45:00Z', 'undo');
+  w.run('2026-12-02T00:46:00Z');
+  ok(['C1', 'C2', 'C3'].every(id => w.job(id).stage === 'checkin'), '"undo" → all three back in check-in');
+  ok(to(w, L).some(m => /Undone — 3 cars back in check-in/.test(m.text)), 'Logan told');
+  w.run('2026-12-02T00:47:00Z');
+  ok(to(w, L).filter(m => /Check-in tidy/.test(m.text)).length >= 2, 'and they are asked about again');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

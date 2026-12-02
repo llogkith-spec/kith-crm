@@ -974,7 +974,7 @@ function mgChats(R, leads) {
     if (sent >= 6) return;                                                // a burst waits for the next minute
     var who = l.name && /[a-z]/i.test(l.name) ? l.name : (l.phone || l.handle || 'A customer');
     var complaint = /complain|unhappy|not happy|angry|disgust|terrible|rubbish|refund|ripped off|worse than|1 star|one star|review/i.test(String(last.text) + ' ' + ((a.handover && a.handover.reason) || ''));
-    var ok = R.say(R.logan, (complaint ? '🚨 COMPLAINT · ' : '') + '💬 Needs you: ' + who + ' (' + apChannelLabel(l.channel) + (l.jobId ? ', live job' : '') + ') — ' + why + ', waiting ' + mgAge(wait) + '.\n"' +
+    var ok = R.say(R.logan, (complaint ? '🚨 COMPLAINT · ' : '') + '💬 Needs you: ' + who + ' (' + apChannelLabel(l.channel) + (l.jobId ? ', live job' + (function (jj) { return jj ? ' ' + mgReg(jj) + (mgKc(R, jj) ? ' · ' + mgKc(R, jj) : '') : ''; })(R.jobsById[l.jobId]) : '') + ') — ' + why + ', waiting ' + mgAge(wait) + '.\n"' +
       apOneLine(last.text, 200) + '"\nOpen the chat: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'kith-chats.html?chat=' + encodeURIComponent(l.id), null);
     if (!ok) return;
     sent++;
@@ -2486,11 +2486,21 @@ function mgFastReply(from) {
 var CI_START = Date.parse('2026-12-01T23:30:00Z'), CI_BEFORE = Date.parse('2026-12-02T00:00:00Z'), CI_BATCH = 10, CI_LETTERS = 'ABCDEFGHIJ', CI_REMIND_H = 20;
 function ciCar(j) { return j && j.stage === 'checkin' && !/^stock$/i.test(String(j.reg || '').replace(/\s+/g, '')) && !/consumables/i.test(String(j.name || '')); }
 function ciTodo(R, jobs, st) {
-  return (jobs || []).filter(function (j) { var s = mgStageSince(j); return ciCar(j) && !j.onSiteConfirmedAt && !st.done[j.id] && (!s || s < CI_BEFORE); })
+  return (jobs || []).filter(function (j) { var s = mgStageSince(j); return ciCar(j) && !j.onSiteConfirmedAt && !st.done[j.id] && (!s || s < CI_BEFORE || (st.redo && st.redo[j.id])); })
     .sort(function (a, b) { return mgStageSince(a) - mgStageSince(b) || String(a.id).localeCompare(String(b.id)); });
 }
 // Logan's words → { A: 'here', B: 'gone', … } for the letters in this batch
+// 2 Dec 2026 (live bug): Logan replied "Job is done and complete" to a different message and all 10 cars were
+// moved to Work complete. A check-in answer may now ONLY use check-in words — anything else isn't one.
+var CI_WORDS = ('a b c d e f g h i j and but except apart from not the rest all others other everything else are is were was ' +
+  'still here gone left lost collected picked up done finished out went keep kept staying on site onsite in garage cancelled ' +
+  'canceled cancel no show coming these those they them both none of yes ok all\'s its it\'s car cars').split(' ');
+function ciIsAnswer(text) {
+  var w = String(text || '').toLowerCase().replace(/[^a-z' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  return w.length > 0 && w.length <= 20 && w.every(function (x) { return CI_WORDS.indexOf(x) >= 0; });
+}
 function ciParse(text, letters) {
+  if (!ciIsAnswer(text)) return null;
   var t = ' ' + String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
   var word = function (c) { return /\b(lost|cancel+ed|cancel|not coming|no show)\b/.test(c) ? 'lost' : /\b(here|still here|on site|onsite|in the garage|still in|staying|keep)\b/.test(c) ? 'here' : /\b(gone|left|collected|picked up|done|finished|out|went)\b/.test(c) ? 'gone' : ''; };
   if (!word(t)) return null;
@@ -2520,6 +2530,29 @@ function ciStep(R, jobs, cfg, live) {
   var st = R.ciTidy = mgCopy(cfg.ciTidy, { open: null, done: {}, counts: { here: 0, gone: 0, lost: 0 }, handled: 0 });
   st.done = st.done || {}; st.counts = st.counts || { here: 0, gone: 0, lost: 0 };
   var head = '';
+  // 0. "undo" → the last batch Logan answered goes back to check-in and is asked again (2 Dec 2026)
+  var undoMsg = (R.inbox.Joseph[L.wa] || []).concat(R.inbox.Aisha[L.wa] || []).filter(function (m) {
+    return !m.used && m.t > (st.undoneAt || 0) && m.t > R.now - 24 * 3600e3 && /^\s*undo\b/i.test(m.text); })[0];
+  if (undoMsg) {
+    undoMsg.used = true; st.undoneAt = undoMsg.t;
+    var tidy = function (x) { var h = (x.stageHistory || []).slice(-1)[0]; return h && /check-in tidy/.test(h.by || '') && (x.stage === 'done' || x.stage === 'lost') ? h.at : 0; };
+    var last = Math.max.apply(null, [0].concat(jobs.map(tidy)));
+    var back = last ? jobs.filter(function (x) { var a = tidy(x); return a && a >= last - 5 * 60e3; }) : [];
+    back.forEach(function (j) {
+      delete st.done[j.id]; (st.redo = st.redo || {})[j.id] = 1;
+      if (live) apSafe(function () { apCasJob(j.id, function (x) {
+        if (!tidy(x)) return x;
+        var t = Date.now(), l = x.stageHistory[x.stageHistory.length - 1]; if (l && !l.left) l.left = t;
+        x.stageHistory.push({ stage: 'checkin', at: t, by: 'Joseph (AI manager) — Logan: undo check-in tidy' });
+        x.stage = 'checkin'; x.stageAt = t;
+        x.log = (x.log || []).concat([{ t: apTs(), s: '↩️ Back to check-in — Logan undid the check-in tidy answer' }]);
+        return x; }); });
+      j.stage = 'checkin';
+    });
+    st.open = null;
+    R.sayNow(L, back.length ? '↩️ Undone — ' + back.length + ' cars back in check-in: ' + back.map(mgReg).join(', ') + '. I\'ll ask about them again.' :
+      '↩️ Nothing to undo — no check-in tidy answer in the last day.', null, 'Joseph');
+  }
   // 1. Logan's answer to the open batch
   if (st.open) {
     var mine = (R.inbox.Joseph[L.wa] || []).concat(R.inbox.Aisha[L.wa] || []).filter(function (m) { return !m.used && m.t > st.open.sentAt && m.t > (st.handled || 0); }).sort(function (a, b) { return a.t - b.t; });

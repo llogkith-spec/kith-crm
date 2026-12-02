@@ -182,6 +182,12 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 01:0x **Live misfire fixed — check-in tidy** (kith-manager.gs `ciParse`/`ciStep`): Logan replied "Job is done and complete" to a
+  "Needs you" ping and Joseph took it as "all gone" → 10 old check-in cars moved to Work complete. Now a check-in answer may only
+  use check-in words (letters A–J, here/gone/lost/all/rest…); anything else goes to Joseph's normal reply. **"undo"** puts the last
+  answered batch back in check-in and asks again. "Needs you" pings now carry the reg + KC number so "job is done" can be tied to the
+  job. Test 48. Needs the `kith-manager.gs` paste. Still open (KITH Chats / relay): WhatsApp quoted replies — the relay doesn't
+  keep which message was quoted, so Joseph can't see what a swipe-reply refers to.
 - 2 Dec 02:3x **One reg, several open jobs → Joseph asks which** (`kith-manager.gs`, needs the paste). Invoice/estimate changes, YES/NO sign-offs, moves and notes: if the reg matches 2+ open jobs he never guesses — "🧭 <reg> has 2 open jobs — which one? 1) KC-… what · stage · £…" and holds it. Reply "1"/"2"/the KC number → done on that job (fast pass). A KC number in the first message skips the question. No answer in 2 h → one reminder; dropped after 24 h. Also: a reg-first invoice change now works whether Logan last spoke to Joseph or Aisha, and one message is never handled twice. Test 45; manager 266 ✓, stress 1 481 ✓.
 - 2 Dec 00:5x **Joseph no longer waits a whole extra minute** (kith-manager.gs `mgFastReply` + kith-autopilot.gs `apJosephQuick`): runs take 50–100 s, so a staff WhatsApp that landed mid-run was skipped by the fast pass and waited for the next run. Now it leaves a flag and the run answers it first thing (before Sarah's AI work) and again at the end. Test 47. Needs the `kith-manager.gs` AND `kith-autopilot.gs` paste.
 - 2 Dec 00:5x **Joseph knows KC numbers** (kith-manager.gs): live bug — Logan gave "KC-1674" and Joseph only knew ids (J466445) and listed 6 jobs. Now KC numbers are in his context, a KC number in a message picks that job, and he never guesses between jobs on one reg. Needs the `kith-manager.gs` paste.
