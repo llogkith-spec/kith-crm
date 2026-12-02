@@ -2456,7 +2456,10 @@ function mgFastReply(from) {
   var cache = CacheService.getScriptCache(), nums = String(cache.get('mg-staff-nums') || '').split(',');
   if (!n || nums.indexOf(n) < 0) return { skipped: 'not staff' };
   if (String(apProp('MG_FAST', 'on')).toLowerCase() === 'off') return { skipped: 'off' };
-  if (cache.get('ap-running')) return { skipped: 'a run is going — it answers within the minute' };
+  // 2 Dec 2026 (Logan: "Joseph takes forever"): the minute run often takes 50–100 s (Sarah's AI replies first),
+  // so a staff message that lands mid-run was skipped here and waited for the NEXT run. Now it leaves a flag and
+  // the running autopilot answers it as soon as it can (kith-autopilot.gs autopilotRun).
+  if (cache.get('ap-running')) { cache.put('mg-fast-pending', String(Date.now()), 600); return { skipped: 'a run is going — it answers this as soon as it can' }; }
   var mine = 'fast' + Date.now() + Math.random();
   cache.put('ap-running', mine, 120);
   var out = { notes: [], sent: 0, failed: 0 };
