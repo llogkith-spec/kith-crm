@@ -1216,6 +1216,7 @@ console.log('57. Typos and poor grammar: Sudha texts fast, Joseph still gets it 
   ok(K('invoce number to KI1234') === 'invoiceNo', '"invoce number" → invoice number');
   ok(K('pls take of the diagnostc') === 'remove:labour', '"pls take of the diagnostc" → remove the diagnostic');
   ok(K('please add DPF solutions') === 'addjob', 'a plural is never "corrected" ("solutions")');
+  ok(w.ctx.mgFixWords(j, 'customer paid 450') === 'customer paid 450', 'a real word one letter off a part name ("paid" ~ "pair") is never changed');
   // a reg with one slip finds the car — only when exactly one open car is that close
   w.run('2026-11-30T10:00:00Z');
   ok(w.ctx.mgJobsForReg(w.R || { jobs: [w.job('TY1'), w.job('TY2')], jobsById: {} }, 'TY690AB').length === 1, 'O typed as 0 in the reg still finds the car');
