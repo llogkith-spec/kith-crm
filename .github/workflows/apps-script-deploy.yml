@@ -1,0 +1,43 @@
+# Every merge to main that changes Sarah/Joseph/relay code goes straight into the "KITH whatsapp"
+# Apps Script project and the relay web app gets a new version — no copy-paste (Logan, 2 Dec 2026).
+name: Apps Script deploy
+on:
+  push:
+    branches: [main]
+    paths: [kith-relay.gs, kith-autopilot.gs, kith-manager.gs, kith-sop-joseph.gs, apps-script.json, tools/apps-script-sync.js, .github/workflows/apps-script-deploy.yml]
+  workflow_dispatch:
+concurrency: { group: apps-script, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Tests must pass first
+        run: |
+          node kith-manager.test.js
+          node kith-autopilot.test.js
+          node kith-phrases.test.js > /dev/null
+      - name: Log in to Apps Script
+        env: { CLASPRC: '${{ secrets.CLASPRC }}' }
+        run: |
+          test -n "$CLASPRC" || { echo "No CLASPRC secret"; exit 1; }
+          npm i -g @google/clasp@3
+          printf '%s' "$CLASPRC" > ~/.clasprc.json
+          clasp show-authorized-user
+      - name: Pull the project, swap in the repo files, check
+        run: |
+          mkdir as
+          SID=$(node -p "require('./apps-script.json').scriptId")
+          printf '{"scriptId":"%s","rootDir":"."}' "$SID" > as/.clasp.json
+          (cd as && clasp pull)
+          ls -la as
+          node tools/apps-script-sync.js
+      - name: Push
+        run: cd as && clasp push --force
+      - name: New version of the relay web app
+        run: |
+          DID=$(node -p "require('./apps-script.json').deploymentId || ''")
+          if [ -z "$DID" ]; then echo "No deploymentId in apps-script.json yet — code pushed, web app not redeployed"; exit 0; fi
+          cd as && clasp redeploy "$DID" -d "auto ${GITHUB_SHA::7}"
