@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 2 Dec 23:5x (Logan): **Range first, full estimate only after the customer says YES to the range — for every kind of job (mechanical, bodywork, everything).** No labour/parts estimating on a lead that hasn't said yes. The range has to be right for bodywork as well as mechanical. Still to settle with Logan: trade/fleet/insurance/warranty, and whether bodywork ranges from photos go out automatically or a person checks first.
 - 2 Dec (Logan): **the AI agents must understand typos, poor grammar and second-language English** — staff text fast. Fix words only when one word is clearly meant; a reg typo only when one open car matches.
 - 2 Dec (Logan): **Sudha has the same rights as Logan** to move jobs, change invoices/estimates and undo Joseph's changes. Only sign-offs are Logan's.
 - 2 Dec (Logan): **a part price given to Joseph is always the COST** ("brake grease to £2", "add part … £12") — markup goes on top. A labour line "to £N" is the final ex-VAT price.
