@@ -900,5 +900,47 @@ console.log('44. A job number or reg in an invoice note is never read as the tot
   ok(p.acts.some(a => a.type === 'target' && a.ex === 600), 'the money, not the job number, when both are there');
 }
 
+console.log('43. The same edits on the ESTIMATE: "YES reg + change" changes first, approves the NEW total');
+{
+  const base = { make: 'Ford', model: 'Focus', name: 'Sam', stage: 'signoff', stageAt: T('2026-11-30T08:00:00Z'), quote: 540, labourCost: 280,
+    srtLines: [{ op: 'Clutch replacement', book: 3, charged: 3 }, { op: 'Brake pads front', book: 1, charged: 1 }],
+    parts: [{ name: 'Clutch kit', price: 100 }, { name: 'Brake pads', price: 25 }], estimateDocs: [{ kith: true, url: 'https://x/e.pdf', total: 540, at: '30 Nov 2026, 08:00' }] };
+  const w = world({ jobs: [Object.assign({ id: 'S1', reg: 'SG12AAA', phone: '07700900181' }, JSON.parse(JSON.stringify(base))),
+                           Object.assign({ id: 'S2', reg: 'SG12AAB', phone: '07700900182' }, JSON.parse(JSON.stringify(base))),
+                           Object.assign({ id: 'S3', reg: 'SG12AAC', phone: '07700900183', stage: 'booked', estimateSentMs: T('2026-11-29T10:00:00Z') }, JSON.parse(JSON.stringify(base)), { stage: 'booked' })] });
+  w.run('2026-11-30T14:40:00Z');                                         // sign-off packs go to Logan
+  w.staffSays(L, '2026-11-30T14:41:00Z', 'Yes SG12AAA add wiper blades it costs 12 pounds');
+  w.run('2026-11-30T14:42:00Z');
+  const s1 = w.job('S1');
+  ok(s1.parts.length === 3 && /wiper blades/i.test(s1.parts[2].name) && s1.parts[2].price === 12 && Math.abs(s1.quote - 565.92) < 0.01, 'wipers added at £12 cost + markup: 540 → 565.92');
+  ok(to(w, L).some(m => /SG12AAA/.test(m.text) && /estimate changed/.test(m.text) && /£540\.00 → £565\.92/.test(m.text) && /Approved at £565\.92/.test(m.text)), 'Logan told old → new and that it\'s approved at the new total');
+  ok(!w.outbox().some(m => m.to === '447700900181'), 'nothing to the customer — the old PDF (£540) no longer counts');
+  ok(w.outbox().some(m => m.to === EL && /SG12AAA/.test(m.text) && /approved/i.test(m.text)), 'estimator asked for the new PDF');
+  w.staffSays(L, '2026-11-30T14:43:00Z', 'NO SG12AAB clutch 4 hours');
+  w.run('2026-11-30T14:44:00Z');
+  ok(w.job('S2').stage === 'signoff' && Math.abs(w.job('S2').quote - 624) < 0.01 && to(w, L).some(m => /SG12AAB/.test(m.text) && /Reply YES SG12AAB to approve £624\.00/.test(m.text)), 'NO + change: changed, asked again for YES at the new total');
+  w.staffSays(L, '2026-11-30T14:45:00Z', 'YES SG12AAB');
+  w.run('2026-11-30T14:46:00Z');
+  ok(!w.outbox().some(m => m.to === '447700900182') && w.outbox().some(m => m.to === EL && /SG12AAB/.test(m.text)), 'then YES: approved, held for the new PDF');
+  w.staffSays(L, '2026-11-30T14:47:00Z', 'SG12AAC add part bulb £4.50');
+  w.run('2026-11-30T14:48:00Z');
+  ok(Math.abs(w.job('S3').quote - 550.8) < 0.01 && to(w, L).some(m => /SG12AAC/.test(m.text) && /estimate changed/.test(m.text) && /already sent £540\.00/.test(m.text)), 'booked job: estimate changed, Logan warned the customer was already quoted £540');
+  w.staffSays(P, '2026-11-30T14:49:00Z', 'YES SG12AAA add part bulb £4.50');
+  w.run('2026-11-30T14:50:00Z');
+  ok(w.job('S1').parts.length === 3, 'Paul can\'t change or approve an estimate');
+}
+
+console.log('44. A YES for one sign-off never approves another one on the next run');
+{
+  const mk = (id, reg, ph) => ({ id, reg, make: 'VW', model: 'Golf', name: 'A', phone: ph, stage: 'signoff', stageAt: T('2026-11-30T08:00:00Z'), quote: 400,
+    estimateDocs: [{ kith: true, url: 'https://x/' + id + '.pdf', total: 400, at: '30 Nov 2026, 08:00' }] });
+  const w = world({ jobs: [mk('Y1', 'YS12AAA', '07700900191'), mk('Y2', 'YS12AAB', '07700900192')] });
+  w.run('2026-11-30T14:40:00Z');
+  w.staffSays(L, '2026-11-30T14:41:00Z', 'YES YS12AAA');
+  for (let t = T('2026-11-30T14:42:00Z'); t < T('2026-11-30T15:30:00Z'); t += 60e3) w.run(new Date(t).toISOString());
+  ok(w.job('Y1').stage !== 'signoff' && w.outbox().some(m => m.to === '447700900191'), 'the job Logan said YES to is approved and sent');
+  ok(w.job('Y2').stage === 'signoff' && !w.outbox().some(m => m.to === '447700900192'), 'the other one is still waiting — not approved by the same YES');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

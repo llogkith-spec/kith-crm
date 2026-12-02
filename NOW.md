@@ -3,7 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — full invoice edits by WhatsApp.
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — estimate + invoice edits by WhatsApp, and the fix for a YES approving the wrong sign-off.
 - [x] 2 Dec 00:10 Logan pasted `kith-manager.gs` (v3.3 + invoice changes with no CRM open, #347). Don't re-ask.
 - [ ] **Test it:** WhatsApp Joseph a reg at the invoice stage + "mileage 12345" → "invoice changed" within a minute; then set the real mileage back.
 Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub files always hold everything).
@@ -49,6 +49,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   (Brain hours, part cost + markup), then the job is re-checked; job in accounts → the invoice (as #350);
   (2) **"YES <reg> + a change" = make the change first, then approve the NEW total** (Sarah must never send the old price);
   Joseph's reply shows old → new total. Same people only (Logan, Sudha).
+- ✅ **The same WhatsApp edits on the ESTIMATE** — DONE 2 Dec 01:45, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - ✅ **Invoice changes answered within seconds** — DONE 2 Dec 01:15, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - ✅ **Full invoice edits by WhatsApp (no CRM open)** — DONE 2 Dec 00:55, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - **Build queue from Logan's answers (1 Dec 23:5x), in this order:**
@@ -188,6 +189,17 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 
 ## Done today (1 Dec 2026)
 - 2 Dec 00:4x **Live bug fixed (kith-manager.gs `mgIjParse`):** Joseph read a job number in his own note ("approved quote … J466445") as "total £466,445" → asked for £559,734 inc VAT (the typo guard stopped it; nothing changed). Letter+digit codes (job nos, regs) are never money now, and an "approved quote" line is ignored. Test 44. Needs the `kith-manager.gs` paste.
+- 2 Dec 01:45 **WhatsApp edits on the ESTIMATE** (`kith-manager.gs` + one regex in `index.html`; manager needs the paste).
+  "YES <reg> + a change" (e.g. "Yes AB12CDE add wiper blades it costs 12 pounds") → Joseph makes the change on the estimate
+  FIRST, then approves the NEW total; reply shows old → new. "NO <reg> + a change" / "<reg> + a change" on a job in sign-off →
+  changed, Logan asked YES again at the new total. Jobs before accounts (booked etc.) → "estimate changed" (+ "the customer was
+  already sent £X — let them know" when it went out); jobs in accounts → the invoice, as before. Same rules (hours, parts at
+  cost + markup, Brain jobs, typo guard); Logan / Sudha only; a failed change approves nothing.
+  **Sarah never sends a stale PDF now:** an estimate PDF only counts if its total matches the quote (`mgFreshEstDoc`) —
+  otherwise the approved quote waits and the estimator is asked to remake it.
+  **Two bugs fixed:** (1) **a YES for one sign-off could approve ANOTHER waiting sign-off a minute later** (the reply was re-read
+  next run and the "only one waiting" shortcut took it) — sign-off replies are now single-use across runs; (2) "12 **po**unds" was
+  read as PO number "unds" — PO rule fixed in Joseph AND the CRM's "Ask Joseph" box. Tests 254 ✓, stress 1 481 ✓.
 - 2 Dec 01:15 **WhatsApp invoice changes answered within seconds** (`kith-manager.gs`, needs the paste). From Logan / Sudha a
   message that starts with a reg ("AB12CDE total 450 inc vat", "AB12 CDE add part bulb £4.50") and reads as an invoice change
   goes straight to the invoice editor — no "Joseph," needed, no AI round trip — and the instant (relay) pass changes it and

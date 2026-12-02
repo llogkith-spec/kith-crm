@@ -618,18 +618,37 @@ function mgJobLines(j, pricing) {
 }
 
 // YES / NO answers. Matched by reg, or the only open question for that person.
+// 2 Dec 2026: a used reply is kept in R.usedMsgs so it's never read again next run — a YES for one job used to
+// approve the next sign-off still waiting (the "only one waiting" shortcut) a minute later.
 function mgAnswers(R) {
   var open = R.pending.filter(function (q) { return !q.answer && q.wa; });
   var byNum = {}; open.forEach(function (q) { (byNum[q.wa] = byNum[q.wa] || []).push(q); });
   Object.keys(byNum).forEach(function (wa) {
     (R.inbox.Joseph[wa] || []).forEach(function (m) {
       if (m.used) return;
+      // 2 Dec 2026 (Logan): "YES AB12CDE add wiper blades it costs 12" — make the change on the estimate FIRST,
+      // then approve the NEW total (Sarah never sends the old price). "NO AB12CDE …" / no YES → change it, ask again.
+      var ea = String(m.text || '').trim().match(/^(?:(yes|y|yep|yeah|ok|approve|approved|no|n|nope)\b[\s,.:-]*)?(.*)$/i);
+      var eso = byNum[wa].filter(function (q) { return q.type === 'signoff' && !q.answer && q.t < m.t; });
+      var eq = null, erest = String(ea[2] || '');
+      eso.forEach(function (x) { var r = x.reg.replace(/\s+/g, '').toUpperCase(); if (!eq && r && erest.replace(/\s+/g, '').toUpperCase().indexOf(r) === 0) { eq = x; erest = erest.replace(new RegExp('^' + r.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, ''); } });
+      if (!eq && eso.length === 1 && ea[1]) eq = eso[0];
+      var ej = eq && R.jobsById[eq.jobId];
+      if (ej && erest) {
+        var EP = mgIjParse(ej, erest);
+        if (EP.acts.length && !EP.crm.length) {
+          m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
+          var yesE = !!ea[1] && !/^(no|n|nope)$/i.test(ea[1]);
+          mgEstimateEdit(R, ej, EP, eq, eq.to || 'Logan', m.text, yesE);
+          return;
+        }
+      }
       // "labour 2 hours" / "total £250" (optionally after NO and the reg) → Joseph edits it himself
       var edit = mgParseEdit(String(m.text || '').replace(/^(no|n|nope)\b[\s,.:-]*/i, ''));
       if (edit) {
         var so = byNum[wa].filter(function (q) { return q.type === 'signoff' && !q.answer && q.t < m.t; });
         var hit = so.filter(function (q) { return String(m.text).replace(/\s+/g, '').toUpperCase().indexOf(q.reg) >= 0; })[0] || (so.length === 1 ? so[0] : null);
-        if (hit && R.jobsById[hit.jobId]) { m.used = true; mgEditQuote(R, R.jobsById[hit.jobId], edit, hit, m.text); return; }
+        if (hit && R.jobsById[hit.jobId]) { m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now; mgEditQuote(R, R.jobsById[hit.jobId], edit, hit, m.text); return; }
       }
       var a = String(m.text || '').trim().match(/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b[\s,.:-]*(.*)$/i);
       if (!a) return;
@@ -643,7 +662,7 @@ function mgAnswers(R) {
       });
       if (!q && mine.length === 1) q = mine[0];
       if (!q) return;
-      m.used = true;
+      m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
       q.answer = yes ? 'yes' : 'no'; q.answeredAt = m.t; q.note = apOneLine(note, 300);
       var j = R.jobsById[q.jobId]; if (!j) return;
       var by = q.to || 'Logan';
@@ -652,6 +671,49 @@ function mgAnswers(R) {
     });
   });
   R.pending = R.pending.filter(function (q) { return !q.answer || R.now - (q.answeredAt || 0) < 7 * 864e5; });
+}
+// 2 Dec 2026: the customer only gets an estimate PDF that shows the CURRENT total. The CRM stores the total on
+// each PDF it makes; after Joseph changes the estimate the old PDF no longer matches, so it counts as missing
+// (approved quotes wait for the new PDF and the estimator is asked) — Sarah never sends the old price.
+function mgFreshEstDoc(j) {
+  var d = apEstDoc(j); if (!d) return null;
+  var last = (j.estimateDocs || []).filter(function (x) { return x && x.kith; }).slice(-1)[0] || {};
+  var q = parseFloat(j.quote) || 0, t = parseFloat(last.total);
+  if (!isNaN(t) && q > 0 && Math.abs(t - q) > 0.01) return null;
+  if (j.estChangedAt && mgParseTs(last.at) && mgParseTs(last.at) < Math.floor(j.estChangedAt / 60e3) * 60e3) return null;
+  return d;
+}
+// Change the estimate on a job waiting for sign-off; then approve the new total (yes) or ask again.
+function mgEstimateEdit(R, j, P, q, by, said, yes) {
+  var who = R.staff.filter(function (p) { return p.name === by; })[0] || R.logan;
+  var res = mgIjApply(j, P, R, {});
+  if (!res || res.why) {
+    if (who) R.sayNow(who, '🧭 ' + mgVehLine(j) + ': I couldn\'t make that change — ' + (res ? res.why : 'not understood') + '. Nothing approved; the estimate is still £' + (parseFloat(j.quote) || 0).toFixed(2) + '. Change it in the CRM, then reply YES ' + mgReg(j) + '.', j);
+    mgAct(R, 'note', j, by, by + ' asked for an estimate change on sign-off — not made: ' + (res ? res.why : 'not understood'));
+    return;
+  }
+  var done = P.own.map(function (a) { return a.label; }).concat(P.acts.map(function (a) { return a.label; })).concat(res.extra || []);
+  if (!R.live) { mgAct(R, 'edit', j, by, '(test) ' + by + ' changed the estimate: ' + done.join(' · ') + (yes ? ' — then approve' : '')); return; }
+  var saved = apSafe(function () { return apCasJob(j.id, function (x) {
+    if (x.stage !== 'signoff') return null;
+    var y = mgIjApply(x, P, R, {}); if (!y || y.why) return null;
+    y = y.job;
+    y.estChangedAt = Date.now();
+    y.log = (y.log || []).concat([{ t: apTs(), s: '🧭 Joseph changed the estimate for ' + by + ' (WhatsApp): ' + done.join(' · ') + ' · total £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) }]);
+    return y;
+  }); }, null);
+  if (!saved) { if (who) R.sayNow(who, '🧭 ' + mgVehLine(j) + ' had moved on from sign-off, so I didn\'t change it.', j); return; }
+  R.jobsById[j.id] = saved;
+  var lines = '🧭 ' + mgVehLine(j) + ' — estimate changed:\n' + done.map(function (x) { return '• ' + x; }).join('\n') + '\nTotal £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) + ' inc VAT';
+  if (yes) {
+    q.answer = 'yes'; q.answeredAt = R.now; q.note = apOneLine(said, 300);
+    if (who) R.sayNow(who, lines + '\n\n✅ Approved at £' + res.after.toFixed(2) + ' — Sarah sends it once the estimate PDF shows the new total.', saved);
+    mgAct(R, 'approve', saved, by, by + ' approved after a change: £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2));
+    mgSendQuote(R, saved, by, said);
+  } else {
+    if (who) R.sayNow(who, lines + '\n\nReply YES ' + mgReg(j) + ' to approve £' + res.after.toFixed(2) + ', or send another change.', saved);
+    mgAct(R, 'edit', saved, by, by + ' changed the estimate: £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2));
+  }
 }
 function mgDoneAnswer(R, j, yes, by, said, q) {
   if (!yes) {
@@ -696,7 +758,7 @@ function mgSendQuote(R, j, by, said) {
       mgAlert(R, 'quotefail:' + j.id, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
       return;
     }
-    if (!apEstDoc(j)) {
+    if (!mgFreshEstDoc(j)) {
       if (!j.approvedAwaitingPdf) {
         var held = apCasJob(j.id, function (x) {
           if (x.stage !== 'signoff') return null;
@@ -976,7 +1038,7 @@ function mgQuestions(R, cfg) {
       var rel = R.relay[p.wa];
       var batch = (R.inbox[agent][p.wa] || []).filter(function (m) {
         if (m.t < R.now - 6 * 3600e3) return false;
-        if (agent === 'Joseph' && m.t > seen && mgInvMsg(R, p, m.text)) return true;   // "AB12CDE total 450" — Logan / Sudha
+        if (agent === 'Joseph' && !m.used && m.t > seen && mgInvMsg(R, p, m.text)) return true;   // "AB12CDE total 450" — Logan / Sudha
         // an answer to something asked for Logan still goes back to him, even if it also closed a chase
         if (m.used) return !!(rel && m.t > rel.t && m.t > Math.max(seen, R.handled[fk]));
         if (m.named) return m.t > seen;
@@ -1565,7 +1627,7 @@ function mgPdfWaiters(R) {
   R.jobs.forEach(function (j0) {
     var j = R.jobsById[j0.id]; if (!j || j.stage !== 'signoff' || !j.approvedAwaitingPdf) return;
     var w = j.approvedAwaitingPdf;
-    if (apEstDoc(j)) return mgSendQuote(R, j, w.by, w.said);
+    if (mgFreshEstDoc(j)) return mgSendQuote(R, j, w.by, w.said);
     var k = 'pdfwait:' + j.id, it = R.items[k] || {};
     if (!it.t) { R.items[k] = { t: R.now }; return; }
     if (R.now - it.t >= 60 * 60e3 && !it.told) {             // still no PDF after an hour → Logan
@@ -1941,7 +2003,14 @@ function mgInvoiceNews(R, jobs, live) {
       var p = R.staff.filter(function (x) { return String(x.name).toLowerCase() === String(n.by || '').toLowerCase() || (/^logkith$/i.test(n.by) && x === R.logan); })[0];
       if (!p || !p.wa) return;
       var r = n.result, d = r.done || [];
-      var text = d.length
+      var est = n.kind === 'estimate';
+      var text = d.length && est
+        ? '🧭 ' + mgVehLine(j) + ' — estimate changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
+          (r.after && r.after !== r.before ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT' : '') +
+          (j.stage === 'signoff' ? '\n\nReply YES ' + mgReg(j) + ' to approve £' + (+r.after).toFixed(2) + '.' :
+           (j.estimateSentMs || j.estApproved || j.estimateSentAt) ? '\n\n⚠️ The customer was already sent £' + (+r.before).toFixed(2) + ' — let them know the new price.' :
+           '\n\nThe estimate PDF needs making again before it goes to the customer: ' + MG_CRM_URL + encodeURIComponent(j.id))
+        : d.length
         ? '🧾 ' + mgVehLine(j) + ' — invoice changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
           (r.after && r.after !== r.before ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT' : '') +
           ((r.miss || []).length ? '\nCouldn\'t do: ' + r.miss.join(' · ') + ' — passed to the estimator.' : '') +
@@ -1962,6 +2031,7 @@ function mgInvoiceNews(R, jobs, live) {
 // Parts added or removed (they need the markup rules) are left for an open CRM, as before —
 // Joseph says so. A job with a discount, or a VAT-free labour line being changed, is left too.
 var MG_IJ_TRUSTED = ['logan', 'logkith', 'sudha'];
+var MG_INV_STAGES = ['done', 'accounts', 'receivable', 'review', 'followup'];   // from here on it's the invoice; before, the estimate
 var MG_PAY_TERMS = ['On collection', '7 days', '14 days', '30 days', 'End of month'];
 var MG_QE_STOP = {}; 'remove delete take off out the and from estimate please pls also them all this that its for with lines line item items get rid drop dont need not any one two job jobs both too can you just put away cancel no'.split(' ').forEach(function (w) { MG_QE_STOP[w] = 1; });
 function mgQeWords(s) {
@@ -2050,7 +2120,7 @@ function mgIjParse(j, text) {
     .map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (c) {
       var lc = c.toLowerCase(), m;
       if ((m = lc.match(/\b(?:mileage|miles|odometer)\b\D*(\d[\d,]*)/))) { var v = m[1].replace(/,/g, ''); own.push({ k: 'mileageOut', v: v, label: 'Mileage on the invoice → ' + Number(v).toLocaleString('en-GB') }); return; }
-      if ((m = c.match(/\b(?:po|p\.o\.|purchase order|order)\s*(?:number|no\.?|#|ref(?:erence)?)?\s*(?:is|:|=|-)?\s*([A-Za-z0-9\-\/]{2,})/i))) { own.push({ k: 'custPO', v: m[1], label: 'Customer PO / order number → ' + m[1] }); return; }
+      if ((m = c.match(/\b(?:po\b|p\.o\.|purchase order\b|order\b)\s*(?:number|no\.?|#|ref(?:erence)?)?\s*(?:is|:|=|-)?\s*([A-Za-z0-9\-\/]{2,})/i))) { own.push({ k: 'custPO', v: m[1], label: 'Customer PO / order number → ' + m[1] }); return; }
       if ((m = lc.match(/\b(?:terms|payment terms|pay terms)\b.*?(on collection|7 days|14 days|30 days|end of month|[0-9]+ days)/))) {
         var t = MG_PAY_TERMS.filter(function (x) { return x.toLowerCase() === m[1]; })[0] || m[1].replace(/^./, function (ch) { return ch.toUpperCase(); });
         own.push({ k: 'payTerms', v: t, label: 'Payment terms → ' + t }); return; }
@@ -2068,9 +2138,9 @@ function mgIjParse(j, text) {
         if (hm) { var op = c.replace(/^add\s+/i, '').replace(new RegExp(hm[0], 'i'), '').replace(/\b(for|of|labour|on|job)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Additional labour';
           acts.push({ type: 'addlab', op: mgCap(op), h: parseFloat(hm[1]), label: 'Add labour: ' + op + ' — ' + hm[1] + 'h' }); return; }
         var pm = c.match(/£?\s*(\d+(?:\.\d+)?)/);
-        if (pm && /£|\bpart\b|\bcost\b|\bat\b|\d+\.\d{2}/.test(c)) {
+        if (pm && /£|\bpart\b|\bcosts?\b|\bcosting\b|\bat\b|\bpounds?\b|\bquid\b|\d+\.\d{2}/i.test(c)) {
           var qm = lc.match(/\bx\s*(\d+)\b|\b(\d+)\s*x\b/), qty = qm ? parseInt(qm[1] || qm[2], 10) : 1;
-          var name = c.replace(/^add\s+/i, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costing|a|an)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
+          var name = c.replace(/^add\s+/i, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costs|costing|it|its|it's|pounds?|quid|a|an|the|and|which|that)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
           acts.push({ type: 'addpart', name: mgCap(name), cost: parseFloat(pm[1]), qty: qty, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + ' — cost £' + parseFloat(pm[1]).toFixed(2) + ' (markup added)' }); return; }
         var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').trim();
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
@@ -2213,8 +2283,9 @@ function mgInvoiceServer(R, jobs, live) {
         y = y.job; var m2 = y.accountsNotes[i];
         m2.autoAt = apTs(); m2.done = true; m2.doneAt = apTs(); m2.doneBy = 'Joseph (auto, no CRM needed)'; m2.how = 'auto';
         m2.result = { done: done, miss: P.miss, before: res.before, after: res.after };
-        y.invoicePdfStale = true;
-        y.log = (y.log || []).concat([{ t: apTs(), s: '🧭 Joseph changed the invoice for ' + n.by + ' (WhatsApp): ' + done.join(' · ') + (res.after !== res.before ? ' · total £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) : '') }]);
+        // 2 Dec 2026: before accounts it's the estimate / quote that changes; in accounts, the invoice
+        if (MG_INV_STAGES.indexOf(x.stage) >= 0) y.invoicePdfStale = true; else { m2.kind = 'estimate'; y.estChangedAt = Date.now(); }
+        y.log = (y.log || []).concat([{ t: apTs(), s: '🧭 Joseph changed the ' + (m2.kind === 'estimate' ? 'estimate' : 'invoice') + ' for ' + n.by + ' (WhatsApp): ' + done.join(' · ') + (res.after !== res.before ? ' · total £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) : '') }]);
         return y;
       }); }, null);
       if (saved) { j.accountsNotes = saved.accountsNotes; mgAct(R, 'invoice', j, n.by, 'Changed the invoice (no CRM needed): ' + done.join(' · ')); }

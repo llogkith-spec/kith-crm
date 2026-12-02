@@ -8433,7 +8433,7 @@ function _ijParse(j,text){
   .map(s=>s.trim()).filter(Boolean).forEach(c=>{
     const lc=c.toLowerCase();let m;
     if((m=lc.match(/\b(?:mileage|miles|odometer)\b\D*(\d[\d,]*)/))){const v=m[1].replace(/,/g,'');own.push({k:'mileageOut',v,label:'Mileage on the invoice → '+Number(v).toLocaleString('en-GB')});return;}
-    if((m=c.match(/\b(?:po|p\.o\.|purchase order|order)\s*(?:number|no\.?|#|ref(?:erence)?)?\s*(?:is|:|=|-)?\s*([A-Za-z0-9\-\/]{2,})/i))){own.push({k:'custPO',v:m[1],label:'Customer PO / order number → '+m[1]});return;}
+    if((m=c.match(/\b(?:po\b|p\.o\.|purchase order\b|order\b)\s*(?:number|no\.?|#|ref(?:erence)?)?\s*(?:is|:|=|-)?\s*([A-Za-z0-9\-\/]{2,})/i))){own.push({k:'custPO',v:m[1],label:'Customer PO / order number → '+m[1]});return;}
     if((m=lc.match(/\b(?:terms|payment terms|pay terms)\b.*?(on collection|7 days|14 days|30 days|end of month|[0-9]+ days)/))){const t=(typeof PAY_TERMS!=='undefined'?PAY_TERMS:[]).find(x=>x.toLowerCase()===m[1])||m[1].replace(/^./,ch=>ch.toUpperCase());own.push({k:'payTerms',v:t,label:'Payment terms → '+t});return;}
     if((m=c.match(/\binvoice\s*(?:no\.?|number|#)\s*(?:is|:|=|to|should be)?\s*([A-Za-z0-9\-]{3,})/i))){own.push({k:'invoiceNo',v:m[1],label:'Invoice number → '+m[1]});return;}
     if((m=c.match(/^(?:add (?:a )?note|note|put on the invoice|write)\s*[:\-]?\s*(.+)$/i))){own.push({k:'invNote',v:m[1].trim(),label:'Note on the invoice → "'+m[1].trim()+'"'});return;}
