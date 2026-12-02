@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — full invoice edits by WhatsApp.
 - [x] 2 Dec 00:10 Logan pasted `kith-manager.gs` (v3.3 + invoice changes with no CRM open, #347). Don't re-ask.
 - [ ] **Test it:** WhatsApp Joseph a reg at the invoice stage + "mileage 12345" → "invoice changed" within a minute; then set the real mileage back.
 Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub files always hold everything).
@@ -36,12 +37,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 **Uploads: don't upload NOW.md from a chat; let the chat push it** (uploads at 20:42 and 21:54 put back old lists).
 
 ## Requests waiting for a chat
-- **NEXT for the "Workshop manager AI bot" chat — before #6 (Logan, 2 Dec 00:1x): Joseph does FULL invoice edits by WhatsApp,
-  no CRM open.** #347 covers mileage/PO/terms/labour rate/line price/total only. Logan wants Joseph to also:
-  change a job's hours; add a job (labour hours from the Brain + pricing SOP, same as the estimator); remove a job;
-  add / remove parts. Rules: **applied straight away** (no YES), then Joseph WhatsApps the new lines + old → new total
-  + job link. A part price Logan/Sudha give = **cost price; Joseph adds KITH's parts markup** (move the markup rules
-  server-side). Same people only (Logan, Sudha); typo guard (new total < ⅕ or > 5× old) still asks for the CRM.
+- ✅ **Full invoice edits by WhatsApp (no CRM open)** — DONE 2 Dec 00:55, see Done. Next for this chat: #6 Aisha on the bank + VAT.
 - **Build queue from Logan's answers (1 Dec 23:5x), in this order:**
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
@@ -54,7 +50,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   = "Identifier 'GRAPH' has already been declared"; keep them apart.
 
 ## Current rule where older handovers disagree (1 Dec 23:5x)
-- Invoice changes on WhatsApp: **Joseph applies them himself** (no CRM needed, 2 Dec) except parts added/removed, discounts and odd totals → an open CRM / "Use this".
+- Invoice changes on WhatsApp: **Joseph applies them himself, straight away, no CRM** — fields, hours, labour, parts (cost + markup), jobs (Brain). Only discounts, the MOT fee line and odd totals go to "Use this".
 - Joseph **does move stages when Logan or Sudha says so**; he still can't approve, take payment or message customers.
 - Sarah: **adds to the customer's open job (same mobile)**; a new job (reg or not) only when there's no open one.
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
@@ -175,6 +171,15 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 00:55 **Full WhatsApp invoice edits, no CRM open** (`kith-manager.gs`, needs the paste). On top of #347, Joseph now also:
+  changes a job's hours ("clutch 4 hours" — at the job's own hourly rate), removes a job or part ("remove the brake pads" —
+  same matching as the CRM), adds a part at COST with KITH's markup (CRM rules moved server-side: ladder from the live SOP
+  `kith_sop_config`, AA/warranty/insurance %, oils/tyres/MOT at cost), adds labour with hours ("add 1.5h wheel alignment"),
+  adds a job priced by the Brain + SOP ("add a timing belt" — hours, labour and its parts). New total = old total + the CRM
+  price difference (keeps a hand-set total). Applied straight away; Logan/Sudha get the new lines + old → new total + link.
+  Not understood → told straight away with examples. Still left for "Use this": discount on the job, MOT fee line, totals
+  < ⅕ or > 5× (typo guard), hours > 40, parts > £5,000, Brain can't price it. Bug fixed on the way: removing an hourly line
+  on a job with no stored hours total took off ALL the labour. Tests 238 ✓, stress 1 481 ✓ (incl. 300 random requests).
 - 2 Dec 00:30 **Build queue #1: Joseph changes invoices with no CRM open** (`mgInvoiceServer`, kith-manager.gs). From Logan/Sudha's
   WhatsApp notes he now does himself: mileage, PO / order number, payment terms, invoice number, invoice note, labour rate,
   a labour line's price, "total £X (inc/ex VAT)" — same rules as the CRM box, total = quote ± labour change × VAT, PDF marked
