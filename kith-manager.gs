@@ -1923,6 +1923,77 @@ function mgQeNum(c) { var m = String(c).replace(/,/g, '').match(/(\d+(?:\.\d+)?)
 function mgSrt(j) { return Array.isArray(j.srtLines) ? j.srtLines : []; }
 function mgQeHrs(j) { return mgSrt(j).filter(function (l) { return !l.fixed; }).reduce(function (a, l) { return a + (parseFloat(l.charged) || parseFloat(l.book) || 0); }, 0); }
 function mgQeFixed(j) { return mgSrt(j).filter(function (l) { return l.fixed; }).reduce(function (a, l) { return a + (parseFloat(l.labour) || 0); }, 0); }
+// ---- the CRM's parts markup, server-side (index.html applyMarkup / isNoMarkup / ladderSell / partsPctFor) ----
+var MG_NO_MARKUP = ['engine oil', 'coolant', 'screenwash', 'screen wash', 'antifreeze', 'adblue', 'ad blue', 'washer fluid', 'motor oil', '2-stroke oil', 'windscreen wash', 'tyre', 'tyres', 'tire', 'tires'];
+var MG_PARTS_PCT = { aa_smart: 0.15, aa_towin: 0.20, aa_pgc: 0.15, aa_fleet: 0.15, warranty: 0.15, insurance: 0.10 };
+var MG_LADDER = [{ to: 10, mult: 2.0, min: 0 }, { to: 20, mult: 1.8, min: 20 }, { to: 30, mult: 1.6, min: 36 }, { to: 40, mult: 1.4, min: 48 }, { to: Infinity, mult: 1.3, min: 56 }];
+var MG_SOP = null;
+function mgSopLive() {                                    // the live SOP (same row the CRM reads), once a run
+  if (MG_SOP) return MG_SOP;
+  var r = apSafe(function () { return apSb('kith_sop_config?id=eq.current&select=data,version'); }, null);
+  var d = r && r.code < 300 && Array.isArray(r.data) && r.data[0] ? r.data[0].data || {} : {};
+  MG_SOP = { sop: d, ladder: Array.isArray(d.partsLadder) && d.partsLadder.length
+    ? d.partsLadder.map(function (b) { return { to: b.to >= (d.partsEscalateAbove || 2000) ? Infinity : b.to, mult: b.mult, min: b.minSell || 0 }; }) : MG_LADDER };
+  return MG_SOP;
+}
+function mgIsOilPart(n) { var t = String(n || '').toLowerCase(); if (/change|service|filter|feed|return|pipe|seal|cooler|pressure|pump|sensor/.test(t) && !/engine oil/.test(t)) return false; return /engine oil|^oil\b/.test(t) || (/\b(0|5|10|15|20)\s?w[-\s]?\d{2}\b/.test(t) && !/gear|atf|transmission|diff|axle|hydraulic|steering/.test(t)); }
+function mgIsNoMarkup(p) {
+  if (p && typeof p === 'object') { if (p.noMarkup) return true; p = p.name; }
+  var n = String(p || '').toLowerCase();
+  if (/filter|pump|cooler|seal|gasket|sump|dipstick|separator|housing/.test(n)) return false;
+  if (/tank|reservoir|bottle|hose|pipe|sensor|switch|thermostat|radiator|valve|\bcap\b|motor(?!\s*oil)|jet|nozzle|flange|bracket|line|tpms/.test(n)) return false;
+  if (/\bmot\b/.test(n)) return true;
+  if (/\d{1,2}\s?w[-\s]?\d{2}/.test(n)) return true;
+  if (/dexos|dexron|\bsae\b|\batf\b|synthetic|gear oil|brake fluid|power steering fluid|hydraulic/.test(n)) return true;
+  return MG_NO_MARKUP.some(function (k) { return n.indexOf(k) >= 0; });
+}
+function mgIsFluid(p) { var n = String((p && typeof p === 'object' ? p.name : p) || '').toLowerCase(); if (/\btyres?\b|\btires?\b|\bmot\b/.test(n)) return false; return mgIsNoMarkup(p && typeof p === 'object' ? Object.assign({}, p, { noMarkup: false }) : p); }
+function mgCustKey(j) {
+  var t = String(j.custType || '').toLowerCase();
+  if (/aa\s*fleet/.test(t)) return 'aa_fleet'; if (/\bpgc\b|aa\s*pgc/.test(t)) return 'aa_pgc'; if (/tow/.test(t) && /\baa\b/.test(t)) return 'aa_towin';
+  if (/^aa\b|aa\s*smart/.test(t) || (j.isAA && !t)) return 'aa_smart'; if (/warranty/.test(t)) return 'warranty'; if (/insurance|insurer/.test(t)) return 'insurance';
+  return 'retail';
+}
+function mgPartsPct(j) {
+  var k = mgCustKey(j); if (k === 'retail') return null;
+  var c = ((mgSopLive().sop || {}).customers || {})[k]; if (c && c.partsPct != null && isFinite(+c.partsPct)) return +c.partsPct;
+  return MG_PARTS_PCT[k] != null ? MG_PARTS_PCT[k] : null;
+}
+function mgMarkup(cost, p, j) {
+  if (p && p.inFixedPrice) return 0;
+  var c = parseFloat(cost) || 0; if (c <= 0) return 0;
+  if (p && p.noMarkup) return c;
+  if (p && mgIsOilPart(p.name)) return c;
+  if (mgIsNoMarkup(p) && !mgIsFluid(p)) return c;
+  if (p && p.stockStatus === 'stock' && mgIsFluid(p)) return c;
+  var pct = mgPartsPct(j); if (pct != null) return Math.round(c * (1 + pct) * 100) / 100;
+  var b = mgSopLive().ladder.filter(function (x) { return c <= x.to; })[0] || MG_LADDER[MG_LADDER.length - 1];
+  return Math.max(c * b.mult, b.min);
+}
+function mgPartQty(p) { return p && parseFloat(p.qty) > 0 ? parseFloat(p.qty) : 1; }
+function mgPartCost(p) { var c = parseFloat(p.price) || parseFloat(p.price1) || parseFloat(p.price2) || parseFloat(p.price3) || 0; if (c > 25 && (p.unit === 'L' || mgIsOilPart(p.name))) { var q = mgPartQty(p); if (q > 1) c = Math.round(c / q * 100) / 100; } return c; }
+function mgLabourNoVat(j) { return mgSrt(j).filter(function (l) { return l.fixed && l.noVat; }).reduce(function (a, l) { return a + (parseFloat(l.labour) || 0); }, 0); }
+// The CRM's _reprice total (inc VAT): parts at sell + labour, VAT only on what carries it
+function mgRepriceTotal(j) {
+  var sell = (j.parts || []).reduce(function (a, p) { return a + mgMarkup(mgPartCost(p), p, j) * mgPartQty(p); }, 0);
+  var ex = sell + (parseFloat(j.labourCost) || 0);
+  if (j.vatExempt) return ex;
+  var nv = Math.min(mgLabourNoVat(j), ex);
+  return (ex - nv) * 1.2 + nv;
+}
+// Same matching as the CRM's estQuickFind: best word overlap across parts and labour lines
+function mgQuickFind(j, clause) {
+  var parts = (j.parts || []).map(function (p, i) { return { kind: 'part', i: i, name: p.name || '', w: mgQeWords(p.name) }; });
+  var labs = mgSrt(j).map(function (l, i) { return { kind: 'labour', i: i, name: l.op || '', w: mgQeWords(l.op) }; });
+  var cl = String(clause || '').toLowerCase(), out = [];
+  var onlyLab = /\blabou?r\b|\bhours?\b|\bfitting\b/.test(cl) && !/\bparts?\b/.test(cl), onlyPart = /\bparts?\b/.test(cl) && !/\blabou?r\b/.test(cl);
+  var w = mgQeWords(cl.replace(/\blabou?r\b|\bparts?\b|\bhours?\b|\bjob\b/g, '')); if (!w.length) return [];
+  var pool = onlyLab ? labs : onlyPart ? parts : parts.concat(labs), best = 0;
+  var sc = pool.map(function (x) { var n = w.filter(function (a) { return x.w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; if (n > best) best = n; return n; });
+  if (best > 0) pool.forEach(function (x, k) { if (sc[k] === best) out.push(x); });
+  return out;
+}
+function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
 // → { own: [{k,v,label}], acts: [{type,...,label}], crm: [clauses needing the CRM], miss: [clauses not understood] }
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [];
@@ -1936,61 +2007,132 @@ function mgIjParse(j, text) {
         own.push({ k: 'payTerms', v: t, label: 'Payment terms → ' + t }); return; }
       if ((m = c.match(/\binvoice\s*(?:no\.?|number|#)\s*(?:is|:|=|to|should be)?\s*([A-Za-z0-9\-]{3,})/i))) { own.push({ k: 'invoiceNo', v: m[1], label: 'Invoice number → ' + m[1] }); return; }
       if ((m = c.match(/^(?:add (?:a )?note|note|put on the invoice|write)\s*[:\-]?\s*(.+)$/i))) { own.push({ k: 'invNote', v: m[1].trim(), label: 'Note on the invoice → "' + m[1].trim() + '"' }); return; }
-      // the CRM's _qeParse, labour-only
-      if (/^(remove|delete|take (off|out)|drop|get rid|no )/.test(lc) || /^add\b/.test(lc)) { crm.push(c); return; }
+      // 2 Dec 2026 (Logan): remove a job or a part
+      if (/^(remove|delete|take (off|out)|drop|get rid|no )/.test(lc)) {
+        var h = mgQuickFind(j, c);
+        if (h.length) h.forEach(function (x) { acts.push({ type: 'remove', x: x, label: 'Remove ' + (x.kind === 'part' ? 'part' : 'labour') + ': ' + x.name }); });
+        else miss.push(c);
+        return; }
+      // add: hours → a labour line · a price → a part at cost (markup added) · neither → a job priced by the Brain
+      if (/^add\b/.test(lc)) {
+        var hm = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/);
+        if (hm) { var op = c.replace(/^add\s+/i, '').replace(new RegExp(hm[0], 'i'), '').replace(/\b(for|of|labour|on|job)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Additional labour';
+          acts.push({ type: 'addlab', op: mgCap(op), h: parseFloat(hm[1]), label: 'Add labour: ' + op + ' — ' + hm[1] + 'h' }); return; }
+        var pm = c.match(/£?\s*(\d+(?:\.\d+)?)/);
+        if (pm && /£|\bpart\b|\bcost\b|\bat\b|\d+\.\d{2}/.test(c)) {
+          var qm = lc.match(/\bx\s*(\d+)\b|\b(\d+)\s*x\b/), qty = qm ? parseInt(qm[1] || qm[2], 10) : 1;
+          var name = c.replace(/^add\s+/i, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costing|a|an)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
+          acts.push({ type: 'addpart', name: mgCap(name), cost: parseFloat(pm[1]), qty: qty, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + ' — cost £' + parseFloat(pm[1]).toFixed(2) + ' (markup added)' }); return; }
+        var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').trim();
+        if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
+        miss.push(c); return; }
       if (/\b(rate|per hour|an hour|p\/h|\/h|ph)\b/.test(lc)) { var r = mgQeNum(c); if (r > 0) { acts.push({ type: 'rate', rate: r, label: 'Labour rate £' + r.toFixed(2) + '/h on the hourly lines' }); return; } }
-      if (/\b(come to|comes to|total|bill|make it|should be|quote|price it|charge)\b/.test(lc) && !isNaN(mgQeNum(c)) && !/\b(labour|part)\b.*\bto\b/.test(lc)) {
+      if (/\b(come to|comes to|total|bill|make it|should be|quote|price it|charge)\b/.test(lc) && !isNaN(mgQeNum(c)) && !/\b(labour|part)\b.*\bto\b/.test(lc) && !/\d\s*(h|hrs?|hours?)\b/.test(lc)) {
         var val = mgQeNum(c), inc = /\binc|including|with vat\b/.test(lc) && !/\b(plus|\+|ex|exc|excluding)\s*vat\b/.test(lc);
         acts.push({ type: 'target', ex: inc ? val / 1.2 : val, label: 'Bring the total to £' + (inc ? val / 1.2 : val).toFixed(2) + ' + VAT = £' + (inc ? val : val * 1.2).toFixed(2) + ' inc VAT (labour adjusted)' }); return; }
+      // 2 Dec 2026 (Logan): change a job's hours — "clutch 3.5 hours", "clutch hours to 3.5", "make the clutch 3.5h"
+      var hh = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/) || (/\bhours?\b/.test(lc) && lc.match(/\b(?:to|=)\s*(\d+(?:\.\d+)?)\s*$/));
+      if (hh) {
+        var lab = mgQuickFind(j, c.replace(hh[0], ' ') + ' labour').filter(function (x) { return x.kind === 'labour'; });
+        if (lab.length === 1) { acts.push({ type: 'hours', i: lab[0].i, h: parseFloat(hh[1]), label: 'Hours "' + lab[0].name + '" → ' + parseFloat(hh[1]) + 'h' }); return; }
+      }
       var sm = c.match(/^(.*?)\s+(?:to|at|=|for)\s*£?\s*(\d+(?:\.\d+)?)\s*(?:\+?\s*vat|ex vat)?$/i);
       if (sm) {
         var words = mgQeWords(sm[1].replace(/\blabou?r\b/ig, '')), best = -1, bs = 0;
         mgSrt(j).forEach(function (l, i) { var w = mgQeWords(l.op); var n = words.filter(function (a) { return w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; if (n > bs) { bs = n; best = i; } });
         if (best >= 0) { acts.push({ type: 'setlab', i: best, v: parseFloat(sm[2]), label: 'Labour "' + mgSrt(j)[best].op + '" → £' + parseFloat(sm[2]).toFixed(2) + ' ex VAT' }); return; }
-        if (/\bpart\b/.test(lc)) { crm.push(c); return; }
       }
       miss.push(c);
     });
   return { own: own, acts: acts, crm: crm, miss: miss };
 }
-// Labour changes on a copy of the job; returns { job, before, after } or { why } when the CRM must do it.
-function mgIjApply(j, P) {
-  var x = JSON.parse(JSON.stringify(j)), vat = x.vatExempt ? 1 : 1.2, r2 = function (n) { return Math.round(n * 100) / 100; };
+// A job priced by the Brain + SOP, the same way Sarah and the estimator price it.
+// → { op, h, labour, parts: [{name, cost}] } or { why }
+function mgBrainJob(R, j, job) {
+  if (R && (R.brainJobs || 0) >= 3) return { why: 'too many new jobs at once — try again in a minute' };
+  if (R) R.brainJobs = (R.brainJobs || 0) + 1;
+  var b = apSafe(function () { return apBrain({ customer_type: mgCustKey(j) === 'retail' ? (/trade|fleet|garage|dealer/i.test(j.custType || '') ? 'trade' : 'retail') : mgCustKey(j),
+    vehicle: apBrainVeh(j), reg: j.reg || '', complaint: job }); }, null);
+  var jobs = b && b.ok && b.data && Array.isArray(b.data.jobs) ? b.data.jobs.filter(function (x) { return x && x.tier !== 'BODY' && x.srt_hours > 0; }) : [];
+  if (!jobs.length) return { why: 'the Brain couldn\'t price "' + job + '"' };
+  var x = jobs[0];
+  return { op: mgCap(x.job_label || job), h: Math.round(x.srt_hours * 100) / 100, labour: Math.round((x.labour_ex_vat || 0) * 100) / 100,
+    parts: (x.parts_lines || []).filter(function (p) { return p && p.net > 0; }).map(function (p) { return { name: mgCap(p.part_label || p.part_normalised || 'Part'), cost: Math.round(p.net * 100) / 100 }; }) };
+}
+// Apply on a copy of the job; returns { job, before, after, extra: [labels] } or { why } when a person / the CRM must do it.
+function mgIjApply(j, P, R, brainCache) {
+  var x = JSON.parse(JSON.stringify(j)), r2 = function (n) { return Math.round(n * 100) / 100; }, extra = [];
   var before = parseFloat(x.quote) || parseFloat(x.finalEst) || 0;
   if (P.acts.length) {
     if (x.discount && parseFloat(x.discount.value) > 0) return { why: 'the job has a discount' };
     if (!(before > 0)) return { why: 'the job has no total yet' };
-    var lab0 = parseFloat(x.labourCost) || 0, lab = lab0;
+    var calc0 = mgRepriceTotal(x);
+    var hrs0 = mgQeHrs(x), rate0 = hrs0 > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / hrs0 : 70;
+    var sync = function () { x.srt = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.book) || 0); }, 0)); x.srtCharged = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.charged) || 0); }, 0)); };
+    // removals first, highest index first (same as the CRM)
+    P.acts.filter(function (a) { return a.type === 'remove' && a.x.kind === 'part'; }).sort(function (a, b) { return b.x.i - a.x.i; }).forEach(function (a) { if (x.parts && x.parts[a.x.i]) x.parts.splice(a.x.i, 1); });
+    P.acts.filter(function (a) { return a.type === 'remove' && a.x.kind === 'labour'; }).sort(function (a, b) { return b.x.i - a.x.i; }).forEach(function (a) {
+      var l = mgSrt(x)[a.x.i]; if (!l) return;
+      // the line's share of the hourly labour (the CRM divides by srtCharged; a job without it would lose all its labour)
+      var hrsAll = parseFloat(x.srtCharged) || parseFloat(x.srt) || mgQeHrs(x) || 1;
+      var share = l.labour != null ? (parseFloat(l.labour) || 0) : ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) * ((parseFloat(l.charged) || parseFloat(l.book) || 0) / hrsAll);
+      x.srtLines.splice(a.x.i, 1); sync(); x.labourCost = Math.max(0, r2((parseFloat(x.labourCost) || 0) - share));
+      if (!x.srtLines.length && x.labourCost < 0.01) { x.labourCost = 0; x.srt = 0; x.srtCharged = 0; }
+    });
     for (var k = 0; k < P.acts.length; k++) {
       var a = P.acts[k];
-      if (a.type === 'rate') { var h = mgQeHrs(x); if (!(h > 0)) return { why: 'there are no hourly labour lines' }; lab = r2(mgQeFixed(x) + h * a.rate); x.labourCost = lab; }
+      if (a.type === 'rate') { var h = mgQeHrs(x); if (!(h > 0)) return { why: 'there are no hourly labour lines' }; x.labourCost = r2(mgQeFixed(x) + h * a.rate); }
+      if (a.type === 'hours') {
+        var l = mgSrt(x)[a.i]; if (!l) return { why: 'labour line not found' };
+        if (l.fixed) return { why: '"' + l.op + '" is a fixed price, not hours' };
+        if (!(a.h > 0 && a.h <= 40)) return { why: a.h + ' hours looks wrong' };
+        var oldH = parseFloat(l.charged) || parseFloat(l.book) || 0, rt = mgQeHrs(x) > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / mgQeHrs(x) : rate0;
+        l.charged = a.h; x.labourCost = r2((parseFloat(x.labourCost) || 0) + (a.h - oldH) * rt); sync();
+      }
+      if (a.type === 'addlab') {
+        if (!(a.h > 0 && a.h <= 40)) return { why: a.h + ' hours looks wrong' };
+        x.srtLines = mgSrt(x).concat([{ op: a.op, book: a.h, charged: a.h, by: 'Joseph (WhatsApp)', at: apTs() }]);
+        x.labourCost = r2((parseFloat(x.labourCost) || 0) + a.h * rate0); sync();
+      }
+      if (a.type === 'addpart') {
+        if (!(a.cost > 0 && a.cost <= 5000)) return { why: '£' + a.cost + ' for a part looks wrong' };
+        x.parts = (x.parts || []).concat([{ name: a.name, qty: a.qty, price1: a.cost, supplier1: '', chosenSupplier: 1, price: a.cost, addedBy: 'Joseph (WhatsApp)', addedAt: apTs() }]);
+      }
+      if (a.type === 'addjob') {
+        var bj = brainCache[a.job] || (brainCache[a.job] = mgBrainJob(R, x, a.job));
+        if (bj.why) return { why: bj.why };
+        x.srtLines = mgSrt(x).concat([{ op: bj.op, book: bj.h, charged: bj.h, by: 'Joseph (Brain)', at: apTs() }]);
+        x.labourCost = r2((parseFloat(x.labourCost) || 0) + (bj.labour > 0 ? bj.labour : bj.h * rate0)); sync();
+        bj.parts.forEach(function (pp) { x.parts = (x.parts || []).concat([{ name: pp.name, qty: 1, price1: pp.cost, supplier1: '', chosenSupplier: 1, price: pp.cost, addedBy: 'Joseph (Brain)', addedAt: apTs() }]); });
+        extra.push('  ' + bj.op + ': ' + bj.h + 'h, labour £' + (bj.labour > 0 ? bj.labour : bj.h * rate0).toFixed(2) + (bj.parts.length ? ' + parts ' + bj.parts.map(function (pp) { return pp.name + ' (cost £' + pp.cost.toFixed(2) + ')'; }).join(', ') : ''));
+      }
       if (a.type === 'setlab') {
-        var l = mgSrt(x)[a.i]; if (!l) return { why: 'labour line not found' }; if (l.noVat) return { why: 'that line is the MOT fee' };
-        var rate = mgQeHrs(x) > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / mgQeHrs(x) : 70;
-        var old = l.labour != null ? (parseFloat(l.labour) || 0) : (parseFloat(l.charged) || parseFloat(l.book) || 0) * rate;
-        l.fixed = true; l.labour = a.v; l.charged = 0; l.priceManual = true;
-        lab = r2((parseFloat(x.labourCost) || 0) - old + a.v); x.labourCost = lab;
+        var sl = mgSrt(x)[a.i]; if (!sl) return { why: 'labour line not found' }; if (sl.noVat) return { why: 'that line is the MOT fee' };
+        var rate = mgQeHrs(x) > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / mgQeHrs(x) : rate0;
+        var old = sl.labour != null ? (parseFloat(sl.labour) || 0) : (parseFloat(sl.charged) || parseFloat(sl.book) || 0) * rate;
+        sl.fixed = true; sl.labour = a.v; sl.charged = 0; sl.priceManual = true;
+        x.labourCost = r2((parseFloat(x.labourCost) || 0) - old + a.v); sync();
       }
     }
-    var tg = P.acts.filter(function (a) { return a.type === 'target'; })[0];
-    var curEx = before / vat + (lab - lab0);           // the total ex VAT after the line/rate changes
+    // new total = old total + (what the change does to the CRM's own price) — keeps any hand-set total as it was
+    var quote = r2(before + (mgRepriceTotal(x) - calc0));
+    var tg = P.acts.filter(function (a2) { return a2.type === 'target'; })[0];
     if (tg) {
-      var want = lab + (tg.ex - curEx);
+      var vat = x.vatExempt ? 1 : 1.2, want = (parseFloat(x.labourCost) || 0) + (tg.ex - quote / vat);
       if (want < 0) return { why: 'the parts alone come to more than that' };
       var hrs = mgQeHrs(x), fx = mgQeFixed(x);
       if (!(hrs > 0 && want >= fx)) { var f = fx > 0 ? want / fx : 0; mgSrt(x).forEach(function (l2) { if (l2.fixed && !l2.noVat) l2.labour = r2((parseFloat(l2.labour) || 0) * f); }); }
-      lab = r2(want); x.labourCost = lab;
+      quote = r2(quote + (want - (parseFloat(x.labourCost) || 0)) * vat); x.labourCost = r2(want);
     }
-    x.quote = r2(before + (lab - lab0) * vat);
+    x.quote = quote;
     if (!(x.quote > 0) || x.quote > before * 5 || x.quote < before * 0.2) return { why: 'the new total (£' + x.quote.toFixed(2) + ') looks wrong' };
-    if (x.srtLines) { x.srt = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.book) || 0); }, 0)); x.srtCharged = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.charged) || 0); }, 0)); }
   }
   P.own.forEach(function (a) {
     if (a.k === 'invNote') x.invNote = (x.invNote ? x.invNote + '\n' : '') + a.v;
     else if (a.k === 'custPO') { x.custPO = a.v; if (!/\bPO\b/i.test(x.invNote || '')) x.invNote = 'Your PO: ' + a.v + (x.invNote ? '\n' + x.invNote : ''); }
     else x[a.k] = a.v;
   });
-  return { job: x, before: before, after: parseFloat(x.quote) || before };
+  return { job: x, before: before, after: parseFloat(x.quote) || before, extra: extra };
 }
 function mgInvoiceServer(R, jobs, live) {
   (jobs || []).forEach(function (j) {
@@ -1998,20 +2140,23 @@ function mgInvoiceServer(R, jobs, live) {
       if (!n || n.done || n.autoAt || n.serverSkip || MG_IJ_TRUSTED.indexOf(String(n.by || '').toLowerCase()) < 0) return;
       var text = String(n.text || '').replace(/^\s*(please\s+)?(amend|change|fix|update|edit)\s+(the\s+)?invoices?\s*(for\s+[A-Z0-9 ]{4,9})?\s*[:\-—,]?\s*/i, '')
         .replace(new RegExp('\\b' + String(j.reg || '#').replace(/[^A-Za-z0-9]/g, '').split('').join('\\s*') + '\\b', 'i'), '').trim();
-      var P = mgIjParse(j, text), res = (P.crm.length || (!P.own.length && !P.acts.length)) ? null : mgIjApply(j, P);
+      var P = mgIjParse(j, text), bc = {}, res = (P.crm.length || (!P.own.length && !P.acts.length)) ? null : mgIjApply(j, P, R, bc);
       if (!res || res.why) {                                  // the CRM (or a person) does this one
         if (!live) return;
-        var why = res && res.why ? res.why : P.crm.length ? 'it adds or removes parts' : '';
-        apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.serverSkip = why || 'not understood'; return x; }); });
+        var why = res && res.why ? res.why : '';
+        // not understood → Joseph says so now (mgInvoiceNews sends "couldn't work out" + examples); left for "Use this"
+        if (!why) { apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.autoAt = apTs(); m.result = { done: [], miss: [text] }; return x; }); });
+          n.autoAt = apTs(); n.result = { done: [], miss: [text] }; return; }
+        apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.serverSkip = why; return x; }); });
         if (why) { var p = R.staff.filter(function (s) { return String(s.name).toLowerCase() === String(n.by).toLowerCase() || (/^logkith$/i.test(n.by) && s === R.logan); })[0];
-          if (p && p.wa) R.sayNow(p, '🧾 ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + ', so it needs the CRM. Open the job and press "Use this" under "Ask Joseph to change the invoice": ' + MG_CRM_URL + encodeURIComponent(j.id), j, 'Joseph'); }
+          if (p && p.wa) R.sayNow(p, '🧾 ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + ', so I\'ve left it for you. Open the job and press "Use this" under "Ask Joseph to change the invoice": ' + MG_CRM_URL + encodeURIComponent(j.id), j, 'Joseph'); }
         return;
       }
-      var done = P.own.map(function (a) { return a.label; }).concat(P.acts.map(function (a) { return a.label; }));
+      var done = P.own.map(function (a) { return a.label; }).concat(P.acts.map(function (a) { return a.label; })).concat(res.extra || []);
       if (!live) { mgAct(R, 'note', j, n.by, '(test) Joseph would change the invoice: ' + done.join(' · ')); return; }
       var saved = apSafe(function () { return apCasJob(j.id, function (x) {
         var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null;
-        var y = mgIjApply(x, P); if (!y || y.why) return null;
+        var y = mgIjApply(x, P, R, bc); if (!y || y.why) return null;
         y = y.job; var m2 = y.accountsNotes[i];
         m2.autoAt = apTs(); m2.done = true; m2.doneAt = apTs(); m2.doneBy = 'Joseph (auto, no CRM needed)'; m2.how = 'auto';
         m2.result = { done: done, miss: P.miss, before: res.before, after: res.after };

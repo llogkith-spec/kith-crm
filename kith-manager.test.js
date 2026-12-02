@@ -818,7 +818,7 @@ console.log('40. Invoice changes on WhatsApp with no CRM page open');
   ok(to(w, SU).some(m => /invoice changed/.test(m.text) && /£540\.00 → £450\.00/.test(m.text)), 'Sudha told what changed and the new total');
   const j2 = w.job('I2');
   ok(Math.abs(j2.labourCost - 240) < 0.01 && Math.abs(j2.quote - 468) < 0.01, 'labour rate 60 on 4 h → labour £240, quote 540 → 468 (reg in the message ignored)');
-  ok(!w.job('I3').accountsNotes[0].done && w.job('I3').accountsNotes[0].serverSkip && to(w, L).some(m => /needs the CRM/.test(m.text) && /IV12ABE/.test(m.text)), 'removing a part waits for the CRM — Logan told');
+  ok(!w.job('I3').accountsNotes[0].done && to(w, L).some(m => /couldn't work out/.test(m.text) && /IV12ABE/.test(m.text)), 'a part that isn\'t on the job: Logan told straight away it wasn\'t understood');
   ok(!w.job('I4').accountsNotes[0].autoAt && w.job('I4').quote === 540, 'Paul can\'t change invoices');
   ok(w.job('I5').quote === 540 && /discount/.test(w.job('I5').accountsNotes[0].serverSkip || ''), 'a job with a discount waits for the CRM');
   ok(w.job('I6').quote === 540 && !!w.job('I6').accountsNotes[0].serverSkip, '"total 5" refused, left for the CRM');
@@ -826,6 +826,38 @@ console.log('40. Invoice changes on WhatsApp with no CRM page open');
   ok(j7.srtLines[1].fixed && j7.srtLines[1].labour === 90 && Math.abs(j7.labourCost - 315) < 0.01 && Math.abs(j7.quote - 558) < 0.01, 'brake pads labour £75 → £90 fixed, quote +£18');
   const n0 = w.outbox().length; w.run('2026-11-30T10:01:00Z');
   ok(w.outbox().length === n0, 'nothing done or said twice the next minute');
+}
+
+console.log('41. Full invoice edits by WhatsApp: hours, remove a job, add a part (markup), add a job (Brain)');
+{
+  const base = { make: 'Ford', model: 'Focus', name: 'Sam', phone: '07700900160', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'),
+    labourCost: 280, srtLines: [{ op: 'Clutch replacement', book: 3, charged: 3 }, { op: 'Brake pads front', book: 1, charged: 1 }],
+    parts: [{ name: 'Clutch kit', price: 100, qty: 1 }, { name: 'Brake pads', price: 25, qty: 1 }] };
+  // CRM price: parts sell 130 (100×1.3) + 40 (25×1.6) = 170, + labour 280 = 450 ex → 540 inc
+  const note = (by, text) => ({ at: '30 Nov 2026, 09:00', by, text, done: false });
+  const w = world({ jobs: [
+    Object.assign({ id: 'F1', reg: 'FE12AAA', quote: 540, accountsNotes: [note('Logan', 'clutch 4 hours')] }, JSON.parse(JSON.stringify(base))),
+    Object.assign({ id: 'F2', reg: 'FE12AAB', quote: 540, accountsNotes: [note('Sudha', 'remove the brake pads')] }, JSON.parse(JSON.stringify(base))),
+    Object.assign({ id: 'F3', reg: 'FE12AAC', quote: 540, accountsNotes: [note('Logan', 'add part wiper blades £12')] }, JSON.parse(JSON.stringify(base))),
+    Object.assign({ id: 'F4', reg: 'FE12AAD', quote: 540, accountsNotes: [note('Logan', 'add a timing belt')] }, JSON.parse(JSON.stringify(base))),
+    Object.assign({ id: 'F5', reg: 'FE12AAE', quote: 540, accountsNotes: [note('Logan', 'add 1.5h wheel alignment and add part bulb 4.50')] }, JSON.parse(JSON.stringify(base))),
+    Object.assign({ id: 'F6', reg: 'FE12AAF', quote: 540, accountsNotes: [note('Logan', 'clutch 90 hours')] }, JSON.parse(JSON.stringify(base))) ] });
+  w.ctx.apBrain = () => ({ ok: true, data: { jobs: [{ job_label: 'Timing belt replacement', tier: 'TOP', srt_hours: 2.5, labour_ex_vat: 175, parts_lines: [{ part_label: 'Timing belt kit', net: 60 }] }] } });
+  w.run('2026-11-30T10:00:00Z');
+  const f1 = w.job('F1');
+  ok(f1.srtLines[0].charged === 4 && Math.abs(f1.labourCost - 350) < 0.01 && Math.abs(f1.quote - 624) < 0.01, 'clutch 3 → 4 h at the job\'s £70/h: labour 280 → 350, total 540 → 624');
+  const f2 = w.job('F2');
+  ok(f2.parts.length === 1 && f2.srtLines.length === 1 && Math.abs(f2.labourCost - 210) < 0.01 && Math.abs(f2.quote - 408) < 0.01, 'remove the brake pads: part (sell £40) and its labour line (£70) gone, total 540 → 408');
+  const f3 = w.job('F3');
+  ok(f3.parts.length === 3 && f3.parts[2].price === 12 && Math.abs(f3.quote - 565.92) < 0.01, 'add part £12 cost → sells £21.60 (×1.8) + VAT, total 540 → 565.92');
+  const f4 = w.job('F4');
+  ok(f4.srtLines.length === 3 && f4.srtLines[2].charged === 2.5 && Math.abs(f4.labourCost - 455) < 0.01 && f4.parts.length === 3 && Math.abs(f4.quote - 843.6) < 0.01,
+    'add a timing belt: Brain 2.5 h, £175 labour + kit £60 cost (sells £78) → total 540 → 843.60');
+  ok(to(w, L).some(m => /FE12AAD/.test(m.text) && /Timing belt replacement: 2\.5h/.test(m.text) && /£540\.00 → £843\.60/.test(m.text)), 'Logan told the new lines and old → new total');
+  const f5 = w.job('F5');
+  ok(f5.srtLines.length === 3 && f5.parts.length === 3 && Math.abs(f5.labourCost - 385) < 0.01, 'two changes in one message (1.5 h at £70 + a part)');
+  ok(w.job('F6').quote === 540 && /looks wrong/.test(w.job('F6').accountsNotes[0].serverSkip || ''), '"clutch 90 hours" refused');
+  ok(w.job('F2').accountsNotes[0].done && to(w, SU).some(m => /FE12AAB/.test(m.text) && /invoice changed/.test(m.text)), 'Sudha\'s change done and she\'s told');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

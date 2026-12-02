@@ -314,6 +314,31 @@ console.log('15. One sign-off waiting a whole day — not all night, and reminde
   ok(so.length <= 10, 'at most 10 sign-off messages in 24 hours (' + so.length + ')');
 }
 
+console.log('16. 300 random WhatsApp invoice changes — the invoice never breaks');
+{
+  const says = ['clutch 4 hours', 'remove the brake pads', 'add part wiper blades £12', 'add 1.5h wheel alignment', 'total 450 inc vat', 'labour rate 60', 'mileage 84210',
+    'PO number 4471', 'remove everything', 'add part x £0', 'add part engine £99999', 'clutch 0 hours', 'total -5', 'remove the', 'add', 'brake pads to 90', 'add a timing belt',
+    'terms 30 days', 'invoice number INV-9', '🤷', 'x'.repeat(2000), 'remove all labour', 'remove all parts', 'add part oil 5w30 £45 x 5', 'total 1 ex vat'];
+  const jobs = Array.from({ length: 300 }, (_, i) => ({ id: 'V' + i, reg: 'VV' + String(10 + i % 90) + 'AAA', make: 'Ford', model: 'Focus', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'),
+    labourCost: pick([0, 70, 280, 1000]), quote: pick([0, 84, 540, 1500]), srtLines: pick([[], [{ op: 'Clutch replacement', book: 3, charged: 3 }], [{ op: 'Brake pads front', book: 1, charged: 1 }, { op: 'MOT', fixed: true, labour: 54.85, noVat: true }]]),
+    parts: pick([[], [{ name: 'Brake pads', price: 25 }], [{ name: 'Clutch kit', price: 100 }, { name: '5W30 engine oil', price: 40, qty: 5 }]]), custType: pick(['', 'Warranty', 'AA Smart', 'Trade']),
+    accountsNotes: [{ at: '30 Nov 2026, 09:00', by: pick(['Logan', 'Sudha', 'Paul']), text: pick(says) + (rnd() < 0.3 ? ' and ' + pick(says) : ''), done: false }] }));
+  const w = world({ jobs }); w.ctx.mgLLM = () => null;
+  w.ctx.apBrain = () => (rnd() < 0.5 ? { ok: true, data: { jobs: [{ job_label: 'Timing belt', tier: 'TOP', srt_hours: 2.5, labour_ex_vat: 175, parts_lines: [{ part_label: 'Kit', net: 60 }] }] } } : { ok: false });
+  const err = runAt(w, '2026-11-30T10:00:00Z'); runAt(w, '2026-11-30T10:01:00Z');
+  ok(!err, 'no crash' + (err ? ' (' + err.message + ')' : ''));
+  let changed = 0, bad = [];
+  jobs.forEach(j0 => { const j = w.job(j0.id), n = j.accountsNotes[0];
+    if (n.done) changed++;
+    if (n.by === 'Paul' && (n.done || j.quote !== j0.quote)) bad.push(j.id + ' changed by Paul');
+    if (j.quote !== j0.quote) { if (!(j.quote > 0) || (j0.quote > 0 && (j.quote > j0.quote * 5 || j.quote < j0.quote * 0.2))) bad.push(j.id + ' total ' + j0.quote + ' → ' + j.quote + ' for "' + n.text.slice(0, 40) + '"'); }
+    if (!(parseFloat(j.labourCost) >= 0)) bad.push(j.id + ' labour ' + j.labourCost);
+    if (JSON.stringify(j).includes('NaN') || JSON.stringify(j).includes('null,"qty"')) bad.push(j.id + ' NaN in the job'); });
+  ok(bad.length === 0, 'no broken invoice: ' + (bad.slice(0, 3).join('; ') || 'none') + ' (' + changed + ' of 300 changed)');
+  ok(changed > 30, 'a good share of sensible requests were done (' + changed + ')');
+  ok(w.outbox().every(m => STAFF[m.to] && m.text.length <= 4096), 'only Logan/Sudha told, nothing too long, nothing to customers');
+}
+
 console.log('13. The AI\'s view of the CRM stays a sensible size with 3 000 jobs');
 {
   const start = T('2026-11-30T09:00:00Z');
