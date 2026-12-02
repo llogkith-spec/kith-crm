@@ -320,6 +320,7 @@ function mgrStep(out, now, fast) {
   if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });
   apSafe(function () { alStep(R, leads, cfg, live); });
   apSafe(function () { ciStep(R, jobs, cfg, live); });   // 0d. Logan tells Joseph which old check-in cars are really still here
+  apSafe(function () { mgInvoiceServer(R, jobs, live); });   // 0c-i. WhatsApp invoice changes Joseph can make himself — no CRM page needed
   apSafe(function () { mgInvoiceNews(R, jobs, live); });   // 0c. invoice changes the CRM made for Logan/Sudha → tell them   // 0b. customer chats that need Logan → his WhatsApp; his reply → Sarah words it and sends it   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
   ['Joseph', 'Aisha'].forEach(function (ag) { Object.keys(R.inbox[ag]).forEach(function (wa) { R.inbox[ag][wa].forEach(function (m) { if (/\b(sop|rate ?card|price ?list)\b/i.test(m.text) && R.logan && wa === R.logan.wa) m.used = true; }); }); });   // SOP messages never answer a sign-off
   mgAnswers(R);                                         // 1. YES / NO to sign-offs and "is it done?"
@@ -1901,6 +1902,124 @@ function mgInvoiceNews(R, jobs, live) {
       if (!R.sayNow(p, text, j, 'Joseph')) return;
       if (live) apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (m && m.autoAt === n.autoAt) m.toldAt = apTs(); return x; }); });
       n.toldAt = apTs();
+    });
+  });
+}
+
+/* --------------- WhatsApp invoice changes with NO CRM page open (2 Dec 2026, Logan — build queue #1) */
+// The same rules as the CRM's "Ask Joseph to change the invoice" box (index.html _ijParse / _qeParse),
+// for everything that doesn't need the parts price list: mileage, PO / order number, payment terms,
+// invoice number, a note on the invoice, the labour rate, a labour line's price, and "total £X".
+// Parts added or removed (they need the markup rules) are left for an open CRM, as before —
+// Joseph says so. A job with a discount, or a VAT-free labour line being changed, is left too.
+var MG_IJ_TRUSTED = ['logan', 'logkith', 'sudha'];
+var MG_PAY_TERMS = ['On collection', '7 days', '14 days', '30 days', 'End of month'];
+var MG_QE_STOP = {}; 'remove delete take off out the and from estimate please pls also them all this that its for with lines line item items get rid drop dont need not any one two job jobs both too can you just put away cancel no'.split(' ').forEach(function (w) { MG_QE_STOP[w] = 1; });
+function mgQeWords(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 3 && !MG_QE_STOP[w]; })
+    .map(function (w) { return w.replace(/(ies)$/, 'y').replace(/(es|s)$/, ''); });
+}
+function mgQeNum(c) { var m = String(c).replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : NaN; }
+function mgSrt(j) { return Array.isArray(j.srtLines) ? j.srtLines : []; }
+function mgQeHrs(j) { return mgSrt(j).filter(function (l) { return !l.fixed; }).reduce(function (a, l) { return a + (parseFloat(l.charged) || parseFloat(l.book) || 0); }, 0); }
+function mgQeFixed(j) { return mgSrt(j).filter(function (l) { return l.fixed; }).reduce(function (a, l) { return a + (parseFloat(l.labour) || 0); }, 0); }
+// → { own: [{k,v,label}], acts: [{type,...,label}], crm: [clauses needing the CRM], miss: [clauses not understood] }
+function mgIjParse(j, text) {
+  var own = [], acts = [], crm = [], miss = [];
+  String(text || '').split(/\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
+    .map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (c) {
+      var lc = c.toLowerCase(), m;
+      if ((m = lc.match(/\b(?:mileage|miles|odometer)\b\D*(\d[\d,]*)/))) { var v = m[1].replace(/,/g, ''); own.push({ k: 'mileageOut', v: v, label: 'Mileage on the invoice → ' + Number(v).toLocaleString('en-GB') }); return; }
+      if ((m = c.match(/\b(?:po|p\.o\.|purchase order|order)\s*(?:number|no\.?|#|ref(?:erence)?)?\s*(?:is|:|=|-)?\s*([A-Za-z0-9\-\/]{2,})/i))) { own.push({ k: 'custPO', v: m[1], label: 'Customer PO / order number → ' + m[1] }); return; }
+      if ((m = lc.match(/\b(?:terms|payment terms|pay terms)\b.*?(on collection|7 days|14 days|30 days|end of month|[0-9]+ days)/))) {
+        var t = MG_PAY_TERMS.filter(function (x) { return x.toLowerCase() === m[1]; })[0] || m[1].replace(/^./, function (ch) { return ch.toUpperCase(); });
+        own.push({ k: 'payTerms', v: t, label: 'Payment terms → ' + t }); return; }
+      if ((m = c.match(/\binvoice\s*(?:no\.?|number|#)\s*(?:is|:|=|to|should be)?\s*([A-Za-z0-9\-]{3,})/i))) { own.push({ k: 'invoiceNo', v: m[1], label: 'Invoice number → ' + m[1] }); return; }
+      if ((m = c.match(/^(?:add (?:a )?note|note|put on the invoice|write)\s*[:\-]?\s*(.+)$/i))) { own.push({ k: 'invNote', v: m[1].trim(), label: 'Note on the invoice → "' + m[1].trim() + '"' }); return; }
+      // the CRM's _qeParse, labour-only
+      if (/^(remove|delete|take (off|out)|drop|get rid|no )/.test(lc) || /^add\b/.test(lc)) { crm.push(c); return; }
+      if (/\b(rate|per hour|an hour|p\/h|\/h|ph)\b/.test(lc)) { var r = mgQeNum(c); if (r > 0) { acts.push({ type: 'rate', rate: r, label: 'Labour rate £' + r.toFixed(2) + '/h on the hourly lines' }); return; } }
+      if (/\b(come to|comes to|total|bill|make it|should be|quote|price it|charge)\b/.test(lc) && !isNaN(mgQeNum(c)) && !/\b(labour|part)\b.*\bto\b/.test(lc)) {
+        var val = mgQeNum(c), inc = /\binc|including|with vat\b/.test(lc) && !/\b(plus|\+|ex|exc|excluding)\s*vat\b/.test(lc);
+        acts.push({ type: 'target', ex: inc ? val / 1.2 : val, label: 'Bring the total to £' + (inc ? val / 1.2 : val).toFixed(2) + ' + VAT = £' + (inc ? val : val * 1.2).toFixed(2) + ' inc VAT (labour adjusted)' }); return; }
+      var sm = c.match(/^(.*?)\s+(?:to|at|=|for)\s*£?\s*(\d+(?:\.\d+)?)\s*(?:\+?\s*vat|ex vat)?$/i);
+      if (sm) {
+        var words = mgQeWords(sm[1].replace(/\blabou?r\b/ig, '')), best = -1, bs = 0;
+        mgSrt(j).forEach(function (l, i) { var w = mgQeWords(l.op); var n = words.filter(function (a) { return w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; if (n > bs) { bs = n; best = i; } });
+        if (best >= 0) { acts.push({ type: 'setlab', i: best, v: parseFloat(sm[2]), label: 'Labour "' + mgSrt(j)[best].op + '" → £' + parseFloat(sm[2]).toFixed(2) + ' ex VAT' }); return; }
+        if (/\bpart\b/.test(lc)) { crm.push(c); return; }
+      }
+      miss.push(c);
+    });
+  return { own: own, acts: acts, crm: crm, miss: miss };
+}
+// Labour changes on a copy of the job; returns { job, before, after } or { why } when the CRM must do it.
+function mgIjApply(j, P) {
+  var x = JSON.parse(JSON.stringify(j)), vat = x.vatExempt ? 1 : 1.2, r2 = function (n) { return Math.round(n * 100) / 100; };
+  var before = parseFloat(x.quote) || parseFloat(x.finalEst) || 0;
+  if (P.acts.length) {
+    if (x.discount && parseFloat(x.discount.value) > 0) return { why: 'the job has a discount' };
+    if (!(before > 0)) return { why: 'the job has no total yet' };
+    var lab0 = parseFloat(x.labourCost) || 0, lab = lab0;
+    for (var k = 0; k < P.acts.length; k++) {
+      var a = P.acts[k];
+      if (a.type === 'rate') { var h = mgQeHrs(x); if (!(h > 0)) return { why: 'there are no hourly labour lines' }; lab = r2(mgQeFixed(x) + h * a.rate); x.labourCost = lab; }
+      if (a.type === 'setlab') {
+        var l = mgSrt(x)[a.i]; if (!l) return { why: 'labour line not found' }; if (l.noVat) return { why: 'that line is the MOT fee' };
+        var rate = mgQeHrs(x) > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / mgQeHrs(x) : 70;
+        var old = l.labour != null ? (parseFloat(l.labour) || 0) : (parseFloat(l.charged) || parseFloat(l.book) || 0) * rate;
+        l.fixed = true; l.labour = a.v; l.charged = 0; l.priceManual = true;
+        lab = r2((parseFloat(x.labourCost) || 0) - old + a.v); x.labourCost = lab;
+      }
+    }
+    var tg = P.acts.filter(function (a) { return a.type === 'target'; })[0];
+    var curEx = before / vat + (lab - lab0);           // the total ex VAT after the line/rate changes
+    if (tg) {
+      var want = lab + (tg.ex - curEx);
+      if (want < 0) return { why: 'the parts alone come to more than that' };
+      var hrs = mgQeHrs(x), fx = mgQeFixed(x);
+      if (!(hrs > 0 && want >= fx)) { var f = fx > 0 ? want / fx : 0; mgSrt(x).forEach(function (l2) { if (l2.fixed && !l2.noVat) l2.labour = r2((parseFloat(l2.labour) || 0) * f); }); }
+      lab = r2(want); x.labourCost = lab;
+    }
+    x.quote = r2(before + (lab - lab0) * vat);
+    if (!(x.quote > 0) || x.quote > before * 5 || x.quote < before * 0.2) return { why: 'the new total (£' + x.quote.toFixed(2) + ') looks wrong' };
+    if (x.srtLines) { x.srt = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.book) || 0); }, 0)); x.srtCharged = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.charged) || 0); }, 0)); }
+  }
+  P.own.forEach(function (a) {
+    if (a.k === 'invNote') x.invNote = (x.invNote ? x.invNote + '\n' : '') + a.v;
+    else if (a.k === 'custPO') { x.custPO = a.v; if (!/\bPO\b/i.test(x.invNote || '')) x.invNote = 'Your PO: ' + a.v + (x.invNote ? '\n' + x.invNote : ''); }
+    else x[a.k] = a.v;
+  });
+  return { job: x, before: before, after: parseFloat(x.quote) || before };
+}
+function mgInvoiceServer(R, jobs, live) {
+  (jobs || []).forEach(function (j) {
+    (j.accountsNotes || []).forEach(function (n, i) {
+      if (!n || n.done || n.autoAt || n.serverSkip || MG_IJ_TRUSTED.indexOf(String(n.by || '').toLowerCase()) < 0) return;
+      var text = String(n.text || '').replace(/^\s*(please\s+)?(amend|change|fix|update|edit)\s+(the\s+)?invoices?\s*(for\s+[A-Z0-9 ]{4,9})?\s*[:\-—,]?\s*/i, '')
+        .replace(new RegExp('\\b' + String(j.reg || '#').replace(/[^A-Za-z0-9]/g, '').split('').join('\\s*') + '\\b', 'i'), '').trim();
+      var P = mgIjParse(j, text), res = (P.crm.length || (!P.own.length && !P.acts.length)) ? null : mgIjApply(j, P);
+      if (!res || res.why) {                                  // the CRM (or a person) does this one
+        if (!live) return;
+        var why = res && res.why ? res.why : P.crm.length ? 'it adds or removes parts' : '';
+        apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.serverSkip = why || 'not understood'; return x; }); });
+        if (why) { var p = R.staff.filter(function (s) { return String(s.name).toLowerCase() === String(n.by).toLowerCase() || (/^logkith$/i.test(n.by) && s === R.logan); })[0];
+          if (p && p.wa) R.sayNow(p, '🧾 ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + ', so it needs the CRM. Open the job and press "Use this" under "Ask Joseph to change the invoice": ' + MG_CRM_URL + encodeURIComponent(j.id), j, 'Joseph'); }
+        return;
+      }
+      var done = P.own.map(function (a) { return a.label; }).concat(P.acts.map(function (a) { return a.label; }));
+      if (!live) { mgAct(R, 'note', j, n.by, '(test) Joseph would change the invoice: ' + done.join(' · ')); return; }
+      var saved = apSafe(function () { return apCasJob(j.id, function (x) {
+        var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null;
+        var y = mgIjApply(x, P); if (!y || y.why) return null;
+        y = y.job; var m2 = y.accountsNotes[i];
+        m2.autoAt = apTs(); m2.done = true; m2.doneAt = apTs(); m2.doneBy = 'Joseph (auto, no CRM needed)'; m2.how = 'auto';
+        m2.result = { done: done, miss: P.miss, before: res.before, after: res.after };
+        y.invoicePdfStale = true;
+        y.log = (y.log || []).concat([{ t: apTs(), s: '🧭 Joseph changed the invoice for ' + n.by + ' (WhatsApp): ' + done.join(' · ') + (res.after !== res.before ? ' · total £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) : '') }]);
+        return y;
+      }); }, null);
+      if (saved) { j.accountsNotes = saved.accountsNotes; mgAct(R, 'invoice', j, n.by, 'Changed the invoice (no CRM needed): ' + done.join(' · ')); }
     });
   });
 }
