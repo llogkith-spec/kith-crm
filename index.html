@@ -6387,7 +6387,7 @@ function stageMoveProblem(j,to){
     return {hard:true,msg:'This stage belongs to: '+(stg(j.stage).owner||'another role')+'.\n\nOnly that role or Logkith can move it on.'};
   const past=ix(to)>ix('signoff');
   if(past&&['financial','signoff','disapproved'].includes(j.stage)&&!j.signedOff&&!j.comebackNoCharge)
-    return {hard:!boss,msg:'\u26d4 '+(j.reg||'This job')+' has not been signed off.\n\nUse \u201c\u2713 Approve \u2014 send the quote\u201d on the Sign-Off stage.'};
+    return {hard:!boss,askLogan:!boss&&j.stage==='signoff',to:to,msg:'\u26d4 '+(j.reg||'This job')+' has not been signed off.\n\n'+(boss?'Use \u201c\u2713 Approve \u2014 send the quote\u201d on the Sign-Off stage.':'Only Logan can sign it off.')};
   if(ix(to)>=ix('po')&&!j.estApproved&&!j.comebackNoCharge&&!j.isInternal)
     return {hard:!boss,msg:'\u26d4 '+(j.reg||'This job')+' has not been approved by the customer (\u00a3'+((parseFloat(j.quote)||0).toFixed(2))+').\n\nGet it approved, or mark it Lost.'};
   return '';
@@ -6395,8 +6395,23 @@ function stageMoveProblem(j,to){
 function stageMoveAllowed(j,to){
   const p=stageMoveProblem(j,to);
   if(!p)return true;
+  if(p.askLogan){askLoganSignoff(j,p.to,p.msg);return false;}
   if(p.hard){alert(p.msg);return false;}
   return confirm(p.msg+'\n\nOK = move it anyway (director override).');
+}
+// 2 Dec 2026 (live): Elvis was stopped here and had to screenshot it to Logan. Now one tap asks Logan:
+// Joseph WhatsApps him the sign-off straight away, saying who is waiting and why, and tells this person the answer.
+function askLoganSignoff(j,to,msg){
+  const who=currentUser?currentUser.name:'';
+  const recent=j.signoffAsk&&Date.now()-(j.signoffAsk.t||0)<30*60e3;
+  if(recent){alert(msg+'\n\n'+(j.signoffAsk.by||'Someone')+' already asked Logan at '+(j.signoffAsk.at||'').slice(-5)+'. You\u2019ll get a WhatsApp when he answers.');return;}
+  const why=prompt(msg+'\n\nAsk Logan now? Joseph WhatsApps him the sign-off straight away and tells you his answer.\n\nWhy is it urgent? (optional)','wants to move it to '+((typeof stg==='function'&&stg(to)&&stg(to).label)||to)+' \u2014 parts already ordered');
+  if(why===null)return;
+  j.signoffAsk={by:who,why:String(why||'').trim().slice(0,200),to:to,t:Date.now(),at:ts()};
+  j.log=j.log||[];j.log.push({t:ts(),s:'\u26a1 '+who+' asked Logan to sign off now'+(j.signoffAsk.why?': '+j.signoffAsk.why:'')+' (Joseph sends it on WhatsApp)'});
+  save(j);
+  if(typeof toast==='function')toast('\u26a1 Asked Logan \u2014 Joseph WhatsApps him within a minute');
+  if(typeof render==='function')try{render();}catch(e){}
 }
 function moveToStage(id,to){
   const j=jobs.find(x=>x.id===id)||gj();

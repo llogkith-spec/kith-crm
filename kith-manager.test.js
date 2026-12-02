@@ -1077,5 +1077,24 @@ console.log('50. A customer\'s name finds their job, like a reg or KC number (Lo
   ok(w.job('N2').mileageOut === '999' && !w.job('N3').mileageOut, 'two jobs but only one in accounts → the invoice one');
 }
 
+console.log('51. "Ask Logan now" from the CRM sign-off block: Joseph sends it at once, and tells the asker (live 2 Dec)');
+{
+  const w = world({ jobs: [{ id: 'UA1', reg: 'UA12SKD', make: 'Ford', model: 'Focus', name: 'Sam', phone: '07700955555', work: 'Clutch kit', stage: 'signoff', stageAt: T('2026-12-02T10:00:00Z'),
+    quote: 480, labourCost: 300, assignedEstimator: 'Elvis', estimateDocs: [{ kith: true, url: 'https://x/ua.pdf', total: 480 }] }] });
+  w.run('2026-12-02T10:02:00Z');
+  const packs = () => to(w, L).filter(m => /Sign-off|Still waiting|waiting on this sign-off/.test(m.text));
+  ok(packs().length === 1, 'normal sign-off pack first');
+  w.job('UA1').signoffAsk = { by: 'Elvis', why: 'wants to move it to POs to Raise — parts already ordered', to: 'po', t: T('2026-12-02T10:05:00Z'), at: '02 Dec 2026, 10:05' };
+  w.run('2026-12-02T10:06:00Z');
+  const urgent = packs().filter(m => /⚡ Elvis is waiting on this sign-off — wants to move it to POs to Raise/.test(m.text));
+  ok(urgent.length === 1 && /Reply YES UA12SKD/.test(urgent[0].text) && /£480\.00/.test(urgent[0].text), 'sent at once (no 30-min wait), with who is waiting, why, the job and YES/NO');
+  w.run('2026-12-02T10:07:00Z'); w.run('2026-12-02T10:20:00Z');
+  ok(packs().length === 2, 'only once per ask, and the normal reminder clock restarts');
+  w.staffSays(L, '2026-12-02T10:25:00Z', 'yes UA12SKD');
+  w.run('2026-12-02T10:26:00Z');
+  ok(w.job('UA1').stage !== 'signoff', 'YES approves it');
+  ok(to(w, EL).some(m => /✅ Logan signed off UA12SKD/.test(m.text)), 'Elvis is told straight away');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -446,6 +446,12 @@ function mgJob(R, j, rule, limit) {
   // Now: 8am–8pm only, and reminders space out — 30 min, 1 h, 2 h, then every 4 h. Reports still list them.
   var soHour = parseInt(apLondon(new Date(now), 'H'), 10), soDay = soHour >= 8 && soHour < 20;
   var soGap = Math.min(240, (parseFloat(R.S.signoffEveryMin) || 30) * Math.pow(2, Math.max(0, cur.length - 1))) * 60e3;
+  // 2 Dec 2026 (live): Elvis hit "not signed off" in the CRM and had to screenshot it to Logan. Now the CRM's
+  // "Ask Logan now" puts j.signoffAsk on the job → Joseph sends the sign-off straight away (7am–10pm), saying who's waiting.
+  var sAsk = j.signoffAsk;
+  if (!changed && rule.signoff && R.logan && sAsk && sAsk.t > (st.askDone || 0) && soHour >= 7 && soHour < 22 && !j.approvedAwaitingPdf) {
+    if (mgSignoffPack(R, j, st, cur.length + 1, sAsk) !== false) { st.askDone = sAsk.t; changed = true; }
+  }
   if (!changed && rule.signoff && R.logan && soDay) {
     if (!cur.length && !j.approvedAwaitingPdf && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
     else if (cur.length >= 1 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
@@ -572,18 +578,19 @@ function mgAskConfirm(R, j, who, said) {
   R.pending.push({ type: 'done', jobId: j.id, reg: reg, to: boss ? boss.name : '', wa: boss ? boss.wa : '', t: R.now, at: apTs(new Date(R.now)), who: who, said: apOneLine(said, 200), unsent: !sent });
   mgAct(R, 'ask', j, boss ? boss.name : 'Logan', mgT(R) + 'Asked ' + (boss ? boss.name : 'Logan') + ' "is this job done?" after ' + who + ' said: "' + apOneLine(said, 80) + '"');
 }
-function mgSignoffPack(R, j, st, n) {
+function mgSignoffPack(R, j, st, n, ask) {
   var reg = mgReg(j), L = [];
+  if (ask) L.push('⚡ ' + (ask.by || 'Someone') + ' is waiting on this sign-off' + (ask.why ? ' — ' + apOneLine(ask.why, 120) : '') + '.');
   L.push(n === 1 ? '🧭 Sign-off: ' + mgVehLine(j) : '🧭 Still waiting for your sign-off (' + mgAge(R.now - mgStageSince(j)) + '): ' + mgVehLine(j));
-  if (n === 1) L = L.concat(mgJobLines(j, true));
+  if (n === 1 || ask) L = L.concat(mgJobLines(j, true));
   L.push('', 'Reply YES ' + reg + ' to approve — Sarah sends the quote. Or NO ' + reg + ' and what to change — it goes back to the estimator.');
-  if (n > 1) L[0] = L[0] + (n > 2 ? ' — reminder ' + (n - 1) : '');
+  if (n > 1 && !ask) L[0] = L[0] + (n > 2 ? ' — reminder ' + (n - 1) : '');
   var sent = R.logan.wa ? R.say(R.logan, L.join('\n'), j) : false;
   if (R.logan.wa && !sent) return false;                       // held by the per-person cap — next minute
   st.chases.push({ round: st.round, n: n, name: R.logan.name, wa: R.logan.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !R.logan.wa });
   if (n === 1) R.pending = R.pending.filter(function (q) { return !(q.jobId === j.id && q.type === 'signoff' && !q.answer); })
     .concat([{ type: 'signoff', jobId: j.id, reg: reg, to: R.logan.name, wa: R.logan.wa, t: R.now, at: apTs(new Date(R.now)), unsent: !sent }]);
-  mgAct(R, n === 1 ? 'signoff' : 'chase2', j, R.logan.name, mgT(R) + (sent ? (n === 1 ? 'Sent Logan the job to sign off' : 'Reminded Logan about the sign-off') : 'Wanted to send Logan the sign-off — no WhatsApp number for Logan'));
+  mgAct(R, n === 1 ? 'signoff' : 'chase2', j, R.logan.name, mgT(R) + (sent ? (ask ? 'Sent Logan the sign-off now — ' + (ask.by || 'someone') + ' is waiting on it' : n === 1 ? 'Sent Logan the job to sign off' : 'Reminded Logan about the sign-off') : 'Wanted to send Logan the sign-off — no WhatsApp number for Logan'));
 }
 // The job in a few lines: work, labour, parts at cost, total, range, who priced it
 function mgJobLines(j, pricing) {
@@ -758,6 +765,7 @@ function mgDoneAnswer(R, j, yes, by, said, q) {
 function mgSignoffAnswer(R, j, yes, note, by, said) {
   if (j.stage !== 'signoff') { mgAct(R, 'note', j, by, by + ' answered the sign-off, but the job had already moved to ' + (MG_STAGE_NAME[j.stage] || j.stage)); return; }
   if (!R.live) { mgAct(R, yes ? 'approve' : 'reject', j, by, '(test) ' + by + (yes ? ' approved — Sarah would send the quote' : ' said NO — would go back to the estimator: "' + apOneLine(note, 80) + '"')); return; }
+  mgTellAsker(R, j, yes, by, note || said);
   if (yes) return mgSendQuote(R, j, by, said);
   apCasJob(j.id, function (x) {
     if (x.stage !== 'signoff') return null;
@@ -771,6 +779,13 @@ function mgSignoffAnswer(R, j, yes, note, by, said) {
   var est = R.staff.filter(function (p) { return j.assignedEstimator && p.name.toLowerCase() === String(j.assignedEstimator).toLowerCase(); })[0] || mgPickRole(R, 'estimator', by);
   if (est && est.wa && est.name !== by) R.sayNow(est, '🧭 ' + est.name + ', ' + by + ' sent ' + mgVehLine(j) + ' back: "' + apOneLine(note || said, 200) + '". Please redo it and put it back to sign-off.', j);
   mgAct(R, 'reject', j, by, by + ' said NO — back to ' + (est ? est.name : 'the estimator') + ': "' + apOneLine(note || said, 80) + '"');
+}
+// The person who pressed "Ask Logan now" in the CRM hears the answer straight away
+function mgTellAsker(R, j, yes, by, note) {
+  var ask = j.signoffAsk; if (!ask || !ask.by || String(ask.by).toLowerCase() === String(by || '').toLowerCase()) return;
+  var p = R.staff.filter(function (x) { return x.wa && String(x.name).toLowerCase() === String(ask.by).toLowerCase(); })[0]; if (!p) return;
+  R.sayNow(p, yes ? '✅ ' + by + ' signed off ' + mgVehLine(j) + '. Sarah sends the customer the quote — once they approve it, you can move it on.'
+                  : '↩ ' + by + ' didn\'t sign off ' + mgVehLine(j) + ': "' + apOneLine(note || '', 160) + '". It\'s gone back to the estimator.', j);
 }
 // Approved: Sarah sends the quote — but only with the estimate PDF. No PDF → hold it and ask the estimator.
 function mgSendQuote(R, j, by, said) {
