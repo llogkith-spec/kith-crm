@@ -18,13 +18,13 @@ undoing or repeating each other's work:
    live in the CRM, not here.
 5. Write to Logan in plain, short English; he uses voice/typing on the go.
 6. **Never redo or revert another chat's change** unless Logan asks for exactly that. Build on it.
-7. **What Logan pastes:** never hand him a file from the chat to paste — it can be out of date
-   the moment another chat merges. Send the GitHub link instead (always the latest merged code;
-   "Raw" button for copy-paste):
-   https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs ·
-   https://github.com/llogkith-spec/kith-crm/blob/main/kith-autopilot.gs ·
-   https://github.com/llogkith-spec/kith-crm/blob/main/kith-relay.gs
-   and say which of those files changed. Web pages go live on GitHub Pages by themselves.
+7. **Logan doesn't paste Apps Script any more (2 Dec 2026).** A merge to `main` that changes `kith-relay.gs`,
+   `kith-autopilot.gs`, `kith-manager.gs` or `kith-sop-joseph.gs` is deployed by `.github/workflows/apps-script-deploy.yml`:
+   tests → pull the "KITH whatsapp" project → swap the 4 files in by name → refuse if a stranger file is in the project or
+   the files clash → push → new version of the relay web app. So **make sure the tests pass before merging** — main is live
+   within ~2 minutes. Don't tell Logan to paste; tell him what changed and that it's live. If a deploy goes red, he checks
+   https://github.com/llogkith-spec/kith-crm/actions/workflows/apps-script-deploy.yml. Secrets: `CLASPRC`, `DEPLOYMENT_ID`.
+   `kith-feeds.gs` is NOT in this project and is not auto-deployed.
 8. **Merge:** PR + squash-merge via `gh api` (`gh pr create` doesn't work here). On a 405,
    fetch, rebase, re-test, retry. Never force-push `main`.
 
