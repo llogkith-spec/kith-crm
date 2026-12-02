@@ -198,6 +198,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 18:3x **Auto-deploy is live** — run #1 green (code pushed), `DEPLOYMENT_ID` secret added 18:38. **Logan never pastes Apps Script again**; every "paste kith-manager.gs" item in this file is now done by the merge itself. CLAUDE.md rule 7 updated.
 - 2 Dec 18:4x **Auto-deploy to Apps Script** (`.github/workflows/apps-script-deploy.yml`, `tools/apps-script-sync.js`,
   `apps-script.json`): every merge to main that touches the relay / autopilot / manager / sop-joseph files runs the tests,
   pulls the "KITH whatsapp" project, swaps in the 4 repo files by name, refuses if anything else is in there (e.g. kith-feeds)
