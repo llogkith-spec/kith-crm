@@ -1132,5 +1132,21 @@ console.log('53. A message naming another job by KC number is never filed as a c
   ok(w.ctx.mgReplyAfter(RR(), 'Joseph', '447000', 5, 'CH69BBB').text === 'Joseph move KC-1985 to accounts now', 'for the job it names, it still counts');
 }
 
+console.log('54. "brake grease to £2" changes the PART (cost, markup added), not the brake labour (live 2 Dec)');
+{
+  const w0 = world({ jobs: [] });
+  const j = { id: 'BG1', reg: 'BG69AAA', srtLines: [{ op: 'FRONT BRAKE PADS AND DISCS REPLACEMENT', book: 2, charged: 2 }],
+    parts: [{ name: 'FRONT BRAKE PADS SET', price: 40, price1: 40, chosenSupplier: 1 }, { name: 'BRAKE GREASE', price: 7, price1: 7, chosenSupplier: 1 }] };
+  let p = w0.ctx.mgIjParse(j, 'please amend the pricing of brake grease to £2');
+  ok(p.acts.length === 1 && p.acts[0].type === 'setpart' && p.acts[0].i === 1 && p.acts[0].cost === 2, 'the brake grease part is picked, at £2 cost');
+  ok(!p.acts.some(a => a.type === 'setlab'), 'the labour line is left alone');
+  p = w0.ctx.mgIjParse(j, 'brake labour to 120');
+  ok(p.acts.some(a => a.type === 'setlab' && a.v === 120), '"labour" in the message still sets the labour line');
+  const job = Object.assign({ name: 'T', phone: '07700900800', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 400, labourCost: 140 }, JSON.parse(JSON.stringify(j)));
+  const r = w0.ctx.mgIjApply(job, w0.ctx.mgIjParse(job, 'brake grease to 2'), {}, {});
+  ok(!r.why && r.after < r.before, 'applied: total goes down');
+  ok(Math.abs(w0.ctx.mgMarkup(2, { name: 'BRAKE GREASE' }, job) - 2) > 0.001, 'and markup sits on the £2 cost');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
