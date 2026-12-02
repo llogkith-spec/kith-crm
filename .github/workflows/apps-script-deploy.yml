@@ -37,7 +37,8 @@ jobs:
       - name: Push
         run: cd as && clasp push --force
       - name: New version of the relay web app
+        env: { DEPLOYMENT_ID: '${{ secrets.DEPLOYMENT_ID }}' }
         run: |
-          DID=$(node -p "require('./apps-script.json').deploymentId || ''")
-          if [ -z "$DID" ]; then echo "No deploymentId in apps-script.json yet — code pushed, web app not redeployed"; exit 0; fi
+          DID="${DEPLOYMENT_ID:-$(node -p "require('./apps-script.json').deploymentId || ''")}"
+          if [ -z "$DID" ]; then echo "No DEPLOYMENT_ID secret yet — code pushed, web app not redeployed"; exit 0; fi
           cd as && clasp redeploy "$DID" -d "auto ${GITHUB_SHA::7}"

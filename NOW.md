@@ -202,7 +202,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   `apps-script.json`): every merge to main that touches the relay / autopilot / manager / sop-joseph files runs the tests,
   pulls the "KITH whatsapp" project, swaps in the 4 repo files by name, refuses if anything else is in there (e.g. kith-feeds)
   or the files clash, pushes, then gives the relay web app a new version. Logan set up clasp + the `CLASPRC` secret 18:31.
-  Waiting on: the web app's Deployment ID (AKfy…) in `apps-script.json` → then no more pasting.
+  The relay web app's Deployment ID lives in the `DEPLOYMENT_ID` secret (not in the public repo — it's the WhatsApp webhook address).
 - 2 Dec 17:2x **Sudha's undo + repeat replies** (kith-manager.gs): "Joseph i want you to undo this job number: KC-…" wasn't
   seen as an undo, and Joseph's AI told her "only Logan can undo/move jobs" — 3 times (16:42, 16:46, 16:56). Now any short
   message from Logan or Sudha with "undo" is an undo; the AI is told Sudha has the same rights as Logan (moves, invoice and
