@@ -3,7 +3,8 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Paste the latest `kith-manager.gs`** (Raw: https://github.com/llogkith-spec/kith-crm/blob/main/kith-manager.gs) — Joseph changes invoices with no CRM open.
+- [x] 2 Dec 00:10 Logan pasted `kith-manager.gs` (v3.3 + invoice changes with no CRM open, #347). Don't re-ask.
+- [ ] **Test it:** WhatsApp Joseph a reg at the invoice stage + "mileage 12345" → "invoice changed" within a minute; then set the real mileage back.
 Tidied 1 Dec 23:5x: five separate "paste" items merged into one (the GitHub files always hold everything).
 
 **Done 2 Dec 00:00 (Logan):** project has only the 5 right files (test.gs is fine — two small test functions), all four
