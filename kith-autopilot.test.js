@@ -841,5 +841,24 @@ console.log('Reminder held when the customer cancelled on WhatsApp (live 3 Dec)'
   ok(!c.apCancelledInChat(L([{ dir: 'in', t: now - 30 * 864e5, text: 'cancel my old booking' }]), num, J), 'an old cancellation (before this booking) doesn\'t count');
 }
 
+console.log('25. Details Sarah learns after the job is made follow it onto the CRM job');
+{
+  const ctx = world({}).ctx, created = NOW - 10 * 60e3;
+  const job0 = { id: 'JS1', name: 'WhatsApp customer', reg: '', work: '', stage: 'intake', createdAt: new Date(created).toISOString(), log: [] };
+  const l = { id: 'S1', channel: 'whatsapp', name: 'Sam', nameFrom: 'customer', reg: 'AB12CDE', make: 'VW', model: 'Golf', what: 'Front brakes grinding',
+    messages: [{ dir: 'in', text: 'hi how much for brakes', t: created - 60e3 }, { dir: 'out', text: 'What car is it?', t: created + 60e3 },
+      { dir: 'in', text: 'golf AB12CDE, front grinding', t: created + 120e3 },
+      { dir: 'in', text: '', t: created + 130e3, media: { type: 'image', url: 'https://x/p1.jpg' } }] };
+  const job = JSON.parse(JSON.stringify(job0));
+  ok(ctx.apSyncLeadToJob(job, l, { reg: 'AB12CDE', name: 'Sam' }) === true, 'job changed');
+  ok(job.reg === 'AB12CDE' && job.name === 'Sam' && job.make === 'VW' && job.model === 'Golf' && job.work === 'Front brakes grinding', 'reg, name, car and work filled in');
+  ok(job.log.some(e => /golf AB12CDE/.test(e.s)) && !job.log.some(e => /how much for brakes/.test(e.s)), 'new customer message in the job log, the first one not copied twice');
+  ok((job.photoLinks || []).includes('https://x/p1.jpg'), 'photo on the job');
+  const n = job.log.length; ok(ctx.apSyncLeadToJob(job, l, {}) === false && job.log.length === n, 'nothing new → no change, no repeats');
+  const staff = { id: 'JS2', name: 'Samuel Jones', reg: 'XY99ZZZ', work: 'Brakes + service (adviser)', log: [], createdAt: new Date(created).toISOString() };
+  ctx.apSyncLeadToJob(staff, l, { reg: 'AB12CDE', name: 'Sam' });
+  ok(staff.reg === 'XY99ZZZ' && staff.name === 'Samuel Jones' && /adviser/.test(staff.work), 'never overwrites what staff typed');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -229,6 +229,10 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 23:5x **Sarah's details follow the job** (`kith-autopilot.gs` apSyncLeadToJob): since every customer goes on the CRM at
+  the first message, the job was stuck with what that first message said. Now each Sarah run copies onto the job: reg, name,
+  make/model, what it needs (blanks only — never over staff edits), every new customer message into the job log, and new photos.
+  Tests: autopilot 169, stress 1483 ✓.
 - 3 Dec 23:3x **Plain YES / NO to Joseph — no codes** (Logan: "I don't want to be writing codes… just say yes or no"): a bare yes/ok/👍 or no answers what Joseph asked LAST — a read-back ("Reply YES to do it, or NO to leave it"; NO leaves it and says so) or a sign-off / "is it done?" (several waiting → the one he asked last). Single-job messages no longer say "Reply YES <reg>"; lists of several still name them. Tests pass.
 - 3 Dec 23:xx: Joseph tasks (mgTaskDo / mgTaskStep), routed by role, chased, reported back; in the reports. Test 83.
 - 3 Dec 23:2x **Joseph: read back, self-check, photos, voice notes, Lost** (Logan picked all four): (1) big invoice changes (£200+ off, £150+ off with a line removed, £500+ added, any rate change) are READ BACK with the whole new invoice (every line + total) and done on "CONFIRM KC-…" (no need to resend the message); every receipt now lists the whole invoice; (2) `mgSelfCheck` before saving — nothing put on twice, nothing taken off that wasn't asked, no labour line with no hours — else nothing saved and he says why; (3) photos staff send are LOOKED AT by Joseph's AI (`mgWithImages`, up to 3); (4) relay v9: voice notes turned into text (needs OPENAI_API_KEY — see Waiting); (5) Logan/Sudha can have a job moved to Lost (duplicate / not going ahead) — no customer messages after. Tests: manager 457, relay 29, autopilot 180.
