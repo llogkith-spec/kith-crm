@@ -197,6 +197,14 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 2 Dec 15:3x **Stress test of Joseph's message reader — 109 real-world phrasings** (new `kith-phrases.test.js`, run it
+  with the others). Found and fixed 17: "brake grease should be £2" / "make the brake grease £2" / "brake grease £2" /
+  "pads cost £35" / "diagnostic should be 45" were read as the WHOLE TOTAL or missed — now a message naming one part or
+  labour line + a price sets that line; "… please" at the end broke it; "oil to 25" (oil filter or engine oil?) is now
+  asked, not guessed; "5W30 oil £28" lost the 5W30; "pads to £35 and discs to £80" now does both; "take the engine oil
+  off" now removes; **"KC -1985" (Sudha's spacing) wasn't recognised**; **a bare "done", "ok" or "yes" during a check-in
+  batch cleared all 10 cars** — now it must name letters / all / rest ("gone", "here", "lost" alone still work).
+  Kept as designed: "remove the brake pads" removes the part AND its labour line. Needs the `kith-manager.gs` paste.
 - 2 Dec 15:1x **Live bug fixed — "brake grease to £2" set the brake LABOUR to £2** (kith-manager.gs `mgIjParse`/`mgIjApply`):
   "X to £N" only looked at labour lines. Now parts are matched too and the better match wins (tie → the part, unless the
   message says labour). A part price given this way is the COST; Joseph adds the markup (Logan). Test 54. Needs the
