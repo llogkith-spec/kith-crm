@@ -269,6 +269,7 @@ function mgrStep(out, now, fast) {
             chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), openAsk: mgCopy(cfg.openAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
             sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
+            jobNos: apSafe(function () { return (apGetRow('__jobnos__').data || {}).map || {}; }, {}),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
             mechanics: apSafe(function () { return (apGetRow('__mechanics__').data || {}).mechanics || []; }, []) };
   // 1 Dec 2026 (stress test): if the last run queued messages but couldn't save Joseph's state,
@@ -1000,13 +1001,20 @@ var MG_ASK_RE = /\?\s*$|^(what|whats|what's|where|who|whose|how|when|why|which|i
 // answered in the same pass (the fast pass too). → { j, rest } or null
 function mgInvMsg(R, p, text) {
   if (!p || (MG_IJ_TRUSTED.indexOf(String(p.name || '').toLowerCase()) < 0 && p !== R.logan)) return null;
+  var kc = mgKcJobs(R, text);
+  if (kc.length === 1) {
+    var kr = String(text || '').replace(/\bKC[\s\-]?\d{3,6}\b|\bJ\d{5,7}\b/gi, ' ').replace(new RegExp('\\b' + (mgReg(kc[0]) || '#').split('').join('\\s*') + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
+    var KP = mgIjParse(kc[0], kr); return (KP.own.length || KP.acts.length) ? { j: kc[0], rest: kr } : null;
+  }
   var t = String(text || '').trim(), m = t.match(/^([A-Za-z0-9]{2,4})\s?([A-Za-z0-9]{2,4})?\b[\s,:\-—]*(.*)$/);
   if (!m) return null;
   var cands = [String(m[1] + (m[2] || '')).toUpperCase(), String(m[1]).toUpperCase()];
   for (var k = 0; k < cands.length; k++) {
     var reg = cands[k]; if (reg.length < 4) continue;
-    var j = R.jobs.filter(function (x) { var r = mgReg(x); return r && r !== 'JOB' && r === reg; })[0];
-    if (!j) continue;
+    var same = R.jobs.filter(function (x) { var r = mgReg(x); return r && r !== 'JOB' && r === reg; });
+    if (same.length > 1) same = same.filter(function (x) { return x.stage === 'accounts'; });   // the invoice in accounts, if only one is
+    if (same.length !== 1) { if (same.length > 1 || R.jobs.some(function (x) { return mgReg(x) === reg; })) return null; continue; }   // several → Joseph asks which (AI route)
+    var j = same[0];
     var rest = k === 0 ? m[3] : t.slice(m[1].length).replace(/^[\s,:\-—]+/, '');
     var P = mgIjParse(j, rest);
     if (P.own.length || P.acts.length) return { j: j, rest: rest };
@@ -1126,7 +1134,8 @@ function mgBrainSystem(R, agent) {
     'If their message refers back to something you or Aisha sent them ("make this clearer", "what does each one involve", "which ones?"), answer about THOSE jobs: reg, car, customer and the work on each, from the CRM data. Never ask "which job?" when the jobs are in what you sent.\n' +
     'Invoice changes (Sudha / Logan: "amend the invoice for AB12CDE — remove the wipers", "total should be 450 inc VAT", "invoice number 1234", "mileage 84210", "PO 4471"): put the change as a note on that job (notes array, with the reg, the change in plain words). The CRM then makes the change itself within a minute and you WhatsApp them what changed and the new total so they can double-check, press Make PDF and send it. Reply like: "On it — I\'ll message you as soon as AB12CDE\'s invoice is changed." Never say it is already changed, and never say it is only a note.\n' +
     'If someone sounds annoyed or something is going wrong (customer complaint, safety, car damaged, money missing), take it seriously and tell Logan straight away.\n\n' +
-    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
+    'Job numbers: every job has a KC number (KC-1674 — what the CRM card shows) and an id (J466445). When a reg has more than one live job, always put "job":"KC-…" in notes, moves and messages. If the person did not say which job and it is not obvious, do NOT guess and do NOT act: ask, listing them numbered as "KC-… · work · stage · £total". When they answer with a number or a KC number, do what they first asked on that job.\n' +
+    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","job":"KC-1674 or empty","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","job":"KC-1674 or empty","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
     'notes and messages may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
 }
 function mgBrainContext(R, cfg, p, agent, text) {
@@ -1146,7 +1155,8 @@ function mgBrainContext(R, cfg, p, agent, text) {
   if (rel) L.push('\nYOU ASKED ' + p.name.toUpperCase() + ' THIS FOR ' + rel.for.toUpperCase() + ' (' + mgAge(now - rel.t) + ' ago)' + (rel.reg ? ' about ' + rel.reg : '') + ': "' + rel.q + '"');
   // jobs the message is about
   var flat = text.replace(/[^a-z0-9]/gi, '').toUpperCase(), words = text.toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 3; });
-  var about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
+  var about = mgKcJobs(R, text);
+  if (!about.length) about = R.jobs.filter(function (j) { var r = mgReg(j); return r.length >= 4 && flat.indexOf(r) >= 0; });
   if (!about.length && rel && rel.reg) about = R.jobs.filter(function (j) { return mgReg(j) === rel.reg; });
   if (!about.length && sent.length) {                                  // a reply to our last messages → those jobs
     var sentFlat = sent.slice(-4).map(function (m) { return m.text; }).join(' ').replace(/[^a-z0-9]/gi, '').toUpperCase();
@@ -1169,7 +1179,7 @@ function mgBrainContext(R, cfg, p, agent, text) {
   L.push('\nALL LIVE JOBS (reg · car · customer · stage · time in stage · mechanic · latest):');
   R.jobs.slice().sort(function (a, b) { return mgStageSince(b) - mgStageSince(a); }).slice(0, 160).forEach(function (j) {
     var c = ((j[R.key] || {}).chases || []).slice(-1)[0], lg = (j.log || []).slice(-1)[0];
-    L.push(mgReg(j) + ' · ' + ([j.make, j.model].filter(Boolean).join(' ') || '-') + ' · ' + (j.name || '-') + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' · ' +
+    L.push(mgReg(j) + ' · ' + (mgKc(R, j) || j.id) + ' · ' + ([j.make, j.model].filter(Boolean).join(' ') || '-') + ' · ' + (j.name || '-') + ' · ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' · ' +
       (mgStageSince(j) ? mgAge(now - mgStageSince(j)) : '?') + (j.mechanic ? ' · ' + j.mechanic : '') +
       (c && c.reply ? ' · ' + c.name + ' said "' + apOneLine(c.reply, 60) + '"' : lg && lg.s ? ' · ' + apOneLine(lg.s, 60) : ''));
   });
@@ -1180,7 +1190,7 @@ function mgBrainDo(R, p, agent, text, b) {
   var icon = agent === 'Aisha' ? '💷 ' : '🧭 ', byName = {};
   (R.staff || []).forEach(function (s) { byName[String(s.name).toLowerCase()] = s; });
   (b.notes || []).slice(0, 3).forEach(function (n) {
-    var reg = String(n && n.reg || '').replace(/\s+/g, '').toUpperCase(), j = R.jobs.filter(function (x) { return mgReg(x) === reg; })[0];
+    var j = mgPickJob(R, n);
     if (!j || !n.text) return;
     var line = icon + p.name + ' → ' + agent + ': ' + apOneLine(n.text, 300);
     var money = agent === 'Aisha' || /invoice|amend|credit|refund|discount|£|paid|payment|deposit|total|labour rate|remove|add part/i.test(n.text + ' ' + text);
@@ -1194,7 +1204,7 @@ function mgBrainDo(R, p, agent, text, b) {
   // 1 Dec 2026 (Logan): Joseph moves jobs on the CRM when Logan or Sudha tells him to
   var canMove = p === R.logan || mgHas(p, 'director') || mgHas(p, 'workshop');
   (b.moves || []).slice(0, 5).forEach(function (mv) {
-    var reg = String(mv && mv.reg || '').replace(/\s+/g, '').toUpperCase(), j = R.jobs.filter(function (x) { return mgReg(x) === reg; })[0];
+    var j = mgPickJob(R, mv);
     var to = String(mv && mv.to || '').toLowerCase().trim();
     if (!canMove || !j || !MG_STAGE_NAME[to] || to === j.stage) return;
     var fn = mgMoveTo(R, j, to, p.name + ' asked on WhatsApp');
@@ -1207,7 +1217,7 @@ function mgBrainDo(R, p, agent, text, b) {
   (b.messages || []).slice(0, 3).forEach(function (m) {
     var to = m && byName[String(m.to || '').toLowerCase()];
     if (!to || !to.wa || to.wa === p.wa || !m.text) return;
-    var reg = String(m.reg || '').replace(/\s+/g, '').toUpperCase(), j = reg ? R.jobs.filter(function (x) { return mgReg(x) === reg; })[0] : null;
+    var reg = String(m.reg || '').replace(/\s+/g, '').toUpperCase(), j = reg || m.job ? mgPickJob(R, m) : null;
     if (R.sayNow(to, icon + m.text, j, agent)) {
       if (m.forLogan !== false && to !== R.logan) R.relay[to.wa] = { for: p.name, wa: p.wa, reg: reg, q: apOneLine(m.text, 200), t: R.now };
       mgAct(R, 'ask', j, to.name, mgT(R) + agent + ' messaged ' + to.name + ' for ' + p.name + ': "' + apOneLine(m.text, 80) + '"', null, m.text, agent);
@@ -1298,7 +1308,7 @@ function mgStuck(R, lim) {
 }
 // Everything about one job: stage, owner, last answer, booking, POs, SOs, money
 function mgJobStatus(R, j) {
-  var L = ['🧭 ' + mgVehLine(j), 'Stage: ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' for ' + mgAge(R.now - mgStageSince(j))];
+  var L = ['🧭 ' + mgVehLine(j) + ' · job ' + (mgKc(R, j) ? mgKc(R, j) + ' (id ' + j.id + ')' : j.id) + (j.work ? ' · ' + apOneLine(j.work, 60) : ''), 'Stage: ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' for ' + mgAge(R.now - mgStageSince(j))];
   var rule = MG_STAGE_RULES[j.stage];
   if (rule && rule.role) { var o = mgOwners(j, rule, R.staff)[0]; if (o) L.push('Whose step: ' + o.name); }
   var st = j[R.key] || {}, chases = st.chases || [], lc = chases[chases.length - 1];
@@ -1884,6 +1894,24 @@ function mgWhat(j) {
 // Has this person sent anything to Joseph or Aisha since t?
 function mgRepliedSince(R, wa, t) {
   return ['Joseph', 'Aisha'].some(function (a) { return (R.inbox[a][wa] || []).some(function (m) { return m.t > t; }); });
+}
+// 2 Dec 2026 (Logan): the CRM shows KC-1674 on every card — Joseph knows those numbers too, and a
+// KC number (or the job id, J466445) in a message picks that exact job, even when the reg has several.
+function mgKc(R, j) { var n = R && R.jobNos && j && R.jobNos[j.id]; return n ? 'KC-' + n : ''; }
+function mgKcJobs(R, text) {
+  var t = String(text || ''), out = [], seen = {};
+  var add = function (j) { if (j && !seen[j.id]) { seen[j.id] = 1; out.push(j); } };
+  (t.match(/\bKC[\s\-]?(\d{3,6})\b/gi) || []).forEach(function (k) {
+    var n = k.replace(/\D/g, ''); (R.jobs || []).forEach(function (j) { if (String((R.jobNos || {})[j.id] || '') === n) add(j); }); });
+  (t.match(/\bJ\d{5,7}\b/g) || []).forEach(function (id) { add((R.jobs || []).filter(function (j) { return j.id === id; })[0]); });
+  return out;
+}
+// a note / move / message from the AI: its "job" (KC-… or id) first, then the reg
+function mgPickJob(R, o) {
+  var k = o && o.job ? mgKcJobs(R, String(o.job))[0] : null; if (k) return k;
+  var reg = String(o && o.reg || '').replace(/\s+/g, '').toUpperCase();
+  var all = reg ? R.jobs.filter(function (x) { return mgReg(x) === reg; }) : [];
+  return all.length === 1 ? all[0] : all.length ? (mgKcJobs(R, String(o && o.text || '')).filter(function (x) { return mgReg(x) === reg; })[0] || null) : null;
 }
 function mgVehLine(j) { var v = [j.make, j.model].filter(Boolean).join(' '); return mgReg(j) + (v ? ' (' + v + ')' : ''); }
 function mgAge(ms) { var m = Math.round(ms / 60e3); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }
