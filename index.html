@@ -1165,7 +1165,7 @@ const SB_HDR = {'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':
 // Range header is sent — there are 2000+ rows, so every load was missing
 // jobs. Fetch in 1000-row pages (in parallel) until the count is reached.
 // Big system rows nobody needs on the board are skipped.
-const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__)';
+const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__,__waref__)';
 async function sbPaged(q){
   const P=1000;
   const url=o=>SB_URL+'/rest/v1/jobs?select=id,data,updated_at&'+q+'&order=id.asc&limit='+P+'&offset='+o;

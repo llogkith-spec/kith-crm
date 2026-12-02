@@ -364,6 +364,7 @@ function saveIncoming(m, name, channel) {
       data = data || {}; var leads = Array.isArray(data.leads) ? data.leads : [];
       if (leads.some(function (l) { return l && (l.messages || []).some(function (x) { return x && x.waId === m.id; }); })) return null;
       var msg = { dir: 'in', channel: channel, at: 'just now', t: ms, text: text, waId: m.id };
+      if (m.context && m.context.id) msg.replyTo = m.context.id;   // 2 Dec 2026: a WhatsApp swipe-reply — which of our messages it answers
       if (media) msg.media = media;
       if (ref) msg.referral = ref;
       var samePhone = function (l) { return l && digits(l.phone) && digits(l.phone) === digits(phone); };
