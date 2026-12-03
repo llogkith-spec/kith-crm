@@ -1183,6 +1183,7 @@ function mgBrainSystem(R, agent) {
     : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
   return me + '\n\n' +
     'Staff text fast on phones and by voice: expect typos, missing words, no punctuation, poor grammar and English as a second language ("remoev brake grese", "car is reach", "gx66 in", "custmer say ok"). Work out what they MEAN from the words and the CRM, never correct their English, and only if it is truly unclear ask ONE short question. A reg with one character off (O/0, I/1, a letter missed) means the open car it is closest to — say which reg you used.\n' +
+    'A part price they give is ALWAYS the cost — the standard markup is added automatically. Never ask which markup to use.\n' +
     'If they ask for an invoice, estimate or job change but do not say WHICH job (no reg, KC number, invoice number or customer name), never guess and never put it on a job: ask "Which job? Send the KC number or the reg — e.g. KC-1922 bulb to 15." If they say several invoices need changing, ask them to send each change as its own message starting with the KC number.\n' +
     'When they answer one of your numbered lists ("1 in progress", "2 not interested", "3 booking Friday"), the number is that line of your last list: act on that job (note, move or invoice change) and confirm each one by reg.\n' +
     'You are chatting on WhatsApp with a member of the team. Sound like a real, sharp UK workshop manager texting: short, natural, direct, friendly, no corporate waffle, no "As an AI", no long menus. ' +
@@ -2452,7 +2453,15 @@ function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase()
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [];
   text = mgFixWords(j, text);
-  String(text || '').split(/\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
+  // 3 Dec 2026 (live, Logan): "bulb price change 15 plus markup get the invoice amended" was dropped whole.
+  // A part price is ALWAYS cost + the standard markup, so "plus markup" says nothing new; "get the invoice amended"
+  // is what every change does anyway. Both are taken out before reading the change.
+  text = String(text || '')
+    .replace(/[\s,]*(?:\+|plus|with|and|inc(?:luding)?)\s+(?:the\s+|our\s+)?(?:usual\s+|standard\s+|normal\s+)?mark\s?-?up\b/gi, '')
+    .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:get|have)\s+(?:the\s+|this\s+)?invoices?\s+(?:amended|updated|changed|corrected|fixed|redone)\b/gi, '')
+    .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:amend|update|correct|fix|redo)\s+(?:the\s+|this\s+)?invoices?\b/gi, '')
+    .replace(/\bprice\s+change\s+(?:to\s+)?(?=£?\d)/gi, 'to ');
+  String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s*[-–]\s+(?=[A-Za-z])|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
     .map(function (x) { return x.trim(); }).filter(Boolean)
     // "pads to £35 and discs to £80" — two prices joined by "and" are two changes
     .reduce(function (acc, x) { var parts2 = x.split(/\s+and\s+/i); return acc.concat(parts2.length > 1 && parts2.every(function (y) { return /\d/.test(y); }) ? parts2 : [x]); }, [])

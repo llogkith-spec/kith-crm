@@ -1276,5 +1276,17 @@ console.log('59. "Joseph I need invoices amended" is a new request, never an ans
   ok(/never guess/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI asks "which job?" instead of guessing');
 }
 
+console.log('60. "bulb price change 15 plus markup get the invoice amended" — the extra words no longer lose the change (live 3 Dec)');
+{
+  const w = world({ jobs: [] });
+  const J = { id: 'X', reg: 'AB12CDE', stage: 'accounts', quote: 120, labourCost: 40, srtLines: [{ op: 'Headlight bulb replacement', book: 0.3, charged: 0.3 }], parts: [{ name: 'H7 BULB', price: 12, price1: 12, chosenSupplier: 1 }] };
+  const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), t);
+  ok(P('bulb price change 15 plus markup').acts.some(a => a.type === 'setpart'), '"price change 15 plus markup" → bulb cost £15 (markup added as always)');
+  ok(P('bulb to 15 + markup, get the invoice amended').acts.some(a => a.type === 'setpart'), '"+ markup, get the invoice amended" is dropped, the change still reads');
+  const p = P('bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price');
+  ok(p.acts.some(a => a.type === 'setpart') && p.miss.length === 2, 'the long message: bulb change applies, the unclear part is asked about, not the whole message lost');
+  ok(/Never ask which markup/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI never asks which markup');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
