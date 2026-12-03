@@ -6257,7 +6257,7 @@ function renderPipeline(){
   if(q&&!total)h+='<div style="padding:20px;text-align:center;color:var(--faint)">No jobs match “'+escHtml(q)+'”</div>';
   vp.innerHTML=h;
 }
-function openJob(id){try{const _j=jobs.find(x=>x.id===id);if(_j){let c=mergeSidesForJob(_j);try{if(adblueFromIntake(_j))c=true;}catch(e){}if(discountFromIntake(_j))c=true;if(syncQuoteToEstimate(_j))c=true;if(serviceTidyParts(_j))c=true;if(oilPartsTidy(_j))c=true;if(brainFixService(_j))c=true;try{if(diagLinesDedupe(_j))c=true;}catch(e){}try{if(b2bDiagFree(_j))c=true;}catch(e){}if(c)save(_j);}}catch(e){}curId=id;lastJobId=id;renderDetail();document.getElementById('ov-detail').classList.add('open');}
+function openJob(id){try{const _j=jobs.find(x=>x.id===id);if(_j){let c=mergeSidesForJob(_j);try{if(adblueFromIntake(_j))c=true;}catch(e){}if(discountFromIntake(_j))c=true;if(syncQuoteToEstimate(_j))c=true;if(serviceTidyParts(_j))c=true;if(oilPartsTidy(_j))c=true;try{if(tourneoOilFix(_j))c=true;}catch(e){}if(brainFixService(_j))c=true;try{if(diagLinesDedupe(_j))c=true;}catch(e){}try{if(b2bDiagFree(_j))c=true;}catch(e){}if(c)save(_j);}}catch(e){}curId=id;lastJobId=id;renderDetail();document.getElementById('ov-detail').classList.add('open');}
 
 // Redraw even if something still has focus. Only ever called straight
 // after a stage change, when there is nothing half-typed to protect.
@@ -13747,7 +13747,28 @@ function partsForOp(label,j){
 // Oil is priced PER LITRE. A price over £25 a litre is really the whole fill — split it.
 function partQty(p){return (p&&parseFloat(p.qty)>0)?parseFloat(p.qty):1;}
 function partCostEach(p,c){c=parseFloat(c)||0;if(c>25&&p&&(p.unit==='L'||_isOilPart(p.name))){const q=partQty(p);if(q>1)return Math.round(c/q*100)/100;}return c;}
+// 3 Dec 2026 (Logan): a Ford Tourneo having the full wet belt kit takes 10 litres of oil.
+function tourneoWetBelt(j){
+  if(!j)return false;
+  const veh=[j.make,j.model,j.vehicle,j.dvla&&j.dvla.make,j.dvla&&j.dvla.model].join(' ');
+  if(!/ford/i.test(veh+' '+(j.work||''))||!/tourneo/i.test(veh+' '+(j.work||'')))return false;
+  const txt=[j.work,(j.parts||[]).map(p=>p.name).join(' '),((j.brainAI&&j.brainAI.jobs)||[]).filter(b=>!b.excluded).map(b=>b.job_label).join(' ')].join(' ');
+  return /wet\s*belt|belt[\s-]*in[\s-]*oil|timing belt kit|cam ?belt kit/i.test(txt);
+}
+// Any oil line on such a job → 10 L (priced lines too), total moved by the difference. Paid jobs left alone.
+function tourneoOilFix(j){
+  if(!j||j.payStatus==='Paid'||['lost','later'].includes(j.stage)||!tourneoWetBelt(j))return false;
+  let d=0;
+  (j.parts||[]).forEach(p=>{if(!_isOilPart(p.name)||p.inFixedPrice)return;const q=partQty(p);if(Math.abs(q-10)<0.01&&p.unit==='L')return;
+    const was=(p.unit==='L'||q>1)?q:1;d+=oilPerLitre()*(10-was);p.qty=10;p.unit='L';p.name='Engine oil \u2014 10 L';p.tourneoWetBelt=true;});
+  if(!d)return false;
+  const q0=parseFloat(j.quote)||0;
+  if(q0>0)j.quote=Math.round((q0+d*(j.vatExempt?1:1.2))*100)/100;
+  j.log=j.log||[];j.log.push({t:ts(),s:'\ud83d\udee2 Ford Tourneo wet belt kit: engine oil set to 10 L (Logan, 3 Dec)'+(q0>0?' \u2014 total \u00a3'+q0.toFixed(2)+' \u2192 \u00a3'+j.quote.toFixed(2):'')+((j.invoiceNo||j.invDocAt)?' \u2014 make the invoice PDF again':'')});
+  return true;
+}
 function oilLitres(j){
+  if(tourneoWetBelt(j))return {l:10,sure:true,rule:'Ford Tourneo wet belt kit'};
   const v=(j&&j.dvla)||{};
   const cc=parseFloat(v.engineCapacity)||(parseFloat(j&&j.engine)>0&&parseFloat(j.engine)<10?parseFloat(j.engine)*1000:0);
   const d=/diesel/.test(partsFuel(j));
