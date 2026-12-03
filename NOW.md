@@ -79,6 +79,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **Ford Tourneo with the full wet belt kit takes 10 litres of oil.**
 - **Joseph holds ANY WhatsApp change that takes more than £250 / 25% off, and every labour-rate change, until re-sent with CONFIRM (3 Dec, after KC-1893 lost £1,000 to a "£12 per litre" read as a labour rate).** A £/litre price is never a labour rate.
 - **Joseph reads invoice changes with the AI first (3 Dec, Logan: "make him AI smarter"):** `mgIjAi` turns the message into plain commands using the job's own line names; the rules then make the change with every guard (CONFIRM hold, sanity checks). AI down → message read as sent. If the AI can't tell, Joseph asks one question.
 - **"no markup" / "at cost" / "that's the selling price"** on a part price = that figure is the selling price (part saved with noMarkup).
@@ -221,6 +222,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 19:5x **Ford Tourneo + wet belt kit → 10 L oil** (`tourneoWetBelt`, `oilLitres`, `tourneoOilFix` on job open): any oil line on a Tourneo job whose work / parts / Brain lines mention a wet belt (or timing/cam belt kit) becomes "Engine oil — 10 L"; total moved by the difference at £12/L; paid / lost jobs left alone; logged.
 - 3 Dec 19:5x Invoice/estimate PDF (`estDocData`): an engine-oil line with no cost typed is no longer dropped from the document — it shows as "Engine oil … — N L" × £12, matching the total (was: total charged it, PDF left it out → adjustment line).
 - 3 Dec: labour rate only from "labour rate / per hour" (never litres/oil); big-drop + rate hold; swipe-reply [job] tag stripped; same message twice in 15 min = one note; job answers skip old question notes. Test 81.
 - 3 Dec: Joseph AI-first reading of invoice changes (test 79); "no markup" parts; "inc vat" on an added part is turned into ex VAT; "KC-#### send me the pdf" → Joseph sends the latest invoice/estimate PDF as a WhatsApp document, or says Make PDF if it's out of date (test 80).
