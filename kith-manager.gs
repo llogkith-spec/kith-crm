@@ -2582,6 +2582,15 @@ function mgIjParse(j, text) {
     .replace(/(^|[.;,\n]\s*|\s(?:and|but|also)\s+)(?:(?:we|i|you|they|customer)\s+)?(?:do\s*n'?[’]?o?t|dont|did\s*n'?[’]?o?t|didnt|does\s*n'?[’]?o?t|doesnt)\s+(?:need|want|use|require|fit)(?:ed)?\s+(?:the\s+|a\s+|any\s+)?(?:parts?\s+(?:of|for)\s+(?:the\s+)?|parts?\s+)?(?:labou?r\s+(?:of|for)\s+(?:the\s+)?)?/gi, '$1remove ')
     .replace(/(^|[.;,\n]\s*)no\s+need\s+for\s+(?:the\s+)?(?!labou?r\b)/gi, '$1remove ')
     .replace(/(^|[.;,\n]\s*)(?:the\s+)?([a-z][a-z0-9 \-\/]{2,60}?)\s+(?:is|are|was|were)\s*(?:n'?[’]?t|\s+not)\s+(?:needed|required|used|fitted)\b/gi, '$1remove $2');
+  // 3 Dec 2026 (live, KC-1997): "water pump part and labour remove- not changed" / "part water pump remove labour for water pump"
+  // weren't read. "not changed / still not updated" is a complaint, not a change; the remove word can come last; "X part and
+  // labour" = the part AND its labour; "add hours X 2" / "add X hours 2" = "add 2h X" (it made a line called "Hours alternator pulley").
+  text = text.replace(/[\s,\-–.]*\b(?:(?:it|this|that|invoice)\s+)?(?:(?:still|has|have|is|was|it'?s)\s+)*(?:(?:has|have|is|was)\s*n'?[’]?t|not)\s+(?:been\s+)?(?:changed?|updated|amended)(?:\s+yet)?\b[\s.!]*/gi, ' ').trim()
+    .replace(/(^|[.;\n]\s*)((?:(?!\b(?:remove|delete|add|change|set|make|put|reduce|increase|amend)\b)[^.;\n])+?)\s+remove\s+((?:the\s+)?(?:labou?r|part)\b[^.;\n]*)/gi, '$1$2 remove; remove $3')
+    .replace(/(^|[.;\n]\s*)((?:(?!\b(?:remove|delete|add|change|set|make|put|reduce|increase|amend|to)\b)[^.;\n\-–])+?)\s*[\-–,]?\s+(?:remove|removed|delete|take (?:it )?off|take (?:it )?out)\s*[\-–.!]*\s*(?=$|[.;\n])/gi, '$1remove $2')
+    .replace(/\b(remove|delete)\s+(?:the\s+)?(?:part\s+)?([a-z][a-z0-9 \-\/]{2,50}?)\s+(?:part|parts)?\s*(?:and|&|\+)\s+(?:the\s+|its\s+|it'?s\s+)?labou?r\b(?:\s+(?:for|of)\s+(?:the\s+)?(?:it|that|this|\2))?/gi, '$1 part $2; $1 labour $2')
+    .replace(/\badd\s+(?:labou?r\s+)?(?:hours?|hrs?)\s+(?:for\s+)?([a-z][a-z \-\/]{2,50}?)\s+(\d+(?:\.\d+)?)\b(?!\s*(?:h|hrs?|hours?)\b)/gi, 'add $2h $1')
+    .replace(/\badd\s+([a-z][a-z \-\/]{2,50}?)\s+(?:labou?r\s+)?(?:hours?|hrs?)\s+(\d+(?:\.\d+)?)\b/gi, 'add $2h $1');
   var FITTED = /[\s,\-–.]*(?:\bboth (?:the )?labou?r and (?:the )?[a-z]+|\b(?:fitting|labou?r) (?:is )?included|\bincludes? (?:the )?(?:fitting|labou?r)|\bno (?:separate )?labou?r(?: charge)?|\bfitted price|\bit'?[’]?s a fixed price|\b(?:a|as a) fixed price)\b[\s.]*/gi;
   var fitted = FITTED.test(text); text = text.replace(FITTED, ' ').trim();
   String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s+but\s+|\s*[-–]\s+(?=[A-Za-z])|\s*,?\s+then\s+|,\s+(?=(?:remove|delete|take|drop|add|reduce|increase|adjust|change|set|make|put|labour)\b)|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
@@ -2613,10 +2622,10 @@ function mgIjParse(j, text) {
         if (/\b(description|wording|words?|name|title|text)\b/i.test(c)) { miss.push(c + ' — I can\'t edit a line\'s wording from WhatsApp; change the wording in the CRM, or send "remove <whole line name>" to take the line off'); return; }
         var h = mgQuickFind(j, c);
         var bigPartial = h.filter(function (x) { if (x.kind !== 'labour') return false;
-          var lw = mgQeWords(x.name).filter(function (w) { return !/^(and|the|with|replacement|replace|in|of|system|oil)$/.test(w); });
+          var lw = mgQeWords(String(x.name || '').replace(/\([^)]*\)/g, ' ')).filter(function (w) { return !/^(and|the|with|replacement|replace|in|of|system|oil)$/.test(w); });
           var cw = mgQeWords(c).filter(function (w) { return !/^(remove|delete|take|off|out|drop|the|labou?r|line|hours?|part|parts|also|and|for)$/.test(w); });
           var hit = lw.filter(function (w) { return cw.some(function (a) { return a === w || (a.length >= 4 && w.length >= 4 && (a.indexOf(w) === 0 || w.indexOf(a) === 0)); }); }).length;
-          return lw.length >= 4 && hit * 2 < lw.length; });
+          return (lw.length >= 4 && hit * 2 < lw.length) || (lw.length >= 3 && hit < lw.length && hit * 2 <= lw.length); });
         if (bigPartial.length && h.length > bigPartial.length) h = h.filter(function (x) { return bigPartial.indexOf(x) < 0; });
         else if (bigPartial.length) { miss.push('"' + c + '" only matches part of "' + bigPartial[0].name + '" — remove that WHOLE line? Reply "remove ' + bigPartial[0].name + '"'); return; }
         // 3 Dec 2026 (live): "remove the vaccum pump" also took off the WATER pump — only "pump" matched. Several lines

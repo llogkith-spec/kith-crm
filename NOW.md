@@ -219,6 +219,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 
 ## Done today (1 Dec 2026)
 - 3 Dec 19:5x **Oil re-price run (live, Logan asked):** 93 unpaid jobs with engine oil (every stage except Lost / Later / Paid; stock orders and 20 L barrels left out) — oil lines set to £12/L ex VAT (whole-fill lines turned into litres from the name or engine size), totals moved by the oil difference: 76 totals changed, net +£722 inc VAT (biggest +£62, biggest −£19). Each job logged "🛢 Engine oil set to £12 a litre" + `oilRepricedAt`. Server checked: 93/93.
+- 3 Dec: Joseph reads the remove word at the end ("water pump part and labour remove"), "X part and labour" = both, ignores "not changed" complaints, ignores (brackets) in line names when matching; "add hours X 2" makes a line called X. Test 78.
 - 3 Dec 19:4x **Engine oil = £12 a litre ex VAT, always** (`oilPerLitre()` in index.html `applyMarkup`, `mgOilPerLitre()` in kith-manager.gs `mgMarkup`): whatever cost is typed, every customer type; price-list tap fills £12; Cost column says "Oil · £12/L". Override: `KITH_SOP.oilPerLitre`. Existing jobs re-priced live in the same session (see next line).
 - 3 Dec: Joseph answers questions about a job ("KC-#### has this been updated?", "what's the total?") — says if the last change went in, what's on the job, total inc + ex VAT — instead of "couldn't make this change". Test 77.
 - 3 Dec: Joseph reads "we don't need (parts of) X", "X isn't needed", "no need for X", "didn't use X" as remove X (live KC message wasn't understood).

@@ -1533,5 +1533,22 @@ console.log('77. "KC-1922 has this been updated" gets an answer, not "couldn\'t 
   ok(w.ctx.mgIsJobQ(w.job('QA1'), 'what is the total?') === true, '"what is the total?" is a question');
 }
 
+console.log('78. Live KC-1997: "water pump part and labour remove- not changed" removes the part AND its labour');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'X', stage: 'accounts', quote: 1900, labourCost: 900,
+    srtLines: ['Water pump replacement (recommended at same time)', 'Vacuum pump replacement', 'Timing belt kit replacement'].map(o => ({ op: o, book: 2, charged: 2 })),
+    parts: ['Water pump', 'Vacuum pump', 'Timing belt kit'].map(n => ({ name: n, price: 30, price1: 30 })) };
+  const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), t);
+  const R = (t) => P(t).acts.filter(a => a.type === 'remove').map(a => a.x.name).sort().join(' | ');
+  const both = 'Water pump | Water pump replacement (recommended at same time)';
+  ok(R('water pump part and labour remove- not changed') === both, 'remove word last + "not changed" complaint');
+  ok(R('part water pump remove labour for water pump') === both, '"part X remove labour for X"');
+  ok(R('remove water pump part and labour') === both, '"remove X part and labour"');
+  ok(R('remove water pump part') === 'Water pump', '"X part" = just the part');
+  ok(R('remove water pump labour') === 'Water pump replacement (recommended at same time)', '"X labour" = just the labour, brackets in the name don\'t matter');
+  ok(P('add hours alternator pulley 2').acts.some(a => a.type === 'addlab' && /^alternator pulley$/i.test(a.op || a.name) ), '"add hours X 2" = a 2h line called X (not "Hours X")');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
