@@ -1059,6 +1059,34 @@ function mgDaily(R) {
 var MG_ASK_RE = /\?\s*$|^(what|whats|what's|where|who|whose|how|when|why|which|is|are|has|have|can|could|did|does|do|any|status|report|summary|update|owe|owed|returns?)\b/i;
 // 2 Dec 2026 (Logan): "AB12CDE total 450 inc vat" from Logan / Sudha is an invoice change — no "Joseph," needed,
 // answered in the same pass (the fast pass too). → { j, rest } or null
+// 3 Dec 2026 (live, Logan: "I need Joseph to understand simple questions like this"): "KC-1922 has this been updated" was
+// read as a change and got "couldn't make this change". A question about a job (and no change in it) gets a straight answer:
+// was the last change done, what's on the job now, and the total inc and ex VAT.
+function mgIsJobQ(j, t) {
+  t = String(t || '').trim(); if (!t) return false;
+  var q = /\?\s*$/.test(t) || /^(?:has|have|is|are|was|were|did|does|do|what|whats|what'?[’]?s|when|why|how|where|which|who|any|so|ok)\b/i.test(t) || /\b(?:updated|amended|changed|done|sorted|fixed)\s*(?:yet|now)?\s*\??$/i.test(t) && /^(?:has|have|is|was|did|it|this|that)\b/i.test(t);
+  if (!q) return false;
+  var P = apSafe(function () { return mgIjParse(j, t); }, null);
+  return !P || (!P.own.length && !P.acts.length);
+}
+function mgJobAnswer(j, q) {
+  var notes = (j.accountsNotes || []).filter(Boolean), last = notes[notes.length - 1], out = [];
+  var head = '🧾 ' + mgVehLine(j) + ' — ' + (MG_STAGE_NAME[j.stage] || j.stage || 'on the board');
+  if (!last) out.push('No changes have been asked for on this job from WhatsApp.');
+  else if (!last.done && !last.autoAt) out.push('Your last change ("' + apOneLine(last.text || last.said, 70) + '") is still being done — I\'ll message you when it\'s in.');
+  else {
+    var r = last.result || {}, done = (r.done || []).filter(function (x) { return !/^ℹ️/.test(x); }), miss = (r.miss || []);
+    if (done.length) out.push('Yes — updated ' + (last.autoAt || last.at || '') + (last.by ? ' (' + last.by + ' asked)' : '') + ':\n' + done.map(function (x) { return '• ' + x; }).join('\n'));
+    if (r.why) out.push('Not changed: ' + r.why);
+    if (miss.length) out.push('Not done: ' + miss.map(function (x) { return '"' + apOneLine(x, 60) + '"'; }).join(', ') + ' — I couldn\'t read ' + (miss.length > 1 ? 'those' : 'that') + '.');
+    if (!done.length && !r.why && !miss.length) out.push('Your last message ("' + apOneLine(last.text || last.said, 70) + '") didn\'t change anything.');
+  }
+  var lab = (j.srtLines || []).filter(Boolean).map(function (l) { return l.op; }).filter(Boolean);
+  out.push('On the job now — parts: ' + ((j.parts || []).map(function (x) { return x && (x.name || x.desc); }).filter(Boolean).join(', ') || 'none') + ' · labour: ' + (lab.join(', ') || 'none'));
+  var tot = parseFloat(j.quote);
+  if (tot > 0) out.push('Total £' + tot.toFixed(2) + ' inc VAT (£' + (tot / 1.2).toFixed(2) + ' ex VAT)');
+  return head + '\n' + out.join('\n');
+}
 function mgInvMsg(R, p, text) {
   if (!p || (MG_IJ_TRUSTED.indexOf(String(p.name || '').toLowerCase()) < 0 && p !== R.logan)) return null;
   var kc = mgKcJobs(R, text);
@@ -1074,6 +1102,7 @@ function mgInvMsg(R, p, text) {
   if (kc.length === 1) {
     var kr = String(text || '').replace(/\bKC\s*[-–#]?\s*\d{3,6}\b|\bJ\d{5,7}\b/gi, ' ').replace(new RegExp('\\b' + (mgReg(kc[0]) || '#').split('').join('\\s*') + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
     // the job is NAMED by its KC number: always take it, so even a change Joseph can't read gets a "couldn't — why" reply
+    if (kr && mgIsJobQ(kc[0], kr)) return { j: kc[0], rest: kr, ask: true };
     return kr ? { j: kc[0], rest: kr } : null;
   }
   var t = String(text || '').trim(), m = t.match(/^([A-Za-z0-9]{2,4})\s?([A-Za-z0-9]{2,4})?\b[\s,:\-—]*(.*)$/);
@@ -1146,6 +1175,7 @@ function mgQuestions(R, cfg) {
           m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
           if (hit.closed) { R.sayNow(p, '🧾 ' + hit.closed + (hit.id ? ' is closed (paid, finished or lost), so I can\'t change it from WhatsApp. Open it in the CRM to change it: ' + MG_CRM_URL + encodeURIComponent(hit.id) : ' — I can\'t find that job number. Check the number, or send the reg instead.'), null, 'Joseph'); return; }
           if (hit.many) { mgAskWhich(R, p, { kind: 'invoice', text: hit.rest, said: m.text }, hit.many); return; }
+          if (hit.ask) { R.sayNow(p, mgJobAnswer(hit.j, hit.rest), null, 'Joseph'); mgAct(R, 'answer', hit.j, p.name, mgT(R) + 'Joseph answered ' + p.name + ': "' + apOneLine(m.text, 60) + '"'); return; }
           if (R.live) apSafe(function () { apCasJob(hit.j.id, function (x) {
             x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(hit.rest).slice(0, 500), said: String(m.text).slice(0, 500), done: false, via: 'whatsapp-reg' }]);
             return x; }); });

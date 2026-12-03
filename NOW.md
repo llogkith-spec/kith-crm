@@ -216,6 +216,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec: Joseph answers questions about a job ("KC-#### has this been updated?", "what's the total?") — says if the last change went in, what's on the job, total inc + ex VAT — instead of "couldn't make this change". Test 77.
 - 3 Dec: Joseph reads "we don't need (parts of) X", "X isn't needed", "no need for X", "didn't use X" as remove X (live KC message wasn't understood).
 - 3 Dec: Joseph now holds any removal that takes more than £250 / 25% off a job until the sender re-sends with CONFIRM (after a part was wrongly removed earlier). Test 76.
 - 3 Dec 18:5x Joseph reads misspelt change words ("ammed/ammend" → amend, "reduse", "chnage") and "amend/adjust … labour … to 9 hours from 6" (live KC-1969). Tests 408.
