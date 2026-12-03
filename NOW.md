@@ -208,6 +208,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 15:0x When Joseph can't make an invoice change he now says WHY and lists the job's parts and labour lines (with an example using the KC number), instead of "couldn't work out the invoice change" (Logan: a bulb change on a job with no part called 'bulb').
 - 3 Dec 15:0x Joseph receipts: part/labour lines say ex VAT, the total line always shows (inc VAT and ex VAT); AI told never to write a bare £. Tests 362.
 - 3 Dec 15:0x **Joseph receipts lead with the KC number** ("KC-1870 · reg", no make/model — make field had junk like a company name) (Logan). **Fitted price on a job with one lump of labour (no lines)** now takes the labour to £0; with lines that don't name the part he asks which to remove instead of staying silent (live: two bulb jobs kept their labour). Tests 360.
 - 3 Dec 14:5x **Old chases no longer grab replies** (live: a reg Logan never mentioned got "Standard markup"): a reply that doesn't name the car (or swipe onto the chase) only counts as a chase's answer within 2 h and if Joseph hasn't sent that person anything newer since; naming the reg always works. Tests 357.
