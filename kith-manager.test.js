@@ -1633,5 +1633,18 @@ console.log('82. Talk like a person: a follow-up with no job number goes on the 
   ok(w.ctx.mgLastJobFor({ now: T('2026-11-30T12:00:00Z'), _sentBox: [] }, { wa: '1' }) === null, 'nothing recent → no guessing');
 }
 
+
+console.log('Discount: "remove the discount" is a change, not "can\'t find" (live KC-1963, 3 Dec)');
+{
+  const w = world({});
+  const j = { id: 'D1', reg: 'AB12CDE', stage: 'accounts', quote: 108, labourCost: 100, discount: { type: 'pct', value: 10, label: 'Discount' }, parts: [] };
+  const P = w.ctx.mgIjParse(j, 'remove the discount. And update');
+  ok(P.own.some(a => a.k === 'discount') && !P.miss.length, 'discount removal read, nothing left over');
+  const r = w.ctx.mgIjApply(j, P, {}, {});
+  ok(r && !r.why && r.job.discount === null && Math.abs(r.after - 120) < 0.01, 'discount gone, total back to £120 (was £108 with 10% off)');
+  const P2 = w.ctx.mgIjParse(Object.assign({}, j, { discount: null }), 'take off the discount');
+  ok(!P2.own.length && !P2.miss.length && /no discount/.test(P2.notes.join(' ')), 'no discount on the job → says so, no error');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

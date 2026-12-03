@@ -2654,6 +2654,16 @@ function mgIjParse(j, text) {
   text = String(text || '').replace(/\s*\[job [^\]]*\]/gi, ' ');   // swipe-reply tag — not part of the change
   var perLitre = /\b(?:litres?|liters?|ltrs?)\b/i.test(text);   // a £/litre price is never a labour rate (KC-1893)
   text = mgFixWords(j, text);
+  // 3 Dec 2026 (live, KC-1963): "remove the discount. And update …" — the discount wasn't understood, so the whole first part
+  // came back as "can't find". Taking off / clearing the discount is its own change.
+  var DISC = /(^|[.;,\n]\s*|\b(?:and|also|then)\s+)(?:please\s+)?(?:remove|take\s+(?:off|away)|delete|clear|cancel|drop|get\s+rid\s+of|no(?:\s+more)?)\s+(?:the\s+|any\s+|that\s+|this\s+)?discounts?\b(?:\s+(?:on|from)\s+(?:it|this|the\s+(?:job|invoice|estimate)))?/i;
+  if (DISC.test(text)) {
+    text = text.replace(DISC, '$1').replace(/(^|[.;,\n]\s*)(?:and\s+)?(?:update|updated)\s*(?=[.;,\n]|$)/gi, '$1');
+    text = text.replace(/^[\s.,;:!\-–]+|[\s.,;:!\-–]+$/g, '');
+    if (j && j.discount) own.push({ k: 'discount', v: null, label: 'Discount removed' + (parseFloat(j.discount.value) > 0 ? ' (was ' + (j.discount.type === 'pct' ? j.discount.value + '%' : '£' + j.discount.value) + ')' : '') });
+    else okNote.push('there was no discount on this job');
+  }
+  text = text.replace(/^\s*(?:and\s+)?update\s+(?=[a-z])/i, '').replace(/([.;,\n]\s*)and\s+update\s+(?=[a-z])/gi, '$1');   // "And update coolant pipe 107.74" = coolant pipe 107.74
   text = String(text || '').replace(/[\s,.\-–]*\bconfirm(ed)?\b[\s.!]*$/i, '');
   // 3 Dec 2026 (live): "ammed the labour…" — common misspellings of the change words, before anything else
   text = String(text || '').replace(/\b(?:ammend|ammed|amned|admend|amed|amand|ammand|emend)\b/gi, 'amend').replace(/\b(?:reduse|redcue|reduec|redue)\b/gi, 'reduce').replace(/\b(?:chnage|chagne|chang)\b/gi, 'change');
@@ -2921,7 +2931,8 @@ function mgIjApply(j, P, R, brainCache) {
   var x = JSON.parse(JSON.stringify(j)), r2 = function (n) { return Math.round(n * 100) / 100; }, extra = [];
   var before = parseFloat(x.quote) || parseFloat(x.finalEst) || 0;
   if (P.acts.length) {
-    if (x.discount && parseFloat(x.discount.value) > 0) return { why: 'the job has a discount' };
+    var dropDisc = P.own.some(function (a) { return a.k === 'discount'; });
+    if (x.discount && parseFloat(x.discount.value) > 0 && !dropDisc) return { why: 'the job has a discount' };
     if (!(before > 0)) return { why: 'the job has no total yet' };
     var calc0 = mgRepriceTotal(x);
     var hrs0 = mgQeHrs(x), rate0 = hrs0 > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / hrs0 : 70;
@@ -3016,11 +3027,14 @@ function mgIjApply(j, P, R, brainCache) {
     x.quote = quote;
     if (!(x.quote > 0) || x.quote > before * 5 || (x.quote < before * 0.2 && !P.acts.some(function (a) { return a.type === 'bulbfix'; }))) return { why: 'the new total (£' + x.quote.toFixed(2) + ') looks wrong' };
   }
+  var hadDisc = x.discount && parseFloat(x.discount.value) > 0;
   P.own.forEach(function (a) {
+    if (a.k === 'discount') { x.discount = null; return; }
     if (a.k === 'invNote') x.invNote = (x.invNote ? x.invNote + '\n' : '') + a.v;
     else if (a.k === 'custPO') { x.custPO = a.v; if (!/\bPO\b/i.test(x.invNote || '')) x.invNote = 'Your PO: ' + a.v + (x.invNote ? '\n' + x.invNote : ''); }
     else x[a.k] = a.v;
   });
+  if (hadDisc && !x.discount) x.quote = r2(mgRepriceTotal(x));   // the discount came off → total without it
   return { job: x, before: before, after: parseFloat(x.quote) || before, extra: extra };
 }
 function mgInvoiceServer(R, jobs, live) {
