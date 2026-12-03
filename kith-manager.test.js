@@ -1719,5 +1719,43 @@ console.log('Read back, then act: big change held with the whole invoice, CONFIR
   ok((w.job('H2').parts || []).filter(p => /battery/i.test(p.name)).length === 1 && to(w, L).some(m => /HB12ABD/.test(m.text) && /on twice/.test(m.text)), 'self-check: battery not put on twice');
 }
 
+console.log('83. Joseph as a personal workshop manager: tasks to the right person, chased, reported back (Logan 3 Dec)');
+{
+  const w = world({ jobs: [{ id: 'TK1', reg: 'TK11AAA', make: 'Ford', model: 'Focus', name: 'Task Test', stage: 'parts', stageAt: T('2026-11-30T09:00:00Z') }] });
+  w.rows.__jobnos__ = { data: { map: { TK1: 1997 }, next: 2000 }, updated_at: 'x' };
+  let answer = null, ctxSeen = '';
+  w.ctx.mgLLM = (sys, user) => { ctxSeen = sys + '\n' + user; return answer; };
+  w.run('2026-11-30T09:30:00Z');
+  answer = JSON.stringify({ reply: "On it — I've asked Paul to order the brake parts for KC-1997 and I'll chase him.", notes: [], messages: [], moves: [],
+    tasks: [{ to: 'Paul', job: 'KC-1997', reg: 'TK11AAA', text: 'Order the front brake pads and discs for KC-1997 (Ford Focus TK11AAA)', due: '2026-11-30 14:00' }] });
+  w.staffSays(L, '2026-11-30T10:00:00Z', 'joseph get the brake parts ordered for the focus today');
+  w.run('2026-11-30T10:00:30Z');
+  ok(/TASKS — you are everyone/.test(ctxSeen) && /parts ordering\/returns → parts/.test(ctxSeen), 'the AI is told to send each task to the right person by role');
+  const tk = () => ((w.rows.__manager__.data || {}).tasks || { list: [] }).list;
+  ok(tk().length === 1 && tk()[0].to === 'Paul' && tk()[0].jobId === 'TK1' && tk()[0].status === 'open', 'task T1 saved for Paul on the job');
+  ok(to(w, P).some(m => /📋 T1 from Logan: Order the front brake pads/.test(m.text) && /T1 done/.test(m.text)), 'Paul gets it straight away, with how to close it');
+  answer = JSON.stringify({ reply: 'ok', notes: [], messages: [], moves: [] });
+  w.run('2026-11-30T12:00:00Z');
+  ok(!to(w, P).some(m => /still open/.test(m.text)), 'not chased before it\'s due');
+  w.run('2026-11-30T14:05:00Z');
+  ok(to(w, P).some(m => /⏰ T1 still open \(from Logan\)/.test(m.text)), 'chased at the due time');
+  answer = JSON.stringify({ reply: 'Thanks Paul, I\'ll let Logan know.', notes: [], messages: [], moves: [] });
+  w.staffSays(P, '2026-11-30T14:20:00Z', 'T1 done ordered from euro, here tomorrow 9am');
+  w.run('2026-11-30T14:20:30Z');
+  ok(tk()[0].status === 'done' && to(w, L).some(m => /✅ T1 done — Paul: "T1 done ordered from euro/.test(m.text)), 'done → Logan told what Paul said');
+  ok(w.job('TK1').log.some(l => /T1 done by Paul/.test(l.s)), 'on the job history');
+  answer = JSON.stringify({ reply: 'Will do.', notes: [], messages: [], moves: [], tasks: [{ to: 'Logan', text: 'Chase the insurer about the Focus', due: '2026-11-30 16:00' }] });
+  w.staffSays(L, '2026-11-30T14:30:00Z', 'remind me at 4 to chase the insurer');
+  w.run('2026-11-30T14:30:30Z');
+  w.run('2026-11-30T16:01:00Z');
+  ok(to(w, L).some(m => /⏰ Reminder \(T2\): Chase the insurer/.test(m.text)) && tk().filter(t => t.id === 'T2')[0].status === 'done', '"remind me" → one reminder at the time');
+  answer = JSON.stringify({ reply: 'ok', notes: [], messages: [], moves: [], tasks: [{ to: 'Elvis', text: 'Call the Focus customer about collection' }] });
+  w.staffSays(L, '2026-11-30T16:10:00Z', 'elvis to call the focus customer');
+  w.run('2026-11-30T16:10:30Z');
+  answer = JSON.stringify({ reply: 'ok', notes: [], messages: [], moves: [] });
+  ['2026-11-30T19:20:00Z', '2026-12-01T09:00:00Z', '2026-12-01T12:10:00Z'].forEach(t => w.run(t));
+  ok(to(w, L).some(m => /🟠 T3 isn't done yet — I've chased Elvis 3 times/.test(m.text)), 'still open after 3 chases → Logan told');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

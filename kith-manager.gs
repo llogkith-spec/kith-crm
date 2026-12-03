@@ -272,6 +272,7 @@ function mgrStep(out, now, fast) {
             jobNos: apSafe(function () { return (apGetRow('__jobnos__').data || {}).map || {}; }, {}),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
             mechanics: apSafe(function () { return (apGetRow('__mechanics__').data || {}).mechanics || []; }, []) };
+  R.cfg = cfg; mgTasks(R, cfg);   // tasks people gave Joseph (3 Dec)
   // 1 Dec 2026 (stress test): if the last run queued messages but couldn't save Joseph's state,
   // this run would redo the same work and send it all again — skip exactly what it already sent.
   R.skipKeys = {}; R.sentKeys = [];
@@ -324,6 +325,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { alStep(R, leads, cfg, live); });
   apSafe(function () { mgUndoStep(R, jobs, live); });   // 0e. "undo" — puts back Joseph's last invoice / estimate change (2 Dec 2026)
   apSafe(function () { mgCallStep(R, leads, cfg, live); });     // 0f. Sarah followed up, no reply → Elvis calls them (Logan 3 Dec)
+  apSafe(function () { mgTaskStep(R, cfg, live); });            // 0h. tasks people gave Joseph: chase the owner, report back (Logan 3 Dec)
   apSafe(function () { mgGarageStep(R, jobs, cfg, live); });    // 0g. car already in the workshop, job stuck in estimating / sign-off → Sudha (Logan 3 Dec)
   apSafe(function () { ciStep(R, jobs, cfg, live); });   // 0d. Logan tells Joseph which old check-in cars are really still here
   apSafe(function () { mgInvoiceServer(R, jobs, live); });   // 0c-i. WhatsApp invoice changes Joseph can make himself — no CRM page needed
@@ -382,7 +384,7 @@ function mgrStep(out, now, fast) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; if (R.ciTidy) data.ciTidy = R.ciTidy; if (R.callAsk) data.callAsk = R.callAsk; if (R.inGarage) data.inGarage = R.inGarage; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; if (R.which) data.which = R.which; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; if (R.ciTidy) data.ciTidy = R.ciTidy; if (R.callAsk) data.callAsk = R.callAsk; if (R.inGarage) data.inGarage = R.inGarage; if (R.tasks) data.tasks = R.tasks; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; if (R.which) data.which = R.which; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -1315,8 +1317,12 @@ function mgBrainSystem(R, agent) {
     'If someone sounds annoyed or something is going wrong (customer complaint, safety, car damaged, money missing), take it seriously and tell Logan straight away.\n\n' +
     'People often name the CUSTOMER instead of the reg ("Tariq\'s job is done", "mrs okafor"). Find that customer in the jobs above and use that job\'s reg and KC number. If the customer has more than one live job, ask which (numbered KC list) — never guess.\n' +
     'Job numbers: every job has a KC number (KC-1674 — what the CRM card shows) and an id (J400001). When a reg has more than one live job, always put "job":"KC-…" in notes, moves and messages. If the person did not say which job and it is not obvious, do NOT guess and do NOT act: ask, listing them numbered as "KC-… · work · stage · £total". When they answer with a number or a KC number, do what they first asked on that job.\n' +
-    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","job":"KC-1674 or empty","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","job":"KC-1674 or empty","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}]}\n' +
-    'notes and messages may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
+    'TASKS — you are everyone\'s personal workshop manager. When Logan, Sudha or anyone tells you to get something done ("get the brake parts ordered for KC-1997", "make sure Elvis calls Mr Patel tomorrow", "remind me at 4 to chase the insurer", "Paul needs to price KC-2217 today") add it to "tasks". ' +
+    'Send it to the RIGHT person: the one they name; if they name nobody, pick by role from STAFF — parts ordering/returns → parts; pricing, labour times, estimates → estimator; calling or messaging a customer about a booking or quote → service adviser (Elvis); the workshop floor, cars in/out, mechanics, payments taken on site → Sudha; sign-offs and money decisions → Logan. "Remind me…" = to the person you are talking to. ' +
+    'Write the task as a clear instruction the owner can act on without asking (what, which car — KC number + reg —, by when). due = when it must be done by, as "yyyy-MM-dd HH:mm" London time, or empty. You chase the owner until it is done and tell the person who asked. ' +
+    'When the owner says a task is done ("T12 done", "done", "ordered", "called him — booked Friday"), put its id in "done" with what they said; pass their news on as a note on the job too. Never make a task for something you can do yourself right now (a note, a move, an invoice change).\n' +
+    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","job":"KC-1674 or empty","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","job":"KC-1674 or empty","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}],"tasks":[{"to":"Staff name","reg":"AB12CDE or empty","job":"KC-… or empty","text":"the instruction","due":"yyyy-MM-dd HH:mm or empty"}],"done":[{"id":"T12","said":"what they said"}]}\n' +
+    'notes, messages, tasks and done may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
 }
 function mgBrainContext(R, cfg, p, agent, text) {
   var lim = (cfg.settings && cfg.settings.limits) || {}, now = R.now, L = [];
@@ -1366,6 +1372,7 @@ function mgBrainContext(R, cfg, p, agent, text) {
       (c && c.reply ? ' · ' + c.name + ' said "' + apOneLine(c.reply, 60) + '"' : lg && lg.s ? ' · ' + apOneLine(lg.s, 60) : ''));
   });
   L.push('\nTHEIR NEW MESSAGE:\n' + text);
+  apSafe(function () { var tl = mgTaskLines(R, cfg); if (tl) L.push('\nOPEN TASKS (things people asked you to get done — you chase them):\n' + tl); });
   return L.join('\n');
 }
 /* ------------------- one reg, several open jobs → Joseph ASKS which (2 Dec 2026, Logan) */
@@ -1588,9 +1595,88 @@ function mgBrainDo(R, p, agent, text, b) {
       mgAct(R, 'ask', j, to.name, mgT(R) + agent + ' messaged ' + to.name + ' for ' + p.name + ': "' + apOneLine(m.text, 80) + '"', null, m.text, agent);
     }
   });
+  apSafe(function () { mgTaskDo(R, p, text, b, byName); });
   var rep = String(b.reply).trim();
   if (rep.length > 1500) rep = rep.slice(0, 1480).replace(/\s+\S*$/, '') + ' …';   // WhatsApp-sized
   return icon + rep;
+}
+// ── TASKS (Logan 3 Dec 2026: "a personal workshop manager that I / Sudha / anyone can tell what to get done") ─────────
+// Anyone tells Joseph something that needs doing; the AI makes a task for the right person (by name, or by role). Joseph
+// sends it to them, chases at the due time and then every 3 h in working hours (08–20, not Sunday), tells the person who
+// asked when it's done, and flags it to them if it's still open after 3 chases. "Remind me…" = a reminder to yourself.
+// State: __manager__.tasks = { n, list: [{ id, by, byWa, to, toWa, text, jobId, due, next, chases, at, status, doneAt, said }] }
+var MG_TASK_GAP = 3 * 3600e3, MG_TASK_MAX_CHASE = 6;
+function mgTasks(R, cfg) { if (!R.tasks) { R.tasks = mgCopy((cfg || {}).tasks, { n: 0, list: [] }); R.tasks.list = R.tasks.list || []; } return R.tasks; }
+function mgTaskHours(R) { var d = new Date(R.now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10); return wd !== 7 && h >= 8 && h < 20; }
+function mgTaskDue(R, s) {
+  var m = String(s || '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})/); if (!m) return 0;
+  var guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  var off = parseInt(apLondon(new Date(guess), 'H'), 10) - (+m[4]); if (off > 12) off -= 24; if (off < -12) off += 24;   // London summer time
+  return guess - off * 3600e3;
+}
+function mgTaskLines(R, cfg) {
+  var T = mgTasks(R, cfg);
+  return T.list.filter(function (t) { return t.status === 'open'; }).slice(-25).map(function (t) {
+    var j = t.jobId ? R.jobsById[t.jobId] : null;
+    return t.id + ' · for ' + t.by + ' → ' + t.to + ' · ' + apOneLine(t.text, 140) + (j ? ' · ' + mgVehLine(j) : '') +
+      (t.due ? ' · due ' + apLondon(new Date(t.due), 'EEE dd MMM HH:mm') : '') + (t.chases ? ' · chased ' + t.chases + 'x' : '');
+  }).join('\n');
+}
+function mgTaskDo(R, p, said, b, byName) {
+  var T = mgTasks(R, R.cfg), made = [];
+  (b.tasks || []).slice(0, 5).forEach(function (k) {
+    if (!k || !k.text) return;
+    var to = byName[String(k.to || '').toLowerCase()] || (/^(me|myself)$/i.test(k.to || '') ? p : null);
+    if (!to) return;
+    if (T.list.some(function (t) { return t.status === 'open' && t.to === to.name && mgNoteNorm(t.text) === mgNoteNorm(k.text); })) return;   // said twice
+    var j = (k.job || k.reg) ? mgPickJob(R, k) : null, due = mgTaskDue(R, k.due), self = to.wa === p.wa;
+    var t = { id: 'T' + (++T.n), by: p.name, byWa: p.wa, to: to.name, toWa: to.wa, text: String(k.text).slice(0, 400), jobId: j ? j.id : '',
+      due: due || 0, at: R.now, chases: 0, status: 'open', said: String(said || '').slice(0, 300) };
+    if (self) t.next = due || R.now + 3600e3;
+    else {
+      var sent = R.sayNow(to, '📋 ' + t.id + ' from ' + p.name + ': ' + t.text + (j ? '\n' + mgVehLine(j) : '') + (due ? '\nBy ' + apLondon(new Date(due), 'EEE dd MMM HH:mm') : '') +
+        '\nReply "' + t.id + ' done" when it\'s done — or tell me what\'s holding it up.', j, 'Joseph');
+      if (!sent) { T.n--; return; }
+      t.next = due ? Math.max(due, R.now + 3600e3) : R.now + MG_TASK_GAP;
+    }
+    T.list.push(t); made.push(t);
+    if (j && R.live) apSafe(function () { apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '📋 ' + t.id + ' ' + p.name + ' → ' + to.name + ': ' + apOneLine(t.text, 200) }]); return x; }); });
+    mgAct(R, 'task', j, to.name, mgT(R) + t.id + ' for ' + p.name + ' → ' + to.name + ': "' + apOneLine(t.text, 80) + '"', null, t.text, 'Joseph');
+  });
+  // done: what the AI found, plus "T12 done" said plainly
+  var ids = (b.done || []).map(function (d) { return { id: String(d && (d.id || d) || '').toUpperCase(), said: d && d.said }; });
+  String(said || '').replace(/\bT\s?(\d{1,4})\b(?=[^.?!]{0,40}\b(?:done|sorted|complete[d]?|finished|ordered|called|booked|fixed)\b)/gi, function (_, n) { ids.push({ id: 'T' + n, said: said }); return _; });
+  ids.forEach(function (d) {
+    var t = T.list.filter(function (x) { return x.id === d.id && x.status === 'open'; })[0];
+    if (!t || (t.toWa !== p.wa && t.byWa !== p.wa && p !== R.logan && !mgHas(p, 'workshop'))) return;
+    t.status = 'done'; t.doneAt = R.now; t.doneBy = p.name; t.doneSaid = String(d.said || said || '').slice(0, 300);
+    var by = (R.staff || []).filter(function (q) { return q.wa === t.byWa; })[0], j = t.jobId ? R.jobsById[t.jobId] : null;
+    if (by && by.wa !== p.wa) R.sayNow(by, '✅ ' + t.id + ' done — ' + p.name + ': "' + apOneLine(t.doneSaid, 200) + '"\n(' + apOneLine(t.text, 140) + ')' + (j ? '\n' + mgVehLine(j) : ''), j, 'Joseph');
+    if (j && R.live) apSafe(function () { apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '✅ ' + t.id + ' done by ' + p.name + ': ' + apOneLine(t.doneSaid, 200) }]); return x; }); });
+    mgAct(R, 'task', j, p.name, mgT(R) + t.id + ' done by ' + p.name, null, t.doneSaid, 'Joseph');
+  });
+  return made;
+}
+function mgNoteNorm(t) { return String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function mgTaskStep(R, cfg, live) {
+  var T = mgTasks(R, cfg);
+  T.list = T.list.filter(function (t) { return t.status === 'open' || (t.doneAt || t.at) > R.now - 14 * 864e5; });   // keep 2 weeks of history
+  if (!mgTaskHours(R)) return;
+  T.list.forEach(function (t) {
+    if (t.status !== 'open' || R.now < (t.next || 0)) return;
+    var to = (R.staff || []).filter(function (q) { return q.wa === t.toWa; })[0], by = (R.staff || []).filter(function (q) { return q.wa === t.byWa; })[0];
+    var j = t.jobId ? R.jobsById[t.jobId] : null;
+    if (!to) { t.status = 'dropped'; return; }
+    if (t.toWa === t.byWa) {   // a reminder to yourself — once, then it's done
+      if (R.sayNow(to, '⏰ Reminder (' + t.id + '): ' + t.text + (j ? '\n' + mgVehLine(j) : ''), j, 'Joseph')) { t.status = 'done'; t.doneAt = R.now; t.doneSaid = 'reminded'; }
+      return;
+    }
+    t.chases = (t.chases || 0) + 1;
+    R.sayNow(to, '⏰ ' + t.id + ' still open (from ' + t.by + '): ' + t.text + (j ? '\n' + mgVehLine(j) : '') + '\nDone yet? Reply "' + t.id + ' done", or tell me what\'s holding it up.', j, 'Joseph');
+    t.next = R.now + MG_TASK_GAP;
+    if (by && t.chases === 3) R.sayNow(by, '🟠 ' + t.id + ' isn\'t done yet — I\'ve chased ' + t.to + ' 3 times: ' + apOneLine(t.text, 160) + (j ? '\n' + mgVehLine(j) : ''), j, 'Joseph');
+    if (t.chases >= MG_TASK_MAX_CHASE) { t.status = 'stale'; if (by) R.sayNow(by, '🔴 ' + t.id + ' — ' + t.to + ' hasn\'t answered after ' + t.chases + ' chases, I\'ve stopped chasing: ' + apOneLine(t.text, 160), j, 'Joseph'); }
+  });
 }
 // A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.
 function mgIsAsk(R, t) {
@@ -1786,6 +1872,8 @@ function mgReportText(R, cfg, jobs, limits, slot) {
     var since = mgLastReportT(cfg);
     var acts = (cfg.activity || []).filter(function (a) { return a.t > since; }).concat(R.acts);
     var n = function (ks) { return acts.filter(function (a) { return ks.indexOf(a.kind) >= 0; }).length; };
+    apSafe(function () { var op = ((R.tasks || {}).list || []).filter(function (t) { return t.status === 'open'; });
+      if (op.length) L.push('', '📋 Tasks open (' + op.length + '):\n' + op.slice(0, 8).map(function (t) { return '• ' + t.id + ' ' + t.to + ': ' + apOneLine(t.text, 70) + (t.chases ? ' (chased ' + t.chases + 'x)' : ''); }).join('\n')); });
     L.push('', '✅ Since last report: ' + n(['chase', 'chase2']) + ' chases · ' + n(['reply']) + ' replies · ' + n(['move']) + ' moved on · ' + n(['approve']) + ' approved · ' + n(['lead']) + ' lead pings');
   }
   var noNum = R.staff.filter(function (p) { return !p.wa; }).map(function (p) { return p.name; });
