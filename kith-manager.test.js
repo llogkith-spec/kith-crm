@@ -1324,6 +1324,8 @@ console.log('62. Fitted price on a job whose labour is one lump; receipts lead w
   ok(r && r.job && +r.job.labourCost === 0, 'applied: labour £60 → £0');
   w.ctx.MG_R = { jobNos: { X2: 1870 } };
   ok(w.ctx.mgVehLine(J) === 'KC-1870 · BG21AAA', 'receipt header is "KC-1870 · reg" — no make/model junk');
+  ok(/ex VAT \(markup added\)/.test(p.acts.find(a => a.type === 'setpart').label) && /ex VAT/.test(p.acts.find(a => a.type === 'labset').label), 'every price says ex VAT / inc VAT (Logan: "always tell me with VAT or not")');
+  ok(/inc VAT or ex VAT/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI is told the same');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

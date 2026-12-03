@@ -740,7 +740,7 @@ function mgEstimateEdit(R, j, P, q, by, said, yes) {
   }); }, null);
   if (!saved) { if (who) R.sayNow(who, '🧭 ' + mgVehLine(j) + ' had moved on from sign-off, so I didn\'t change it.', j); return; }
   R.jobsById[j.id] = saved;
-  var lines = '🧭 ' + mgVehLine(j) + ' — estimate changed:\n' + done.map(function (x) { return '• ' + x; }).join('\n') + '\nTotal £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) + ' inc VAT';
+  var lines = '🧭 ' + mgVehLine(j) + ' — estimate changed:\n' + done.map(function (x) { return '• ' + x; }).join('\n') + '\nTotal £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) + ' inc VAT (£' + (res.after / 1.2).toFixed(2) + ' ex VAT)';
   if (yes) {
     q.answer = 'yes'; q.answeredAt = R.now; q.note = apOneLine(said, 300);
     if (who) R.sayNow(who, lines + '\n\n✅ Approved at £' + res.after.toFixed(2) + ' — Sarah sends it once the estimate PDF shows the new total.', saved);
@@ -1184,6 +1184,7 @@ function mgBrainSystem(R, agent) {
     : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
   return me + '\n\n' +
     'Staff text fast on phones and by voice: expect typos, missing words, no punctuation, poor grammar and English as a second language ("remoev brake grese", "car is reach", "gx66 in", "custmer say ok"). Work out what they MEAN from the words and the CRM, never correct their English, and only if it is truly unclear ask ONE short question. A reg with one character off (O/0, I/1, a letter missed) means the open car it is closest to — say which reg you used.\n' +
+    'Every £ figure you write says whether it is inc VAT or ex VAT (e.g. "£95.60 inc VAT", "£15.00 ex VAT") — never a bare £ amount (Logan).\n' +
     'A part price they give is ALWAYS the cost — the standard markup is added automatically. Never ask which markup to use.\n' +
     'If they ask for an invoice, estimate or job change but do not say WHICH job (no reg, KC number, invoice number or customer name), never guess and never put it on a job: ask "Which job? Send the KC number or the reg — e.g. KC-1922 bulb to 15." If they say several invoices need changing, ask them to send each change as its own message starting with the KC number.\n' +
     'When they answer one of your numbered lists ("1 in progress", "2 not interested", "3 booking Friday"), the number is that line of your last list: act on that job (note, move or invoice change) and confirm each one by reg.\n' +
@@ -2310,13 +2311,13 @@ function mgInvoiceNews(R, jobs, live) {
       var est = n.kind === 'estimate';
       var text = d.length && est
         ? '🧭 ' + mgVehLine(j) + ' — estimate changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
-          (r.after && r.after !== r.before ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT' : '') +
+          (r.after ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT (£' + (r.after / 1.2).toFixed(2) + ' ex VAT)' : '') +
           (j.stage === 'signoff' ? '\n\nReply YES ' + mgReg(j) + ' to approve £' + (+r.after).toFixed(2) + '.' :
            (j.estimateSentMs || j.estApproved || j.estimateSentAt) ? '\n\n⚠️ The customer was already sent £' + (+r.before).toFixed(2) + ' — let them know the new price.' :
            '\n\nThe estimate PDF needs making again before it goes to the customer: ' + MG_CRM_URL + encodeURIComponent(j.id))
         : d.length
         ? '🧾 ' + mgVehLine(j) + ' — invoice changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
-          (r.after && r.after !== r.before ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT' : '') +
+          (r.after ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT (£' + (r.after / 1.2).toFixed(2) + ' ex VAT)' : '') +
           ((r.miss || []).length ? '\nCouldn\'t do: ' + r.miss.join(' · ') + ' — passed to the estimator.' : '') +
           '\n\nOpen it, press Make PDF, then send it: ' + MG_CRM_URL + encodeURIComponent(j.id)
         : '🧾 ' + mgVehLine(j) + ' — I couldn\'t work out the invoice change: "' + apOneLine(n.text, 120) + '". It\'s waiting on the job under "Ask Joseph to change the invoice". ' +
@@ -2510,7 +2511,7 @@ function mgIjParse(j, text) {
         if (pm && /£|\bpart\b|\bcosts?\b|\bcosting\b|\bat\b|\bpounds?\b|\bquid\b|\d+\.\d{2}/i.test(c)) {
           var qm = lc.match(/\bx\s*(\d+)\b|\b(\d+)\s*x\b/), qty = qm ? parseInt(qm[1] || qm[2], 10) : 1;
           var name = c.replace(/^add\s+/i, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costs|costing|it|its|it's|pounds?|quid|a|an|the|and|which|that)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
-          acts.push({ type: 'addpart', name: mgCap(name), cost: parseFloat(pm[1]), qty: qty, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + ' — cost £' + parseFloat(pm[1]).toFixed(2) + ' (markup added)' }); return; }
+          acts.push({ type: 'addpart', name: mgCap(name), cost: parseFloat(pm[1]), qty: qty, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + ' — cost £' + parseFloat(pm[1]).toFixed(2) + ' ex VAT (markup added)' }); return; }
         var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').trim();
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
         miss.push(c); return; }
@@ -2540,7 +2541,7 @@ function mgIjParse(j, text) {
           if (best2.length > 1) { var pOnly = best2.filter(function (x) { return x.kind === 'part'; }); if (pOnly.length === 1 && best2.length === 2) best2 = pOnly; }
           if (best2.length === 1) {
             var b2 = best2[0];
-            if (b2.kind === 'part') acts.push({ type: 'setpart', i: b2.i, cost: mv, label: 'Part "' + b2.name + '" → cost £' + mv.toFixed(2) + ' (markup added)' });
+            if (b2.kind === 'part') acts.push({ type: 'setpart', i: b2.i, cost: mv, label: 'Part "' + b2.name + '" → cost £' + mv.toFixed(2) + ' ex VAT (markup added)' });
             else acts.push({ type: 'setlab', i: b2.i, v: mv, label: 'Labour "' + b2.name + '" → £' + mv.toFixed(2) + ' ex VAT' });
             return;
           }
@@ -2567,7 +2568,7 @@ function mgIjParse(j, text) {
         mgSrt(j).forEach(function (l) { var n = hitN(mgQeWords(l.op)); if (n > lS) lS = n; });
         if (pBest >= 0 && (pS > lS || (pS === lS && !/\blabou?r\b/i.test(c)))) {
           var pn = (j.parts[pBest].name || 'part');
-          acts.push({ type: 'setpart', i: pBest, cost: parseFloat(sm[2]), label: 'Part "' + pn + '" → cost £' + parseFloat(sm[2]).toFixed(2) + ' (markup added)' }); return; }
+          acts.push({ type: 'setpart', i: pBest, cost: parseFloat(sm[2]), label: 'Part "' + pn + '" → cost £' + parseFloat(sm[2]).toFixed(2) + ' ex VAT (markup added)' }); return; }
       }
       if (sm) {
         var words = mgQeWords(sm[1].replace(/\blabou?r\b/ig, '')), best = -1, bs = 0;
@@ -2591,7 +2592,7 @@ function mgIjParse(j, text) {
       // 3 Dec 2026 (live): jobs whose labour is one lump (no lines) kept their labour silently — now it comes off;
       // with lines that don't name the part, Joseph says so instead of staying quiet
       if (!hit && !mgSrt(j).length && (parseFloat(j.labourCost) || 0) > 0 && !acts.some(function (b) { return b.type === 'labset'; }))
-        acts.push({ type: 'labset', v: 0, label: 'Labour £' + (parseFloat(j.labourCost) || 0).toFixed(2) + ' → £0 (fitting included in the part price)' });
+        acts.push({ type: 'labset', v: 0, label: 'Labour £' + (parseFloat(j.labourCost) || 0).toFixed(2) + ' ex VAT → £0 (fitting included in the part price)' });
       else if (!hit && mgSrt(j).length) miss.push('which labour line is the fitting for "' + (p.name || p.desc) + '"? (send "remove <labour line>")');
     });
   }

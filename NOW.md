@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **every £ figure Joseph/Aisha/Sarah send staff says inc VAT or ex VAT** — never a bare amount. Receipts lead with the KC number.
 - 3 Dec (Logan): **Sarah's follow-up with no reply → Joseph has Elvis call the customer, same day.** **A car already in the garage must never sit in labour / parts estimating or sign-off** — Joseph lists them to Sudha (and Logan for sign-offs).
 - 2 Dec 23:5x (Logan): **Range first, full estimate only after the customer says YES to the range.** No labour/parts estimating on a lead that hasn't said yes. Settled 23:59:
   - **Range first:** retail mechanical AND retail bodywork. A customer who doesn't say it's warranty is treated as retail.
@@ -207,6 +208,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 15:0x Joseph receipts: part/labour lines say ex VAT, the total line always shows (inc VAT and ex VAT); AI told never to write a bare £. Tests 362.
 - 3 Dec 15:0x **Joseph receipts lead with the KC number** ("KC-1870 · reg", no make/model — make field had junk like a company name) (Logan). **Fitted price on a job with one lump of labour (no lines)** now takes the labour to £0; with lines that don't name the part he asks which to remove instead of staying silent (live: two bulb jobs kept their labour). Tests 360.
 - 3 Dec 14:5x **Old chases no longer grab replies** (live: a reg Logan never mentioned got "Standard markup"): a reply that doesn't name the car (or swipe onto the chase) only counts as a chase's answer within 2 h and if Joseph hasn't sent that person anything newer since; naming the reg always works. Tests 357.
 - 3 Dec 14:5x **Joseph: fitted price + swipe-replies** (live): "both labour and the bulb, it's a fixed price" / "fitting included" / "no labour" with a part price = the part price is the whole price, so that part's fitting labour line comes off (Logan: "15 plus markup is the whole price for the bulb and the fitting"). A swipe-reply to a Joseph message that isn't about a job ("Standard markup" onto his question) is never filed as the answer to a chase on another car. Tests 354.
