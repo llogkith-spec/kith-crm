@@ -2694,8 +2694,10 @@ function mgIjParse(j, text) {
   // stays for ordering but isn't charged again. Any change that touches a bulb with "fixed price" / "both labour and the bulb"
   // / "bulb replacement" sets that up, instead of cost + markup with the labour taken off.
   var bulbPart = (j.parts || []).some(function (p) { return p && MG_BULB_RX.test(String(p.name || '')) && !MG_BULB_NOT_RX.test(String(p.name || '')); });
-  if (/\bbulbs?\b/i.test(text) && (fitted || /\bbulbs?\s+replace|replace\w*\s+(?:the\s+)?bulb|\bfixed\b/i.test(text)) && (bulbPart || acts.some(function (a) { return /bulb/i.test(a.name || ''); }))) {
-    acts = acts.filter(function (a) { return !((a.type === 'setpart' || a.type === 'labset') || (a.type === 'remove' && a.x && a.x.kind === 'labour' && MG_BULB_RX.test(a.x.name || ''))); });
+  // 3 Dec 2026 (Logan: "it's still wrong — I've said just add bulb replacement"): a bulb is ALWAYS the fixed supply & fit
+  // price — any change that names a bulb (a price, "add bulb replacement", "fixed price") sets the fixed line, never cost + markup
+  if (/\bbulbs?\b/i.test(text) && !MG_BULB_NOT_RX.test(text) && (bulbPart || /\badd\b|replace|fixed|fit/i.test(text))) {
+    acts = acts.filter(function (a) { return !((a.type === 'setpart' && MG_BULB_RX.test(((j.parts || [])[a.i] || {}).name || '')) || a.type === 'labset' || ((a.type === 'addpart' || a.type === 'addjob' || a.type === 'addlab') && MG_BULB_RX.test(a.name || a.job || a.op || '')) || (a.type === 'remove' && a.x && a.x.kind === 'labour' && MG_BULB_RX.test(a.x.name || ''))); });
     acts.push({ type: 'bulbfix', label: 'Bulb supply & fit: fixed £' + mgBulbEx().toFixed(2) + ' ex VAT (£' + mgBulbInc().toFixed(2) + ' inc VAT) — bulb not charged again, no separate labour' });
     fitted = false;
   }

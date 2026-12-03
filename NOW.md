@@ -214,6 +214,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 17:3x Joseph: ANY change naming a bulb (a price, "add bulb replacement", "fixed price") = the fixed bulb supply & fit line (£20 inc VAT each), bulb not charged again; never cost + markup (Logan: "just add bulb replacement"). Idempotent. Tests 404.
 - 3 Dec 17:3x CRM `sudhaRange`: **Sudha can move any job from Sign-Off (5) up to 18 · Accounts**, to any stage up to Accounts, back, or Lost. Sign-off / customer-approval checks are a warning for her (OK = move anyway), like Logan. Green "→ Move to 18 · Accounts" button on those jobs. Replaces the expired one-night rule.
 - 3 Dec 17:3x Joseph: a remove for something he already took off (seen in the job's past change results) says "ℹ️ already removed earlier, nothing to do" instead of "Couldn't do" (live KC-1893 resend). Tests 399.
 - 3 Dec 17:3x Joseph (live KC-1969: "…on the labour description" removed the WHOLE timing belt + water pump line, −£594): wording edits are never removals; a remove that only partly matches a long labour line asks "remove that WHOLE line?"; "undo KC-xxxx" on a closed job undoes that job (was: the last live one). Bulbs follow the £20 inc VAT supply & fit rule (one fixed line, bulb inFixedPrice). Tests 397.
