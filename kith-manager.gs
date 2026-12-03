@@ -2545,6 +2545,12 @@ function mgIjParse(j, text) {
   text = text.replace(/[\s,\-–]*\b(?:as\s+|because\s+)?it\s+(?:wasn'?[’]?t|was\s+not|weren'?[’]?t|didn'?[’]?t\s+get)\s+(?:done|needed|fitted|used)\b\s*(?:so\b)?/gi, ' ')
     .replace(/[\s,\-–.]*\b(?:the\s+)?(?:price|total|invoice|it|that)(?:'?[’]?s|\s+is)\s+(?:still\s+)?wrong\b[\s.]*/gi, ' ')
     .replace(/[\s,\-–.]*\bmake\s+sure\s+(?:it'?[’]?s?|the\s+invoice\s+is|that'?s?)?\s*(?:is\s+)?(?:updated|update|changed|done)(?:\s+too|\s+as\s+well)?\b[\s.]*/gi, ' ').trim();
+  // 3 Dec 2026 (live, KC-1893): "On KC-1893 we don't need parts of timing belt idler pulley" wasn't read. "we don't need /
+  // didn't use / isn't needed / no need for X" all mean remove X; a leftover "On"/"For" from before the KC number is dropped.
+  text = text.replace(/^\s*(?:on|for|re)\s*[:,]?\s+(?=(?:we|i|you|they|there|it|the|this)\b)/i, '')
+    .replace(/(^|[.;,\n]\s*|\s(?:and|but|also)\s+)(?:(?:we|i|you|they|customer)\s+)?(?:do\s*n'?[’]?o?t|dont|did\s*n'?[’]?o?t|didnt|does\s*n'?[’]?o?t|doesnt)\s+(?:need|want|use|require|fit)(?:ed)?\s+(?:the\s+|a\s+|any\s+)?(?:parts?\s+(?:of|for)\s+(?:the\s+)?|parts?\s+)?(?:labou?r\s+(?:of|for)\s+(?:the\s+)?)?/gi, '$1remove ')
+    .replace(/(^|[.;,\n]\s*)no\s+need\s+for\s+(?:the\s+)?(?!labou?r\b)/gi, '$1remove ')
+    .replace(/(^|[.;,\n]\s*)(?:the\s+)?([a-z][a-z0-9 \-\/]{2,60}?)\s+(?:is|are|was|were)\s*(?:n'?[’]?t|\s+not)\s+(?:needed|required|used|fitted)\b/gi, '$1remove $2');
   var FITTED = /[\s,\-–.]*(?:\bboth (?:the )?labou?r and (?:the )?[a-z]+|\b(?:fitting|labou?r) (?:is )?included|\bincludes? (?:the )?(?:fitting|labou?r)|\bno (?:separate )?labou?r(?: charge)?|\bfitted price|\bit'?[’]?s a fixed price|\b(?:a|as a) fixed price)\b[\s.]*/gi;
   var fitted = FITTED.test(text); text = text.replace(FITTED, ' ').trim();
   String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s+but\s+|\s*[-–]\s+(?=[A-Za-z])|\s*,?\s+then\s+|,\s+(?=(?:remove|delete|take|drop|add|reduce|increase|adjust|change|set|make|put|labour)\b)|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
