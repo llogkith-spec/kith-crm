@@ -827,5 +827,19 @@ console.log('24. Every customer enquiry goes on the CRM straight away (AP_TOCRM)
   ok(!w2.get('J55').sarahLead && /linked to this job/.test(JSON.stringify(w2.get('J55').log)), 'note on the existing job, still owned by the team');
 }
 
+console.log('Reminder held when the customer cancelled on WhatsApp (live 3 Dec)');
+{
+  const c = { console, PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) }, Utilities: { formatDate: () => '' } };
+  vm.createContext(c); vm.runInContext(fs.readFileSync(path.join(__dirname, 'kith-autopilot.gs'), 'utf8'), c);
+  const now = Date.now(), num = '447700900555';
+  const L = (msgs) => [{ id: 'L1', phone: '07700900555', messages: msgs }];
+  const J = { bookedAt: new Date(now - 3 * 864e5).toISOString() };
+  ok(c.apCancelledInChat(L([{ dir: 'in', t: now - 864e5, text: 'Sorry I need to cancel, found someone closer' }]), num, J), 'customer "cancel" → held');
+  ok(c.apCancelledInChat(L([{ dir: 'out', t: now - 864e5, text: 'That’s fine, if you need us for the future let us know' }]), num, J), 'KITH replied as if it was off → held');
+  ok(!c.apCancelledInChat(L([{ dir: 'in', t: now - 864e5, text: 'see you tomorrow at 9' }]), num, J), 'a normal chat → reminder goes');
+  ok(!c.apCancelledInChat(L([{ dir: 'in', t: now - 2 * 864e5, text: 'I need to cancel' }, { dir: 'in', t: now - 864e5, text: 'actually can I still come tomorrow?' }]), num, J), 'cancelled then re-booked → reminder goes');
+  ok(!c.apCancelledInChat(L([{ dir: 'in', t: now - 30 * 864e5, text: 'cancel my old booking' }]), num, J), 'an old cancellation (before this booking) doesn\'t count');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

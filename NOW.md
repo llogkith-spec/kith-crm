@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **Sarah never sends a booking reminder to someone who cancelled on WhatsApp** — the chat is checked first; the workshop + director are told to move the job to Lost.
 - 3 Dec (Logan): **Sudha moves jobs from stage 5 (Sign-Off) to 18 (Accounts)** in the CRM, permanently. Approving a sign-off is still Logan's.
 - 3 Dec (Logan): **bulb replacement = the CRM's fixed bulb supply & fit price** (SOP fixedPrices.bulbInc, £20 inc VAT each) — one line, no separate labour, bulb not charged again. Joseph applies it too. (Logan said "£20"; inc vs ex VAT being confirmed.)
 - 3 Dec (Logan): **closed jobs (invoiced / paid / done) can be amended from WhatsApp** — Joseph reads the job by its KC number even off the live board.
@@ -214,6 +215,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 18:3x **Reminder to a customer who'd cancelled** (live): apStepReminders now reads the WhatsApp chat (apCancelledInChat) — a customer cancellation, or KITH replying as if it's off ("if you need us for the future"), since the booking → no reminder, job logged "🔕 move to Lost", Sudha + Logan pinged. Re-booked after cancelling → reminder still goes. Autopilot tests 180.
 - 3 Dec 17:3x Joseph: ANY change naming a bulb (a price, "add bulb replacement", "fixed price") = the fixed bulb supply & fit line (£20 inc VAT each), bulb not charged again; never cost + markup (Logan: "just add bulb replacement"). Idempotent. Tests 404.
 - 3 Dec 17:3x CRM `sudhaRange`: **Sudha can move any job from Sign-Off (5) up to 18 · Accounts**, to any stage up to Accounts, back, or Lost. Sign-off / customer-approval checks are a warning for her (OK = move anyway), like Logan. Green "→ Move to 18 · Accounts" button on those jobs. Replaces the expired one-night rule.
 - 3 Dec 17:3x Joseph: a remove for something he already took off (seen in the job's past change results) says "ℹ️ already removed earlier, nothing to do" instead of "Couldn't do" (live KC-1893 resend). Tests 399.

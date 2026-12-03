@@ -238,6 +238,19 @@ function apLondonMs(ds, hm) {
   if (off > 12) off -= 24; if (off < -12) off += 24;
   return guess - off * 3600e3;
 }
+// The last few days of the chat say the booking is off: the customer cancelled, or KITH replied as if it was off
+var AP_CANCEL_IN = /\b(cancel+(ed|ing)?|can'?[’]?t make it|cannot make it|won'?[’]?t (be (coming|able)|make it)|not coming|no longer (need|coming|required)|don'?[’]?t need (it|you|the booking)|found (someone|another garage)|going (elsewhere|with another)|got it (done|fixed) elsewhere|sorted it elsewhere)\b/i;
+var AP_CANCEL_OUT = /if you need us (in|for) the future|sorry (to hear|you can'?[’]?t)|booking (is |has been )?cancel+ed|we'?ve cancel+ed|no problem,? (we'?ll|i'?ll) cancel/i;
+function apCancelledInChat(leads, num, j) {
+  var l = (leads || []).filter(function (x) { return x && !x.deleted && apIntl(x.phone) === num; })[0]; if (!l) return '';
+  var since = Date.parse(j.bookedAt || j.stageAt || '') || (Date.now() - 7 * 864e5);
+  since = Math.max(since - 864e5, Date.now() - 10 * 864e5);
+  var hit = (l.messages || []).filter(function (m) { return m && m.text && (m.t || 0) >= since && (m.dir === 'in' ? AP_CANCEL_IN.test(m.text) : AP_CANCEL_OUT.test(m.text)); }).slice(-1)[0];
+  if (!hit) return '';
+  // they booked again AFTER cancelling ("actually can I still come tomorrow?") → not cancelled
+  if ((l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.t || 0) > hit.t && /\b(still (come|coming|on)|book (me )?(in|again)|rebook|see you tomorrow|yes.*tomorrow)\b/i.test(m.text || ''); })) return '';
+  return hit.text;
+}
 // The day before (from 6pm): every car on tomorrow's calendar gets one reminder
 var AP_REMIND_FROM_H = 18, AP_REMIND_TO_H = 21;
 function apStepReminders(out, now) {
@@ -246,11 +259,25 @@ function apStepReminders(out, now) {
   var tomorrow = apLondon(new Date(now + 864e5), 'yyyy-MM-dd');
   var res = apSb('jobs?select=id,data,updated_at&data-%3E%3Estage=in.(' + AP_NOT_ARRIVED.join(',') + ')&data-%3E%3EbookedFor=eq.' + tomorrow + '&limit=200');
   if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('could not read tomorrow’s bookings: ' + res.code); return; }
-  var msgs = [], leadMsgs = {};
+  var msgs = [], leadMsgs = {}, allLeads = null;
   res.data.forEach(function (r) {
     var j = r.data || {}; j.id = j.id || r.id;
     if (!j || j.mergedInto || j.isInternal || j.jobType === 'recovery' || j.bookedFor !== tomorrow || j.remindedFor === tomorrow) return;
     var num = apJobNumber(j); if (!/^447\d{9}$/.test(num)) return;
+    // 3 Dec 2026 (live, Logan): a customer who had CANCELLED on WhatsApp the day before still got "just a reminder you're
+    // booked in" — the job was never moved. The chat is read first: a cancellation → no reminder, the workshop is told.
+    allLeads = allLeads || apSafe(function () { return (apGetRow('__leads__').data || {}).leads || []; }, []);
+    var cx = apCancelledInChat(allLeads, num, j);
+    if (cx) {
+      var held = apCasJob(j.id, function (x) { if (x.remindedFor === tomorrow) return null; x.remindedFor = tomorrow;
+        x.log = (x.log || []).concat([{ t: apTs(), s: '🔕 No reminder sent — the customer cancelled on WhatsApp: "' + apOneLine(cx, 80) + '". Move the job to Lost.' }]); return x; });
+      var cxSeen = {};
+      if (held) (AP_STAFF_BY_ROLE.workshop || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (s) { if (!s || !s.wa || cxSeen[s.wa]) return false; cxSeen[s.wa] = 1; return true; }).forEach(function (s, i) {
+        msgs.push(apMsg({ kind: 'staff_ping', jobId: j.id, phone: s.wa, route: ['whatsapp'], idSuffix: '-cx' + i + j.id,
+          text: '🔕 ' + (j.name || '?') + ' · ' + (j.reg || '') + ' is still booked in tomorrow but cancelled on WhatsApp ("' + apOneLine(cx, 60) + '"). I have NOT sent a reminder. Please move the job to Lost in the CRM.' })); });
+      out.reminderHeld = (out.reminderHeld || 0) + 1;
+      return;
+    }
     var hm = String(j.bookedTime || '').match(/^\d{1,2}:\d{2}/) ? apOnWayTime(j, tomorrow) : '';
     var veh = [j.make, j.model].filter(Boolean).join(' ');
     var m = apMsg({ kind: 'booking_reminder', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-rem' + j.id,
