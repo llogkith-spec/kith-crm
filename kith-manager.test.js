@@ -928,7 +928,7 @@ console.log('43. The same edits on the ESTIMATE: "YES reg + change" changes firs
   w.staffSays(L, '2026-11-30T14:45:00Z', 'YES SG12AAB');
   w.run('2026-11-30T14:46:00Z');
   ok(!w.outbox().some(m => m.to === '447700900182') && w.outbox().some(m => m.to === EL && /SG12AAB/.test(m.text)), 'then YES: approved, held for the new PDF');
-  w.staffSays(L, '2026-11-30T14:47:00Z', 'SG12AAC add part bulb £4.50');
+  w.staffSays(L, '2026-11-30T14:47:00Z', 'SG12AAC add part wiper blade £4.50');
   w.run('2026-11-30T14:48:00Z');
   ok(Math.abs(w.job('S3').quote - 550.8) < 0.01 && to(w, L).some(m => /SG12AAC/.test(m.text) && /estimate changed/.test(m.text) && /already sent £540\.00/.test(m.text)), 'booked job: estimate changed, Logan warned the customer was already quoted £540');
   w.staffSays(P, '2026-11-30T14:49:00Z', 'YES SG12AAA add part bulb £4.50');
@@ -1464,6 +1464,19 @@ console.log('72. A remove for something Joseph already took off says "already re
   const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'Remove the labour hours for rocker shafts and rocker arms- also remove the rocker arms for parts');
   ok(!p.miss.length && p.notes.length === 2 && /already removed/.test(p.notes[0]), 'both reported as already removed');
   ok(w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'delete pricing').miss.length === 1, 'something never on the job is still a question');
+}
+
+console.log('73. Any bulb change = the fixed £20 bulb supply & fit, never cost + markup (Logan 3 Dec: "just add bulb replacement")');
+{
+  const w = world({ jobs: [] }); w.ctx.MG_SOP = { sop: {}, ladder: w.ctx.MG_LADDER };
+  const J = { id: 'B', reg: 'BG21AAA', stage: 'accounts', quote: 75.6, labourCost: 0, parts: [{ name: 'Bulb', price: 15, price1: 15, chosenSupplier: 1 }] };
+  ['bulb price change 15 plus markup get the invoice amended', 'just add bulb replacement', 'bulb to 15'].forEach(t => {
+    const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), t); const r = w.ctx.mgIjApply(JSON.parse(JSON.stringify(J)), p, { staff: [] }, {});
+    ok(p.acts.length === 1 && p.acts[0].type === 'bulbfix' && Math.abs(w.ctx.mgRepriceTotal(r.job) - 20) < 0.02, '"' + t + '" → £20.00 inc VAT');
+  });
+  const twice = w.ctx.mgIjApply(w.ctx.mgIjApply(JSON.parse(JSON.stringify(J)), w.ctx.mgIjParse(J, 'add bulb replacement'), { staff: [] }, {}).job, w.ctx.mgIjParse(J, 'add bulb replacement'), { staff: [] }, {});
+  ok(twice.job.srtLines.length === 1, 'sending it twice never adds a second bulb line');
+  ok(!w.ctx.mgIjParse({ id: 'L', parts: [{ name: 'LED headlight unit', price: 300 }] }, 'LED headlight unit to 300').acts.some(a => a.type === 'bulbfix'), 'LED / xenon / headlight units are not bulbs');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

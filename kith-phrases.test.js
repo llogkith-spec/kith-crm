@@ -35,7 +35,7 @@ const cases=[
  ['add part wiper blades £12','addpart'],
  ['add wiper blades 12 quid','addpart'],
  ['add wiper blades at £12','addpart'],
- ['add 2 x bulbs £4','addpart'],
+ ['add 2 x bulbs £4','bulbfix'],
  ['add 1.5h wheel alignment','addlab'],
  ['add wheel alignment 1.5 hours','addlab'],
  ['add DPF solution','addjob'],
