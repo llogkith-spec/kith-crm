@@ -1276,17 +1276,17 @@ console.log('59. "Joseph I need invoices amended" is a new request, never an ans
   ok(/never guess/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI asks "which job?" instead of guessing');
 }
 
-console.log('60. "bulb price change 15 plus markup get the invoice amended" — the extra words no longer lose the change (live 3 Dec)');
+console.log('60. "horn price change 15 plus markup get the invoice amended" — the extra words no longer lose the change (live 3 Dec)');
 {
   const w = world({ jobs: [] });
-  const J = { id: 'X', reg: 'AB12CDE', stage: 'accounts', quote: 120, labourCost: 40, srtLines: [{ op: 'Headlight bulb replacement', book: 0.3, charged: 0.3 }], parts: [{ name: 'H7 BULB', price: 12, price1: 12, chosenSupplier: 1 }] };
+  const J = { id: 'X', reg: 'AB12CDE', stage: 'accounts', quote: 120, labourCost: 40, srtLines: [{ op: 'Horn replacement', book: 0.3, charged: 0.3 }], parts: [{ name: 'HORN', price: 12, price1: 12, chosenSupplier: 1 }] };
   const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), t);
-  ok(P('bulb price change 15 plus markup').acts.some(a => a.type === 'setpart'), '"price change 15 plus markup" → bulb cost £15 (markup added as always)');
-  ok(P('bulb to 15 + markup, get the invoice amended').acts.some(a => a.type === 'setpart'), '"+ markup, get the invoice amended" is dropped, the change still reads');
-  const p = P('bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price');
-  ok(p.acts.some(a => a.type === 'setpart') && p.acts.some(a => a.type === 'remove' && a.x.kind === 'labour') && !p.miss.length, 'the long message: bulb → £15 + markup and the bulb fitting labour comes off ("both labour and the bulb, fixed price")');
-  ok(!P('bulb to 15').acts.some(a => a.type === 'remove'), 'plain "bulb to 15" leaves the labour alone');
-  ok(P('bulb to 15, fitting included').acts.some(a => a.type === 'remove'), '"fitting included" → labour comes off');
+  ok(P('horn price change 15 plus markup').acts.some(a => a.type === 'setpart'), '"price change 15 plus markup" → horn cost £15 (markup added as always)');
+  ok(P('horn to 15 + markup, get the invoice amended').acts.some(a => a.type === 'setpart'), '"+ markup, get the invoice amended" is dropped, the change still reads');
+  const p = P('horn price change 15 plus markup get the invoice amended- both labour and the horn. It’s a fixed price');
+  ok(p.acts.some(a => a.type === 'setpart') && p.acts.some(a => a.type === 'remove' && a.x.kind === 'labour') && !p.miss.length, 'the long message: horn → £15 + markup and the horn fitting labour comes off ("both labour and the horn, fixed price")');
+  ok(!P('horn to 15').acts.some(a => a.type === 'remove'), 'plain "horn to 15" leaves the labour alone');
+  ok(P('horn to 15, fitting included').acts.some(a => a.type === 'remove'), '"fitting included" → labour comes off');
   ok(/Never ask which markup/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI never asks which markup');
   const ib = w.ctx.mgInbound([{ phone: '447700900001', messages: [{ dir: 'in', t: 5, text: 'Standard markup', replyTo: 'wamid.AIQ' }, { dir: 'in', t: 6, text: 'done', replyTo: 'wamid.CH' }] }], {}, { 'wamid.CH': { job: 'J1' } });
   const xs = ib.Joseph['447700900001'];
@@ -1317,9 +1317,9 @@ console.log('61. An old chase never grabs a reply meant for Joseph\'s latest mes
 console.log('62. Fitted price on a job whose labour is one lump; receipts lead with the KC number (live 3 Dec)');
 {
   const w = world({ jobs: [] });
-  const J = { id: 'X2', reg: 'BG21AAA', make: 'Minibus World', stage: 'accounts', quote: 87.2, labourCost: 60, parts: [{ name: 'Bulb', price: 12, price1: 12, chosenSupplier: 1 }] };
-  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price');
-  ok(p.acts.some(a => a.type === 'setpart') && p.acts.some(a => a.type === 'labset' && a.v === 0), 'no labour lines: the lump labour comes off (bulb price is the whole price)');
+  const J = { id: 'X2', reg: 'BG21AAA', make: 'Minibus World', stage: 'accounts', quote: 87.2, labourCost: 60, parts: [{ name: 'Horn', price: 12, price1: 12, chosenSupplier: 1 }] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'horn price change 15 plus markup get the invoice amended- both labour and the horn. It’s a fixed price');
+  ok(p.acts.some(a => a.type === 'setpart') && p.acts.some(a => a.type === 'labset' && a.v === 0), 'no labour lines: the lump labour comes off (horn price is the whole price)');
   const r = w.ctx.mgIjApply(JSON.parse(JSON.stringify(J)), p, { staff: [] }, {});
   ok(r && r.job && +r.job.labourCost === 0, 'applied: labour £60 → £0');
   w.ctx.MG_R = { jobNos: { X2: 1870 } };
@@ -1331,11 +1331,11 @@ console.log('62. Fitted price on a job whose labour is one lump; receipts lead w
 console.log('63. A part that isn\'t on the job gets ADDED when a price is given (Logan 3 Dec: "even if we didn\'t have it in the parts, add it")');
 {
   const w = world({ jobs: [] });
-  const J = { id: 'X3', reg: 'YP65AAA', stage: 'accounts', quote: 120, labourCost: 50, srtLines: [{ op: 'Replace rear bulb', book: 0.3, charged: 0.3 }], parts: [{ name: 'W21W', price: 3, price1: 3, chosenSupplier: 1 }] };
+  const J = { id: 'X3', reg: 'YP65AAA', stage: 'accounts', quote: 120, labourCost: 50, srtLines: [{ op: 'Replace horn', book: 0.3, charged: 0.3 }], parts: [{ name: 'W21W', price: 3, price1: 3, chosenSupplier: 1 }] };
   const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), t);
-  const a = P('bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price').acts;
-  ok(a.some(x => x.type === 'addpart' && /bulb/i.test(x.name) && x.cost === 15) && a.some(x => x.type === 'remove' && x.x.kind === 'labour'), 'no "bulb" part: bulb added at £15 + markup, and its fitting labour comes off');
-  ok(!a.some(x => x.type === 'setlab'), '"plus markup" never sets the bulb-fitting LABOUR to £15');
+  const a = P('horn price change 15 plus markup get the invoice amended- both labour and the horn. It’s a fixed price').acts;
+  ok(a.some(x => x.type === 'addpart' && /horn/i.test(x.name) && x.cost === 15) && a.some(x => x.type === 'remove' && x.x.kind === 'labour'), 'no "horn" part: horn added at £15 + markup, and its fitting labour comes off');
+  ok(!a.some(x => x.type === 'setlab'), '"plus markup" never sets the horn-fitting LABOUR to £15');
   ok(P('wiper blades to 12').acts.some(x => x.type === 'addpart' && x.cost === 12), '"wiper blades to 12" on a job without them → added');
   ok(!P('called him at 3').acts.length && !P('collected at 5').acts.length, 'never "called him at 3" / "collected at 5"');
 }
@@ -1427,6 +1427,33 @@ console.log('69. Hours for a line the job doesn\'t have: Joseph says so (never l
   ok(p.acts.some(a => a.type === 'addpart' && a.cost === 136.12) && !p.acts.some(a => a.type === 'hours'), 'pulley added; no hours put on the oil change');
   ok(/no "timing belt/.test(p.miss[0]) && /add 8h timing belt/.test(p.miss[0]), 'Joseph says there\'s no timing belt line and gives the "add 8h …" reply');
   ok(w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'vacuum pump replacement 2 hours').acts[0].type === 'hours', 'a real line still works');
+}
+
+console.log('70. Bulbs: £20 inc VAT supply & fit, one fixed line, bulb not charged again (CRM rule 1 Dec; Logan 3 Dec)');
+{
+  const w = world({ jobs: [] });
+  w.ctx.MG_SOP = { sop: {}, ladder: w.ctx.MG_LADDER };
+  const J = { id: 'B1', reg: 'BG21AAA', stage: 'accounts', quote: 95.6, labourCost: 60, parts: [{ name: 'Bulb', price: 12, price1: 12, chosenSupplier: 1 }] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price');
+  ok(p.acts.length === 1 && p.acts[0].type === 'bulbfix' && /£16\.67 ex VAT \(£20\.00 inc VAT\)/.test(p.acts[0].label), 'one change: bulb supply & fit £16.67 ex / £20 inc');
+  const r = w.ctx.mgIjApply(JSON.parse(JSON.stringify(J)), p, { staff: [] }, {});
+  ok(r.job.parts[0].inFixedPrice && r.job.srtLines.length === 1 && r.job.srtLines[0].fixed && r.job.srtLines[0].labour === 16.67 && Math.abs(w.ctx.mgRepriceTotal(r.job) - 20) < 0.02, 'bulb-only job → £20.00 inc VAT total');
+  const K = { id: 'B2', reg: 'BG22AAA', stage: 'accounts', quote: 300, labourCost: 200, parts: [{ name: 'Bulb', price: 5, price1: 5 }, { name: 'Brake pads', price: 40, price1: 40 }] };
+  const r2 = w.ctx.mgIjApply(JSON.parse(JSON.stringify(K)), w.ctx.mgIjParse(JSON.parse(JSON.stringify(K)), 'bulb replacement fixed price'), { staff: [] }, {});
+  ok(r2.job.labourCost === 216.67, 'a job with other work: its labour lump is kept, the £16.67 bulb line added');
+  ok(w.ctx.mgIjParse(JSON.parse(JSON.stringify(K)), 'brake pads to 45').acts[0].type === 'setpart', 'other parts unaffected');
+}
+
+console.log('71. Live KC-1969: "…on the labour description" never removes the whole timing-belt line; undo on a closed KC undoes THAT job');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'X', stage: 'paid', quote: 1444, labourCost: 900, srtLines: [{ op: 'Timing belt and water pump replacement (wet belt / timing belt in oil system)', book: 6, charged: 6 }, { op: 'Vacuum pump replacement', book: 1, charged: 1 }], parts: [{ name: 'Water pump', price: 80, price1: 80 }] };
+  const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), t);
+  ok(!P('remove the water pump on the labour description').acts.length, 'a wording edit removes nothing');
+  ok(!P('remove water pump labour').acts.some(a => a.type === 'remove' && /timing belt/i.test(a.x.name)), 'a partial hit on a long labour line asks first');
+  ok(P('remove the water pump').acts.some(a => a.type === 'remove' && a.x.kind === 'part'), 'the water pump PART still comes off');
+  ok(P('remove the vacuum pump replacement').acts.length === 1, 'a full line name still works');
+  ok(/apGetRow\(ukid\)/.test(require('fs').readFileSync(require('path').join(__dirname, 'kith-manager.gs'), 'utf8')), 'undo with a closed KC reads that job');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
