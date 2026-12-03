@@ -221,6 +221,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 19:5x Invoice/estimate PDF (`estDocData`): an engine-oil line with no cost typed is no longer dropped from the document — it shows as "Engine oil … — N L" × £12, matching the total (was: total charged it, PDF left it out → adjustment line).
 - 3 Dec: labour rate only from "labour rate / per hour" (never litres/oil); big-drop + rate hold; swipe-reply [job] tag stripped; same message twice in 15 min = one note; job answers skip old question notes. Test 81.
 - 3 Dec: Joseph AI-first reading of invoice changes (test 79); "no markup" parts; "inc vat" on an added part is turned into ex VAT; "KC-#### send me the pdf" → Joseph sends the latest invoice/estimate PDF as a WhatsApp document, or says Make PDF if it's out of date (test 80).
 - 3 Dec 19:5x **Oil re-price run (live, Logan asked):** 93 unpaid jobs with engine oil (every stage except Lost / Later / Paid; stock orders and 20 L barrels left out) — oil lines set to £12/L ex VAT (whole-fill lines turned into litres from the name or engine size), totals moved by the oil difference: 76 totals changed, net +£722 inc VAT (biggest +£62, biggest −£19). Each job logged "🛢 Engine oil set to £12 a litre" + `oilRepricedAt`. Server checked: 93/93.
