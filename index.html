@@ -8126,7 +8126,7 @@ function estDocData(j,opt){
   (j.parts||[]).forEach(p=>{
     const oc=opt?_twoMoney(opt==='md'?p.mdCost:p.afCost):null;
     const cost=opt?(oc||0):(parseFloat(p.price)||parseFloat(p.price1)||parseFloat(p.price2)||parseFloat(p.price3)||0);
-    if(!(cost>0))return;
+    if(!(cost>0)&&!_isOilPart(p.name))return;      // 3 Dec 2026: oil is charged at £12/L even with no cost typed — so it shows on the invoice
     if(p.inFixedPrice)return;                       // in a fixed price line — not charged twice
     const q=partQty(p), unit=applyMarkup(partCostEach(p,cost),p,j);
     const mot=/\bmot\b/i.test(String(p.name||''));
