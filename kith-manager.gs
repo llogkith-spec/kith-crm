@@ -2654,6 +2654,13 @@ function mgIjParse(j, text) {
   text = String(text || '').replace(/\s*\[job [^\]]*\]/gi, ' ');   // swipe-reply tag — not part of the change
   var perLitre = /\b(?:litres?|liters?|ltrs?)\b/i.test(text);   // a £/litre price is never a labour rate (KC-1893)
   text = mgFixWords(j, text);
+  // 3 Dec 2026 (live KC-1872): "remove labour saying agreed part adjustment" — the invoice's "Agreed price adjustment" line isn't a
+  // line on the job, it's the gap between the total and the lines. Removing it = the total becomes what the lines add up to.
+  var ADJ = /(^|[.;,\n]\s*|\b(?:and|also|then)\s+)(?:please\s+)?(?:remove|take\s+(?:off|out|away)|delete|get\s+rid\s+of|drop|no)\s+(?:the\s+)?(?:labou?r\s+|line\s+)?(?:(?:line|labou?r)\s+)?(?:saying\s+|called\s+|that\s+says\s+)?(?:agreed\s+)?(?:price\s+|part\s+)?adjust(?:ment)?s?\b(?:\s+line)?/i;
+  if (ADJ.test(text)) {
+    text = text.replace(ADJ, '$1').replace(/^[\s.,;:!\-–]+|[\s.,;:!\-–]+$/g, '');
+    own.push({ k: '__noadj', v: true, label: 'Agreed price adjustment removed (total = the lines)' });
+  }
   // 3 Dec 2026 (live, KC-1963): "remove the discount. And update …" — the discount wasn't understood, so the whole first part
   // came back as "can't find". Taking off / clearing the discount is its own change.
   var DISC = /(^|[.;,\n]\s*|\b(?:and|also|then)\s+)(?:please\s+)?(?:remove|take\s+(?:off|away)|delete|clear|cancel|drop|get\s+rid\s+of|no(?:\s+more)?)\s+(?:the\s+|any\s+|that\s+|this\s+)?discounts?\b(?:\s+(?:on|from)\s+(?:it|this|the\s+(?:job|invoice|estimate)))?/i;
@@ -2934,6 +2941,13 @@ function mgIjApply(j, P, R, brainCache) {
     var dropDisc = P.own.some(function (a) { return a.k === 'discount'; });
     if (x.discount && parseFloat(x.discount.value) > 0 && !dropDisc) return { why: 'the job has a discount' };
     if (!(before > 0)) return { why: 'the job has no total yet' };
+    // 3 Dec 2026 (live KC-1872): a job whose labour is one lump (old TechMan jobs: "Renew the timing belt kit: 12H", no lines)
+    // got "add 0.5h battery replacement" → the CRM then put ALL the labour (£875) on the battery line and the timing belt
+    // labour vanished from the invoice. The lump becomes its own line first.
+    if (!mgSrt(x).length && (parseFloat(x.labourCost) || 0) > 0 && P.acts.some(function (a) { return a.type === 'addlab' || a.type === 'addjob'; }) && !P.acts.some(function (a) { return a.type === 'bulbfix' || a.type === 'fitted' || a.type === 'target'; })) {
+      var lumpH = parseFloat(x.srtCharged) || parseFloat(x.srt) || 0, lumpOp = String(x.labourDesc || '').split(/[:\n]| @/)[0].trim() || String(x.work || 'Labour').slice(0, 60);
+      x.srtLines = [lumpH > 0 ? { op: lumpOp, book: parseFloat(x.srt) || lumpH, charged: lumpH, by: 'kept from the job' } : { op: lumpOp, fixed: true, labour: parseFloat(x.labourCost), by: 'kept from the job' }];
+    }
     var calc0 = mgRepriceTotal(x);
     var hrs0 = mgQeHrs(x), rate0 = hrs0 > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / hrs0 : 70;
     var sync = function () { x.srt = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.book) || 0); }, 0)); x.srtCharged = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.charged) || 0); }, 0)); };
@@ -3027,14 +3041,16 @@ function mgIjApply(j, P, R, brainCache) {
     x.quote = quote;
     if (!(x.quote > 0) || x.quote > before * 5 || (x.quote < before * 0.2 && !P.acts.some(function (a) { return a.type === 'bulbfix'; }))) return { why: 'the new total (£' + x.quote.toFixed(2) + ') looks wrong' };
   }
-  var hadDisc = x.discount && parseFloat(x.discount.value) > 0;
+  var hadDisc = x.discount && parseFloat(x.discount.value) > 0, noAdj = false;
   P.own.forEach(function (a) {
     if (a.k === 'discount') { x.discount = null; return; }
+    if (a.k === '__noadj') { noAdj = true; return; }
     if (a.k === 'invNote') x.invNote = (x.invNote ? x.invNote + '\n' : '') + a.v;
     else if (a.k === 'custPO') { x.custPO = a.v; if (!/\bPO\b/i.test(x.invNote || '')) x.invNote = 'Your PO: ' + a.v + (x.invNote ? '\n' + x.invNote : ''); }
     else x[a.k] = a.v;
   });
   if (hadDisc && !x.discount) x.quote = r2(mgRepriceTotal(x));   // the discount came off → total without it
+  if (noAdj) x.quote = r2(mgRepriceTotal(x));                     // no adjustment → the total is what the lines add up to
   return { job: x, before: before, after: parseFloat(x.quote) || before, extra: extra };
 }
 function mgInvoiceServer(R, jobs, live) {
