@@ -1456,5 +1456,15 @@ console.log('71. Live KC-1969: "…on the labour description" never removes the 
   ok(/apGetRow\(ukid\)/.test(require('fs').readFileSync(require('path').join(__dirname, 'kith-manager.gs'), 'utf8')), 'undo with a closed KC reads that job');
 }
 
+console.log('72. A remove for something Joseph already took off says "already removed", not "couldn\'t do" (live KC-1893)');
+{
+  const w = world({ jobs: [] });
+  const J = { id: 'A', reg: 'X', stage: 'accounts', quote: 2000, labourCost: 900, srtLines: [{ op: 'Camshaft carrier replacement', book: 4, charged: 4 }], parts: [],
+    accountsNotes: [{ at: 'x', result: { done: ['Remove labour: Rocker shafts (x16) and rocker arms (x16) replacement', 'Remove part: Rocker arms x16'] } }] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'Remove the labour hours for rocker shafts and rocker arms- also remove the rocker arms for parts');
+  ok(!p.miss.length && p.notes.length === 2 && /already removed/.test(p.notes[0]), 'both reported as already removed');
+  ok(w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'delete pricing').miss.length === 1, 'something never on the job is still a question');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

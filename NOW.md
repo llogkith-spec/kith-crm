@@ -213,6 +213,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 17:3x Joseph: a remove for something he already took off (seen in the job's past change results) says "ℹ️ already removed earlier, nothing to do" instead of "Couldn't do" (live KC-1893 resend). Tests 399.
 - 3 Dec 17:3x Joseph (live KC-1969: "…on the labour description" removed the WHOLE timing belt + water pump line, −£594): wording edits are never removals; a remove that only partly matches a long labour line asks "remove that WHOLE line?"; "undo KC-xxxx" on a closed job undoes that job (was: the last live one). Bulbs follow the £20 inc VAT supply & fit rule (one fixed line, bulb inFixedPrice). Tests 397.
 - 3 Dec 17:2x Joseph hours changes: every key word must be in the line ("timing belt" never lands on "…wet belt service"; generic words like "replacement" don't pick a line); hours for a line the job hasn't got → "there's no 'X' labour on this job — to add it send 'add 8h X'". Tests 388.
 - 3 Dec 17:1x Joseph amends closed jobs by KC number (reads the row on its own); a KC-named message always gets a reply ("couldn't — why" if unreadable). Reads "need to add X 28 ex vat and Y 24.17 ex vat", "4 pounds a litre plus vat", "add X 136.12 ex vat, <next change>", "labour hours reduce from 11 to 8". Tests 385, phrases ok.
