@@ -370,7 +370,7 @@ console.log('20. "labour 2 hours" → Joseph changes it; YES with no PDF is held
   w.run('2026-11-30T10:06:00Z');
   const j = w.job('E1');
   ok(j.labourCost === 140 && j.quote === 408 && j.srtLines[0].charged === 2 && j.stage === 'signoff', '3 h → 2 h: labour £210 → £140, total £492 → £408, still at sign-off');
-  ok(to(w, L).some(m => /^🧭 Changed ED11ABC: labour 3 h → 2 h/.test(m.text) && /Reply YES ED11ABC/.test(m.text)), 'new figures sent back for YES');
+  ok(to(w, L).some(m => /^🧭 Changed ED11ABC: labour 3 h → 2 h/.test(m.text) && /Reply YES/.test(m.text)), 'new figures sent back for YES');
   w.staffSays(L, '2026-11-30T10:10:00Z', 'total £400');
   w.run('2026-11-30T10:11:00Z'); ok(w.job('E1').quote === 400, '"total £400" sets the total');
   w.staffSays(L, '2026-11-30T10:15:00Z', 'yes');
@@ -924,7 +924,7 @@ console.log('43. The same edits on the ESTIMATE: "YES reg + change" changes firs
   ok(w.outbox().some(m => m.to === EL && /SG12AAA/.test(m.text) && /approved/i.test(m.text)), 'estimator asked for the new PDF');
   w.staffSays(L, '2026-11-30T14:43:00Z', 'NO SG12AAB clutch 4 hours');
   w.run('2026-11-30T14:44:00Z');
-  ok(w.job('S2').stage === 'signoff' && Math.abs(w.job('S2').quote - 624) < 0.01 && to(w, L).some(m => /SG12AAB/.test(m.text) && /Reply YES SG12AAB to approve £624\.00/.test(m.text)), 'NO + change: changed, asked again for YES at the new total');
+  ok(w.job('S2').stage === 'signoff' && Math.abs(w.job('S2').quote - 624) < 0.01 && to(w, L).some(m => /SG12AAB/.test(m.text) && /Reply YES to approve £624\.00/.test(m.text)), 'NO + change: changed, asked again for YES at the new total');
   w.staffSays(L, '2026-11-30T14:45:00Z', 'YES SG12AAB');
   w.run('2026-11-30T14:46:00Z');
   ok(!w.outbox().some(m => m.to === '447700900182') && w.outbox().some(m => m.to === EL && /SG12AAB/.test(m.text)), 'then YES: approved, held for the new PDF');
@@ -1093,7 +1093,7 @@ console.log('51. "Ask Logan now" from the CRM sign-off block: Joseph sends it at
   w.job('UA1').signoffAsk = { by: 'Elvis', why: 'wants to move it to POs to Raise — parts already ordered', to: 'po', t: T('2026-12-02T10:05:00Z'), at: '02 Dec 2026, 10:05' };
   w.run('2026-12-02T10:06:00Z');
   const urgent = packs().filter(m => /⚡ Elvis is waiting on this sign-off — wants to move it to POs to Raise/.test(m.text));
-  ok(urgent.length === 1 && /Reply YES UA12SKD/.test(urgent[0].text) && /£480\.00/.test(urgent[0].text), 'sent at once (no 30-min wait), with who is waiting, why, the job and YES/NO');
+  ok(urgent.length === 1 && /Reply YES/.test(urgent[0].text) && /£480\.00/.test(urgent[0].text), 'sent at once (no 30-min wait), with who is waiting, why, the job and YES/NO');
   w.run('2026-12-02T10:07:00Z'); w.run('2026-12-02T10:20:00Z');
   ok(packs().length === 2, 'only once per ask, and the normal reminder clock restarts');
   w.staffSays(L, '2026-12-02T10:25:00Z', 'yes UA12SKD');
@@ -1506,7 +1506,7 @@ console.log('76. A big removal is held until CONFIRM (Logan 3 Dec: "make sure th
     srtLines: [{ op: 'Timing belt and water pump replacement', book: 7, charged: 7 }, { op: 'Wiper fitting', fixed: true, labour: 10 }], parts: [{ name: 'Wiper blade', price: 10, price1: 10, chosenSupplier: 1 }] }] });
   w.staffSays(L, '2026-11-30T10:00:00Z', 'CF11AAA remove timing belt and water pump replacement');
   w.run('2026-11-30T10:01:00Z');
-  ok(w.job('CF1').srtLines.length === 2 && to(w, L).some(m => /held for your OK/.test(m.text) && /CONFIRM/.test(m.text) && /Nothing has been changed/.test(m.text)), 'held: nothing removed, Logan asked to send CONFIRM');
+  ok(w.job('CF1').srtLines.length === 2 && to(w, L).some(m => /held for your OK/.test(m.text) && /Reply YES to do it, or NO/.test(m.text) && /Nothing has been changed/.test(m.text)), 'held: nothing removed, Logan asked YES / NO');
   w.staffSays(L, '2026-11-30T10:03:00Z', 'CF11AAA remove timing belt and water pump replacement CONFIRM');
   w.run('2026-11-30T10:04:00Z');
   ok(w.job('CF1').srtLines.length === 1, 'with CONFIRM it goes through');
@@ -1710,7 +1710,7 @@ console.log('Read back, then act: big change held with the whole invoice, CONFIR
     Object.assign({ id: 'H2', reg: 'HB12ABD', accountsNotes: [note('Logan', 'add part battery 100 ex vat')] }, base) ] });
   w.run('2026-11-30T10:00:00Z');
   const held = to(w, L).find(m => /HB12ABC/.test(m.text) && /held for your OK/.test(m.text));
-  ok(held && /The invoice would be:/.test(held.text) && /Timing belt replacement — 4h/.test(held.text) && /📦 Battery/.test(held.text) && /reply CONFIRM/.test(held.text), 'held, with every line of the new invoice');
+  ok(held && /The invoice would be:/.test(held.text) && /Timing belt replacement — 4h/.test(held.text) && /📦 Battery/.test(held.text) && /Reply YES to do it/.test(held.text), 'held, with every line of the new invoice');
   ok(w.job('H1').srtLines[0].charged === 10, 'nothing changed yet');
   w.staffSays(L, '2026-11-30T10:05:00Z', 'CONFIRM HB12ABC');
   w.run('2026-11-30T10:05:30Z');
@@ -1755,6 +1755,26 @@ console.log('83. Joseph as a personal workshop manager: tasks to the right perso
   answer = JSON.stringify({ reply: 'ok', notes: [], messages: [], moves: [] });
   ['2026-11-30T19:20:00Z', '2026-12-01T09:00:00Z', '2026-12-01T12:10:00Z'].forEach(t => w.run(t));
   ok(to(w, L).some(m => /🟠 T3 isn't done yet — I've chased Elvis 3 times/.test(m.text)), 'still open after 3 chases → Logan told');
+}
+
+console.log('Plain YES / NO answers the read-back (Logan 3 Dec: "I don\'t want to be writing codes")');
+{
+  const base = { make: 'Ford', model: 'Tourneo', name: 'Sam', phone: '07700900180', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'),
+    quote: 1200, labourCost: 700, srtLines: [{ op: 'Timing belt replacement', book: 10, charged: 10 }], parts: [{ name: 'Timing belt kit', price: 250 }] };
+  const note = (by, text) => ({ at: '30 Nov 2026, 09:00', by, text, done: false });
+  const w = world({ jobs: [
+    Object.assign({ id: 'Y1', reg: 'YS12ABC', accountsNotes: [note('Logan', 'timing belt replacement to 4 hours')] }, base),
+    Object.assign({ id: 'Y2', reg: 'YS12ABD', accountsNotes: [note('Logan', 'timing belt replacement to 3 hours')] }, base) ] });
+  w.run('2026-11-30T10:00:00Z');
+  ok(to(w, L).filter(m => /held for your OK/.test(m.text)).length === 2, 'both read back');
+  w.staffSays(L, '2026-11-30T10:05:00Z', 'yes');
+  w.run('2026-11-30T10:05:30Z');
+  const done = ['Y1', 'Y2'].filter(id => w.job(id).srtLines[0].charged !== 10);
+  ok(done.length === 1, 'a plain YES does the read-back sent LAST (only that one)');
+  w.staffSays(L, '2026-11-30T10:06:00Z', 'no');
+  w.run('2026-11-30T10:06:30Z');
+  const other = ['Y1', 'Y2'].find(id => !done.includes(id));
+  ok(w.job(other).srtLines[0].charged === 10 && to(w, L).some(m => /left .* as it was/.test(m.text)), 'a plain NO leaves the other one and says so');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

@@ -580,7 +580,7 @@ function mgNoShow(R, j, who) {
 function mgAskConfirm(R, j, who, said) {
   if (R.pending.some(function (q) { return q.jobId === j.id && q.type === 'done' && !q.answer; })) return;
   var boss = mgPickRole(R, 'workshop', who) || R.logan, reg = mgReg(j);
-  var text = '🧭 Is this job done?\n' + mgVehLine(j) + ' · ' + apOneLine(j.work || '', 80) + '\n' + who + ' says: "' + apOneLine(said, 120) + '"\n\nReply YES ' + reg + ' or NO ' + reg + '.';
+  var text = '🧭 Is this job done?\n' + mgVehLine(j) + ' · ' + apOneLine(j.work || '', 80) + '\n' + who + ' says: "' + apOneLine(said, 120) + '"\n\nReply YES or NO.';
   var sent = boss && boss.wa ? R.say(boss, text, j) : false;
   R.pending.push({ type: 'done', jobId: j.id, reg: reg, to: boss ? boss.name : '', wa: boss ? boss.wa : '', t: R.now, at: apTs(new Date(R.now)), who: who, said: apOneLine(said, 200), unsent: !sent });
   mgAct(R, 'ask', j, boss ? boss.name : 'Logan', mgT(R) + 'Asked ' + (boss ? boss.name : 'Logan') + ' "is this job done?" after ' + who + ' said: "' + apOneLine(said, 80) + '"');
@@ -590,7 +590,7 @@ function mgSignoffPack(R, j, st, n, ask) {
   if (ask) L.push('⚡ ' + (ask.by || 'Someone') + ' is waiting on this sign-off' + (ask.why ? ' — ' + apOneLine(ask.why, 120) : '') + '.');
   L.push(n === 1 ? '🧭 Sign-off: ' + mgVehLine(j) : '🧭 Still waiting for your sign-off (' + mgAge(R.now - mgStageSince(j)) + '): ' + mgVehLine(j));
   if (n === 1 || ask) L = L.concat(mgJobLines(j, true));
-  L.push('', 'Reply YES ' + reg + ' to approve — Sarah sends the quote. Or NO ' + reg + ' and what to change — it goes back to the estimator.');
+  L.push('', 'Reply YES to approve — Sarah sends the quote. Or NO and what to change — it goes back to the estimator.');
   if (n > 1 && !ask) L[0] = L[0] + (n > 2 ? ' — reminder ' + (n - 1) : '');
   var sent = R.logan.wa ? R.say(R.logan, L.join('\n'), j) : false;
   if (R.logan.wa && !sent) return false;                       // held by the per-person cap — next minute
@@ -700,6 +700,9 @@ function mgAnswers(R) {
         }
       }
       if (!q && mine.length === 1) q = mine[0];
+      // 3 Dec 2026 (Logan: "I just want to say yes or no"): several waiting, a bare YES / NO → the one Joseph asked LAST
+      if (!q && mine.length > 1 && !rest) { var lastS = mgSentTo(R, wa).slice(-1)[0];
+        if (lastS && lastS.jobId) q = mine.filter(function (x) { return x.jobId === lastS.jobId; }).sort(function (a, b) { return b.t - a.t; })[0] || null; }
       if (!q) return;
       m.used = true; R.usedMsgs[wa + ':' + m.t] = R.now;
       q.answer = yes ? 'yes' : 'no'; q.answeredAt = m.t; q.note = apOneLine(note, 300);
@@ -750,7 +753,7 @@ function mgEstimateEdit(R, j, P, q, by, said, yes) {
     mgAct(R, 'approve', saved, by, by + ' approved after a change: £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2));
     mgSendQuote(R, saved, by, said);
   } else {
-    if (who) R.sayNow(who, lines + '\n\nReply YES ' + mgReg(j) + ' to approve £' + res.after.toFixed(2) + ', or send another change.', saved);
+    if (who) R.sayNow(who, lines + '\n\nReply YES to approve £' + res.after.toFixed(2) + ', or send another change.', saved);
     mgAct(R, 'edit', saved, by, by + ' changed the estimate: £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2));
   }
 }
@@ -2081,7 +2084,7 @@ function mgEditQuote(R, j, edit, q, said) {
   R.jobsById[j.id] = saved;
   q.t = R.now;                                            // still open: the new figures need a YES
   var L = ['🧭 Changed ' + mgVehLine(saved) + ': ' + desc].concat(mgJobLines(saved, true));
-  L.push('', 'Reply YES ' + q.reg + ' to approve and send it, or tell me another change.');
+  L.push('', 'Reply YES to approve and send it, or tell me another change.');
   R.say(R.logan, L.join('\n'), saved);
   mgAct(R, 'edit', saved, by, by + ' changed it: ' + desc + ' — sent back for YES');
 }
@@ -2521,7 +2524,7 @@ function mgInvoiceNews(R, jobs, live) {
         ? '🧭 ' + mgVehLine(j) + ' — estimate changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
           (r.after ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT (£' + (r.after / 1.2).toFixed(2) + ' ex VAT)' : '') +
           '\n\nThe estimate is now:\n' + mgLinesText(j) +
-          (j.stage === 'signoff' ? '\n\nReply YES ' + mgReg(j) + ' to approve £' + (+r.after).toFixed(2) + '.' :
+          (j.stage === 'signoff' ? '\n\nReply YES to approve £' + (+r.after).toFixed(2) + '.' :
            (j.estimateSentMs || j.estApproved || j.estimateSentAt) ? '\n\n⚠️ The customer was already sent £' + (+r.before).toFixed(2) + ' — let them know the new price.' :
            '\n\nThe estimate PDF needs making again before it goes to the customer: ' + MG_CRM_URL + encodeURIComponent(j.id))
         : d.length
@@ -3219,7 +3222,19 @@ function mgConfirmHeld(R, jobs, live) {
   var people = (R.staff || []).filter(function (s) { return s && s.wa && (MG_IJ_TRUSTED.indexOf(String(s.name || '').toLowerCase()) >= 0 || s === R.logan); });
   people.forEach(function (p) {
     ((R.inbox.Joseph || {})[p.wa] || []).forEach(function (m) {
-      if (m.used || !/^\s*(?:yes\s+)?confirm(?:ed)?\b/i.test(String(m.text || ''))) return;
+      var txt = String(m.text || '').trim();
+      // 3 Dec 2026 (Logan: "I just want to say yes or no"): a plain yes / no answers the read-back Joseph sent LAST to this person
+      var plainYes = /^(?:yes|yeah|yep|yup|ok|okay|go|go ahead|do it|correct|confirm(?:ed)?|that'?s right|right|sure)\b[\s.!👍]*$/i.test(txt) || /^👍$/.test(txt);
+      var plainNo = /^(?:no|nope|nah|don'?t|leave it|cancel|stop|wrong)\b[\s.!]*$/i.test(txt);
+      var sayConfirm = /^\s*(?:yes\s+)?confirm(?:ed)?\b/i.test(txt);
+      if (m.used || !(plainYes || plainNo || sayConfirm)) return;
+      if ((plainYes || plainNo) && !sayConfirm) {
+        // only when Joseph's last message to them was a read-back still waiting (not a sign-off or a chase)
+        var lastSent = mgSentTo(R, p.wa).slice(-1)[0];
+        var lt = String(lastSent && lastSent.text || '');
+        // the last thing Joseph said was a read-back, or a receipt for one (two read-backs, one answered) — never a sign-off ask
+        if (!lastSent || /to approve|sign-?off/i.test(lt) || !(/held for your OK/.test(lt) || /(invoice|estimate) changed|left .* as it was/.test(lt))) return;
+      }
       var who = p === R.logan ? ['logan', 'logkith'] : [String(p.name).toLowerCase()];
       var held = [];
       (jobs || []).forEach(function (j) { (j.accountsNotes || []).forEach(function (n, i) {
@@ -3228,6 +3243,18 @@ function mgConfirmHeld(R, jobs, live) {
       var regs = (String(m.text).toUpperCase().match(/\b[A-Z]{2}\d{2}\s?[A-Z]{3}\b/g) || []).map(function (r) { return r.replace(/\s/g, ''); });
       var pick = held.filter(function (h) { return named.indexOf(h.j.id) >= 0 || regs.indexOf(mgReg(h.j)) >= 0; });
       if (!pick.length && !named.length && !regs.length && held.length === 1) pick = held;
+      if (!pick.length && !named.length && !regs.length && held.length > 1) {   // plain yes/no → the read-back Joseph sent last
+        var heldIds = held.map(function (h) { return h.j.id; });
+        var ls = mgSentTo(R, p.wa).filter(function (x) { return /held for your OK/.test(String(x.text || '')) && heldIds.indexOf(x.jobId) >= 0; }).slice(-1)[0];
+        if (ls) pick = held.filter(function (h) { return h.j.id === ls.jobId; }).slice(-1);
+      }
+      if (plainNo && pick.length) {
+        m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
+        pick.forEach(function (h) { h.n.done = true; h.n.cancelled = true; h.n.serverSkip = 'cancelled by ' + p.name;
+          if (live) apSafe(function () { apCasJob(h.j.id, function (x) { var q = (x.accountsNotes || [])[h.i]; if (!q || q.at !== h.n.at) return null; q.done = true; q.cancelled = true; q.serverSkip = 'cancelled by ' + p.name; return x; }); }); });
+        R.sayNow(p, '👍 OK — left ' + pick.map(function (h) { return mgKc(R, h.j) || mgReg(h.j); }).join(', ') + ' as it was. Nothing changed.', pick[0].j, 'Joseph');
+        return;
+      }
       m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
       if (!pick.length) { R.sayNow(p, held.length ? '✋ Which one? Reply CONFIRM with the job number: ' + held.map(function (h) { return mgKc(R, h.j) || mgReg(h.j); }).join(' · ') : '✋ There\'s nothing waiting for CONFIRM.', null, 'Joseph'); return; }
       pick.forEach(function (h) {
@@ -3278,7 +3305,7 @@ function mgInvoiceServer(R, jobs, live) {
         if (rateCh || (removes && drop >= 150) || (!tgt && (drop >= 200 || -drop >= 500)) || drop > Math.max(250, 0.25 * (+res.before || 0))) {
           var gone = P.acts.map(function (a) { return a.type === 'remove' ? a.x.name : a.label; });
           res = { why: 'held for your OK — this ' + (drop > 0 ? 'takes £' + drop.toFixed(2) + ' inc VAT off' : drop < 0 ? 'adds £' + (-drop).toFixed(2) + ' inc VAT' : 'changes the total') + ' (£' + (+res.before).toFixed(2) + ' → £' + (+res.after).toFixed(2) + '): ' + gone.join(', ') +
-            '.\n\nThe invoice would be:\n' + mgLinesText(res.job) + '\n\nIf that\'s right, reply CONFIRM ' + (mgKc(R, j) || mgReg(j)), preview: true };
+            '.\n\nThe invoice would be:\n' + mgLinesText(res.job) + '\n\nReply YES to do it, or NO to leave it', preview: true };
         }
       }
       if (!res || res.why) {                                  // the CRM (or a person) does this one
@@ -3289,7 +3316,7 @@ function mgInvoiceServer(R, jobs, live) {
           n.autoAt = apTs(); n.result = { done: [], miss: (P.miss || []).length ? P.miss : [text] }; return; }
         apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.serverSkip = why; return x; }); });
         if (why) { var p = R.staff.filter(function (s) { return String(s.name).toLowerCase() === String(n.by).toLowerCase() || (/^logkith$/i.test(n.by) && s === R.logan); })[0];
-          if (p && p.wa && /^held for your OK/.test(why)) { R.sayNow(p, '✋ ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + '. Nothing has been changed.', null, 'Joseph'); return; }
+          if (p && p.wa && /^held for your OK/.test(why)) { R.sayNow(p, '✋ ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + '. Nothing has been changed yet.', j, 'Joseph'); return; }
           if (p && p.wa) R.sayNow(p, '🧾 ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + ', so I\'ve left it for you. Open the job and press "Use this" under "Ask Joseph to change the invoice": ' + MG_CRM_URL + encodeURIComponent(j.id), j, 'Joseph'); }
         return;
       }
