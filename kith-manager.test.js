@@ -1403,5 +1403,21 @@ console.log('67. "add the camshaft carriers for labour and parts but reduce the 
   ok(w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'add 2 hours but reduce the timing belt to 10 hours').miss.length >= 0, 'still reads');
 }
 
+console.log('68. Closed jobs amended from WhatsApp; the 17:07 messages read in full (Logan 3 Dec: "I need it amended")');
+{
+  const w = world({ jobs: [] });
+  const C = { id: 'JC', reg: 'AA11AAA', stage: 'paid', quote: 900, labourCost: 500, srtLines: [{ op: 'Timing belt kit replacement', book: 11, charged: 11 }], parts: [{ name: 'Coolant', price: 6, price1: 6, qty: 5 }, { name: 'Vacuum pump oil feed pipe', price: 30, price1: 30 }] };
+  const old = w.ctx.apGetRow; w.ctx.apGetRow = (id) => ({ data: id === 'JC' ? JSON.parse(JSON.stringify(C)) : null });
+  const h = w.ctx.mgInvMsg({ jobs: [], jobNos: { JC: 1969 }, staff: [] }, { name: 'Logan' }, 'KC-1969 need to add timing cover 28 ex vat');
+  w.ctx.apGetRow = old;
+  ok(h && h.j && h.j.id === 'JC' && /timing cover/.test(h.rest), 'a paid job is read on its own and amended, not "closed, open the CRM"');
+  const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(C)), t);
+  const a = P('need to add timing cover 28 ex vat and oil pump belt 24.17 ex vat. Change the coolant prices to 4 pounds a litres plus vat');
+  ok(a.acts.filter(x => x.type === 'addpart').length === 2 && a.acts.some(x => x.type === 'setpart' && x.cost === 4) && !a.miss.length, 'two parts added + coolant £4 a litre (cost, markup added)');
+  ok(!a.acts.some(x => /ex vat/i.test(x.name || '')), 'part names don\'t carry "ex vat"');
+  const b = P('remove vacuum pump oil feed, add alternator pulley 136.12 ex vat, timing belt kit replacement labour hours reduce from 11 to 8');
+  ok(b.acts.some(x => x.type === 'remove') && b.acts.some(x => x.type === 'addpart' && x.cost === 136.12) && b.acts.some(x => x.type === 'hours' && x.h === 8) && !b.miss.length, 'remove + add part + "hours reduce from 11 to 8" → 8 h');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
