@@ -1688,5 +1688,16 @@ console.log('A WhatsApp with line breaks never stops Joseph (live 3 Dec 20:47 �
   ok(!err && !(w.out && (w.out.notes || []).some(n => /reading '2'/.test(n))), 'no crash on a multi-line message');
 }
 
+
+console.log('"Remove the water pump in the description" renames the line — never removes it (live KC-1969, 3 Dec)');
+{
+  const w = world({});
+  const j = { id: 'R1', reg: 'RN12ABC', stage: 'accounts', quote: 1000, labourCost: 472.5, srtLines: [{ op: 'Timing belt and water pump replacement (wet belt / timing belt in oil system)', book: 4.5, charged: 6.75 }], parts: [{ name: 'Coolant / antifreeze', qty: 11.2, price: 2 }] };
+  const P = w.ctx.mgIjParse(j, 'coolant charge 4 pounds per litre. Also on the labour description. Remove the water pump in the description');
+  ok(P.own.some(a => a.k === '__rename' && a.v.to === 'Timing belt replacement (wet belt / timing belt in oil system)') && !P.acts.some(a => a.type === 'remove') && !P.miss.length, 'renamed, nothing removed, nothing left over');
+  const r = w.ctx.mgIjApply(j, P, {}, {});
+  ok(r && !r.why && r.job.srtLines.length === 1 && r.job.srtLines[0].op === 'Timing belt replacement (wet belt / timing belt in oil system)' && r.job.srtLines[0].charged === 6.75, 'the line stays with its hours, new name');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
