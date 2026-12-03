@@ -2339,7 +2339,9 @@ function mgInvoiceNews(R, jobs, live) {
         : d.length
         ? '🧾 ' + mgVehLine(j) + ' — invoice changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
           (r.after ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT (£' + (r.after / 1.2).toFixed(2) + ' ex VAT)' : '') +
-          ((r.miss || []).length ? '\nCouldn\'t do: ' + r.miss.join(' · ') + ' — passed to the estimator.' : '') +
+          // 3 Dec 2026 (Logan): "I don't want it to go through estimators" — Joseph asks the person who sent it
+          ((r.miss || []).length ? '\n\n❓ Couldn\'t do: ' + r.miss.join(' · ') + '\nLabour on the job: ' + (mgSrt(j).map(function (l) { return l.op; }).filter(Boolean).join(' · ') || 'none') +
+            '\nReply with the line name, e.g. "' + (mgKc(R, j) || mgReg(j)) + ' ' + String((mgSrt(j)[0] || {}).op || 'brakes').toLowerCase() + ' 4 hours".' : '') +
           '\n\nOpen it, press Make PDF, then send it: ' + MG_CRM_URL + encodeURIComponent(j.id)
         // 3 Dec 2026 (Logan: "why does it say that?"): say WHY, and list what IS on the job so he can name it
         : '🧾 ' + mgVehLine(j) + ' — I couldn\'t make this change: "' + apOneLine(n.text, 120) + '"' +
@@ -2480,8 +2482,13 @@ function mgQuickFind(j, clause) {
   var onlyLab = /\blabou?r\b|\bhours?\b|\bfitting\b/.test(cl) && !/\bparts?\b/.test(cl), onlyPart = /\bparts?\b/.test(cl) && !/\blabou?r\b/.test(cl);
   var w = mgQeWords(cl.replace(/\blabou?r\b|\bparts?\b|\bhours?\b|\bjob\b/g, '')); if (!w.length) return [];
   var pool = onlyLab ? labs : onlyPart ? parts : parts.concat(labs), best = 0;
-  var sc = pool.map(function (x) { var n = w.filter(function (a) { return x.w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; if (n > best) best = n; return n; });
+  var sc = pool.map(function (x) { var n = w.filter(function (a) { return x.w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)) || (a.length >= 5 && b.length >= 5 && mgEd(a, b) <= 1); }); }).length; if (n > best) best = n; return n; });
   if (best > 0) pool.forEach(function (x, k) { if (sc[k] === best) out.push(x); });
+  // "partial" = every hit matched only the SAME few words (e.g. just "pump") — a question, not a removal.
+  // "rocker shafts and rocker arms" hits two lines on DIFFERENT words: both meant.
+  var mw = function (x) { return w.filter(function (a) { return x.w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)) || (a.length >= 5 && b.length >= 5 && mgEd(a, b) <= 1); }); }).sort().join(' '); };
+  var sets = out.map(mw), real = w.filter(function (a) { return !/^(remove|delete|take|off|out|drop|the|for|and|also|from|get|rid|labou?r|part|parts)$/.test(a); }).length;
+  out.partial = out.length > 1 && sets.every(function (x) { return x === sets[0]; }) && best < real;
   return out;
 }
 function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
@@ -2498,6 +2505,7 @@ function mgIjParse(j, text) {
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:get|have)\s+(?:the\s+|this\s+)?invoices?\s+(?:amended|updated|changed|corrected|fixed|redone)\b/gi, '')
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:amend|update|correct|fix|redo)\s+(?:the\s+|this\s+)?invoices?\b/gi, '')
     .replace(/\bprice\s+change\s+(?:to\s+)?(?=£?\d)/gi, 'to ');
+  text = text.replace(/\s+(?:from|instead of|was)\s+£?\d+(?:\.\d+)?\s*(?:h|hrs?|hours?)?(?=[\s.,;]|$)/gi, ' ');   // "to 4 hours from 7 hours": the 7 is the old value
   text = text.replace(/\s*(?:\+|plus)\s*vat\b/gi, ' ex vat').replace(/\bunit\s+(price|cost)\b/gi, '$1').replace(/\b(?:adjust|amend)\s+(?:the\s+)?/gi, '');
   // fillers that are reasons or reminders, not changes: "it wasn't done so…", "make sure it's updated too"
   text = text.replace(/[\s,\-–]*\b(?:as\s+|because\s+)?it\s+(?:wasn'?[’]?t|was\s+not|weren'?[’]?t|didn'?[’]?t\s+get)\s+(?:done|needed|fitted|used)\b\s*(?:so\b)?/gi, ' ')
@@ -2529,6 +2537,9 @@ function mgIjParse(j, text) {
       // 2 Dec 2026 (Logan): remove a job or a part
       if (/^(remove|delete|take (off|out)|drop|get rid|no |lose )/.test(lc) || /^take\b.*\b(off|out)$/.test(lc)) {
         var h = mgQuickFind(j, c);
+        // 3 Dec 2026 (live): "remove the vaccum pump" also took off the WATER pump — only "pump" matched. Several lines
+        // matching only part of what was said is a question now, never a removal of all of them.
+        if (h.length > 1 && h.partial && !/\b(all|both|every)\b/i.test(c)) { miss.push(c + ' (which one? ' + h.map(function (x) { return x.name; }).join(' / ') + ')'); return; }
         if (h.length) h.forEach(function (x) { acts.push({ type: 'remove', x: x, label: 'Remove ' + (x.kind === 'part' ? 'part' : 'labour') + ': ' + x.name }); });
         else miss.push(c);
         return; }
@@ -2584,7 +2595,7 @@ function mgIjParse(j, text) {
       // 2 Dec 2026 (Logan): change a job's hours — "clutch 3.5 hours", "clutch hours to 3.5", "make the clutch 3.5h"
       var hh = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/) || (/\bhours?\b/.test(lc) && lc.match(/\b(?:to|=)\s*(\d+(?:\.\d+)?)\s*$/));
       if (hh) {
-        var lab = mgQuickFind(j, c.replace(hh[0], ' ') + ' labour').filter(function (x) { return x.kind === 'labour'; });
+        var lab = mgQuickFind(j, c.replace(hh[0], ' ').replace(/\b(reduce|increase|change|set|make|cut)\b/gi, ' ') + ' labour').filter(function (x) { return x.kind === 'labour'; });
         if (lab.length === 1) { acts.push({ type: 'hours', i: lab[0].i, h: parseFloat(hh[1]), label: 'Hours "' + lab[0].name + '" → ' + parseFloat(hh[1]) + 'h' }); return; }
       }
       var sm = c.match(/^(.*?)\s+(?:to|at|=|for)\s*£?\s*(\d+(?:\.\d+)?)\s*(?:\+?\s*vat|ex vat)?$/i);
