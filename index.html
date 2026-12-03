@@ -8853,9 +8853,40 @@ function insPanelH(j){
     (last?'<br><span style="color:var(--green)">\u2713 Last made '+escHtml(last.at||'')+' \u00b7 \u00a3'+(+last.total||0).toFixed(2)+'</span> <a href="'+escHtml(last.url)+'" target="_blank" style="color:var(--gold)">open</a>':'')+'</span>'+
     '<a class="btn btn-gold btn-sm" href="kith-insurance.html?job='+encodeURIComponent(j.id)+'">\ud83e\uddfe Insurance estimate / invoice</a></div>';
 }
+// 3 Dec 2026 (Logan): "I need the invoice broken down — the set [book] hours, the multiplier, the labour rate, the total labour,
+// the parts invoiced, what they cost, the price with markup". INTERNAL — never on the customer's invoice.
+function invBreakdownH(j){
+  try{
+    const d=estDocData(j),f=n=>'£'+(Math.round((+n||0)*100)/100).toFixed(2),r2=n=>Math.round((+n||0)*100)/100;
+    const L=srtLines(j),find=desc=>L.find(l=>String(l.op||'').replace(/\s*\(fixed.*\)$/,'')===desc)||{};
+    let bookT=0,chT=0;
+    const lrows=d.labour.map(x=>{const l=find(x.desc),book=parseFloat(l.book)||0,ch=x.fixed?0:(+x.qty||0);bookT+=book;chT+=ch;
+      const mult=book>0&&ch>0?(ch/book):0;
+      return '<tr><td>'+escHtml(x.desc)+'</td><td class="n">'+(book?book:'—')+'</td><td class="n">'+(mult?'×'+(Math.round(mult*100)/100):(x.fixed?'fixed':'—'))+'</td><td class="n">'+(x.fixed?'—':ch)+'</td><td class="n">'+(x.fixed?'—':f(x.unit)+'/h')+'</td><td class="n">'+f(x.total)+'</td></tr>';}).join('');
+    const labT=d.labour.reduce((a,x)=>a+(+x.total||0),0);
+    let costT=0,sellT=0;
+    const prows=(j.parts||[]).map(p=>{
+      if(!p||p.inFixedPrice)return '';
+      const raw=parseFloat(p.price)||parseFloat(p.price1)||parseFloat(p.price2)||parseFloat(p.price3)||0,q=partQty(p),c=partCostEach(p,raw),s=applyMarkup(c,p,j);
+      if(!(s>0)&&!(c>0))return '';
+      costT+=c*q;sellT+=s*q;
+      const why=_isOilPart(p.name)?'oil £'+oilPerLitre()+'/L':p.noMarkup?'no markup':isNoMarkup(p)&&!isFluid(p)?'no markup (tyre/MOT)':(c>0?'+'+Math.round((s/c-1)*100)+'%':'');
+      return '<tr><td>'+escHtml(p.name||'Part')+'</td><td class="n">'+q+'</td><td class="n">'+(c>0?f(c):'—')+'</td><td class="n">'+escHtml(why)+'</td><td class="n">'+f(s)+'</td><td class="n">'+f(s*q)+'</td></tr>';}).join('');
+    const adj=r2((parseFloat(j.quote)||0)-d.total);
+    const css='<style>.ibk table{width:100%;border-collapse:collapse;font-size:11.5px;margin:4px 0 8px}.ibk th{font-size:10px;color:var(--faint);text-align:left;font-weight:700;padding:3px 4px;border-bottom:1px solid var(--border)}.ibk td{padding:3px 4px;border-bottom:1px solid var(--border)}.ibk .n{text-align:right;white-space:nowrap}.ibk .t td{font-weight:800;border-bottom:none}</style>';
+    return css+'<details class="ibk" style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--rs);padding:8px 10px;margin:8px 0"><summary style="cursor:pointer;font-weight:800;font-size:12.5px">💷 Breakdown — hours, multiplier, rate, cost &amp; markup <span style="font-weight:400;color:var(--faint);font-size:11px">(internal — not on the customer’s invoice)</span></summary>'+
+      '<div style="font-size:11px;font-weight:800;color:var(--gold);margin-top:8px">LABOUR</div><table><tr><th>Line</th><th class="n">Book h</th><th class="n">Multiplier</th><th class="n">Charged h</th><th class="n">Rate</th><th class="n">Total ex VAT</th></tr>'+lrows+
+      '<tr class="t"><td>Labour</td><td class="n">'+r2(bookT)+'</td><td class="n">'+(bookT&&chT?'×'+r2(chT/bookT):'')+'</td><td class="n">'+r2(chT)+'</td><td></td><td class="n">'+f(labT)+'</td></tr></table>'+
+      '<div style="font-size:11px;font-weight:800;color:var(--gold)">PARTS</div><table><tr><th>Part</th><th class="n">Qty</th><th class="n">Cost each</th><th class="n">Markup</th><th class="n">Sell each</th><th class="n">Total ex VAT</th></tr>'+prows+
+      '<tr class="t"><td>Parts</td><td></td><td class="n">'+f(costT)+'</td><td class="n">'+(costT>0?'+'+Math.round((sellT/costT-1)*100)+'%':'')+'</td><td></td><td class="n">'+f(sellT)+'</td></tr></table>'+
+      '<table><tr><td>Labour</td><td class="n">'+f(labT)+'</td></tr><tr><td>Parts (cost '+f(costT)+' → profit '+f(sellT-costT)+')</td><td class="n">'+f(sellT)+'</td></tr>'+
+      '<tr><td>Sub-total ex VAT</td><td class="n">'+f(d.sub)+'</td></tr><tr><td>VAT</td><td class="n">'+f(d.vat)+'</td></tr><tr class="t"><td>Total inc VAT (the lines)</td><td class="n">'+f(d.total)+'</td></tr>'+
+      (Math.abs(adj)>0.05?'<tr><td style="color:var(--red)">⚠ The job total is '+f(j.quote)+' — the invoice adds an adjustment of '+f(adj)+'</td><td></td></tr>':'')+'</table></details>';
+  }catch(e){return '';}
+}
 function estDocPanelH(j,open){
-  if(insJob(j))return insPanelH(j)+estDocPanelH0(j,open);
-  return estDocPanelH0(j,open);
+  if(insJob(j))return insPanelH(j)+estDocPanelH0(j,open)+invBreakdownH(j);
+  return estDocPanelH0(j,open)+invBreakdownH(j);
 }
 function estDocPanelH0(j,open){
   // 30 Nov 2026 (Sudha / Logan): once a job is in Accounts it is an INVOICE — show the invoice, not the estimate
