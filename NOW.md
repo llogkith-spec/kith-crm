@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Open/refresh the CRM once (Logan or Sudha)** so the oil sweep runs on paid + receivable jobs — a toast says how many changed. Paid jobs whose total went up: the customer may owe the difference (or a credit note if down).
 - [ ] **Re-make + resend 10 invoices after the oil change (3 Dec):** KC-1997, KC-1983, KC-3033, KC-2025, KC-1745, KC-1872, KC-1989, KC-1879, KC-1981, KC-1988 — open each, Make PDF, send again (Sudha can do it).
 - [ ] **WhatsApp Joseph the two invoice fixes (2 Dec 23:4x)** — the exact messages are in Logan's chat (not here: public repo). Then Make PDF and resend for the second job.
 - [ ] **Bad total on old job J032899 (stress test 2 Dec 14:4x):** Joseph's wrong-job change (#354 bug) left it at **£559,734** quote / £466,423 labour, a wiper-blade line, and moved it from Booked to Quote sent. Only Logan was messaged — the customer got the right bumper quote. Undo: quote £108, labour £90, remove the wiper line, back to Booked. Needs Logan's OK (a chat's live write was blocked) — or fix it in the CRM.
@@ -223,6 +224,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 20:0x **Oil rules now cover PAID and receivable jobs too** (Logan 19:55): `oilRuleSweep()` runs with the reprice sweep (on load + every 5 min) in Logan's or Sudha's CRM — every job except Lost / Later / stock orders: oil lines → £12/L ex VAT (whole fills → litres), Ford Tourneo wet belt → 10 L, total moved by the oil difference, logged ("job already paid" noted). Idempotent. `tourneoOilFix` no longer skips paid jobs. Runs the first time Logan or Sudha opens the CRM (this chat's browser link was offline).
 - 3 Dec: Joseph follow-ups without a KC number, AI sees recent history, "remove part <exact name>" removes only that line (garbled duplicate lines). Test 82.
 - 3 Dec 19:5x **Ford Tourneo + wet belt kit → 10 L oil** (`tourneoWetBelt`, `oilLitres`, `tourneoOilFix` on job open): any oil line on a Tourneo job whose work / parts / Brain lines mention a wet belt (or timing/cam belt kit) becomes "Engine oil — 10 L"; total moved by the difference at £12/L; paid / lost jobs left alone; logged.
 - 3 Dec 19:5x Invoice/estimate PDF (`estDocData`): an engine-oil line with no cost typed is no longer dropped from the document — it shows as "Engine oil … — N L" × £12, matching the total (was: total charged it, PDF left it out → adjustment line).
