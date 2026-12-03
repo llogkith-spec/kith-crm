@@ -804,7 +804,7 @@ console.log('40. Invoice changes on WhatsApp with no CRM page open');
   const note = (by, text) => ({ at: '30 Nov 2026, 09:00', by, text, done: false });
   const w = world({ jobs: [
     Object.assign({ id: 'I1', accountsNotes: [note('Sudha', 'mileage 84210 and PO number 4471 and total 450 inc vat')] }, base),
-    Object.assign({ id: 'I2', accountsNotes: [note('Logan', 'IV12ABD labour rate 60')] }, base, { reg: 'IV12ABD' }),
+    Object.assign({ id: 'I2', accountsNotes: [note('Logan', 'IV12ABD labour rate 60 confirm')] }, base, { reg: 'IV12ABD' }),
     Object.assign({ id: 'I3', accountsNotes: [note('Logan', 'remove the wiper blades')] }, base, { reg: 'IV12ABE' }),
     Object.assign({ id: 'I4', accountsNotes: [note('Paul', 'total 10 inc vat')] }, base, { reg: 'IV12ABF' }),
     Object.assign({ id: 'I5', accountsNotes: [note('Logan', 'total 450 inc vat')], discount: { type: 'pct', value: 10 } }, base, { reg: 'IV12ABG' }),
@@ -1162,7 +1162,7 @@ console.log('55. "undo" puts back Joseph\'s last invoice change (Logan 2 Dec: "c
   const w = world({ jobs: [Object.assign({ id: 'U1', reg: 'UN69DOO' }, JSON.parse(JSON.stringify(base))), Object.assign({ id: 'U2', reg: 'UN70DOO' }, JSON.parse(JSON.stringify(base)))] });
   w.rows.__jobnos__ = { data: { map: { U1: 1985, U2: 1990 }, next: 2000 }, updated_at: 'x' };
   w.run('2026-11-30T10:00:00Z');
-  w.staffSays(SU, '2026-11-30T10:00:20Z', 'KC-1985 brake labour to 2');
+  w.staffSays(SU, '2026-11-30T10:00:20Z', 'KC-1985 brake labour to 2 CONFIRM');
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
   ok(w.job('U1').srtLines[0].labour === 2, 'the wrong change went in (as happened live)');
   w.staffSays(SU, '2026-11-30T10:01:20Z', 'undo');
@@ -1189,7 +1189,7 @@ console.log('56. Sudha can undo in her own words; the same reply is never sent t
   const w = world({ jobs: [Object.assign({ id: 'V1', reg: 'VV69AAA' }, base)] });
   w.rows.__jobnos__ = { data: { map: { V1: 1985 }, next: 2000 }, updated_at: 'x' };
   w.run('2026-11-30T10:00:00Z');
-  w.staffSays(SU, '2026-11-30T10:00:20Z', 'KC-1985 brake labour to 2');
+  w.staffSays(SU, '2026-11-30T10:00:20Z', 'KC-1985 brake labour to 2 CONFIRM');
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
   w.staffSays(SU, '2026-11-30T10:01:20Z', 'Joseph i want you to undo this job number: KC-1985');
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
@@ -1588,6 +1588,26 @@ console.log('80. "KC-#### send me the pdf" → Joseph sends the PDF as a documen
   w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:02:25Z'), true);
   ok(box().some(m => /out of date/.test(m.text || '') && /Make PDF/.test(m.text || '') && !m.doc), 'changed since → no old PDF, asks for Make PDF');
   ok(w.ctx.mgIsPdfAsk(w.job('PD1'), 'remove the wiper blade') === false, 'a change is never a PDF ask');
+}
+
+console.log('81. Live KC-1893: "standard rate of 12 pounds ex vat per litre" is never a labour rate; big drops of any kind are held; one message = one note');
+{
+  const w = world({ jobs: [{ id: 'RT1', reg: 'RT11AAA', name: 'Rate Test', phone: '07700900964', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 2400, labourCost: 1200,
+    srtLines: [{ op: 'Wet timing belt kit replacement', book: 9.75, charged: 9.75 }, { op: 'Camshaft carrier replacement', book: 4, charged: 4 }], parts: [{ name: 'Wet belt kit', price: 110, price1: 110, chosenSupplier: 1 }] }] });
+  w.rows.__jobnos__ = { data: { map: { RT1: 1893 }, next: 1990 }, updated_at: 'x' };
+  const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(w.job('RT1'))), t);
+  ok(!P('The price is standard rate of 12 pounds ex vat per litre').acts.some(a => a.type === 'rate'), '"rate … per litre" is not a labour rate');
+  ok(!P('the oil price is standard rate of £12').acts.some(a => a.type === 'rate'), '"oil … rate" is not a labour rate');
+  ok(!P('This is wrong [job RT1]').miss.some(m => /\[job/.test(m)), 'the swipe-reply tag never shows up as part of a change');
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'KC-1893 wet timing belt kit replacement to 1 hours');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  ok(w.job('RT1').srtLines[0].charged === 9.75 && to(w, L).some(m => /held for your OK/.test(m.text)), 'a big drop that isn\'t a removal is held too');
+  w.staffSays(L, '2026-11-30T10:01:20Z', 'KC-1893 labour rate 60 per hour');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:01:25Z'), true);
+  ok(w.job('RT1').labourCost === 1200, 'a labour rate change always needs CONFIRM');
+  const x = { accountsNotes: [{ t: Date.now(), said: 'KC-1893 add oil filter 12 ex vat [job RT1]', text: 'add oil filter 12 ex vat' }] };
+  ok(w.ctx.mgNoteNew(x, 'add oil filter 12 ex vat') === false && w.ctx.mgNoteNew(x, 'add oil filter 13 ex vat') === true, 'the same words twice within 15 min = one note');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

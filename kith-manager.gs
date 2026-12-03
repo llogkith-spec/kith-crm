@@ -1098,7 +1098,7 @@ function mgIsJobQ(j, t) {
   return !P || (!P.own.length && !P.acts.length);
 }
 function mgJobAnswer(j, q) {
-  var notes = (j.accountsNotes || []).filter(Boolean), last = notes[notes.length - 1], out = [];
+  var notes = (j.accountsNotes || []).filter(function (n) { return n && !mgIsJobQ(j, String(n.text || '').replace(/\s*\[job [^\]]*\]/gi, '')); }), last = notes[notes.length - 1], out = [];
   var head = '🧾 ' + mgVehLine(j) + ' — ' + (MG_STAGE_NAME[j.stage] || j.stage || 'on the board');
   if (!last) out.push('No changes have been asked for on this job from WhatsApp.');
   else if (!last.done && !last.autoAt) out.push('Your last change ("' + apOneLine(last.text || last.said, 70) + '") is still being done — I\'ll message you when it\'s in.');
@@ -1207,7 +1207,8 @@ function mgQuestions(R, cfg) {
           if (hit.pdf) { mgPdfReply(R, p, hit.j); mgAct(R, 'answer', hit.j, p.name, mgT(R) + 'Joseph sent ' + p.name + ' the PDF: "' + apOneLine(m.text, 60) + '"'); return; }
           if (hit.ask) { R.sayNow(p, mgJobAnswer(hit.j, hit.rest), null, 'Joseph'); mgAct(R, 'answer', hit.j, p.name, mgT(R) + 'Joseph answered ' + p.name + ': "' + apOneLine(m.text, 60) + '"'); return; }
           if (R.live) apSafe(function () { apCasJob(hit.j.id, function (x) {
-            x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(hit.rest).slice(0, 500), said: String(m.text).slice(0, 500), done: false, via: 'whatsapp-reg' }]);
+            if (!mgNoteNew(x, m.text) || !mgNoteNew(x, hit.rest)) return null;
+            x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), t: Date.now(), by: p.name, text: String(hit.rest).slice(0, 500), said: String(m.text).slice(0, 500), done: false, via: 'whatsapp-reg' }]);
             return x; }); });
           ids.push(hit.j.id);
           mgAct(R, 'invoice', hit.j, p.name, mgT(R) + p.name + ' asked for an invoice change: "' + apOneLine(m.text, 80) + '"');
@@ -1500,13 +1501,19 @@ function mgWhichRemind(R) {
     }
   });
 }
+// 3 Dec 2026 (live, KC-1893): one WhatsApp became two invoice notes (two receipts). The same words on the same job within
+// 15 minutes are saved once.
+function mgNoteNew(x, text) {
+  var k = function (t) { return String(t || '').replace(/\s*\[job [^\]]*\]/gi, '').toLowerCase().replace(/[^a-z0-9£.]+/g, ' ').trim(); }, kt = k(text), now = Date.now();
+  return !kt || !(x.accountsNotes || []).some(function (n) { return n && n.t && now - n.t < 15 * 60e3 && (k(n.said) === kt || k(n.text) === kt); });
+}
 function mgDoNote(R, p, agent, j, noteText, said) {
   var icon = agent === 'Aisha' ? '💷 ' : '🧭 ';
   var line = icon + p.name + ' → ' + agent + ': ' + apOneLine(noteText, 300);
   var money = agent === 'Aisha' || /invoice|amend|credit|refund|discount|£|paid|payment|deposit|total|labour rate|remove|add part/i.test(noteText + ' ' + (said || ''));
   if (R.live) apSafe(function () { apCasJob(j.id, function (x) {
     x.log = (x.log || []).concat([{ t: apTs(), s: line }]);
-    if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(noteText).slice(0, 500), said: String(said || '').slice(0, 500), done: false }]);
+    if (money && mgNoteNew(x, said || noteText) && mgNoteNew(x, noteText)) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), t: Date.now(), by: p.name, text: String(noteText).slice(0, 500), said: String(said || '').slice(0, 500), done: false }]);
     return x; }); });
   if (money) (R.invTouched = R.invTouched || []).push(j.id);
   mgAct(R, 'note', j, p.name, mgT(R) + agent + ' noted: "' + apOneLine(noteText, 80) + '"', null, null, agent);
@@ -1577,7 +1584,7 @@ function mgNote(R, p, agent, text) {
   if (R.live) apSafe(function () {
     apCasJob(j.id, function (x) {
       x.log = (x.log || []).concat([{ t: apTs(), s: line }]);
-      if (money) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(text).slice(0, 500), done: false }]);
+      if (money && mgNoteNew(x, text)) x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), t: Date.now(), by: p.name, text: String(text).slice(0, 500), done: false }]);
       return x;
     });
   });
@@ -2616,6 +2623,8 @@ function mgIjAi(R, j, text) {
 }
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [], okNote = [];
+  text = String(text || '').replace(/\s*\[job [^\]]*\]/gi, ' ');   // swipe-reply tag — not part of the change
+  var perLitre = /\b(?:litres?|liters?|ltrs?)\b/i.test(text);   // a £/litre price is never a labour rate (KC-1893)
   text = mgFixWords(j, text);
   text = String(text || '').replace(/[\s,.\-–]*\bconfirm(ed)?\b[\s.!]*$/i, '');
   // 3 Dec 2026 (live): "ammed the labour…" — common misspellings of the change words, before anything else
@@ -2732,7 +2741,9 @@ function mgIjParse(j, text) {
         var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').replace(/\s*(?:for|with|as|inc(?:luding)?)\s+(?:the\s+)?(?:labou?r|parts?)(?:\s+(?:and|&|\+)\s+(?:labou?r|parts?))?\s*$/i, '').trim();
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
         miss.push(c); return; }
-      if (/\b(rate|per hour|an hour|p\/h|\/h|ph)\b/.test(lc)) { var r = mgQeNum(c); if (r > 0) { acts.push({ type: 'rate', rate: r, label: 'Labour rate £' + r.toFixed(2) + '/h on the hourly lines' }); return; } }
+      // 3 Dec 2026 (live, KC-1893): "the oil price is standard rate of 12 pounds ex vat per litre" set the LABOUR rate to £12/h
+      // and took £1,000 off. A labour rate change must say labour / per hour, and never talks about litres, oil or fluids.
+      if (/\b(per hour|an hour|p\/h|\/h|ph|hourly)\b/.test(lc) || (/\brate\b/.test(lc) && /\blabou?r\b/.test(lc))) if (!perLitre && !/\b(litres?|liters?|ltrs?|oil|coolant|fluid|antifreeze|adblue|per l|a l)\b|\/l\b/.test(lc)) { var r = mgQeNum(c); if (r > 0) { acts.push({ type: 'rate', rate: r, label: 'Labour rate £' + r.toFixed(2) + '/h on the hourly lines' }); return; } }
       // 2 Dec 2026 (live bug): "Logan approved quote (… J400001)" was read as "total £400,001" — job numbers,
       // regs and other letter+digit codes are never money, and an "approved quote" line is news, not a change.
       if (/\bapproved?\b/.test(lc) && !/£/.test(c)) { return; }
@@ -2995,11 +3006,13 @@ function mgInvoiceServer(R, jobs, live) {
       // 3 Dec 2026 (Logan: "make sure this never happens"): a change that REMOVES parts or labour and takes a lot off
       // (over £250 inc VAT, or over a quarter of the total) is held until it's sent again with CONFIRM — so a wrong match
       // can never quietly strip an invoice again.
-      if (res && !res.why && P.acts.some(function (a) { return a.type === 'remove'; }) && !/\bconfirm(ed)?\b/i.test(String(n.text || '') + ' ' + String(n.said || ''))) {
-        var drop = (+res.before || 0) - (+res.after || 0);
-        if (drop > Math.max(250, 0.25 * (+res.before || 0))) {
-          var gone = P.acts.filter(function (a) { return a.type === 'remove'; }).map(function (a) { return a.x.name; });
-          res = { why: 'held for your OK — this takes £' + drop.toFixed(2) + ' inc VAT off (£' + (+res.before).toFixed(2) + ' → £' + (+res.after).toFixed(2) + ') by removing: ' + gone.join(', ') +
+      // 3 Dec 2026 (live, KC-1893): a £12 "rate" took £1,000 off — ANY change that takes a lot off, and any labour rate change,
+      // is held the same way.
+      if (res && !res.why && !/\bconfirm(ed)?\b/i.test(String(n.text || '') + ' ' + String(n.said || ''))) {
+        var drop = (+res.before || 0) - (+res.after || 0), rateCh = P.acts.some(function (a) { return a.type === 'rate'; });
+        if (rateCh || drop > Math.max(250, 0.25 * (+res.before || 0))) {
+          var gone = P.acts.map(function (a) { return a.type === 'remove' ? a.x.name : a.label; });
+          res = { why: 'held for your OK — this ' + (drop > 0 ? 'takes £' + drop.toFixed(2) + ' inc VAT off' : 'changes the total') + ' (£' + (+res.before).toFixed(2) + ' → £' + (+res.after).toFixed(2) + '): ' + gone.join(', ') +
             '. If that\'s right, send the same message again with CONFIRM at the end' };
         }
       }
