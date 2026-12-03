@@ -1284,8 +1284,13 @@ console.log('60. "bulb price change 15 plus markup get the invoice amended" — 
   ok(P('bulb price change 15 plus markup').acts.some(a => a.type === 'setpart'), '"price change 15 plus markup" → bulb cost £15 (markup added as always)');
   ok(P('bulb to 15 + markup, get the invoice amended').acts.some(a => a.type === 'setpart'), '"+ markup, get the invoice amended" is dropped, the change still reads');
   const p = P('bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price');
-  ok(p.acts.some(a => a.type === 'setpart') && p.miss.length === 2, 'the long message: bulb change applies, the unclear part is asked about, not the whole message lost');
+  ok(p.acts.some(a => a.type === 'setpart') && p.acts.some(a => a.type === 'remove' && a.x.kind === 'labour') && !p.miss.length, 'the long message: bulb → £15 + markup and the bulb fitting labour comes off ("both labour and the bulb, fixed price")');
+  ok(!P('bulb to 15').acts.some(a => a.type === 'remove'), 'plain "bulb to 15" leaves the labour alone');
+  ok(P('bulb to 15, fitting included').acts.some(a => a.type === 'remove'), '"fitting included" → labour comes off');
   ok(/Never ask which markup/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI never asks which markup');
+  const ib = w.ctx.mgInbound([{ phone: '447700900001', messages: [{ dir: 'in', t: 5, text: 'Standard markup', replyTo: 'wamid.AIQ' }, { dir: 'in', t: 6, text: 'done', replyTo: 'wamid.CH' }] }], {}, { 'wamid.CH': { job: 'J1' } });
+  const xs = ib.Joseph['447700900001'];
+  ok(xs[0].swipedOff && !xs[1].swipedOff, 'a swipe-reply to Joseph\'s own question is never taken as a chase answer on another car; a swipe onto a chase still is');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
