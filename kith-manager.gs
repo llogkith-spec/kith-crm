@@ -2488,7 +2488,10 @@ function mgQuickFind(j, clause) {
   // "rocker shafts and rocker arms" hits two lines on DIFFERENT words: both meant.
   var mw = function (x) { return w.filter(function (a) { return x.w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)) || (a.length >= 5 && b.length >= 5 && mgEd(a, b) <= 1); }); }).sort().join(' '); };
   var sets = out.map(mw), real = w.filter(function (a) { return !/^(remove|delete|take|off|out|drop|the|for|and|also|from|get|rid|labou?r|part|parts)$/.test(a); }).length;
-  out.partial = out.length > 1 && sets.every(function (x) { return x === sets[0]; }) && best < real;
+  // a part and its own labour line ("brake pads" + "brake pads replacement") is one thing; two different PARTS (or two
+  // different labour lines) hit on the same words is the ambiguous case
+  out.partial = out.length > 1 && sets.every(function (x) { return x === sets[0]; }) && ['part', 'labour'].some(function (k) {
+    var nm = {}; out.forEach(function (x) { if (x.kind === k) nm[String(x.name).toLowerCase()] = 1; }); return Object.keys(nm).length > 1; });
   return out;
 }
 function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
