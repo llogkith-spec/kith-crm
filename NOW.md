@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **Engine oil is £12 per litre ex VAT on every job** — done, pending, or not yet paid get amended too.
 - **Joseph holds big removals (3 Dec):** if a WhatsApp change would remove parts/labour worth more than £250 or 25% of the job, Joseph changes nothing and asks Logan to send the same message again with CONFIRM at the end.
 - 3 Dec (Logan): **Sarah never sends a booking reminder to someone who cancelled on WhatsApp** — the chat is checked first; the workshop + director are told to move the job to Lost.
 - 3 Dec (Logan): **Sudha moves jobs from stage 5 (Sign-Off) to 18 (Accounts)** in the CRM, permanently. Approving a sign-off is still Logan's.
@@ -216,6 +217,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 19:4x **Engine oil = £12 a litre ex VAT, always** (`oilPerLitre()` in index.html `applyMarkup`, `mgOilPerLitre()` in kith-manager.gs `mgMarkup`): whatever cost is typed, every customer type; price-list tap fills £12; Cost column says "Oil · £12/L". Override: `KITH_SOP.oilPerLitre`. Existing jobs re-priced live in the same session (see next line).
 - 3 Dec: Joseph answers questions about a job ("KC-#### has this been updated?", "what's the total?") — says if the last change went in, what's on the job, total inc + ex VAT — instead of "couldn't make this change". Test 77.
 - 3 Dec: Joseph reads "we don't need (parts of) X", "X isn't needed", "no need for X", "didn't use X" as remove X (live KC message wasn't understood).
 - 3 Dec: Joseph now holds any removal that takes more than £250 / 25% off a job until the sender re-sends with CONFIRM (after a part was wrongly removed earlier). Test 76.

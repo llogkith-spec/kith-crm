@@ -2503,11 +2503,12 @@ function mgPartsPct(j) {
   var c = ((mgSopLive().sop || {}).customers || {})[k]; if (c && c.partsPct != null && isFinite(+c.partsPct)) return +c.partsPct;
   return MG_PARTS_PCT[k] != null ? MG_PARTS_PCT[k] : null;
 }
+function mgOilPerLitre() { var v = parseFloat((mgSopLive().sop || {}).oilPerLitre); return v > 0 ? v : 12; }
 function mgMarkup(cost, p, j) {
   if (p && p.inFixedPrice) return 0;
+  if (p && mgIsOilPart(p.name)) return mgOilPerLitre();   // 3 Dec 2026 (Logan): engine oil is always £12 a litre ex VAT
   var c = parseFloat(cost) || 0; if (c <= 0) return 0;
   if (p && p.noMarkup) return c;
-  if (p && mgIsOilPart(p.name)) return c;
   if (mgIsNoMarkup(p) && !mgIsFluid(p)) return c;
   if (p && p.stockStatus === 'stock' && mgIsFluid(p)) return c;
   var pct = mgPartsPct(j); if (pct != null) return Math.round(c * (1 + pct) * 100) / 100;
