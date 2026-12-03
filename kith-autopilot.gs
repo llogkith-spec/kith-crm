@@ -1510,7 +1510,8 @@ function apHeartbeat(out) {
     data = data || {};
     var prev = data.autopilot || {};
     var hist = (prev.history || []);
-    if (out.agent || out.triaged || out.ranges || out.sent || out.failed || out.error) {
+    var mgErr = (out.notes || []).filter(function (n) { return /^manager:/.test(n) && !/jobs left for the next run|skipped /.test(n); });
+    if (out.agent || out.triaged || out.ranges || out.sent || out.failed || out.error || mgErr.length) {
       hist = [{ at: out.at, agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges, sent: out.sent, failed: out.failed,
                 wouldSend: out.wouldSend, error: out.error || '', notes: out.notes.slice(0, 5) }].concat(hist).slice(0, 30);
     }
@@ -1519,7 +1520,7 @@ function apHeartbeat(out) {
     data.live.whatsapp = out.mode === 'on' && apWhatsAppReady();
     data.live.sms = out.mode === 'on' && apSmsReady();
     data.autopilot = { at: out.at, mode: out.mode, version: AP_VERSION, last: { agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges,
-      sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '',
+      sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '', managerError: mgErr.join(' | ').slice(0, 500),   // 3 Dec 2026: Joseph's error shows here
       freeDays: apSafe(function () { return apFreeDays('mechanical', 6, Date.now()).map(function (f) { return f.label; }); }, []),
       cap: apSafe(function () { return apCalendar(Date.now()).cap; }, null) }, history: hist };
     return data;
