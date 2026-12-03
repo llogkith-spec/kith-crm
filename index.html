@@ -4544,7 +4544,44 @@ function sopPendingCount(){return rulesReady()?KITHRules.pending(SOP_RULES).leng
 
 // Jobs still waiting follow the live amendments. Idempotent: a job is only
 // touched when the live set has changed since it was last priced.
+// 3 Dec 2026 19:55 (Logan): "even for jobs paid or in accounts receivable" — every job that isn't Lost / Later
+// gets engine oil at £12/L ex VAT and the Tourneo wet-belt 10 L, total moved by the oil difference only.
+// Runs from Logan's or Sudha's CRM with the reprice sweep; idempotent (a line already at £12 / 10 L is left).
+function oilRuleSweep(){
+  if(!currentUser||!/^(logkith|sudha)/i.test(currentUser.name||''))return 0;
+  const OIL=oilPerLitre(),barrel=n=>/\b(20|25|60|199|205|208)\s*(l|ltr|litre)/i.test(String(n||''));
+  const litresIn=n=>{const m=String(n||'').match(/(\d+(?:\.\d+)?)\s*(?:l|ltr|litres?|liters?)\b/i);const v=m?parseFloat(m[1]):0;return v>0&&v<15?v:0;};
+  const panelOpen=(document.getElementById('ov-detail')||{classList:{contains:()=>false}}).classList.contains('open');
+  let n=0;
+  jobs.forEach(j=>{
+    if(!j||['lost','later'].includes(j.stage)||j.mergedInto||(panelOpen&&j.id===curId))return;
+    if(/^stock$/i.test(String(j.reg||'').replace(/\s/g,''))||/consumables|shop stock/i.test(String(j.name||'')))return;
+    let d=0,ch=false;
+    (j.parts||[]).forEach(p=>{
+      if(!_isOilPart(p.name)||p.inFixedPrice||barrel(p.name))return;
+      const raw=parseFloat(p.price)||parseFloat(p.price1)||parseFloat(p.price2)||parseFloat(p.price3)||0;
+      const q=partQty(p),each=partCostEach(p,raw);
+      if(Math.abs(each-OIL)<0.005&&p.unit==='L')return;
+      let qNew=q;
+      if(p.unit!=='L'&&q<=1&&raw>25)qNew=litresIn(p.name)||oilLitres(j).l;
+      else if(p.unit!=='L'&&q<=1&&!raw&&litresIn(p.name))qNew=litresIn(p.name);
+      d+=OIL*qNew-each*q;
+      const k=p.chosenSupplier?'price'+p.chosenSupplier:'price1';p[k]=OIL;p.price=OIL;p.unit='L';p.qty=qNew;p.oilRule='\u00a3'+OIL+'/L ex VAT (Logan 3 Dec)';ch=true;
+    });
+    if(ch){
+      const q0=parseFloat(j.quote)||0;
+      if(q0>0&&Math.abs(d)>=0.005)j.quote=Math.round((q0+d*(j.vatExempt?1:1.2))*100)/100;
+      j.oilRepricedAt=ts();
+      j.log=j.log||[];j.log.push({t:ts(),s:'\ud83d\udee2 Engine oil set to \u00a3'+OIL+' a litre ex VAT (Logan, 3 Dec)'+(q0>0&&Math.abs(d)>=0.005?': total \u00a3'+q0.toFixed(2)+' \u2192 \u00a3'+j.quote.toFixed(2):'')+((j.invoiceNo||j.invDocAt)?' \u2014 make the invoice PDF again':'')+(j.payStatus==='Paid'?' (job already paid)':'')});
+    }
+    try{if(tourneoOilFix(j))ch=true;}catch(e){}
+    if(ch){save(j);n++;}
+  });
+  if(n&&typeof toast==='function')toast('\ud83d\udee2 '+n+' job'+(n>1?'s':'')+' updated to the oil rules (\u00a3'+OIL+'/L, Tourneo wet belt 10 L)');
+  return n;
+}
 function runRepriceSweep(){
+  try{oilRuleSweep();}catch(e){console.warn('oil sweep',e);}
   if(!rulesReady()||!SOP_RULES_OK)return;
   const panelOpen=(document.getElementById('ov-detail')||{classList:{contains:()=>false}}).classList.contains('open');
   // The phone call server writes phoneSignOff straight to the row; pick those up.
@@ -13755,9 +13792,9 @@ function tourneoWetBelt(j){
   const txt=[j.work,(j.parts||[]).map(p=>p.name).join(' '),((j.brainAI&&j.brainAI.jobs)||[]).filter(b=>!b.excluded).map(b=>b.job_label).join(' ')].join(' ');
   return /wet\s*belt|belt[\s-]*in[\s-]*oil|timing belt kit|cam ?belt kit/i.test(txt);
 }
-// Any oil line on such a job → 10 L (priced lines too), total moved by the difference. Paid jobs left alone.
+// Any oil line on such a job → 10 L (priced lines too), total moved by the difference. Paid jobs too.
 function tourneoOilFix(j){
-  if(!j||j.payStatus==='Paid'||['lost','later'].includes(j.stage)||!tourneoWetBelt(j))return false;
+  if(!j||['lost','later'].includes(j.stage)||!tourneoWetBelt(j))return false;   // paid jobs too (Logan 3 Dec 19:55)
   let d=0;
   (j.parts||[]).forEach(p=>{if(!_isOilPart(p.name)||p.inFixedPrice)return;const q=partQty(p);if(Math.abs(q-10)<0.01&&p.unit==='L')return;
     const was=(p.unit==='L'||q>1)?q:1;d+=oilPerLitre()*(10-was);p.qty=10;p.unit='L';p.name='Engine oil \u2014 10 L';p.tourneoWetBelt=true;});
