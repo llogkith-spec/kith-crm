@@ -13,3 +13,9 @@
 11. New unpainted boot lid / tailgate: about £300 cost (varies a lot by vehicle).
 12. Rear quarter panel: always repaired, never replaced.
 13. Rear quarter dent bigger than a spread-out hand: £120 repair charge on top of the paint (instead of £100).
+14. Dent charges apply to ANY panel: <10p coin £0 · up to fist £50 · bigger than a fist £100 · bigger than a spread-out hand £120.
+15. Photos unclear (too close / dark / one angle / can't tell): Sarah sends them to Logan to look at — no guessed range.
+16. Pearl / 3-coat: assume normal paint unless the customer says so or it's obvious in the photo.
+17. Parking sensors on a bumper: removing and refitting is included — no extra charge.
+18. Broken headlight / tail light / grille in the photo: NOT in the range. Sarah gives the bodywork range 'plus the <part>, priced once we've checked the part for your reg'; parts team prices it.
+19. Bodywork range spread: 10% below the Brain's price to 15% above (was +25%) — customers must be OK with it to say yes.
