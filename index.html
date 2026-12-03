@@ -10659,12 +10659,14 @@ function partsToEscalate(j){
   const lim=(typeof KITH_SOP!=='undefined'&&KITH_SOP&&+KITH_SOP.partsEscalateAbove)||2000;
   return (j&&j.parts||[]).filter(p=>{const c=parseFloat(p.price)||parseFloat(p.price1)||parseFloat(p.price2)||parseFloat(p.price3)||0;return c>lim;});
 }
+// 3 Dec 2026 (Logan): "oil price per unit is 12 ex VAT" — every job, every customer type, whatever cost was typed.
+function oilPerLitre(){let v=null;try{v=KITH_SOP&&parseFloat(KITH_SOP.oilPerLitre);}catch(e){}return v>0?v:12;}
 function applyMarkup(costPrice,part,job){
   if(part&&typeof part==='object'&&part.inFixedPrice) return 0; // 1 Dec 2026: already in a fixed price (e.g. £20 bulb supply & fit)
+  if(part&&typeof part==='object'&&_isOilPart(part.name)) return oilPerLitre(); // 3 Dec 2026 (Logan): engine oil is ALWAYS £12 a litre ex VAT
   const c=parseFloat(costPrice)||0;
   if(c<=0) return 0;
   if(part&&typeof part==='object'&&part.noMarkup) return c; // switched off by hand
-  if(part&&typeof part==='object'&&_isOilPart(part.name)) return c; // 18 Nov 2026: engine oil is entered already marked up
   if(isNoMarkup(part)&&!isFluid(part)) return c;            // tyres, MOT
   if(isBarrelFluid(part)) return c;                          // barrel oil: list price
   const pct=job?partsPctFor(job):null;
@@ -10672,9 +10674,9 @@ function applyMarkup(costPrice,part,job){
   return ladderSell(c);                                      // parts and bought-in fluids
 }
 function markupLabel(p,cost,sell){
+  if(p&&_isOilPart(p.name))return{t:'Oil \u00b7 \u00a3'+oilPerLitre()+'/L',col:'var(--faint)',tip:'Engine oil is always \u00a3'+oilPerLitre()+' a litre ex VAT (Logan, 3 Dec)'};
   if(!(cost>0))return{t:'\u2014',col:'var(--faint)',tip:''};
   if(p&&p.noMarkup)return{t:'No mkup',col:'var(--faint)',tip:'Markup switched off by hand on this line'};
-  if(p&&_isOilPart(p.name))return{t:'Oil \u00b7 as entered',col:'var(--faint)',tip:'Engine oil is entered already marked up \u2014 the figure in Cost is the selling price per litre'};
   if(isNoMarkup(p)&&!isFluid(p))return{t:'No mkup',col:'var(--faint)',tip:'Tyre or MOT \u2014 never marked up'};
   if(isBarrelFluid(p))return{t:'Barrel \u00b7 list',col:'var(--faint)',tip:'From the barrel \u2014 the figure in Cost is the list selling price'};
   const pct='+'+Math.round((sell/cost-1)*100)+'%';
@@ -19395,7 +19397,7 @@ function fluidAutoFill(j){
   return ch;
 }
 function _fluidApply(p,key){
-  const price=parseFloat(fluidList()[key])||0;
+  const price=_isOilPart(p.name)?oilPerLitre():(parseFloat(fluidList()[key])||0);   // oil: always the £/L rule
   p.supplier1='KITH stock';p.price1=price;p.eta1='In stock';
   const b=_flBrand(key);if(b){p.brand1=b;p.brand=b;}
   if(_isOilPart(p.name)){p.unit='L';const g=_flGrade(key);if(g&&!p.oilGrade)p.oilGrade=g;if(!b&&!p.brand)p.brand=key.replace(/\s*\(.*\)\s*$/,'');}
