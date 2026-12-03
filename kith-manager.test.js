@@ -1363,5 +1363,22 @@ console.log('64. Email customers: Logan\'s YES → Sarah EMAILS the estimate wit
   ok(r.ok && r.via === 'email' && sent.length === 1 && sent[0].n === 1, 'the email is sent with the estimate PDF attached');
 }
 
+console.log('65. Long WhatsApp invoice changes (live 3 Dec): removals no longer break the hours change; "then"; fillers; closed KC');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'DS22AAA', stage: 'accounts', quote: 3000, labourCost: 1400, srtLines: [{ op: 'Rocker shafts replacement', book: 3, charged: 3 }, { op: 'Rocker arms replacement', book: 2, charged: 2 }, { op: 'Vacuum pump replacement', book: 1, charged: 1 }, { op: 'Camshaft carriers replacement', book: 7, charged: 7 }],
+    parts: [{ name: 'ROCKER ARM SET', price: 200, price1: 200, chosenSupplier: 1 }, { name: 'VACUUM PUMP', price: 150, price1: 150, chosenSupplier: 1 }, { name: 'ROCKER SHAFT', price: 90, price1: 90, chosenSupplier: 1 }] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'Remove the labour hours for rocker shafts and rocker arms- it wasn’t done so also remove the rocker arms for parts- also remove the vaccum pump as part and as the labour. Also reduce the labour for the Camshaft carriers to 4 hours from 7 hours');
+  ok(p.acts.length === 6 && !p.miss.length, 'all six changes read, "it wasn\'t done so" isn\'t a change');
+  const r = w.ctx.mgIjApply(JSON.parse(JSON.stringify(A)), p, { staff: [] }, {});
+  ok(r && !r.why && r.job.srtLines.length === 1 && r.job.srtLines[0].op === 'Camshaft carriers replacement' && r.job.srtLines[0].charged === 4, 'removals first, then the camshaft carriers go 7 h → 4 h (was "labour line not found")');
+  const B = { id: 'B', reg: 'XX11BBB', stage: 'accounts', quote: 900, labourCost: 420, srtLines: [{ op: 'Water pump replacement', book: 2, charged: 2 }, { op: 'Timing cover replacement', book: 4, charged: 4 }], parts: [{ name: 'WATER PUMP GASKET SEAL', price: 12, price1: 12, chosenSupplier: 1 }, { name: 'COOLANT', price: 6, price1: 6, chosenSupplier: 1, qty: 5 }] };
+  const q = w.ctx.mgIjParse(JSON.parse(JSON.stringify(B)), 'remove the water pump gasket seal, then adjust the coolant unit price to 4 plus vat. Make sure it updated too. Also reduce the timing cover replacement labour to 3 hours');
+  ok(q.acts.some(a => a.type === 'remove') && q.acts.some(a => a.type === 'setpart' && a.cost === 4) && q.acts.some(a => a.type === 'hours' && a.h === 3) && !q.miss.length, '", then adjust the coolant unit price to 4 plus vat" + "make sure it updated too" all read');
+  const R = { jobs: [], jobNos: { J9: 1963 }, staff: [] };
+  const h = w.ctx.mgInvMsg(R, { name: 'Logan' }, 'KC-1963 remove the water pump gasket seal');
+  ok(h && h.closed === 'KC-1963' && h.id === 'J9', 'a KC number for a closed job gets an answer, not silence');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

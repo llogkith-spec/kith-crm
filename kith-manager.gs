@@ -1062,6 +1062,9 @@ var MG_ASK_RE = /\?\s*$|^(what|whats|what's|where|who|whose|how|when|why|which|i
 function mgInvMsg(R, p, text) {
   if (!p || (MG_IJ_TRUSTED.indexOf(String(p.name || '').toLowerCase()) < 0 && p !== R.logan)) return null;
   var kc = mgKcJobs(R, text);
+  // 3 Dec 2026 (live): "KC-1963 remove …" got no answer at all — the job wasn't on the live board (paid / closed / lost)
+  if (!kc.length) { var kn = (String(text || '').match(/\bKC\s*[-–#]?\s*(\d{3,6})\b/i) || [])[1];
+    if (kn) { var kid = Object.keys(R.jobNos || {}).filter(function (id) { return String(R.jobNos[id]) === kn; })[0]; return { closed: 'KC-' + kn, id: kid || '' }; } }
   if (kc.length === 1) {
     var kr = String(text || '').replace(/\bKC\s*[-–#]?\s*\d{3,6}\b|\bJ\d{5,7}\b/gi, ' ').replace(new RegExp('\\b' + (mgReg(kc[0]) || '#').split('').join('\\s*') + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
     var KP = mgIjParse(kc[0], kr); return (KP.own.length || KP.acts.length) ? { j: kc[0], rest: kr } : null;
@@ -1134,6 +1137,7 @@ function mgQuestions(R, cfg) {
         inv.forEach(function (m) {
           var hit = mgInvMsg(R, p, m.text);
           m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
+          if (hit.closed) { R.sayNow(p, '🧾 ' + hit.closed + (hit.id ? ' is closed (paid, finished or lost), so I can\'t change it from WhatsApp. Open it in the CRM to change it: ' + MG_CRM_URL + encodeURIComponent(hit.id) : ' — I can\'t find that job number. Check the number, or send the reg instead.'), null, 'Joseph'); return; }
           if (hit.many) { mgAskWhich(R, p, { kind: 'invoice', text: hit.rest, said: m.text }, hit.many); return; }
           if (R.live) apSafe(function () { apCasJob(hit.j.id, function (x) {
             x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(hit.rest).slice(0, 500), said: String(m.text).slice(0, 500), done: false, via: 'whatsapp-reg' }]);
@@ -2494,9 +2498,13 @@ function mgIjParse(j, text) {
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:get|have)\s+(?:the\s+|this\s+)?invoices?\s+(?:amended|updated|changed|corrected|fixed|redone)\b/gi, '')
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:amend|update|correct|fix|redo)\s+(?:the\s+|this\s+)?invoices?\b/gi, '')
     .replace(/\bprice\s+change\s+(?:to\s+)?(?=£?\d)/gi, 'to ');
+  text = text.replace(/\s*(?:\+|plus)\s*vat\b/gi, ' ex vat').replace(/\bunit\s+(price|cost)\b/gi, '$1').replace(/\b(?:adjust|amend)\s+(?:the\s+)?/gi, '');
+  // fillers that are reasons or reminders, not changes: "it wasn't done so…", "make sure it's updated too"
+  text = text.replace(/[\s,\-–]*\b(?:as\s+|because\s+)?it\s+(?:wasn'?[’]?t|was\s+not|weren'?[’]?t|didn'?[’]?t\s+get)\s+(?:done|needed|fitted|used)\b\s*(?:so\b)?/gi, ' ')
+    .replace(/[\s,\-–.]*\bmake\s+sure\s+(?:it'?[’]?s?|the\s+invoice\s+is|that'?s?)?\s*(?:is\s+)?(?:updated|update|changed|done)(?:\s+too|\s+as\s+well)?\b[\s.]*/gi, ' ').trim();
   var FITTED = /[\s,\-–.]*(?:\bboth (?:the )?labou?r and (?:the )?[a-z]+|\b(?:fitting|labou?r) (?:is )?included|\bincludes? (?:the )?(?:fitting|labou?r)|\bno (?:separate )?labou?r(?: charge)?|\bfitted price|\bit'?[’]?s a fixed price|\b(?:a|as a) fixed price)\b[\s.]*/gi;
   var fitted = FITTED.test(text); text = text.replace(FITTED, ' ').trim();
-  String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s*[-–]\s+(?=[A-Za-z])|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
+  String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s*[-–]\s+(?=[A-Za-z])|\s*,?\s+then\s+|,\s+(?=(?:remove|delete|take|drop|add|reduce|increase|adjust|change|set|make|put|labour)\b)|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
     .map(function (x) { return x.trim(); }).filter(Boolean)
     // "pads to £35 and discs to £80" — two prices joined by "and" are two changes
     .reduce(function (acc, x) { var parts2 = x.split(/\s+and\s+/i); return acc.concat(parts2.length > 1 && parts2.every(function (y) { return /\d/.test(y); }) ? parts2 : [x]); }, [])
@@ -2652,6 +2660,12 @@ function mgIjApply(j, P, R, brainCache) {
     var calc0 = mgRepriceTotal(x);
     var hrs0 = mgQeHrs(x), rate0 = hrs0 > 0 ? ((parseFloat(x.labourCost) || 0) - mgQeFixed(x)) / hrs0 : 70;
     var sync = function () { x.srt = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.book) || 0); }, 0)); x.srtCharged = r2(mgSrt(x).reduce(function (a, l) { return a + (parseFloat(l.charged) || 0); }, 0)); };
+    // 3 Dec 2026 (live): "remove rocker shafts + arms … camshaft carriers to 4 hours" failed "labour line not found" —
+    // the removals shifted the lines, so the hours change looked at the wrong index. Each change now holds on to its line.
+    P.acts.forEach(function (a) {
+      if (a.i == null) return;
+      if (a.type === 'setpart') a._ref = (x.parts || [])[a.i]; else if (a.type === 'hours' || a.type === 'setlab') a._ref = mgSrt(x)[a.i];
+    });
     // removals first, highest index first (same as the CRM)
     P.acts.filter(function (a) { return a.type === 'remove' && a.x.kind === 'part'; }).sort(function (a, b) { return b.x.i - a.x.i; }).forEach(function (a) { if (x.parts && x.parts[a.x.i]) x.parts.splice(a.x.i, 1); });
     P.acts.filter(function (a) { return a.type === 'remove' && a.x.kind === 'labour'; }).sort(function (a, b) { return b.x.i - a.x.i; }).forEach(function (a) {
@@ -2664,6 +2678,7 @@ function mgIjApply(j, P, R, brainCache) {
     });
     for (var k = 0; k < P.acts.length; k++) {
       var a = P.acts[k];
+      if (a._ref) { var ni = (a.type === 'setpart' ? (x.parts || []) : mgSrt(x)).indexOf(a._ref); if (ni < 0) continue; a = Object.assign({}, a, { i: ni }); }
       if (a.type === 'labset') { if (mgSrt(x).length) return { why: 'the job has labour lines — say which to remove' }; x.labourCost = r2(a.v); }
       if (a.type === 'rate') { var h = mgQeHrs(x); if (!(h > 0)) return { why: 'there are no hourly labour lines' }; x.labourCost = r2(mgQeFixed(x) + h * a.rate); }
       if (a.type === 'hours') {

@@ -210,6 +210,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 15:4x **Joseph: long invoice messages** (live misses): removals no longer shift the lines under an hours/price change (was "labour line not found" and nothing done); split on ", then" / "then" / ", reduce|adjust|remove…"; "plus vat" = ex VAT; "unit price"; fillers ("it wasn't done so", "make sure it's updated too") ignored; a KC number for a closed job (paid/done/lost — not on the live board) now gets "it's closed, open it in the CRM" instead of silence. Tests 374.
 - 3 Dec 15:2x **Sarah emails estimates** (mgSendByEmail + apSendEmail): on Logan's YES an email-preference customer gets an email from the KITH Gmail with the estimate PDF attached, total ex + inc VAT; job marked quoteSentVia=email; no email on the job → Logan told. Everyone else still WhatsApp. Tests 370 / 173.
 - 3 Dec 15:1x Joseph adds a missing part when given a price ("bulb to 15 plus markup" on a job with no bulb part → bulb added; with "both labour and the bulb, fixed price" its fitting labour comes off). Only for real prices ("to"/"="/£/markup) — never "called him at 3". Tests 366, phrases ok.
 - 3 Dec 15:0x When Joseph can't make an invoice change he now says WHY and lists the job's parts and labour lines (with an example using the KC number), instead of "couldn't work out the invoice change" (Logan: a bulb change on a job with no part called 'bulb').
