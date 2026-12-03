@@ -2320,8 +2320,12 @@ function mgInvoiceNews(R, jobs, live) {
           (r.after ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT (£' + (r.after / 1.2).toFixed(2) + ' ex VAT)' : '') +
           ((r.miss || []).length ? '\nCouldn\'t do: ' + r.miss.join(' · ') + ' — passed to the estimator.' : '') +
           '\n\nOpen it, press Make PDF, then send it: ' + MG_CRM_URL + encodeURIComponent(j.id)
-        : '🧾 ' + mgVehLine(j) + ' — I couldn\'t work out the invoice change: "' + apOneLine(n.text, 120) + '". It\'s waiting on the job under "Ask Joseph to change the invoice". ' +
-          'Or send it like: ' + mgReg(j) + ' remove the wiper blades · ' + mgReg(j) + ' total 450 inc vat · ' + mgReg(j) + ' mileage 84210';
+        // 3 Dec 2026 (Logan: "why does it say that?"): say WHY, and list what IS on the job so he can name it
+        : '🧾 ' + mgVehLine(j) + ' — I couldn\'t make this change: "' + apOneLine(n.text, 120) + '"' +
+          (n.serverSkip ? '\nWhy: ' + n.serverSkip + '.' : (r.miss || []).length ? '\nWhy: I can\'t find "' + apOneLine(r.miss[0], 60) + '" on this job.' : '') +
+          '\nOn the job — parts: ' + ((j.parts || []).map(function (q) { return q && (q.name || q.desc); }).filter(Boolean).join(', ') || 'none') +
+          ' · labour: ' + (mgSrt(j).map(function (l) { return l.op; }).filter(Boolean).join(', ') || (parseFloat(j.labourCost) ? 'one lump £' + (+j.labourCost).toFixed(2) + ' ex VAT' : 'none')) +
+          '\nSend it again using one of those names, e.g. ' + (mgKc(R, j) || mgReg(j)) + ' ' + String(((j.parts || [])[0] || {}).name || 'wiper blades').toLowerCase() + ' to 15';
       if (!R.sayNow(p, text, j, 'Joseph')) return;
       if (live) apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (m && m.autoAt === n.autoAt) m.toldAt = apTs(); return x; }); });
       n.toldAt = apTs();
