@@ -1479,5 +1479,18 @@ console.log('73. Any bulb change = the fixed £20 bulb supply & fit, never cost 
   ok(!w.ctx.mgIjParse({ id: 'L', parts: [{ name: 'LED headlight unit', price: 300 }] }, 'LED headlight unit to 300').acts.some(a => a.type === 'bulbfix'), 'LED / xenon / headlight units are not bulbs');
 }
 
+console.log('74. One bulb unless the message says more; a second "add bulb" is asked about (Logan 3 Dec, KC-1922 showed ×3)');
+{
+  const w = world({ jobs: [] }); w.ctx.MG_SOP = { sop: {}, ladder: w.ctx.MG_LADDER };
+  const J = { id: 'B', reg: 'BG21AAA', stage: 'accounts', quote: 60.01, labourCost: 50.01, srtLines: [{ op: 'Bulb supply & fit ×3 (fixed price)', fixed: true, labour: 50.01 }],
+    parts: [{ name: 'Bulb', price: 15, inFixedPrice: true }, { name: 'Bulb', price: 15, inFixedPrice: true }, { name: 'Bulb', price: 15, inFixedPrice: true }] };
+  const run = (t) => { const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), t); return { p, r: p.acts.length ? w.ctx.mgIjApply(JSON.parse(JSON.stringify(J)), p, { staff: [] }, {}) : null }; };
+  const a = run('bulb replacement price is wrong, just one bulb');
+  ok(a.r && Math.abs(w.ctx.mgRepriceTotal(a.r.job) - 20) < 0.005 && a.r.job.parts.length === 1 && !a.p.miss.length, '×3 → one bulb, £20.00 inc VAT, one bulb part left, "price is wrong" not a question');
+  ok(Math.abs(w.ctx.mgRepriceTotal(run('2 bulbs').r.job) - 40) < 0.005, '"2 bulbs" → £40.00 exactly');
+  const b = run('add bulb replacement');
+  ok(!b.p.acts.length && /SECOND bulb/.test(b.p.miss[0]), 'already has the bulb line + "add bulb" → asks if it\'s a second bulb, changes nothing');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

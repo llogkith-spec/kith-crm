@@ -215,6 +215,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 18:5x Joseph bulbs: the number of bulbs comes from the message ("2 bulbs", "both"), default ONE — never from how many bulb part lines are on the job (KC-1922 showed ×3); duplicate bulb lines trimmed; a job that already has the bulb line + another "add bulb" → "is this a SECOND bulb?" question, nothing changed; "price is wrong" ignored. Exact £20/£40. Tests 407.
 - 3 Dec 18:3x **Reminder to a customer who'd cancelled** (live): apStepReminders now reads the WhatsApp chat (apCancelledInChat) — a customer cancellation, or KITH replying as if it's off ("if you need us for the future"), since the booking → no reminder, job logged "🔕 move to Lost", Sudha + Logan pinged. Re-booked after cancelling → reminder still goes. Autopilot tests 180.
 - 3 Dec 17:3x Joseph: ANY change naming a bulb (a price, "add bulb replacement", "fixed price") = the fixed bulb supply & fit line (£20 inc VAT each), bulb not charged again; never cost + markup (Logan: "just add bulb replacement"). Idempotent. Tests 404.
 - 3 Dec 17:3x CRM `sudhaRange`: **Sudha can move any job from Sign-Off (5) up to 18 · Accounts**, to any stage up to Accounts, back, or Lost. Sign-off / customer-approval checks are a warning for her (OK = move anyway), like Logan. Green "→ Move to 18 · Accounts" button on those jobs. Replaces the expired one-night rule.
