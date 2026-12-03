@@ -2622,12 +2622,18 @@ function mgIjAi(R, j, text, n) {
     '<part name> to £<price> ex vat   (change a part\'s cost price; add "no markup" if they say so)\n' +
     '<labour line name> to <hours> hours\n<labour line name> to £<amount> ex vat   (a fixed labour price)\n' +
     'add <n> bulb replacement   (any bulb change — bulbs are a fixed supply & fit price)\n' +
+    'rename labour <labour line name> to <new name>   (when they want words taken out of / changed in a DESCRIPTION — never remove the line for that)\n' +
+    'remove discount\nremove adjustment   (the "agreed price adjustment" / "discount" line on the invoice)\n' +
+    'add part engine oil <litres> litres   (engine oil is always in litres)\n' +
     'mileage <number>\npo number <ref>\ninvoice number <ref>\nnote: <text for the invoice>\n' +
     'They are busy and typing fast: "this", "it", "that" mean the thing in Joseph\'s last message or the last change. If they say a change was ' +
     'wrong, write the commands that FIX it — remove the wrongly added line by its exact name, then add it the right way (and put back what was wrongly ' +
     'taken off). A line with a long or garbled name is still removed by its exact name from the list.\n' +
     'Rules: keep every number exactly as said; never invent a price, hours or quantity. If they said inc VAT write "inc vat" instead of "ex vat"; ' +
     'if they gave no VAT word, write "ex vat". "From X to Y" → use Y. Drop complaints, reasons and questions ("not changed", "why", "it wasn\'t done"). ' +
+    'EVERY change they ask for must become a command or go in the ASK line — never quietly drop one. "Labour for X" with no hours given → ' +
+    '"add X" (the system prices the hours). "Under warranty" / "no need to add parts" → labour only, no part. "Remove X in/from the description" → ' +
+    'rename the line without those words; it is NOT a removal. Only remove a whole line when they clearly say to take it off the job. ' +
     'If one sentence names two items, write two commands. If you truly can\'t tell what change they want, or which line they mean, write no commands ' +
     'and put ONE short question on a line starting "ASK:". Reply with the commands (or the ASK line) only.';
   // what's been said about this job lately, so "this is wrong" / "that" / "it" mean what a person would take them to mean
@@ -2654,6 +2660,21 @@ function mgIjParse(j, text) {
   text = String(text || '').replace(/\s*\[job [^\]]*\]/gi, ' ');   // swipe-reply tag — not part of the change
   var perLitre = /\b(?:litres?|liters?|ltrs?)\b/i.test(text);   // a £/litre price is never a labour rate (KC-1893)
   text = mgFixWords(j, text);
+  // 3 Dec 2026 (live KC-1969): "Remove the water pump in the description" took the WHOLE labour line off. A description change
+  // is a rename: "rename labour <line> to <new name>" (from the AI), or "remove X from/in the description" (as typed).
+  String(text).split(/[;\n]|\.(?=\s|$)/).forEach(function (cl) {
+    var rm = cl.match(/^\s*rename\s+(?:labou?r\s+|line\s+)?(.+?)\s+to\s+(.+?)\s*$/i);
+    var dm = cl.match(/\b(?:remove|take\s+out|delete|drop)\s+(?:the\s+)?(?:words?\s+)?["']?([a-z][a-z0-9 \-\/]{2,40}?)["']?\s+(?:in|from|out\s+of)\s+(?:the\s+)?(?:labou?r\s+)?(?:description|wording|name|text)\b/i);
+    var lines = mgSrt(j), idx = -1, to = '';
+    if (rm) { var want = rm[1].toLowerCase().trim(); lines.forEach(function (l, i) { var o = String(l.op || '').toLowerCase(); if (idx < 0 && (o === want || o.indexOf(want) >= 0 || want.indexOf(o) >= 0)) idx = i; }); to = rm[2].trim(); }
+    else if (dm) { var w = dm[1].toLowerCase().trim(); lines.forEach(function (l, i) { if (idx < 0 && String(l.op || '').toLowerCase().indexOf(w) >= 0) idx = i; });
+      if (idx >= 0) to = String(lines[idx].op).replace(new RegExp('\\s*(?:and|&|\\+|,)?\\s*' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(?:and|&|\\+|,)?\\s*', 'i'), ' ').replace(/\s+/g, ' ').trim(); }
+    if (!rm && !dm) return;
+    text = text.replace(cl, ' ');
+    if (idx < 0 || !to) { miss.push('which labour line to rename? (' + (lines.map(function (l) { return l.op; }).join(' · ') || 'none on the job') + ')'); return; }
+    own.push({ k: '__rename', v: { i: idx, to: mgCap(to) }, label: 'Labour "' + lines[idx].op + '" renamed "' + mgCap(to) + '"' });
+  });
+  if (own.some(function (a) { return a.k === '__rename'; })) text = text.replace(/(^|[.;,\n]\s*)(?:also\s+)?(?:on|in)\s+the\s+(?:labou?r\s+)?description\b[\s.]*/gi, '$1');
   // 3 Dec 2026 (live KC-1872): "remove labour saying agreed part adjustment" — the invoice's "Agreed price adjustment" line isn't a
   // line on the job, it's the gap between the total and the lines. Removing it = the total becomes what the lines add up to.
   var ADJ = /(^|[.;,\n]\s*|\b(?:and|also|then)\s+)(?:please\s+)?(?:remove|take\s+(?:off|out|away)|delete|get\s+rid\s+of|drop|no)\s+(?:the\s+)?(?:labou?r\s+|line\s+)?(?:(?:line|labou?r)\s+)?(?:saying\s+|called\s+|that\s+says\s+)?(?:agreed\s+)?(?:price\s+|part\s+)?adjust(?:ment)?s?\b(?:\s+line)?/i;
@@ -3030,6 +3051,11 @@ function mgIjApply(j, P, R, brainCache) {
     }
     // new total = old total + (what the change does to the CRM's own price) — keeps any hand-set total as it was
     var quote = r2(before + (mgRepriceTotal(x) - calc0));
+    // 3 Dec 2026 (Logan: "why are discounts happening"): when the total doesn't match the lines, the invoice shows an
+    // "Agreed price adjustment" / "Discount" line for the gap. Joseph now says so in his reply, and how to drop it.
+    var gapNow = r2(quote - mgRepriceTotal(x));
+    if (Math.abs(gapNow) > 1 && !P.acts.some(function (a2) { return a2.type === 'target'; }) && !P.own.some(function (a2) { return a2.k === '__noadj'; }))
+      extra.push('  ⚠ The total is £' + Math.abs(gapNow).toFixed(2) + (gapNow > 0 ? ' MORE' : ' LESS') + ' than the lines add up to, so the invoice shows an "' + (gapNow > 0 ? 'Agreed price adjustment' : 'Discount') + '" line. Reply "' + (mgKc(R, j) || mgReg(j)) + ' remove adjustment" to make the total the lines.');
     var tg = P.acts.filter(function (a2) { return a2.type === 'target'; })[0];
     if (tg) {
       var vat = x.vatExempt ? 1 : 1.2, want = (parseFloat(x.labourCost) || 0) + (tg.ex - quote / vat);
@@ -3045,6 +3071,7 @@ function mgIjApply(j, P, R, brainCache) {
   P.own.forEach(function (a) {
     if (a.k === 'discount') { x.discount = null; return; }
     if (a.k === '__noadj') { noAdj = true; return; }
+    if (a.k === '__rename') { var rl = mgSrt(x)[a.v.i]; if (rl) { var was = rl.op; rl.op = a.v.to; if (x.brainAI && x.brainAI.jobs) x.brainAI.jobs.forEach(function (b) { if (b && b.job_label === was) b.job_label = a.v.to; }); x.labourDesc = String(x.labourDesc || '').split(was).join(a.v.to); } return; }
     if (a.k === 'invNote') x.invNote = (x.invNote ? x.invNote + '\n' : '') + a.v;
     else if (a.k === 'custPO') { x.custPO = a.v; if (!/\bPO\b/i.test(x.invNote || '')) x.invNote = 'Your PO: ' + a.v + (x.invNote ? '\n' + x.invNote : ''); }
     else x[a.k] = a.v;

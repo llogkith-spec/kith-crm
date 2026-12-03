@@ -8274,7 +8274,7 @@ function invDocData(j){
   const want=r2(j.quote);
   if(want>0&&Math.abs(want-d.total)>0.05){
     const diff=want-d.total, ex=r2(j.vatExempt?diff:diff/1.2);
-    d.labour.push({code:diff<0?'DISC':'ADJ',desc:diff<0?'Discount':'Agreed price adjustment',qty:1,unit:ex,total:ex});
+    d.labour.push({code:'ADJ',desc:'Agreed price adjustment',qty:1,unit:ex,total:ex});   // 3 Dec 2026 (Logan): a gap below the lines was labelled "Discount" — it never was one
     d.lt=r2(d.lt+ex);d.sub=r2(d.sub+ex);d.vat=r2(want-d.sub);d.total=want;
   }
   const pays=(j.payments||[]).filter(p=>!p.writeOff&&(parseFloat(p.amount)||0)!==0);
