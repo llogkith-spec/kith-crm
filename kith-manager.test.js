@@ -1492,5 +1492,13 @@ console.log('74. One bulb unless the message says more; a second "add bulb" is a
   ok(!b.p.acts.length && /SECOND bulb/.test(b.p.miss[0]), 'already has the bulb line + "add bulb" → asks if it\'s a second bulb, changes nothing');
 }
 
+console.log('75. "ammed the labour for the timing belt and water pump replacement to 9 hours from 6" (live KC-1969)');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'X', stage: 'paid', quote: 1444, labourCost: 495, srtLines: [{ op: 'Timing belt and water pump replacement (wet belt / timing belt in oil system)', book: 6, charged: 6 }], parts: [] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'ammed the labour for the timing belt and water pump replacement to 9 hours from 6');
+  ok(p.acts.length === 1 && p.acts[0].type === 'hours' && p.acts[0].h === 9 && !p.miss.length, '"ammed" read as amend → 9 h');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

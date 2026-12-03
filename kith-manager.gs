@@ -2520,6 +2520,8 @@ function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase()
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [], okNote = [];
   text = mgFixWords(j, text);
+  // 3 Dec 2026 (live): "ammed the labour…" — common misspellings of the change words, before anything else
+  text = String(text || '').replace(/\b(?:ammend|ammed|amned|admend|amed|amand|ammand|emend)\b/gi, 'amend').replace(/\b(?:reduse|redcue|reduec|redue)\b/gi, 'reduce').replace(/\b(?:chnage|chagne|chang)\b/gi, 'change');
   // 3 Dec 2026 (live, Logan): "bulb price change 15 plus markup get the invoice amended" was dropped whole.
   // A part price is ALWAYS cost + the standard markup, so "plus markup" says nothing new; "get the invoice amended"
   // is what every change does anyway. Both are taken out before reading the change.
@@ -2647,7 +2649,7 @@ function mgIjParse(j, text) {
       // 2 Dec 2026 (Logan): change a job's hours — "clutch 3.5 hours", "clutch hours to 3.5", "make the clutch 3.5h"
       var hh = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/) || (/\bhours?\b/.test(lc) && lc.match(/\b(?:to|=)\s*(\d+(?:\.\d+)?)\s*$/));
       if (hh) {
-        var hc = c.replace(hh[0], ' ').replace(/\b(reduce|increase|change|set|make|cut|can|could|should|be|is|at|to)\b/gi, ' ');
+        var hc = c.replace(hh[0], ' ').replace(/\b(reduce|increase|change|set|make|cut|can|could|should|be|is|at|to|amend|adjust|update|correct|put)\b/gi, ' ');
         // generic words ("replacement", "change", "service") never pick the line on their own
         var hcCore = hc.replace(/\b(replacement|replace|change|service|repair|refit|fit|fitting|removal|remove|and|kit|job|work)\b/gi, ' ');
         var lab = mgQuickFind(j, (mgQeWords(hcCore).length ? hcCore : hc) + ' labour').filter(function (x) { return x.kind === 'labour'; });
