@@ -155,7 +155,7 @@ var MG_STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour es
   contacted: 'Quote sent', waiting: 'Awaiting day 1', waiting2: 'Awaiting day 2', ready: 'Deposit & T&Cs', later: 'Still interested',
   booked: 'Booked', po: 'POs to raise', raised: 'POs raised', so: 'SOs to raise', soraised: 'SOs raised', checkin: 'Vehicle check-in',
   authwait: 'Awaiting authority', inprog: 'In progress', done: 'Work complete', accounts: 'Accounts', receivable: 'Receivable',
-  review: 'Review / referral', followup: 'Follow-up call' };
+  review: 'Review / referral', followup: 'Follow-up call', lost: 'Lost (duplicate / not going ahead)' };   // 3 Dec 2026 (Logan: same powers as Claude): Logan / Sudha can have a job marked Lost
 var MG_DONE_RE = /\b(done|finished|complete|completed|ready (for|to) (collect|collection|go))\b/i;
 var MG_IN_RE = /^\s*(in|it'?s in|here|arrived|yes|yep|yeah|it'?s here|dropped off|on site)\b/i;
 var MG_NOTIN_RE = /\b(not here|not in|no show|hasn'?t (come|arrived|turned up)|not (arrived|turned up)|no)\b/i;
@@ -535,6 +535,7 @@ function mgMoveTo(R, j, to, why, extra) {
     x.stageHistory = x.stageHistory || []; var l = x.stageHistory[x.stageHistory.length - 1]; if (l && !l.left) l.left = t;
     x.stageHistory.push({ stage: to, at: t, by: 'Joseph (AI manager) — ' + apOneLine(why, 80) });
     x.stage = to; x.stageAt = t;
+    if (to === 'lost') { x.noCustomerMsg = true; x.lostReason = x.lostReason || apOneLine(why, 120); }   // never chased or messaged again
     if (extra) extra(x);
   };
   if (to === 'done') p.after = function (x) { mgCarReady(R, x); };
@@ -1258,11 +1259,19 @@ function mgQuestions(R, cfg) {
 /* ------------------------------------------- Joseph & Aisha's brain (Claude) */
 // Script property ANTHROPIC_API_KEY (the same key Sarah uses). No key or an error → the old rules.
 var MG_BRAIN_MAX = 4;   // AI replies per minute run
+// 3 Dec 2026 (Logan: "voice notes + photos"): a photo staff send on WhatsApp is saved by the relay and its link sits in the
+// message text — the AI now LOOKS at it (an invoice, a job sheet, a part, damage), up to 3 per message.
+function mgWithImages(user) {
+  var t = String(user || ''), urls = [];
+  (t.match(/https:\/\/[^\s"']+\/storage\/v1\/object\/public\/[^\s"']+\.(?:jpe?g|png|webp|gif)\b/gi) || []).forEach(function (u) { if (urls.indexOf(u) < 0 && urls.length < 3) urls.push(u); });
+  if (!urls.length) return t;
+  return urls.map(function (u) { return { type: 'image', source: { type: 'url', url: u } }; }).concat([{ type: 'text', text: t + '\n\n(The photo' + (urls.length > 1 ? 's' : '') + ' above ' + (urls.length > 1 ? 'are' : 'is') + ' what they sent — read it: invoice lines, part names, prices, regs.)' }]);
+}
 function mgLLM(system, user) {
   var key = apProp('ANTHROPIC_API_KEY'); if (!key) return null;
   var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    payload: JSON.stringify({ model: apProp('JOSEPH_MODEL', 'claude-sonnet-4-6'), max_tokens: 900, system: system, messages: [{ role: 'user', content: user }] }) });
+    payload: JSON.stringify({ model: apProp('JOSEPH_MODEL', 'claude-sonnet-4-6'), max_tokens: 900, system: system, messages: [{ role: 'user', content: mgWithImages(user) }] }) });
   if (res.getResponseCode() >= 300) throw new Error('Anthropic ' + res.getResponseCode() + ' ' + String(res.getContentText()).slice(0, 200));
   return (JSON.parse(res.getContentText()).content || []).map(function (c) { return c.text || ''; }).join('');
 }
@@ -2423,6 +2432,7 @@ function mgInvoiceNews(R, jobs, live) {
       var text = d.length && est
         ? '🧭 ' + mgVehLine(j) + ' — estimate changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
           (r.after ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT (£' + (r.after / 1.2).toFixed(2) + ' ex VAT)' : '') +
+          '\n\nThe estimate is now:\n' + mgLinesText(j) +
           (j.stage === 'signoff' ? '\n\nReply YES ' + mgReg(j) + ' to approve £' + (+r.after).toFixed(2) + '.' :
            (j.estimateSentMs || j.estApproved || j.estimateSentAt) ? '\n\n⚠️ The customer was already sent £' + (+r.before).toFixed(2) + ' — let them know the new price.' :
            '\n\nThe estimate PDF needs making again before it goes to the customer: ' + MG_CRM_URL + encodeURIComponent(j.id))
@@ -2432,6 +2442,7 @@ function mgInvoiceNews(R, jobs, live) {
           // 3 Dec 2026 (Logan): "I don't want it to go through estimators" — Joseph asks the person who sent it
           ((r.miss || []).length ? '\n\n❓ Couldn\'t do: ' + r.miss.join(' · ') + '\nLabour on the job: ' + (mgSrt(j).map(function (l) { return l.op; }).filter(Boolean).join(' · ') || 'none') +
             '\nReply with the line name, e.g. "' + (mgKc(R, j) || mgReg(j)) + ' ' + String((mgSrt(j)[0] || {}).op || 'brakes').toLowerCase() + ' 4 hours".' : '') +
+          '\n\nThe invoice is now:\n' + mgLinesText(j) +
           '\n\nOpen it, press Make PDF, then send it: ' + MG_CRM_URL + encodeURIComponent(j.id)
         // 3 Dec 2026 (Logan: "why does it say that?"): say WHY, and list what IS on the job so he can name it
         : '🧾 ' + mgVehLine(j) + ' — I couldn\'t make this change: "' + apOneLine(n.text, 120) + '"' +
@@ -3080,7 +3091,66 @@ function mgIjApply(j, P, R, brainCache) {
   if (noAdj) x.quote = r2(mgRepriceTotal(x));                     // no adjustment → the total is what the lines add up to
   return { job: x, before: before, after: parseFloat(x.quote) || before, extra: extra };
 }
+
+// 3 Dec 2026 (Logan: "more active listener"): the whole job as it will be invoiced — every labour line, every part, the total —
+// so a read-back / receipt shows exactly what the customer gets.
+function mgLinesText(x) {
+  var r2 = function (n) { return Math.round(n * 100) / 100; }, L = mgSrt(x), hrs = mgQeHrs(x), fx = mgQeFixed(x);
+  var rate = hrs > 0 ? ((parseFloat(x.labourCost) || 0) - fx) / hrs : 0, out = [];
+  L.forEach(function (l) { var h = parseFloat(l.charged) || parseFloat(l.book) || 0, v = l.fixed ? (parseFloat(l.labour) || 0) : h * rate;
+    out.push('🔧 ' + l.op + (l.fixed ? '' : ' — ' + h + 'h') + ' £' + r2(v).toFixed(2)); });
+  if (!L.length && (parseFloat(x.labourCost) || 0) > 0) out.push('🔧 Labour (one lump) £' + r2(+x.labourCost).toFixed(2));
+  (x.parts || []).forEach(function (p) { if (!p || p.inFixedPrice) return; var c = mgPartCost(p), q = mgPartQty(p), s = mgMarkup(c, p, x) * q; if (!(s > 0)) return;
+    out.push('📦 ' + (p.name || 'Part') + (q !== 1 ? ' ×' + q : '') + ' £' + r2(s).toFixed(2)); });
+  var lines = r2(mgRepriceTotal(x)), q0 = r2(parseFloat(x.quote) || 0);
+  out.push('Total £' + lines.toFixed(2) + ' inc VAT' + (q0 > 0 && Math.abs(q0 - lines) > 1 ? ' (the job says £' + q0.toFixed(2) + ' — the invoice shows the £' + Math.abs(q0 - lines).toFixed(2) + ' gap as an adjustment line)' : ''));
+  return out.join('\n');
+}
+// 3 Dec 2026 (Logan: "checks his own work"): before saving, Joseph re-reads the job — nothing put on twice, nothing taken off
+// that wasn't asked for, no line with no hours and no price. Returns what's wrong, or ''.
+function mgSelfCheck(before, after, P) {
+  var nm = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+  var bp = (before.parts || []).map(function (p) { return nm(p && p.name); }), ap = (after.parts || []).map(function (p) { return nm(p && p.name); });
+  var bl = mgSrt(before).map(function (l) { return nm(l.op); }), al = mgSrt(after).map(function (l) { return nm(l.op); });
+  var asked = (P.acts || []).filter(function (a) { return a.type === 'remove'; }).map(function (a) { return nm(a.x && a.x.name); });
+  var renamed = (P.own || []).some(function (a) { return a.k === '__rename'; });
+  var dupP = ap.filter(function (n, i) { return n && ap.indexOf(n) !== i && bp.filter(function (b) { return b === n; }).length < ap.filter(function (b) { return b === n; }).length; });
+  if (dupP.length) return 'that would put "' + dupP[0] + '" on twice — it\'s already on the job';
+  var dupL = al.filter(function (n, i) { return n && al.indexOf(n) !== i && bl.filter(function (b) { return b === n; }).length < al.filter(function (b) { return b === n; }).length; });
+  if (dupL.length) return 'that would put the labour "' + dupL[0] + '" on twice — it\'s already on the job';
+  var goneP = bp.filter(function (n) { return n && ap.indexOf(n) < 0 && !asked.some(function (a) { return a && (a === n || n.indexOf(a) >= 0 || a.indexOf(n) >= 0); }); });
+  if (goneP.length) return 'that would also take the part "' + goneP[0] + '" off, which you didn\'t ask for';
+  if (!renamed) { var goneL = bl.filter(function (n) { return n && al.indexOf(n) < 0 && !asked.some(function (a) { return a && (a === n || n.indexOf(a) >= 0 || a.indexOf(n) >= 0); }); });
+    if (goneL.length) return 'that would also take the labour "' + goneL[0] + '" off, which you didn\'t ask for'; }
+  var empty = mgSrt(after).filter(function (l) { return !l.fixed && !(parseFloat(l.charged) || parseFloat(l.book)); })[0];
+  if (empty && mgSrt(before).indexOf(empty) < 0 && bl.indexOf(nm(empty.op)) < 0) return 'the labour "' + empty.op + '" would go on with no hours';
+  return '';
+}
+// 3 Dec 2026 (Logan): "CONFIRM KC-1963" on its own applies the change Joseph read back and held — no need to resend it.
+function mgConfirmHeld(R, jobs, live) {
+  var people = (R.staff || []).filter(function (s) { return s && s.wa && (MG_IJ_TRUSTED.indexOf(String(s.name || '').toLowerCase()) >= 0 || s === R.logan); });
+  people.forEach(function (p) {
+    ((R.inbox.Joseph || {})[p.wa] || []).forEach(function (m) {
+      if (m.used || !/^\s*(?:yes\s+)?confirm(?:ed)?\b/i.test(String(m.text || ''))) return;
+      var who = p === R.logan ? ['logan', 'logkith'] : [String(p.name).toLowerCase()];
+      var held = [];
+      (jobs || []).forEach(function (j) { (j.accountsNotes || []).forEach(function (n, i) {
+        if (n && !n.done && /^held for your OK/.test(n.serverSkip || '') && who.indexOf(String(n.by || '').toLowerCase()) >= 0) held.push({ j: j, n: n, i: i }); }); });
+      var named = mgKcJobs(R, m.text).map(function (j) { return j.id; });
+      var regs = (String(m.text).toUpperCase().match(/\b[A-Z]{2}\d{2}\s?[A-Z]{3}\b/g) || []).map(function (r) { return r.replace(/\s/g, ''); });
+      var pick = held.filter(function (h) { return named.indexOf(h.j.id) >= 0 || regs.indexOf(mgReg(h.j)) >= 0; });
+      if (!pick.length && !named.length && !regs.length && held.length === 1) pick = held;
+      m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
+      if (!pick.length) { R.sayNow(p, held.length ? '✋ Which one? Reply CONFIRM with the job number: ' + held.map(function (h) { return mgKc(R, h.j) || mgReg(h.j); }).join(' · ') : '✋ There\'s nothing waiting for CONFIRM.', null, 'Joseph'); return; }
+      pick.forEach(function (h) {
+        h.n.confirmed = true; delete h.n.serverSkip;
+        if (live) apSafe(function () { apCasJob(h.j.id, function (x) { var q = (x.accountsNotes || [])[h.i]; if (!q || q.at !== h.n.at) return null; q.confirmed = true; delete q.serverSkip; return x; }); });
+      });
+    });
+  });
+}
 function mgInvoiceServer(R, jobs, live) {
+  apSafe(function () { mgConfirmHeld(R, jobs, live); });
   (jobs || []).forEach(function (j) {
     (j.accountsNotes || []).forEach(function (n, i) {
       if (!n || n.done || n.autoAt || n.serverSkip || MG_IJ_TRUSTED.indexOf(String(n.by || '').toLowerCase()) < 0) return;
@@ -3110,12 +3180,17 @@ function mgInvoiceServer(R, jobs, live) {
       // can never quietly strip an invoice again.
       // 3 Dec 2026 (live, KC-1893): a £12 "rate" took £1,000 off — ANY change that takes a lot off, and any labour rate change,
       // is held the same way.
-      if (res && !res.why && !/\bconfirm(ed)?\b/i.test(String(n.text || '') + ' ' + String(n.said || ''))) {
+      if (res && !res.why) { var sc = mgSelfCheck(j, res.job, P); if (sc) res = { why: 'I stopped before saving — ' + sc + '. Nothing has been changed. Send it again worded differently, or tell me exactly which line' }; }
+      var confirmed = n.confirmed || /\bconfirm(ed)?\b/i.test(String(n.text || '') + ' ' + String(n.said || ''));
+      if (res && !res.why && !confirmed) {
         var drop = (+res.before || 0) - (+res.after || 0), rateCh = P.acts.some(function (a) { return a.type === 'rate'; });
-        if (rateCh || drop > Math.max(250, 0.25 * (+res.before || 0))) {
+        // 3 Dec 2026 (Logan: "read back, then act"): big changes — £200+ off (£150+ when lines are removed) or £500+ added — are read back first
+        var removes = P.acts.some(function (a) { return a.type === 'remove'; });
+        var tgt = P.acts.some(function (a) { return a.type === 'target'; });   // a total they named is what they asked for
+        if (rateCh || (removes && drop >= 150) || (!tgt && (drop >= 200 || -drop >= 500)) || drop > Math.max(250, 0.25 * (+res.before || 0))) {
           var gone = P.acts.map(function (a) { return a.type === 'remove' ? a.x.name : a.label; });
-          res = { why: 'held for your OK — this ' + (drop > 0 ? 'takes £' + drop.toFixed(2) + ' inc VAT off' : 'changes the total') + ' (£' + (+res.before).toFixed(2) + ' → £' + (+res.after).toFixed(2) + '): ' + gone.join(', ') +
-            '. If that\'s right, send the same message again with CONFIRM at the end' };
+          res = { why: 'held for your OK — this ' + (drop > 0 ? 'takes £' + drop.toFixed(2) + ' inc VAT off' : drop < 0 ? 'adds £' + (-drop).toFixed(2) + ' inc VAT' : 'changes the total') + ' (£' + (+res.before).toFixed(2) + ' → £' + (+res.after).toFixed(2) + '): ' + gone.join(', ') +
+            '.\n\nThe invoice would be:\n' + mgLinesText(res.job) + '\n\nIf that\'s right, reply CONFIRM ' + (mgKc(R, j) || mgReg(j)), preview: true };
         }
       }
       if (!res || res.why) {                                  // the CRM (or a person) does this one
