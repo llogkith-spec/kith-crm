@@ -642,7 +642,7 @@ function mgAnswers(R) {
       if (m.used) return;
       // 2 Dec 2026 (Logan): "YES AB12CDE add wiper blades it costs 12" — make the change on the estimate FIRST,
       // then approve the NEW total (Sarah never sends the old price). "NO AB12CDE …" / no YES → change it, ask again.
-      var ea = String(m.text || '').trim().match(/^(?:(yes|y|yep|yeah|ok|approve|approved|no|n|nope)\b[\s,.:-]*)?(.*)$/i);
+      var ea = String(m.text || '').trim().match(/^(?:(yes|y|yep|yeah|ok|approve|approved|no|n|nope)\b[\s,.:-]*)?([\s\S]*)$/i) || [];   // 3 Dec 2026 (live): a message with line breaks didn't match '.' → null → Joseph crashed every run
       var eso = byNum[wa].filter(function (q) { return q.type === 'signoff' && !q.answer && q.t < m.t; });
       var eq = null, erest = String(ea[2] || '');
       var eqs = [];
