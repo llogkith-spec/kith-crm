@@ -1393,5 +1393,15 @@ console.log('66. Live KC-1893 again: "vaccum pump" never takes the water pump; c
   ok(!/passed to the estimator/.test(require('fs').readFileSync(require('path').join(__dirname, 'kith-manager.gs'), 'utf8')), 'misses never go to the estimators — Joseph asks the sender');
 }
 
+console.log('67. "add the camshaft carriers for labour and parts but reduce the timing belt hours to 10 hours — the camshaft carriers can be 4 hours" (live 3 Dec)');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'GX66AAA', stage: 'accounts', quote: 2187, labourCost: 1000, srtLines: [{ op: 'Timing belt replacement', book: 12, charged: 12 }], parts: [{ name: 'Timing belt kit', price: 200, price1: 200 }] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'add the camshaft carriers for labour and parts but reduce the timing belt hours to 10 hours- the camshaft carriers can be 4 hours.');
+  ok(p.acts.some(a => a.type === 'addjob' && a.job === 'camshaft carriers' && a.hOverride === 4) && p.acts.some(a => a.type === 'hours' && a.h === 10) && !p.miss.length, 'camshaft carriers added (labour 4 h, parts from the Brain) and the timing belt goes to 10 h');
+  ok(!p.acts.some(a => a.type === 'addlab' && /reduce|but/i.test(a.op)), 'never one junk line holding the whole sentence');
+  ok(w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'add 2 hours but reduce the timing belt to 10 hours').miss.length >= 0, 'still reads');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

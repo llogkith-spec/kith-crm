@@ -2515,7 +2515,7 @@ function mgIjParse(j, text) {
     .replace(/[\s,\-–.]*\bmake\s+sure\s+(?:it'?[’]?s?|the\s+invoice\s+is|that'?s?)?\s*(?:is\s+)?(?:updated|update|changed|done)(?:\s+too|\s+as\s+well)?\b[\s.]*/gi, ' ').trim();
   var FITTED = /[\s,\-–.]*(?:\bboth (?:the )?labou?r and (?:the )?[a-z]+|\b(?:fitting|labou?r) (?:is )?included|\bincludes? (?:the )?(?:fitting|labou?r)|\bno (?:separate )?labou?r(?: charge)?|\bfitted price|\bit'?[’]?s a fixed price|\b(?:a|as a) fixed price)\b[\s.]*/gi;
   var fitted = FITTED.test(text); text = text.replace(FITTED, ' ').trim();
-  String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s*[-–]\s+(?=[A-Za-z])|\s*,?\s+then\s+|,\s+(?=(?:remove|delete|take|drop|add|reduce|increase|adjust|change|set|make|put|labour)\b)|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
+  String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s+but\s+|\s*[-–]\s+(?=[A-Za-z])|\s*,?\s+then\s+|,\s+(?=(?:remove|delete|take|drop|add|reduce|increase|adjust|change|set|make|put|labour)\b)|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
     .map(function (x) { return x.trim(); }).filter(Boolean)
     // "pads to £35 and discs to £80" — two prices joined by "and" are two changes
     .reduce(function (acc, x) { var parts2 = x.split(/\s+and\s+/i); return acc.concat(parts2.length > 1 && parts2.every(function (y) { return /\d/.test(y); }) ? parts2 : [x]); }, [])
@@ -2549,6 +2549,9 @@ function mgIjParse(j, text) {
       // add: hours → a labour line · a price → a part at cost (markup added) · neither → a job priced by the Brain
       if (/^add\b/.test(lc)) {
         var hm = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/);
+        // 3 Dec 2026 (live): "add the camshaft carriers for labour and parts but reduce the timing belt hours to 10 hours"
+        // became ONE junk labour line. A line name never carries another instruction.
+        if (/\b(reduce|increase|change|remove|but|then)\b|\bto\s+\d/i.test(c.replace(/^add\s+/i, ''))) { miss.push(c); return; }
         if (hm) { var op = c.replace(/^add\s+/i, '').replace(new RegExp(hm[0], 'i'), '').replace(/\b(for|of|labour|on|job)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Additional labour';
           acts.push({ type: 'addlab', op: mgCap(op), h: parseFloat(hm[1]), label: 'Add labour: ' + op + ' — ' + hm[1] + 'h' }); return; }
         var pm = c.match(/£?\s*(\d+(?:\.\d+)?)/);
@@ -2556,7 +2559,7 @@ function mgIjParse(j, text) {
           var qm = lc.match(/\bx\s*(\d+)\b|\b(\d+)\s*x\b/), qty = qm ? parseInt(qm[1] || qm[2], 10) : 1;
           var name = c.replace(/^add\s+/i, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costs|costing|it|its|it's|pounds?|quid|a|an|the|and|which|that)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
           acts.push({ type: 'addpart', name: mgCap(name), cost: parseFloat(pm[1]), qty: qty, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + ' — cost £' + parseFloat(pm[1]).toFixed(2) + ' ex VAT (markup added)' }); return; }
-        var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').trim();
+        var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').replace(/\s*(?:for|with|as|inc(?:luding)?)\s+(?:the\s+)?(?:labou?r|parts?)(?:\s+(?:and|&|\+)\s+(?:labou?r|parts?))?\s*$/i, '').trim();
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
         miss.push(c); return; }
       if (/\b(rate|per hour|an hour|p\/h|\/h|ph)\b/.test(lc)) { var r = mgQeNum(c); if (r > 0) { acts.push({ type: 'rate', rate: r, label: 'Labour rate £' + r.toFixed(2) + '/h on the hourly lines' }); return; } }
@@ -2598,7 +2601,13 @@ function mgIjParse(j, text) {
       // 2 Dec 2026 (Logan): change a job's hours — "clutch 3.5 hours", "clutch hours to 3.5", "make the clutch 3.5h"
       var hh = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/) || (/\bhours?\b/.test(lc) && lc.match(/\b(?:to|=)\s*(\d+(?:\.\d+)?)\s*$/));
       if (hh) {
-        var lab = mgQuickFind(j, c.replace(hh[0], ' ').replace(/\b(reduce|increase|change|set|make|cut)\b/gi, ' ') + ' labour').filter(function (x) { return x.kind === 'labour'; });
+        var hc = c.replace(hh[0], ' ').replace(/\b(reduce|increase|change|set|make|cut|can|could|should|be|is|at|to)\b/gi, ' ');
+        var lab = mgQuickFind(j, hc + ' labour').filter(function (x) { return x.kind === 'labour'; });
+        // "add the camshaft carriers … the camshaft carriers can be 4 hours" — the hours are for the line being added now
+        var hw = mgQeWords(hc), addAct = acts.filter(function (a) { return (a.type === 'addjob' || a.type === 'addlab') && hw.length &&
+          hw.every(function (w) { return mgQeWords(a.job || a.op).some(function (b) { return b === w || (w.length >= 4 && b.length >= 4 && (b.indexOf(w) === 0 || w.indexOf(b) === 0)); }); }); })[0];
+        if (addAct && !lab.length) { if (addAct.type === 'addlab') addAct.h = parseFloat(hh[1]); else addAct.hOverride = parseFloat(hh[1]);
+          addAct.label = addAct.label.replace(/ \(hours from the Brain \+ SOP\)| — [\d.]+h$/, '') + ' — ' + parseFloat(hh[1]) + 'h' + (addAct.type === 'addjob' ? ' (parts from the Brain)' : ''); return; }
         if (lab.length === 1) { acts.push({ type: 'hours', i: lab[0].i, h: parseFloat(hh[1]), label: 'Hours "' + lab[0].name + '" → ' + parseFloat(hh[1]) + 'h' }); return; }
       }
       var sm = c.match(/^(.*?)\s+(?:to|at|=|for)\s*£?\s*(\d+(?:\.\d+)?)\s*(?:\+?\s*vat|ex vat)?$/i);
@@ -2719,6 +2728,7 @@ function mgIjApply(j, P, R, brainCache) {
       if (a.type === 'addjob') {
         var bj = brainCache[a.job] || (brainCache[a.job] = mgBrainJob(R, x, a.job));
         if (bj.why) return { why: bj.why };
+        if (a.hOverride > 0) bj = Object.assign({}, bj, { h: a.hOverride, labour: a.hOverride * rate0 });   // "can be 4 hours" (Logan)
         x.srtLines = mgSrt(x).concat([{ op: bj.op, book: bj.h, charged: bj.h, by: 'Joseph (Brain)', at: apTs() }]);
         x.labourCost = r2((parseFloat(x.labourCost) || 0) + (bj.labour > 0 ? bj.labour : bj.h * rate0)); sync();
         bj.parts.forEach(function (pp) { x.parts = (x.parts || []).concat([{ name: pp.name, qty: 1, price1: pp.cost, supplier1: '', chosenSupplier: 1, price: pp.cost, addedBy: 'Joseph (Brain)', addedAt: apTs() }]); });
