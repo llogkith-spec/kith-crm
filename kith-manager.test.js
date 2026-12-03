@@ -1678,5 +1678,15 @@ console.log('Lump labour kept when a labour line is added; "remove the agreed pr
   ok(Math.abs(l2.quote - want) < 0.01 && l2.quote !== 1200, 'adjustment removed → total = what the lines add up to');
 }
 
+
+console.log('A WhatsApp with line breaks never stops Joseph (live 3 Dec 20:47 — "Cannot read properties of null (reading \'2\')")');
+{
+  const w = world({ jobs: [{ id: 'M1', reg: 'ML12ABC', make: 'Ford', model: 'Tourneo', stage: 'signoff', stageAt: T('2026-12-03T08:00:00Z'), quote: 500, labourCost: 300, parts: [] }] });
+  w.run('2026-12-03T09:00:00Z');
+  w.staffSays(L, '2026-12-03T20:48:00Z', 'KC-1883\nAdd labour for oil and oil filter service  1 hour\nBattery £194.53 parts and labour 1 hour\nRemve adj');
+  let err = null; try { w.run('2026-12-03T20:49:00Z'); } catch (e) { err = e; }
+  ok(!err && !(w.out && (w.out.notes || []).some(n => /reading '2'/.test(n))), 'no crash on a multi-line message');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
