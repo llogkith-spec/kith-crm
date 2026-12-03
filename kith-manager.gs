@@ -1062,6 +1062,34 @@ var MG_ASK_RE = /\?\s*$|^(what|whats|what's|where|who|whose|how|when|why|which|i
 // 3 Dec 2026 (live, Logan: "I need Joseph to understand simple questions like this"): "KC-1922 has this been updated" was
 // read as a change and got "couldn't make this change". A question about a job (and no change in it) gets a straight answer:
 // was the last change done, what's on the job now, and the total inc and ex VAT.
+// 3 Dec 2026 (Logan: "if I ask for the PDF can you send it via Joseph"): "KC-1893 send me the pdf" → the job's latest PDF
+// (invoice from Done on, estimate before) comes back on WhatsApp as a document. The CRM makes PDFs, so if the job has changed
+// since the last one was made, Joseph says so and sends the link to press Make PDF.
+function mgIsPdfAsk(j, t) {
+  t = String(t || ''); if (!/\b(?:pdf|invoice|estimate|copy)\b/i.test(t)) return false;
+  if (!/\bpdf\b/i.test(t) && !/\b(?:send|give|get|need|want|can i (?:have|get)|forward)\b/i.test(t)) return false;
+  var P = apSafe(function () { return mgIjParse(j, t.replace(/\b(?:the\s+)?(?:invoice|estimate)\s+pdf\b|\bpdf\b/gi, ' ')); }, null);
+  return !P || (!P.own.length && !P.acts.length);
+}
+function mgPdfFor(j) {
+  var inv = MG_INV_STAGES.indexOf(j.stage) >= 0 || j.stage === 'paid';
+  var list = inv ? (j.invoiceDocs || []) : (j.estimateDocs || []).filter(function (d) { return d && d.kith; });
+  var d = list.filter(function (x) { return x && x.url; }).slice(-1)[0];
+  var reg = j.reg ? ' ' + String(j.reg).replace(/\s+/g, '').toUpperCase() : '';
+  if (!d) return { inv: inv, none: true };
+  var tot = parseFloat(j.quote) || 0, dt = parseFloat(d.total);
+  var stale = (isFinite(dt) && dt > 0 && Math.abs(dt - tot) > 0.01) || (j.ijUndo && j.ijUndo.at && d.at && Date.parse(String(d.at).replace(',', '')) < j.ijUndo.at);
+  return { inv: inv, stale: !!stale, at: d.at || '', total: isFinite(dt) && dt > 0 ? dt : tot,
+    doc: { link: d.url, filename: inv ? 'KITH Cars invoice ' + (d.no || mgInvNoOf(j)) + reg + '.pdf' : 'KITH Cars estimate' + reg + '.pdf' } };
+}
+function mgPdfReply(R, p, j) {
+  var f = mgPdfFor(j), what = f.inv ? 'invoice' : 'estimate', link = MG_CRM_URL + encodeURIComponent(j.id);
+  if (f.none) return R.sayNow(p, '📄 ' + mgVehLine(j) + ' — there\'s no ' + what + ' PDF yet. Open it, press Make PDF, then ask me again and I\'ll send it: ' + link, null, 'Joseph');
+  if (f.stale) return R.sayNow(p, '📄 ' + mgVehLine(j) + ' — the ' + what + ' has changed since the last PDF (now £' + (parseFloat(j.quote) || 0).toFixed(2) + ' inc VAT), so that PDF is out of date. Open it, press Make PDF, then ask me again: ' + link, null, 'Joseph');
+  var ok = R.sayNow(p, '📄 ' + mgVehLine(j) + ' — ' + what + ' PDF' + (f.at ? ' (made ' + f.at + ')' : '') + ', £' + f.total.toFixed(2) + ' inc VAT (£' + (f.total / 1.2).toFixed(2) + ' ex VAT)', null, 'Joseph');
+  var m = R.msgs[R.msgs.length - 1]; if (ok && m && typeof m === 'object') m.doc = f.doc;
+  return ok;
+}
 function mgIsJobQ(j, t) {
   t = String(t || '').trim(); if (!t) return false;
   var q = /\?\s*$/.test(t) || /^(?:has|have|is|are|was|were|did|does|do|what|whats|what'?[’]?s|when|why|how|where|which|who|any|so|ok)\b/i.test(t) || /\b(?:updated|amended|changed|done|sorted|fixed)\s*(?:yet|now)?\s*\??$/i.test(t) && /^(?:has|have|is|was|did|it|this|that)\b/i.test(t);
@@ -1102,6 +1130,7 @@ function mgInvMsg(R, p, text) {
   if (kc.length === 1) {
     var kr = String(text || '').replace(/\bKC\s*[-–#]?\s*\d{3,6}\b|\bJ\d{5,7}\b/gi, ' ').replace(new RegExp('\\b' + (mgReg(kc[0]) || '#').split('').join('\\s*') + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
     // the job is NAMED by its KC number: always take it, so even a change Joseph can't read gets a "couldn't — why" reply
+    if (kr && mgIsPdfAsk(kc[0], kr)) return { j: kc[0], rest: kr, pdf: true };
     if (kr && mgIsJobQ(kc[0], kr)) return { j: kc[0], rest: kr, ask: true };
     return kr ? { j: kc[0], rest: kr } : null;
   }
@@ -1175,6 +1204,7 @@ function mgQuestions(R, cfg) {
           m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
           if (hit.closed) { R.sayNow(p, '🧾 ' + hit.closed + (hit.id ? ' is closed (paid, finished or lost), so I can\'t change it from WhatsApp. Open it in the CRM to change it: ' + MG_CRM_URL + encodeURIComponent(hit.id) : ' — I can\'t find that job number. Check the number, or send the reg instead.'), null, 'Joseph'); return; }
           if (hit.many) { mgAskWhich(R, p, { kind: 'invoice', text: hit.rest, said: m.text }, hit.many); return; }
+          if (hit.pdf) { mgPdfReply(R, p, hit.j); mgAct(R, 'answer', hit.j, p.name, mgT(R) + 'Joseph sent ' + p.name + ' the PDF: "' + apOneLine(m.text, 60) + '"'); return; }
           if (hit.ask) { R.sayNow(p, mgJobAnswer(hit.j, hit.rest), null, 'Joseph'); mgAct(R, 'answer', hit.j, p.name, mgT(R) + 'Joseph answered ' + p.name + ': "' + apOneLine(m.text, 60) + '"'); return; }
           if (R.live) apSafe(function () { apCasJob(hit.j.id, function (x) {
             x.accountsNotes = (x.accountsNotes || []).concat([{ at: apTs(), by: p.name, text: String(hit.rest).slice(0, 500), said: String(m.text).slice(0, 500), done: false, via: 'whatsapp-reg' }]);
@@ -2548,6 +2578,42 @@ function mgQuickFind(j, clause) {
 }
 function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
 // → { own: [{k,v,label}], acts: [{type,...,label}], crm: [clauses needing the CRM], miss: [clauses not understood] }
+// 3 Dec 2026 (Logan: "Joseph isn't understanding what I'm saying — make him AI smarter"). The AI reads the message the way a
+// person would (typos, voice-typing, words in any order) and rewrites it as the plain commands the rules below read for sure,
+// using the job's exact line names. It never makes a change itself. → { cmds: 'cmd; cmd', ask: 'question' } or null.
+var MG_IJ_AI_MAX = 6;
+function mgIjAi(R, j, text) {
+  R = R || {}; R.ijAi = R.ijAi || 0;
+  if (R.ijAi >= MG_IJ_AI_MAX || !String(text || '').trim()) return null;
+  if (typeof apProp !== 'function' || !apProp('ANTHROPIC_API_KEY')) return null;
+  R.ijAi++;
+  var parts = (j.parts || []).filter(Boolean).map(function (p) { return '- ' + (p.name || p.desc) + (p.qty > 1 ? ' ×' + p.qty : ''); }).join('\n') || '(none)';
+  var labs = (j.srtLines || []).filter(Boolean).map(function (l) { return '- ' + l.op + (l.fixed ? ' (fixed £' + (+l.labour || 0) + ')' : ' (' + (l.charged || l.book || 0) + 'h)'); }).join('\n') || '(none)';
+  var sys = 'You turn a garage owner\'s WhatsApp message about ONE job\'s invoice into plain commands. The message may be voice-typed, ' +
+    'misspelt, in any word order, or mix several changes. Read it like a sharp service manager would.\n' +
+    'Write ONLY these command forms, one per line (use the job\'s EXACT part / labour names when the change is about something on the job):\n' +
+    'remove part <part name>\nremove labour <labour line name>\nremove <name>   (the part AND its labour line)\n' +
+    'add part <name> <price> ex vat   (a COST price — markup is added)\n' +
+    'add part <name> <price> ex vat no markup   (when they say no markup / at cost / that is the selling price)\n' +
+    'add <hours>h <labour line name>\nadd <job description>   (a new job with no price or hours given — priced by the system)\n' +
+    '<part name> to £<price> ex vat   (change a part\'s cost price; add "no markup" if they say so)\n' +
+    '<labour line name> to <hours> hours\n<labour line name> to £<amount> ex vat   (a fixed labour price)\n' +
+    'add <n> bulb replacement   (any bulb change — bulbs are a fixed supply & fit price)\n' +
+    'mileage <number>\npo number <ref>\ninvoice number <ref>\nnote: <text for the invoice>\n' +
+    'Rules: keep every number exactly as said; never invent a price, hours or quantity. If they said inc VAT write "inc vat" instead of "ex vat"; ' +
+    'if they gave no VAT word, write "ex vat". "From X to Y" → use Y. Drop complaints, reasons and questions ("not changed", "why", "it wasn\'t done"). ' +
+    'If one sentence names two items, write two commands. If you truly can\'t tell what change they want, or which line they mean, write no commands ' +
+    'and put ONE short question on a line starting "ASK:". Reply with the commands (or the ASK line) only.';
+  var user = 'Parts on the job:\n' + parts + '\nLabour on the job:\n' + labs + '\n\nMessage:\n' + String(text).slice(0, 600);
+  try {
+    var out = String(mgLLM(sys, user) || '').replace(/```[a-z]*/gi, '').trim(); if (!out) return null;
+    var ask = (out.match(/^\s*ASK:\s*(.+)$/im) || [])[1] || '';
+    var cmds = out.split(/\n/).map(function (l) { return l.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, '').trim(); })
+      .filter(function (l) { return l && !/^ASK:/i.test(l) && /^(remove|add|mileage|po|invoice|note|.+\bto\s+£?\d)/i.test(l); });
+    if (!cmds.length && !ask) return null;
+    return { cmds: cmds.join('; '), ask: ask ? 'I need to check: ' + ask.trim() : '' };
+  } catch (e) { apSafe(function () { mgAct(R, 'error', j, '', 'Joseph AI read failed — read the message as sent: ' + apOneLine(e && e.message, 100)); }); return null; }
+}
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [], okNote = [];
   text = mgFixWords(j, text);
@@ -2557,6 +2623,9 @@ function mgIjParse(j, text) {
   // 3 Dec 2026 (live, Logan): "bulb price change 15 plus markup get the invoice amended" was dropped whole.
   // A part price is ALWAYS cost + the standard markup, so "plus markup" says nothing new; "get the invoice amended"
   // is what every change does anyway. Both are taken out before reading the change.
+  // 3 Dec 2026 (live, KC-1893): "oil filter … no need to add markup … 13.75" — that figure IS the selling price. Marked with a
+  // token so the part keeps that price (noMarkup) instead of the words ending up in the part's name.
+  text = String(text || '').replace(/\b(?:there'?s\s+|is\s+)?(?:no\s+need\s+(?:to\s+add|for)(?:\s+(?:the|a|any))?|(?:do\s*n'?[’]?o?t|dont)\s+add(?:\s+(?:the|a|any))?|no|without(?:\s+(?:the|a|any))?|not\s+plus)\s+mark\s?-?up\b(?:\s+on\s+(?:it|this|that))?|\bat\s+cost\b|\b(?:that'?s|that\s+is|is)\s+the\s+sell(?:ing)?\s+price\b/gi, ' nomarkup ');
   var partHint = /mark\s?-?up|\bcost\b/i.test(String(text || ''));   // "plus markup" / "cost" = it's a PART price
   text = String(text || '')
     .replace(/[\s,]*(?:\+|plus|with|and|inc(?:luding)?)\s+(?:the\s+|our\s+)?(?:usual\s+|standard\s+|normal\s+)?mark\s?-?up\b/gi, '')
@@ -2597,7 +2666,10 @@ function mgIjParse(j, text) {
     .map(function (x) { return x.trim(); }).filter(Boolean)
     // "pads to £35 and discs to £80" — two prices joined by "and" are two changes
     .reduce(function (acc, x) { var parts2 = x.split(/\s+and\s+/i); return acc.concat(parts2.length > 1 && parts2.every(function (y) { return /\d/.test(y); }) ? parts2 : [x]); }, [])
-    .forEach(function (c) {
+    .forEach(function (c0) {
+     // "no markup" said in this change → the price given IS the selling price (parts only)
+     var nmk0 = /\bnomarkup\b/i.test(c0), n0 = acts.length;
+     (function (c) {
       // 2 Dec 2026 (live, Sudha): "Please add DPF solutions" wasn't read — polite lead-ins are dropped first
       c = c.replace(/[\s,.!]+(?:please|pls|plz|thanks|thank you|cheers|ta)[\s.!]*$/i, '');
       for (var lead = 0; lead < 3; lead++) c = c.replace(/^(?:please|pls|plz|kindly|can you|could you|can u|would you|joseph,?|aisha,?|hi joseph,?|i need (?:you )?to|we need to|need to|i want (?:you )?to|just|also)\s+/i, '');
@@ -2652,8 +2724,11 @@ function mgIjParse(j, text) {
         var pm = c.match(/£?\s*(\d+(?:\.\d+)?)/);
         if (pm && /£|\bpart\b|\bcosts?\b|\bcosting\b|\bat\b|\bpounds?\b|\bquid\b|\d+\.\d{2}|\bex\s*vat\b/i.test(c)) {
           var qm = lc.match(/\bx\s*(\d+)\b|\b(\d+)\s*x\b/), qty = qm ? parseInt(qm[1] || qm[2], 10) : 1;
+          var nmk = /\bnomarkup\b/i.test(c), incv = /\binc(?:l|luding)?\.?\s*vat\b/i.test(c), cst = parseFloat(pm[1]) / (incv ? 1.2 : 1);
+          c = c.replace(/\s*\bnomarkup\b\s*/gi, ' ').replace(/[\s,]+(?:price|cost)\s+(?:is|=)\s*(?=$|£|\d)/gi, ' ').trim();
           var name = c.replace(/^add\s+/i, '').replace(/\s*\b(?:ex|inc|plus|\+)\s*vat\b/gi, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costs|costing|it|its|it's|pounds?|quid|a|an|the|and|which|that)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
-          acts.push({ type: 'addpart', name: mgCap(name), cost: parseFloat(pm[1]), qty: qty, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + ' — cost £' + parseFloat(pm[1]).toFixed(2) + ' ex VAT (markup added)' }); return; }
+          cst = Math.round(cst * 100) / 100;
+          acts.push({ type: 'addpart', name: mgCap(name), cost: cst, qty: qty, noMarkup: nmk || undefined, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + (nmk ? ' — £' + cst.toFixed(2) + ' ex VAT, no markup (that\'s the selling price)' : ' — cost £' + cst.toFixed(2) + ' ex VAT (markup added)') }); return; }
         var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').replace(/\s*(?:for|with|as|inc(?:luding)?)\s+(?:the\s+)?(?:labou?r|parts?)(?:\s+(?:and|&|\+)\s+(?:labou?r|parts?))?\s*$/i, '').trim();
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
         miss.push(c); return; }
@@ -2741,6 +2816,9 @@ function mgIjParse(j, text) {
           acts.push({ type: 'addpart', name: mgCap(nm), cost: parseFloat(sm[2]), qty: 1, label: 'Add part: ' + nm + ' — cost £' + parseFloat(sm[2]).toFixed(2) + ' ex VAT (markup added) (it wasn\'t on the job)' }); return; }
       }
       miss.push(c);
+     })(c0.replace(/\s*\bnomarkup\b\s*/gi, ' ').replace(/[\s,]+(?:price|cost)\s+(?:is|=)\s*(?=$|£|\d)/gi, ' ').replace(/\s+/g, ' ').trim());
+     if (nmk0) acts.slice(n0).forEach(function (a) { if (a.type !== 'setpart' && a.type !== 'addpart') return;
+       a.noMarkup = true; a.label = String(a.label || '').replace(/(?:cost )?£([\d.]+) ex VAT \(markup added\)/, '£$1 ex VAT, no markup (that\'s the selling price)'); });
     });
   // 3 Dec 2026 (Logan): "bulb £15 plus markup — both labour and the bulb, it's a fixed price" = the part price is the
   // WHOLE price, fitting included: the labour line for that part comes off.
@@ -2856,7 +2934,7 @@ function mgIjApply(j, P, R, brainCache) {
       }
       if (a.type === 'addpart') {
         if (!(a.cost > 0 && a.cost <= 5000)) return { why: '£' + a.cost + ' for a part looks wrong' };
-        x.parts = (x.parts || []).concat([{ name: a.name, qty: a.qty, price1: a.cost, supplier1: '', chosenSupplier: 1, price: a.cost, addedBy: 'Joseph (WhatsApp)', addedAt: apTs() }]);
+        x.parts = (x.parts || []).concat([Object.assign({ name: a.name, qty: a.qty, price1: a.cost, supplier1: '', chosenSupplier: 1, price: a.cost, addedBy: 'Joseph (WhatsApp)', addedAt: apTs() }, a.noMarkup ? { noMarkup: true } : {})]);
       }
       if (a.type === 'addjob') {
         var bj = brainCache[a.job] || (brainCache[a.job] = mgBrainJob(R, x, a.job));
@@ -2870,7 +2948,7 @@ function mgIjApply(j, P, R, brainCache) {
       if (a.type === 'setpart') {
         var sp = (x.parts || [])[a.i]; if (!sp) return { why: 'part not found' };
         if (!(a.cost > 0 && a.cost <= 5000)) return { why: '£' + a.cost + ' for a part looks wrong' };
-        sp.price = a.cost; sp['price' + (parseInt(sp.chosenSupplier, 10) || 1)] = a.cost; delete sp.sellOverride;
+        sp.price = a.cost; sp['price' + (parseInt(sp.chosenSupplier, 10) || 1)] = a.cost; delete sp.sellOverride; if (a.noMarkup) sp.noMarkup = true;
       }
       if (a.type === 'setlab') {
         var sl = mgSrt(x)[a.i]; if (!sl) return { why: 'labour line not found' }; if (sl.noVat) return { why: 'that line is the MOT fee' };
@@ -2906,7 +2984,14 @@ function mgInvoiceServer(R, jobs, live) {
       if (!n || n.done || n.autoAt || n.serverSkip || MG_IJ_TRUSTED.indexOf(String(n.by || '').toLowerCase()) < 0) return;
       var text = String(n.text || '').replace(/^\s*(please\s+)?(amend|change|fix|update|edit)\s+(the\s+)?invoices?\s*(for\s+[A-Z0-9 ]{4,9})?\s*[:\-—,]?\s*/i, '')
         .replace(new RegExp('\\b' + String(j.reg || '#').replace(/[^A-Za-z0-9]/g, '').split('').join('\\s*') + '\\b', 'i'), '').trim();
-      var P = mgIjParse(j, text), bc = {}, res = (P.crm.length || (!P.own.length && !P.acts.length)) ? null : mgIjApply(j, P, R, bc);
+      // 3 Dec 2026 (Logan: "make him AI smarter"): the AI first turns the message into plain commands using the job's own line
+      // names; the same rules then make the change (and every guard — CONFIRM hold, sanity checks — still applies).
+      // No AI / an error → the message is read as it was sent.
+      var AI = mgIjAi(R, j, text), P = null;
+      if (AI && AI.cmds) { P = mgIjParse(j, AI.cmds); if (!P.own.length && !P.acts.length && !P.miss.length) P = null; }
+      if (AI && AI.ask && (!P || (!P.own.length && !P.acts.length))) P = { own: [], acts: [], crm: [], miss: [AI.ask], notes: [] };
+      if (!P) P = mgIjParse(j, text);
+      var bc = {}, res = (P.crm.length || (!P.own.length && !P.acts.length)) ? null : mgIjApply(j, P, R, bc);
       // 3 Dec 2026 (Logan: "make sure this never happens"): a change that REMOVES parts or labour and takes a lot off
       // (over £250 inc VAT, or over a quarter of the total) is held until it's sent again with CONFIRM — so a wrong match
       // can never quietly strip an invoice again.

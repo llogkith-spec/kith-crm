@@ -1550,5 +1550,45 @@ console.log('78. Live KC-1997: "water pump part and labour remove- not changed" 
   ok(P('add hours alternator pulley 2').acts.some(a => a.type === 'addlab' && /^alternator pulley$/i.test(a.op || a.name) ), '"add hours X 2" = a 2h line called X (not "Hours X")');
 }
 
+console.log('79. Joseph reads messy messages with the AI first, then the same rules make the change (Logan 3 Dec: "make him AI smarter")');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'X', stage: 'accounts', quote: 2400, labourCost: 1000,
+    srtLines: [{ op: 'Wet timing belt kit replacement', book: 9.75, charged: 9.75 }], parts: [{ name: 'Coolant', price: 10, price1: 10, qty: 11.2 }, { name: 'Wet belt kit', price: 90, price1: 90 }] };
+  const oldProp = w.ctx.apProp, oldLLM = w.ctx.mgLLM; let seen = '';
+  w.ctx.apProp = (k, d) => k === 'ANTHROPIC_API_KEY' ? 'test' : (oldProp ? oldProp(k, d) : d);
+  w.ctx.mgLLM = (sys, user) => { seen = user; return '- add part Oil filter 13.75 ex vat no markup\n- add part Engine oil 12 ex vat no markup'; };
+  const ai = w.ctx.mgIjAi({}, A, 'add oil filter, price is oil is no need to add markup filter 13.75');
+  ok(/Wet belt kit/.test(seen) && /Wet timing belt kit replacement/.test(seen), 'the AI is shown the job\'s own part and labour names');
+  const P = w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), ai.cmds);
+  ok(P.acts.length === 2 && P.acts.every(a => a.type === 'addpart' && a.noMarkup) && P.acts[0].name === 'Oil filter' && P.acts[0].cost === 13.75, 'clean part names, the price as said, no markup');
+  w.ctx.mgLLM = () => 'ASK: Is £13.75 for the oil filter or the oil?';
+  ok(/oil filter or the oil/.test(w.ctx.mgIjAi({}, A, 'x').ask), 'when the AI can\'t tell, Joseph asks one question');
+  w.ctx.mgLLM = () => { throw new Error('down'); };
+  ok(w.ctx.mgIjAi({}, A, 'x') === null, 'AI down → the message is read as sent');
+  w.ctx.apProp = oldProp; w.ctx.mgLLM = oldLLM;
+  ok(w.ctx.mgIjAi({}, A, 'x') === null || !oldProp, 'no key → no AI');
+}
+
+console.log('80. "KC-#### send me the pdf" → Joseph sends the PDF as a document; out of date → asks for Make PDF (Logan 3 Dec)');
+{
+  const w = world({ jobs: [{ id: 'PD1', reg: 'PD11AAA', name: 'Pdf Test', phone: '07700900963', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 120, labourCost: 60,
+    srtLines: [{ op: 'Wiper fitting', fixed: true, labour: 10 }], parts: [{ name: 'Wiper blade', price: 10, price1: 10, chosenSupplier: 1 }],
+    invoiceDocs: [{ url: 'https://example.test/inv.pdf', no: 'KI1234', total: 120, at: '30 Nov 2026, 09:00' }] }] });
+  w.rows.__jobnos__ = { data: { map: { PD1: 1930 }, next: 1990 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'KC-1930 send me the pdf');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  const box = () => ((w.rows.__outbox__ || {}).data || {}).msgs || [];
+  const sent = box().filter(m => /invoice PDF/.test(m.text || ''));
+  ok(sent.length === 1 && sent[0].doc && sent[0].doc.link === 'https://example.test/inv.pdf' && /KI1234/.test(sent[0].doc.filename), 'the invoice PDF goes as a document');
+  ok(!(w.job('PD1').accountsNotes || []).length, 'asking for the PDF isn\'t an invoice change');
+  w.job('PD1').quote = 150;
+  w.staffSays(L, '2026-11-30T10:02:20Z', 'KC-1930 pdf please');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:02:25Z'), true);
+  ok(box().some(m => /out of date/.test(m.text || '') && /Make PDF/.test(m.text || '') && !m.doc), 'changed since → no old PDF, asks for Make PDF');
+  ok(w.ctx.mgIsPdfAsk(w.job('PD1'), 'remove the wiper blade') === false, 'a change is never a PDF ask');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
