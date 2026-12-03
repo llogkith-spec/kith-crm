@@ -1500,5 +1500,20 @@ console.log('75. "ammed the labour for the timing belt and water pump replacemen
   ok(p.acts.length === 1 && p.acts[0].type === 'hours' && p.acts[0].h === 9 && !p.miss.length, '"ammed" read as amend → 9 h');
 }
 
+console.log('76. A big removal is held until CONFIRM (Logan 3 Dec: "make sure this never happens")');
+{
+  const w = world({ jobs: [{ id: 'CF1', reg: 'CF11AAA', name: 'Conf Test', phone: '07700900961', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 1200, labourCost: 700,
+    srtLines: [{ op: 'Timing belt and water pump replacement', book: 7, charged: 7 }, { op: 'Wiper fitting', fixed: true, labour: 10 }], parts: [{ name: 'Wiper blade', price: 10, price1: 10, chosenSupplier: 1 }] }] });
+  w.staffSays(L, '2026-11-30T10:00:00Z', 'CF11AAA remove timing belt and water pump replacement');
+  w.run('2026-11-30T10:01:00Z');
+  ok(w.job('CF1').srtLines.length === 2 && to(w, L).some(m => /held for your OK/.test(m.text) && /CONFIRM/.test(m.text) && /Nothing has been changed/.test(m.text)), 'held: nothing removed, Logan asked to send CONFIRM');
+  w.staffSays(L, '2026-11-30T10:03:00Z', 'CF11AAA remove timing belt and water pump replacement CONFIRM');
+  w.run('2026-11-30T10:04:00Z');
+  ok(w.job('CF1').srtLines.length === 1, 'with CONFIRM it goes through');
+  w.staffSays(L, '2026-11-30T10:05:00Z', 'CF11AAA remove wiper fitting');
+  w.run('2026-11-30T10:06:00Z');
+  ok(!w.job('CF1').srtLines.length, 'a small removal needs no CONFIRM');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

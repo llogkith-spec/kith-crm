@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Joseph holds big removals (3 Dec):** if a WhatsApp change would remove parts/labour worth more than £250 or 25% of the job, Joseph changes nothing and asks Logan to send the same message again with CONFIRM at the end.
 - 3 Dec (Logan): **Sarah never sends a booking reminder to someone who cancelled on WhatsApp** — the chat is checked first; the workshop + director are told to move the job to Lost.
 - 3 Dec (Logan): **Sudha moves jobs from stage 5 (Sign-Off) to 18 (Accounts)** in the CRM, permanently. Approving a sign-off is still Logan's.
 - 3 Dec (Logan): **bulb replacement = the CRM's fixed bulb supply & fit price** (SOP fixedPrices.bulbInc, £20 inc VAT each) — one line, no separate labour, bulb not charged again. Joseph applies it too. (Logan said "£20"; inc vs ex VAT being confirmed.)
@@ -215,6 +216,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec: Joseph now holds any removal that takes more than £250 / 25% off a job until the sender re-sends with CONFIRM (after a part was wrongly removed earlier). Test 76.
 - 3 Dec 18:5x Joseph reads misspelt change words ("ammed/ammend" → amend, "reduse", "chnage") and "amend/adjust … labour … to 9 hours from 6" (live KC-1969). Tests 408.
 - 3 Dec 18:5x Joseph bulbs: the number of bulbs comes from the message ("2 bulbs", "both"), default ONE — never from how many bulb part lines are on the job (KC-1922 showed ×3); duplicate bulb lines trimmed; a job that already has the bulb line + another "add bulb" → "is this a SECOND bulb?" question, nothing changed; "price is wrong" ignored. Exact £20/£40. Tests 407.
 - 3 Dec 18:3x **Reminder to a customer who'd cancelled** (live): apStepReminders now reads the WhatsApp chat (apCancelledInChat) — a customer cancellation, or KITH replying as if it's off ("if you need us for the future"), since the booking → no reminder, job logged "🔕 move to Lost", Sudha + Logan pinged. Re-booked after cancelling → reminder still goes. Autopilot tests 180.

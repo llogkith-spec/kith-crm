@@ -2520,6 +2520,7 @@ function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase()
 function mgIjParse(j, text) {
   var own = [], acts = [], crm = [], miss = [], okNote = [];
   text = mgFixWords(j, text);
+  text = String(text || '').replace(/[\s,.\-–]*\bconfirm(ed)?\b[\s.!]*$/i, '');
   // 3 Dec 2026 (live): "ammed the labour…" — common misspellings of the change words, before anything else
   text = String(text || '').replace(/\b(?:ammend|ammed|amned|admend|amed|amand|ammand|emend)\b/gi, 'amend').replace(/\b(?:reduse|redcue|reduec|redue)\b/gi, 'reduce').replace(/\b(?:chnage|chagne|chang)\b/gi, 'change');
   // 3 Dec 2026 (live, Logan): "bulb price change 15 plus markup get the invoice amended" was dropped whole.
@@ -2860,6 +2861,17 @@ function mgInvoiceServer(R, jobs, live) {
       var text = String(n.text || '').replace(/^\s*(please\s+)?(amend|change|fix|update|edit)\s+(the\s+)?invoices?\s*(for\s+[A-Z0-9 ]{4,9})?\s*[:\-—,]?\s*/i, '')
         .replace(new RegExp('\\b' + String(j.reg || '#').replace(/[^A-Za-z0-9]/g, '').split('').join('\\s*') + '\\b', 'i'), '').trim();
       var P = mgIjParse(j, text), bc = {}, res = (P.crm.length || (!P.own.length && !P.acts.length)) ? null : mgIjApply(j, P, R, bc);
+      // 3 Dec 2026 (Logan: "make sure this never happens"): a change that REMOVES parts or labour and takes a lot off
+      // (over £250 inc VAT, or over a quarter of the total) is held until it's sent again with CONFIRM — so a wrong match
+      // can never quietly strip an invoice again.
+      if (res && !res.why && P.acts.some(function (a) { return a.type === 'remove'; }) && !/\bconfirm(ed)?\b/i.test(String(n.text || '') + ' ' + String(n.said || ''))) {
+        var drop = (+res.before || 0) - (+res.after || 0);
+        if (drop > Math.max(250, 0.25 * (+res.before || 0))) {
+          var gone = P.acts.filter(function (a) { return a.type === 'remove'; }).map(function (a) { return a.x.name; });
+          res = { why: 'held for your OK — this takes £' + drop.toFixed(2) + ' inc VAT off (£' + (+res.before).toFixed(2) + ' → £' + (+res.after).toFixed(2) + ') by removing: ' + gone.join(', ') +
+            '. If that\'s right, send the same message again with CONFIRM at the end' };
+        }
+      }
       if (!res || res.why) {                                  // the CRM (or a person) does this one
         if (!live) return;
         var why = res && res.why ? res.why : '';
@@ -2868,6 +2880,7 @@ function mgInvoiceServer(R, jobs, live) {
           n.autoAt = apTs(); n.result = { done: [], miss: [text] }; return; }
         apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.serverSkip = why; return x; }); });
         if (why) { var p = R.staff.filter(function (s) { return String(s.name).toLowerCase() === String(n.by).toLowerCase() || (/^logkith$/i.test(n.by) && s === R.logan); })[0];
+          if (p && p.wa && /^held for your OK/.test(why)) { R.sayNow(p, '✋ ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + '. Nothing has been changed.', null, 'Joseph'); return; }
           if (p && p.wa) R.sayNow(p, '🧾 ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + ', so I\'ve left it for you. Open the job and press "Use this" under "Ask Joseph to change the invoice": ' + MG_CRM_URL + encodeURIComponent(j.id), j, 'Joseph'); }
         return;
       }
