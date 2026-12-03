@@ -1153,7 +1153,23 @@ function mgInvMsg(R, p, text) {
     var nrest = mgNameStrip(R, nm[0], t), NP = mgIjParse(nm[0], nrest);
     if (NP.own.length || NP.acts.length) return nm.length === 1 ? { j: nm[0], rest: nrest } : { many: nm, rest: nrest };
   }
+  // 3 Dec 2026 (Logan: "I need it to understand a human being who is working and rushing"): a follow-up with no job number —
+  // "this is wrong, add the oil filter at 12" — is about the job Joseph's last receipt/answer was about (last 20 min).
+  var fj = mgLastJobFor(R, p);
+  if (fj && /\b(?:add|remove|take (?:it )?off|price|cost|labou?r|hours?|markup|ex vat|inc vat|wrong|change|amend|put|should be|instead|not|isn'?t|part|line|qty|quantity|litres?)\b|£\s?\d/i.test(t) && t.split(/\s+/).length >= 3) {
+    if (mgIsPdfAsk(fj, t)) return { j: fj, rest: t, pdf: true };
+    if (mgIsJobQ(fj, t)) return { j: fj, rest: t, ask: true };
+    return { j: fj, rest: t };
+  }
   return null;
+}
+function mgLastJobFor(R, p) {
+  if (!p || !p.wa) return null;
+  var last = mgSentTo(R, p.wa).filter(function (m) { return m.jobId && /^\s*(?:🧾|📄)/.test(m.text || '') && (m.t || 0) > R.now - 20 * 60e3; }).slice(-1)[0];
+  if (!last) return null;
+  var j = (R.jobsById || {})[last.jobId];
+  if (!j) { R._closed = R._closed || {}; if (!(last.jobId in R._closed)) R._closed[last.jobId] = apSafe(function () { var d = apGetRow(last.jobId).data; if (d) d.id = d.id || last.jobId; return d; }, null); j = R._closed[last.jobId]; }
+  return j || null;
 }
 // Apply waiting invoice notes on these jobs now and tell the person (instead of on the next minute run)
 function mgInvoiceNow(R, ids) {
@@ -2589,7 +2605,7 @@ function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase()
 // person would (typos, voice-typing, words in any order) and rewrites it as the plain commands the rules below read for sure,
 // using the job's exact line names. It never makes a change itself. → { cmds: 'cmd; cmd', ask: 'question' } or null.
 var MG_IJ_AI_MAX = 6;
-function mgIjAi(R, j, text) {
+function mgIjAi(R, j, text, n) {
   R = R || {}; R.ijAi = R.ijAi || 0;
   if (R.ijAi >= MG_IJ_AI_MAX || !String(text || '').trim()) return null;
   if (typeof apProp !== 'function' || !apProp('ANTHROPIC_API_KEY')) return null;
@@ -2607,11 +2623,23 @@ function mgIjAi(R, j, text) {
     '<labour line name> to <hours> hours\n<labour line name> to £<amount> ex vat   (a fixed labour price)\n' +
     'add <n> bulb replacement   (any bulb change — bulbs are a fixed supply & fit price)\n' +
     'mileage <number>\npo number <ref>\ninvoice number <ref>\nnote: <text for the invoice>\n' +
+    'They are busy and typing fast: "this", "it", "that" mean the thing in Joseph\'s last message or the last change. If they say a change was ' +
+    'wrong, write the commands that FIX it — remove the wrongly added line by its exact name, then add it the right way (and put back what was wrongly ' +
+    'taken off). A line with a long or garbled name is still removed by its exact name from the list.\n' +
     'Rules: keep every number exactly as said; never invent a price, hours or quantity. If they said inc VAT write "inc vat" instead of "ex vat"; ' +
     'if they gave no VAT word, write "ex vat". "From X to Y" → use Y. Drop complaints, reasons and questions ("not changed", "why", "it wasn\'t done"). ' +
     'If one sentence names two items, write two commands. If you truly can\'t tell what change they want, or which line they mean, write no commands ' +
     'and put ONE short question on a line starting "ASK:". Reply with the commands (or the ASK line) only.';
-  var user = 'Parts on the job:\n' + parts + '\nLabour on the job:\n' + labs + '\n\nMessage:\n' + String(text).slice(0, 600);
+  // what's been said about this job lately, so "this is wrong" / "that" / "it" mean what a person would take them to mean
+  var hist = '';
+  apSafe(function () {
+    var who = n && n.by ? (R.staff || []).filter(function (q) { return q && String(q.name || '').toLowerCase() === String(n.by).toLowerCase(); })[0] : null;
+    var said = who ? mgSentTo(R, who.wa).filter(function (m) { return m.jobId === j.id; }).slice(-2).map(function (m) { return 'Joseph: ' + String(m.text || '').slice(0, 500); }) : [];
+    var done = (j.accountsNotes || []).filter(function (x) { return x && x !== n && x.result; }).slice(-3).map(function (x) {
+      return 'Earlier message: "' + String(x.said || x.text || '').replace(/\s*\[job [^\]]*\]/gi, '').slice(0, 200) + '" → done: ' + ((x.result.done || []).join('; ') || 'nothing') + ((x.result.miss || []).length ? ' · not done: ' + x.result.miss.join('; ') : ''); });
+    hist = done.concat(said).join('\n');
+  });
+  var user = 'Parts on the job:\n' + parts + '\nLabour on the job:\n' + labs + (hist ? '\n\nWhat happened on this job lately:\n' + hist : '') + '\n\nMessage:\n' + String(text).replace(/\s*\[job [^\]]*\]/gi, '').slice(0, 600);
   try {
     var out = String(mgLLM(sys, user) || '').replace(/```[a-z]*/gi, '').trim(); if (!out) return null;
     var ask = (out.match(/^\s*ASK:\s*(.+)$/im) || [])[1] || '';
@@ -2702,6 +2730,12 @@ function mgIjParse(j, text) {
         // "Timing belt and water pump replacement" line. Wording edits are asked about, never a removal.
         if (/\b(description|wording|words?|name|title|text)\b/i.test(c)) { miss.push(c + ' — I can\'t edit a line\'s wording from WhatsApp; change the wording in the CRM, or send "remove <whole line name>" to take the line off'); return; }
         var h = mgQuickFind(j, c);
+        // the exact name of a line (as the AI writes it) means that line only — e.g. a garbled "Oil filter, price is …" next to "Oil filter"
+        var exN = c.replace(/^(?:remove|delete|take (?:off|out)|drop|get rid of)\s+(?:the\s+)?(?:(part|labou?r)\s+)?/i, '').trim().toLowerCase(), exK = (c.match(/^(?:remove|delete)\s+(?:the\s+)?(part|labou?r)\b/i) || [])[1];
+        var ex = [];
+        (j.parts || []).forEach(function (q, qi) { if (q && (!exK || /part/i.test(exK)) && String(q.name || q.desc || '').trim().toLowerCase() === exN) ex.push({ kind: 'part', i: qi, name: q.name || q.desc }); });
+        mgSrt(j).forEach(function (l, li) { if (l && (!exK || /lab/i.test(exK)) && String(l.op || '').trim().toLowerCase() === exN) ex.push({ kind: 'labour', i: li, name: l.op }); });
+        if (ex.length && exK) h = ex;
         var bigPartial = h.filter(function (x) { if (x.kind !== 'labour') return false;
           var lw = mgQeWords(String(x.name || '').replace(/\([^)]*\)/g, ' ')).filter(function (w) { return !/^(and|the|with|replacement|replace|in|of|system|oil)$/.test(w); });
           var cw = mgQeWords(c).filter(function (w) { return !/^(remove|delete|take|off|out|drop|the|labou?r|line|hours?|part|parts|also|and|for)$/.test(w); });
@@ -2998,7 +3032,7 @@ function mgInvoiceServer(R, jobs, live) {
       // 3 Dec 2026 (Logan: "make him AI smarter"): the AI first turns the message into plain commands using the job's own line
       // names; the same rules then make the change (and every guard — CONFIRM hold, sanity checks — still applies).
       // No AI / an error → the message is read as it was sent.
-      var AI = mgIjAi(R, j, text), P = null;
+      var AI = mgIjAi(R, j, text, n), P = null;
       if (AI && AI.cmds) { P = mgIjParse(j, AI.cmds); if (!P.own.length && !P.acts.length && !P.miss.length) P = null; }
       if (AI && AI.ask && (!P || (!P.own.length && !P.acts.length))) P = { own: [], acts: [], crm: [], miss: [AI.ask], notes: [] };
       if (!P) P = mgIjParse(j, text);

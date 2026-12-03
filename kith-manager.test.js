@@ -1610,5 +1610,28 @@ console.log('81. Live KC-1893: "standard rate of 12 pounds ex vat per litre" is 
   ok(w.ctx.mgNoteNew(x, 'add oil filter 12 ex vat') === false && w.ctx.mgNoteNew(x, 'add oil filter 13 ex vat') === true, 'the same words twice within 15 min = one note');
 }
 
+console.log('82. Talk like a person: a follow-up with no job number goes on the job Joseph just messaged about; the AI sees what happened (Logan 3 Dec)');
+{
+  const w = world({ jobs: [{ id: 'HU1', reg: 'HU11AAA', name: 'Human Test', phone: '07700900965', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 600, labourCost: 300,
+    srtLines: [{ op: 'Wet timing belt kit replacement', book: 4, charged: 4 }], parts: [{ name: 'Wet belt kit', price: 110, price1: 110, chosenSupplier: 1 }] }] });
+  w.rows.__jobnos__ = { data: { map: { HU1: 1893 }, next: 1990 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'KC-1893 add oil filter 12 ex vat');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  ok(w.job('HU1').parts.length === 2, 'first change in');
+  w.staffSays(L, '2026-11-30T10:03:20Z', 'actually make the oil filter 13.75 ex vat');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:03:25Z'), true);
+  const of = w.job('HU1').parts.filter(p => /oil filter/i.test(p.name));
+  ok(of.length === 1 && Math.abs((of[0].price || of[0].price1) - 13.75) < 0.01, 'no KC number — still lands on KC-1893, the job Joseph just messaged about');
+  let seen = '';
+  const oldProp = w.ctx.apProp, oldLLM = w.ctx.mgLLM;
+  w.ctx.apProp = (k, d) => k === 'ANTHROPIC_API_KEY' ? 'test' : (oldProp ? oldProp(k, d) : d);
+  w.ctx.mgLLM = (sys, user) => { seen = sys + '\n' + user; return 'remove part Oil filter'; };
+  w.ctx.mgIjAi({ staff: [{ name: 'Logan', wa: '447700900001' }], now: Date.now() }, w.job('HU1'), 'this is wrong take it off', { by: 'Logan' });
+  ok(/Earlier message: "KC-1893 add oil filter 12 ex vat"/.test(seen) && /this", "it", "that"/.test(seen), 'the AI is told what was done before, and how busy people talk');
+  w.ctx.apProp = oldProp; w.ctx.mgLLM = oldLLM;
+  ok(w.ctx.mgLastJobFor({ now: T('2026-11-30T12:00:00Z'), _sentBox: [] }, { wa: '1' }) === null, 'nothing recent → no guessing');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
