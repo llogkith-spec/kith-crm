@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **bulb replacement = the CRM's fixed bulb supply & fit price** (SOP fixedPrices.bulbInc, £20 inc VAT each) — one line, no separate labour, bulb not charged again. Joseph applies it too. (Logan said "£20"; inc vs ex VAT being confirmed.)
 - 3 Dec (Logan): **closed jobs (invoiced / paid / done) can be amended from WhatsApp** — Joseph reads the job by its KC number even off the live board.
 - 3 Dec (Logan): **Joseph never passes an invoice change to the estimators** — anything he can't do, he asks the person who sent it (with the job's line names).
 - 3 Dec (Logan): **customers set to get estimates by email get them by email** (PDF attached) — also when Logan approves on WhatsApp. Same rule as the CRM's sendPref(): its named-company list, the job's "send estimate by", or email + no mobile.
@@ -212,6 +213,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 17:3x Joseph (live KC-1969: "…on the labour description" removed the WHOLE timing belt + water pump line, −£594): wording edits are never removals; a remove that only partly matches a long labour line asks "remove that WHOLE line?"; "undo KC-xxxx" on a closed job undoes that job (was: the last live one). Bulbs follow the £20 inc VAT supply & fit rule (one fixed line, bulb inFixedPrice). Tests 397.
 - 3 Dec 17:2x Joseph hours changes: every key word must be in the line ("timing belt" never lands on "…wet belt service"; generic words like "replacement" don't pick a line); hours for a line the job hasn't got → "there's no 'X' labour on this job — to add it send 'add 8h X'". Tests 388.
 - 3 Dec 17:1x Joseph amends closed jobs by KC number (reads the row on its own); a KC-named message always gets a reply ("couldn't — why" if unreadable). Reads "need to add X 28 ex vat and Y 24.17 ex vat", "4 pounds a litre plus vat", "add X 136.12 ex vat, <next change>", "labour hours reduce from 11 to 8". Tests 385, phrases ok.
 - 3 Dec 15:5x Joseph (live: KC-1745 got one junk labour line "…but reduce the timing belt hours to — 10h" +£840 — Logan told to send "undo"): "but" splits changes; "add X for labour and parts" = a Brain-priced job; "X can be 4 hours" sets the hours of the line being added in the same message; a line name holding another instruction (reduce/but/to N) is never added. Tests 381.

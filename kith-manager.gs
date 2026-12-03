@@ -2384,6 +2384,11 @@ function mgUndoStep(R, jobs, live) {
     msgs.forEach(function (m) {
       var mine = function (j) { return j.ijUndo && j.ijUndo.at > R.now - 24 * 3600e3 && (String(j.ijUndo.by).toLowerCase() === String(p.name).toLowerCase() || (p === R.logan && /^(logan|logkith)$/i.test(j.ijUndo.by))); };
       var named = mgKcJobs(R, m.text);
+      // 3 Dec 2026 (live): "undo KC-1969" on a closed job must undo THAT job, never the last live one
+      if (!named.length) { var ukn = (String(m.text).match(/\bKC\s*[-–#]?\s*(\d{3,6})\b/i) || [])[1];
+        if (ukn) { var ukid = Object.keys(R.jobNos || {}).filter(function (id) { return String(R.jobNos[id]) === ukn; })[0];
+          var uj = ukid ? apSafe(function () { var d = apGetRow(ukid).data; if (d) d.id = d.id || ukid; return d; }, null) : null;
+          named = uj ? [uj] : [{ id: '', reg: 'KC-' + ukn }]; } }
       if (!named.length) named = mgNameJobs(R, m.text.replace(/undo/ig, ' '));
       var target = named.length ? named.filter(mine) : jobs.filter(mine).sort(function (a, b) { return b.ijUndo.at - a.ijUndo.at; }).slice(0, 1);
       if (!named.length && p === R.logan) {                          // a plain "undo" after a check-in tidy answer is ciStep's
@@ -2428,6 +2433,10 @@ var MG_NO_MARKUP = ['engine oil', 'coolant', 'screenwash', 'screen wash', 'antif
 var MG_PARTS_PCT = { aa_smart: 0.15, aa_towin: 0.20, aa_pgc: 0.15, aa_fleet: 0.15, warranty: 0.15, insurance: 0.10 };
 var MG_LADDER = [{ to: 10, mult: 2.0, min: 0 }, { to: 20, mult: 1.8, min: 20 }, { to: 30, mult: 1.6, min: 36 }, { to: 40, mult: 1.4, min: 48 }, { to: Infinity, mult: 1.3, min: 56 }];
 var MG_SOP = null;
+var MG_BULB_RX = /\bbulbs?\b|\bheadlight bulb|\bmain beam\b|\bdipped beam\b|\bh(?:1|3|4|7|11)\b/i;
+var MG_BULB_NOT_RX = /xenon|\bhid\b|\bd[1-8][sr]?\b|\bled\b|ballast|projector|headlamp (?:unit|assembly)|headlight (?:unit|assembly|lens)|\bunit\b|wiring|diagnos|check|fault find|adjust|aim|alignment/i;
+function mgBulbInc() { var v = parseFloat((((mgSopLive().sop || {}).fixedPrices) || {}).bulbInc); return v > 0 ? v : 20; }
+function mgBulbEx() { return Math.round(mgBulbInc() / 1.2 * 100) / 100; }
 function mgSopLive() {                                    // the live SOP (same row the CRM reads), once a run
   if (MG_SOP) return MG_SOP;
   var r = apSafe(function () { return apSb('kith_sop_config?id=eq.current&select=data,version'); }, null);
@@ -2553,7 +2562,17 @@ function mgIjParse(j, text) {
       if ((m = c.match(/^(?:add (?:a )?note|note|put on the invoice|write)\s*[:\-]?\s*(.+)$/i))) { own.push({ k: 'invNote', v: m[1].trim(), label: 'Note on the invoice → "' + m[1].trim() + '"' }); return; }
       // 2 Dec 2026 (Logan): remove a job or a part
       if (/^(remove|delete|take (off|out)|drop|get rid|no |lose )/.test(lc) || /^take\b.*\b(off|out)$/.test(lc)) {
+        // 3 Dec 2026 (live, KC-1969): "remove the water pump … on the labour description" took off the WHOLE £495
+        // "Timing belt and water pump replacement" line. Wording edits are asked about, never a removal.
+        if (/\b(description|wording|words?|name|title|text)\b/i.test(c)) { miss.push(c + ' — I can\'t edit a line\'s wording from WhatsApp; change the wording in the CRM, or send "remove <whole line name>" to take the line off'); return; }
         var h = mgQuickFind(j, c);
+        var bigPartial = h.filter(function (x) { if (x.kind !== 'labour') return false;
+          var lw = mgQeWords(x.name).filter(function (w) { return !/^(and|the|with|replacement|replace|in|of|system|oil)$/.test(w); });
+          var cw = mgQeWords(c).filter(function (w) { return !/^(remove|delete|take|off|out|drop|the|labou?r|line|hours?|part|parts|also|and|for)$/.test(w); });
+          var hit = lw.filter(function (w) { return cw.some(function (a) { return a === w || (a.length >= 4 && w.length >= 4 && (a.indexOf(w) === 0 || w.indexOf(a) === 0)); }); }).length;
+          return lw.length >= 4 && hit * 2 < lw.length; });
+        if (bigPartial.length && h.length > bigPartial.length) h = h.filter(function (x) { return bigPartial.indexOf(x) < 0; });
+        else if (bigPartial.length) { miss.push('"' + c + '" only matches part of "' + bigPartial[0].name + '" — remove that WHOLE line? Reply "remove ' + bigPartial[0].name + '"'); return; }
         // 3 Dec 2026 (live): "remove the vaccum pump" also took off the WATER pump — only "pump" matched. Several lines
         // matching only part of what was said is a question now, never a removal of all of them.
         if (h.length > 1 && h.partial && !/\b(all|both|every)\b/i.test(c)) { miss.push(c + ' (which one? ' + h.map(function (x) { return x.name; }).join(' / ') + ')'); return; }
@@ -2663,6 +2682,16 @@ function mgIjParse(j, text) {
     });
   // 3 Dec 2026 (Logan): "bulb £15 plus markup — both labour and the bulb, it's a fixed price" = the part price is the
   // WHOLE price, fitting included: the labour line for that part comes off.
+  // 3 Dec 2026 (Logan): "no need for labour — it's a fixed cost of £20 for a bulb replacement". Same rule as the CRM
+  // (1 Dec, brainFixBulbs): bulb supply & fit is ONE fixed line (SOP fixedPrices.bulbInc, £20 inc VAT each), the bulb part
+  // stays for ordering but isn't charged again. Any change that touches a bulb with "fixed price" / "both labour and the bulb"
+  // / "bulb replacement" sets that up, instead of cost + markup with the labour taken off.
+  var bulbPart = (j.parts || []).some(function (p) { return p && MG_BULB_RX.test(String(p.name || '')) && !MG_BULB_NOT_RX.test(String(p.name || '')); });
+  if (/\bbulbs?\b/i.test(text) && (fitted || /\bbulbs?\s+replace|replace\w*\s+(?:the\s+)?bulb|\bfixed\b/i.test(text)) && (bulbPart || acts.some(function (a) { return /bulb/i.test(a.name || ''); }))) {
+    acts = acts.filter(function (a) { return !((a.type === 'setpart' || a.type === 'labset') || (a.type === 'remove' && a.x && a.x.kind === 'labour' && MG_BULB_RX.test(a.x.name || ''))); });
+    acts.push({ type: 'bulbfix', label: 'Bulb supply & fit: fixed £' + mgBulbEx().toFixed(2) + ' ex VAT (£' + mgBulbInc().toFixed(2) + ' inc VAT) — bulb not charged again, no separate labour' });
+    fitted = false;
+  }
   if (fitted && acts.some(function (a) { return a.type === 'setpart' || a.type === 'addpart'; })) {
     acts.filter(function (a) { return a.type === 'setpart' || a.type === 'addpart'; }).forEach(function (a) {
       var p = a.type === 'addpart' ? { name: a.name } : (j.parts || [])[a.i]; if (!p) return;
@@ -2724,6 +2753,17 @@ function mgIjApply(j, P, R, brainCache) {
     for (var k = 0; k < P.acts.length; k++) {
       var a = P.acts[k];
       if (a._ref) { var ni = (a.type === 'setpart' ? (x.parts || []) : mgSrt(x)).indexOf(a._ref); if (ni < 0) continue; a = Object.assign({}, a, { i: ni }); }
+      if (a.type === 'bulbfix') {
+        var bq = 0;
+        (x.parts || []).forEach(function (p) { if (p && MG_BULB_RX.test(String(p.name || '')) && !MG_BULB_NOT_RX.test(String(p.name || ''))) { p.inFixedPrice = true; p.inFixedWhy = 'In the £20 bulb supply & fit price'; bq += mgPartQty(p); } });
+        bq = Math.max(1, bq);
+        var keepL = [], gone = 0;
+        mgSrt(x).forEach(function (l) { if (MG_BULB_RX.test(String(l.op || '')) && !MG_BULB_NOT_RX.test(String(l.op || ''))) gone += l.fixed ? (parseFloat(l.labour) || 0) : (parseFloat(l.charged) || 0) * rate0; else keepL.push(l); });
+        if (!mgSrt(x).length && (x.parts || []).every(function (p) { return !p || p.inFixedPrice; })) gone = parseFloat(x.labourCost) || 0;   // a bulb-only job: its one lump of labour IS the fitting
+        var fx = r2(bq * mgBulbEx());
+        x.srtLines = keepL.concat([{ op: 'Bulb supply & fit' + (bq > 1 ? ' ×' + bq : '') + ' (fixed price)', fixed: true, labour: fx, book: 0, charged: 0, by: 'Joseph', at: apTs() }]);
+        x.labourCost = r2(Math.max(0, (parseFloat(x.labourCost) || 0) - gone) + fx); sync();
+      }
       if (a.type === 'labset') { if (mgSrt(x).length) return { why: 'the job has labour lines — say which to remove' }; x.labourCost = r2(a.v); }
       if (a.type === 'rate') { var h = mgQeHrs(x); if (!(h > 0)) return { why: 'there are no hourly labour lines' }; x.labourCost = r2(mgQeFixed(x) + h * a.rate); }
       if (a.type === 'hours') {
@@ -2780,7 +2820,7 @@ function mgIjApply(j, P, R, brainCache) {
       quote = r2(quote + (want - (parseFloat(x.labourCost) || 0)) * vat); x.labourCost = r2(want);
     }
     x.quote = quote;
-    if (!(x.quote > 0) || x.quote > before * 5 || x.quote < before * 0.2) return { why: 'the new total (£' + x.quote.toFixed(2) + ') looks wrong' };
+    if (!(x.quote > 0) || x.quote > before * 5 || (x.quote < before * 0.2 && !P.acts.some(function (a) { return a.type === 'bulbfix'; }))) return { why: 'the new total (£' + x.quote.toFixed(2) + ') looks wrong' };
   }
   P.own.forEach(function (a) {
     if (a.k === 'invNote') x.invNote = (x.invNote ? x.invNote + '\n' : '') + a.v;
