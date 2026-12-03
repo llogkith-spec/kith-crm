@@ -1230,5 +1230,42 @@ console.log('57. Typos and poor grammar: Sudha texts fast, Joseph still gets it 
   ok(/typos/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI is told to expect typos and poor grammar');
 }
 
+console.log('58. Sarah followed up, no reply → Elvis gets a call list; car in the workshop but job stuck in estimating → Sudha (Logan 3 Dec)');
+{
+  const d = (h) => T('2026-12-03T' + h + ':00Z');
+  const lead = (id, extra) => Object.assign({ id, name: 'Cust ' + id, phone: '0770090' + id.slice(-4), channel: 'whatsapp', reg: 'CA' + id.slice(-2) + 'LLL', make: 'Ford', model: 'Focus',
+    messages: [{ dir: 'in', t: d('08:00') - 3 * 864e5, text: 'how much for brakes' }, { dir: 'out', t: d('08:00') - 3 * 864e5 + 60e3, text: 'Our estimate is £200–£250 + VAT' }],
+    agent: { rangeSent: true, followUps: [{ t: d('08:00') - 864e5, n: 1 }] } }, extra || {});
+  const leads = [
+    lead('LD1001'),                                                               // followed up, no reply → call
+    lead('LD1002', { messages: [{ dir: 'in', t: d('08:00') - 3 * 864e5, text: 'price?' }, { dir: 'in', t: d('08:00') - 3600e3, text: 'yes book me in' }] }),   // replied → no call
+    lead('LD1003', { agent: { rangeSent: true } }),                               // never followed up → no call
+    lead('LD1004', { jobId: 'G9' }),                                              // job already booked → no call
+  ];
+  const job = (id, extra) => Object.assign({ id, name: 'Job ' + id, phone: '07700901' + id.slice(-3).padStart(3, '0'), make: 'VW', model: 'Golf', stageAt: d('08:00') - 5 * 3600e3, work: 'Front brakes' }, extra);
+  const w = world({ leads, jobs: [
+    job('G1', { reg: 'GA11RGE', stage: 'labour', arrivedAt: '3 Dec 2026, 08:10' }),           // car arrived → Sudha
+    job('G2', { reg: 'GA22RGE', stage: 'parts', additionalWork: true }),                     // extra work on a car that's in → Sudha
+    job('G3', { reg: 'GA33RGE', stage: 'signoff' }), job('G3b', { reg: 'GA33RGE', stage: 'inprog' }),   // same reg in progress → Sudha + Logan
+    job('G4', { reg: 'GA44RGE', stage: 'labour' }),                                          // not here → left alone
+    job('G9', { reg: 'GA99RGE', stage: 'booked' }) ] });
+  w.run('2026-12-03T10:30:00Z');
+  const el = to(w, EL).filter(m => /please call these customers/.test(m.text));
+  ok(el.length === 1 && /Cust LD1001/.test(el[0].text), 'Elvis gets the call list with the customer Sarah followed up');
+  ok(!/LD1002|LD1003|LD1004/.test(el[0].text), '…not the one who replied, the one never followed up, or the one already booked');
+  const su = to(w, SU).filter(m => /already in the workshop/.test(m.text));
+  ok(su.length === 1 && /GA11RGE/.test(su[0].text) && /GA22RGE/.test(su[0].text) && /GA33RGE/.test(su[0].text), 'Sudha gets the cars that are in but stuck in estimating / sign-off');
+  ok(!/GA44RGE/.test(su[0].text), '…not a job whose car isn\'t here');
+  ok(to(w, L).some(m => /waiting on your sign-off/.test(m.text) && /GA33RGE/.test(m.text)), 'Logan is asked for the sign-off on the car that\'s in');
+  w.run('2026-12-03T11:00:00Z');
+  ok(to(w, EL).filter(m => /please call these customers/.test(m.text)).length === 1, 'no repeat list 30 min later');
+  w.run('2026-12-03T13:40:00Z');
+  ok(to(w, EL).filter(m => /please call these customers/.test(m.text)).length === 1, 'the same follow-up is never asked about twice');
+  ok(to(w, SU).filter(m => /already in the workshop/.test(m.text)).length === 2, 'Sudha is reminded after 3 hours if they\'re still stuck');
+  const w2 = world({ leads: [lead('LD2001')] });
+  w2.run('2026-12-03T19:30:00Z');
+  ok(!to(w2, EL).some(m => /please call/.test(m.text)), 'nothing after 5pm');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

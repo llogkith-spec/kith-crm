@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **Sarah's follow-up with no reply → Joseph has Elvis call the customer, same day.** **A car already in the garage must never sit in labour / parts estimating or sign-off** — Joseph lists them to Sudha (and Logan for sign-offs).
 - 2 Dec 23:5x (Logan): **Range first, full estimate only after the customer says YES to the range.** No labour/parts estimating on a lead that hasn't said yes. Settled 23:59:
   - **Range first:** retail mechanical AND retail bodywork. A customer who doesn't say it's warranty is treated as retail.
   - **No range, straight to labour + parts estimate:** trade, fleet (same as trade), insurance, warranty (when the customer says it's warranty), accident management (straight onto the pipeline).
@@ -206,6 +207,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 10:4x **Two Joseph chases (Logan, voice)** (kith-manager.gs, auto-deployed): (A) `mgCallStep` — every lead Sarah followed up ("still interested?") with no reply since goes to **Elvis** (else first adviser) as a numbered call list with name, reg, car, KC, number and price given; each follow-up asked about once; Mon–Sat 8–5, a list at most every 2 h; his answers ("1 booking Friday") are filed on the job by the AI. (B) `mgGarageStep` — jobs at Intake/Range/Labour/Parts/Sign-off whose car is already here (arrived, mechanic, additional work, or same reg in check-in/in progress) go to **Sudha** as a list to push on (again after 3 h if still stuck); sign-offs among them also go to Logan. Tests 344 / phrases / 173.
 - 2 Dec 23:5x **Joseph understands typos and poor grammar** (kith-manager.gs, auto-deployed): `mgFixWords` puts misspelt words right against his own words + that job's line/part names before reading a change ("remoev the brake grese", "milage", "invoce number", "take of the diagnostc"); `mgJobsForReg` finds a car from a reg one slip off (O/0, I/1, a letter missed/swapped) only when exactly one open car is that close; the AI is told to expect typos / second-language English / voice typing, and writes invoice notes in the standard phrases so they always apply. Tests 334 / 30 / 163.
 - 2 Dec 23:4x **Two Joseph fixes so the last hand-fixes go by WhatsApp** (kith-manager.gs, auto-deployed): (1) "invoice number to KI…" now works when it was wrongly typed K1… (was treated as the same number and ignored); (2) "<line> N hours" on a labour line that was wrongly set to a fixed £ puts it back to hours at the job's rate (was refused as "a fixed price"). Tests 321 / 30 / 163 pass.
 - 2 Dec 18:3x **Auto-deploy is live** — run #1 green (code pushed), `DEPLOYMENT_ID` secret added 18:38. **Logan never pastes Apps Script again**; every "paste kith-manager.gs" item in this file is now done by the merge itself. CLAUDE.md rule 7 updated.

@@ -322,6 +322,8 @@ function mgrStep(out, now, fast) {
   if (typeof mgSop === 'function') apSafe(function () { mgSop(R); });
   apSafe(function () { alStep(R, leads, cfg, live); });
   apSafe(function () { mgUndoStep(R, jobs, live); });   // 0e. "undo" — puts back Joseph's last invoice / estimate change (2 Dec 2026)
+  apSafe(function () { mgCallStep(R, leads, cfg, live); });     // 0f. Sarah followed up, no reply → Elvis calls them (Logan 3 Dec)
+  apSafe(function () { mgGarageStep(R, jobs, cfg, live); });    // 0g. car already in the workshop, job stuck in estimating / sign-off → Sudha (Logan 3 Dec)
   apSafe(function () { ciStep(R, jobs, cfg, live); });   // 0d. Logan tells Joseph which old check-in cars are really still here
   apSafe(function () { mgInvoiceServer(R, jobs, live); });   // 0c-i. WhatsApp invoice changes Joseph can make himself — no CRM page needed
   apSafe(function () { mgInvoiceNews(R, jobs, live); });   // 0c. invoice changes the CRM made for Logan/Sudha → tell them   // 0b. customer chats that need Logan → his WhatsApp; his reply → Sarah words it and sends it   // 0. Logan's SOP changes (kith-sop-joseph.gs) — before sign-offs, so "YES SOP" never approves a quote
@@ -379,7 +381,7 @@ function mgrStep(out, now, fast) {
     data = data || {};
     data.activity = R.acts.slice().reverse().concat(data.activity || []).slice(0, 1200);
     data.sentLog = R.sentLog;
-    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; if (R.ciTidy) data.ciTidy = R.ciTidy; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; if (R.which) data.which = R.which; data.warned = R.warned || data.warned || {};
+    data.pending = R.pending; data.leadPings = R.leadPings; data.daily = R.daily; data.items = R.items; data.lastAsk = R.lastAsk; data.openAsk = R.openAsk; if (R.askLogan) data.askLogan = R.askLogan; if (R.ciTidy) data.ciTidy = R.ciTidy; if (R.callAsk) data.callAsk = R.callAsk; if (R.inGarage) data.inGarage = R.inGarage; Object.keys(R.handled).forEach(function (k) { if (k.indexOf('nonum:') === 0 && R.handled[k] < now - 2 * 864e5) delete R.handled[k]; }); data.handled = R.handled; data.chatPings = R.chatPings; if (R.relay) data.relay = R.relay; if (R.usedMsgs) data.usedMsgs = R.usedMsgs; if (R.which) data.which = R.which; data.warned = R.warned || data.warned || {};
     if (R.reportKey) { data.reportsSent = data.reportsSent || {}; data.reportsSent[R.reportKey] = R.reportAt; mgTrimKeys(data.reportsSent, 40); }
     if (R.escal.length) data.escalations = R.escal.concat(data.escalations || []).slice(0, 300);
     if (R.reportKey) data.escalations = (data.escalations || []).map(function (e) { if (!e.reportedAt) e.reportedAt = R.reportAt; return e; });
@@ -1181,6 +1183,7 @@ function mgBrainSystem(R, agent) {
     : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
   return me + '\n\n' +
     'Staff text fast on phones and by voice: expect typos, missing words, no punctuation, poor grammar and English as a second language ("remoev brake grese", "car is reach", "gx66 in", "custmer say ok"). Work out what they MEAN from the words and the CRM, never correct their English, and only if it is truly unclear ask ONE short question. A reg with one character off (O/0, I/1, a letter missed) means the open car it is closest to — say which reg you used.\n' +
+    'When they answer one of your numbered lists ("1 in progress", "2 not interested", "3 booking Friday"), the number is that line of your last list: act on that job (note, move or invoice change) and confirm each one by reg.\n' +
     'You are chatting on WhatsApp with a member of the team. Sound like a real, sharp UK workshop manager texting: short, natural, direct, friendly, no corporate waffle, no "As an AI", no long menus. ' +
     'First work out what they actually want or what the real issue is, then deal with it. Use their name now and then, not every message. Plain text; a short list only when listing several jobs. Normally 1–6 lines.\n\n' +
     'Facts: use ONLY the CRM data you are given. Never invent a job, price, date, ETA or reply. If the data does not say, say so plainly and offer to find out — and do it by adding a message to the right staff member.\n' +
@@ -2838,4 +2841,90 @@ function ciStep(R, jobs, cfg, live) {
     '\n\nReply like: "all gone" · "A C here, rest gone" · "B lost". Gone = Work complete for Sudha to invoice (the customer isn\'t messaged).';
   if (!R.sayNow(L, text, null, 'Joseph')) return;
   st.open = { sentAt: R.now, ids: ids };
+}
+
+
+/* ------------------------------------------- 3 Dec 2026 (Logan): two chases */
+// Working hours for these lists: Mon–Sat 8am–5pm London, a list at most every 2 hours.
+var MG_LIST_GAP = 2 * 3600e3;
+function mgWorkHours(R) { var d = new Date(R.now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10); return wd !== 7 && h >= 8 && h < 17; }
+function mgByName(R, name, role) {
+  return (R.staff || []).filter(function (p) { return p.wa && String(p.name).toLowerCase() === name; })[0] ||
+    (R.staff || []).filter(function (p) { return p.wa && (p.roles || []).indexOf(role) >= 0; })[0] || null;
+}
+// A. "If Sarah's already sent 'are you still interested', get Joseph to tell Elvis to give them a call — today."
+//    Every lead Sarah followed up that hasn't replied since goes to Elvis (or the first adviser) as a call list.
+//    Each follow-up is asked about once; the AI files what Elvis says back as a note on the job.
+var MG_CALL_DAYS = 10, MG_CALL_MAX = 10;
+var MG_CALL_PAST = ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog', 'done', 'accounts', 'receivable', 'review', 'followup'];
+function mgCallTodo(R, leads, st) {
+  return (leads || []).filter(function (l) {
+    if (!l || l.deleted || l.state === 'junk' || l.quiet || l.mergedInto) return false;
+    var a = l.agent || {}, fu = a.followUps || [], last = fu[fu.length - 1];
+    if (!last || !last.t || R.now - last.t > MG_CALL_DAYS * 864e5 || a.optedOut) return false;
+    if ((st.asked[l.id] || 0) >= fu.length) return false;                       // already asked about this follow-up
+    if ((l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.t || 0) > last.t; })) return false;   // they replied
+    if (l.jobId) { var j = R.jobsById[l.jobId]; if (!j || MG_CALL_PAST.indexOf(j.stage) >= 0) return false; }      // booked, done or lost
+    return true;
+  }).sort(function (a, b) { return (a.agent.followUps.slice(-1)[0].t) - (b.agent.followUps.slice(-1)[0].t); });
+}
+function mgCallStep(R, leads, cfg, live) {
+  var st = R.callAsk = mgCopy(cfg.callAsk, { asked: {}, sentAt: 0 }); st.asked = st.asked || {};
+  if (!mgWorkHours(R) || R.now - (st.sentAt || 0) < MG_LIST_GAP) return;
+  var who = mgByName(R, 'elvis', 'adviser'); if (!who) return;
+  var todo = mgCallTodo(R, leads, st).slice(0, MG_CALL_MAX); if (!todo.length) return;
+  var lines = todo.map(function (l, i) {
+    var j = l.jobId ? R.jobsById[l.jobId] : null, fu = l.agent.followUps.length;
+    var car = [l.make, l.model].filter(Boolean).join(' ') || (j && [j.make, j.model].filter(Boolean).join(' ')) || '';
+    var reg = String(l.reg || (j && j.reg) || '').toUpperCase().replace(/\s+/g, '');
+    var price = l.rangeLow && l.rangeHigh ? '£' + l.rangeLow + '–£' + l.rangeHigh : (j && (j.quote || j.finalEst) ? '£' + (parseFloat(j.quote) || parseFloat(j.finalEst)).toFixed(0) : '');
+    return (i + 1) + ') ' + (l.name || 'Customer') + ' · ' + [reg, car].filter(Boolean).join(' ') + (j ? ' · ' + (mgKc(R, j) || j.id) : '') +
+      ' · +' + apIntl(l.phone) + (price ? ' · price given ' + price : '') + ' · Sarah followed up ' + fu + 'x, no reply';
+  });
+  var text = '📞 ' + who.name + ', please call these customers today. Sarah sent "are you still interested?" on WhatsApp and they haven\'t replied:\n' + lines.join('\n') +
+    '\n\nReply with what each one said (e.g. "1 booking Friday", "2 not interested", "3 no answer") and I\'ll put it on the job.';
+  if (!R.sayNow(who, text, null, 'Joseph')) return;
+  st.sentAt = R.now;
+  todo.forEach(function (l) {
+    st.asked[l.id] = l.agent.followUps.length;
+    var j = l.jobId ? R.jobsById[l.jobId] : null;
+    if (j && live) apSafe(function () { apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '📞 Joseph asked ' + who.name + ' to call — Sarah\'s follow-up had no reply' }]); return x; }); });
+  });
+  Object.keys(st.asked).forEach(function (id) { if (!(leads || []).some(function (l) { return l && l.id === id; })) delete st.asked[id]; });
+  mgAct(R, 'ask', null, who.name, mgT(R) + 'Asked ' + who.name + ' to call ' + todo.length + ' customers Sarah followed up with no reply', null, text, 'Joseph');
+}
+// B. "I don't want work sitting in labour estimating, parts estimating or Logan sign-off when the car is already in the garage."
+//    Jobs at Intake / Range / Labour / Parts / Sign-off whose car is here (arrived, mechanic on it, additional work,
+//    or the same reg is in the workshop on another job) go to Sudha as a list to push on. Sign-offs: Logan is asked too.
+var MG_GARAGE_STAGES = ['intake', 'range', 'labour', 'parts', 'signoff'], MG_GARAGE_IN = ['checkin', 'authwait', 'inprog'], MG_GARAGE_AGAIN = 3 * 3600e3;
+function mgGarageTodo(R, jobs, st) {
+  var inNow = {};
+  (jobs || []).forEach(function (x) { if (MG_GARAGE_IN.indexOf(x.stage) >= 0) { var r = mgReg(x); if (r && r !== 'JOB') inNow[r] = x; } });
+  return (jobs || []).filter(function (j) {
+    if (MG_GARAGE_STAGES.indexOf(j.stage) < 0 || j.saidNo) return false;
+    var here = j.arrivedAt || j.onSiteConfirmedAt || j.mechanic || j.additionalWork || j.splitFrom || inNow[mgReg(j)];
+    if (!here) return false;
+    return R.now - ((st.asked || {})[j.id] || 0) >= MG_GARAGE_AGAIN;
+  }).sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); });
+}
+function mgGarageStep(R, jobs, cfg, live) {
+  var st = R.inGarage = mgCopy(cfg.inGarage, { asked: {}, sentAt: 0 }); st.asked = st.asked || {};
+  Object.keys(st.asked).forEach(function (id) { if (st.asked[id] < R.now - 7 * 864e5) delete st.asked[id]; });
+  if (!mgWorkHours(R) || R.now - (st.sentAt || 0) < MG_LIST_GAP) return;
+  var who = mgByName(R, 'sudha', 'workshop'); if (!who) return;
+  var todo = mgGarageTodo(R, jobs, st).slice(0, 10); if (!todo.length) return;
+  var lines = todo.map(function (j, i) {
+    return (i + 1) + ') ' + (mgKc(R, j) || j.id) + ' ' + mgReg(j) + ' · ' + mgJobDesc(j) + ' · stuck at ' + (MG_STAGE_NAME[j.stage] || j.stage) + ' ' + mgAge(R.now - mgStageSince(j)) +
+      (j.stage === 'signoff' ? ' (Logan\'s sign-off — I\'ve asked him)' : '');
+  });
+  var text = '🔧 ' + who.name + ', these cars are already in the workshop but their jobs are still waiting in estimating / sign-off:\n' + lines.join('\n') +
+    '\n\nTell me what to do with each so the CRM keeps moving — e.g. "1 in progress", "2 labour 2 hours", "3 add part brake pads £40", "4 lost".';
+  if (!R.sayNow(who, text, null, 'Joseph')) return;
+  st.sentAt = R.now;
+  todo.forEach(function (j) { st.asked[j.id] = R.now; });
+  var so = todo.filter(function (j) { return j.stage === 'signoff'; });
+  if (so.length && R.logan && R.logan.wa && R.logan.wa !== who.wa)
+    R.sayNow(R.logan, '✍️ Logan, ' + so.length + ' car' + (so.length > 1 ? 's are' : ' is') + ' already in the workshop waiting on your sign-off: ' +
+      so.map(function (j) { return (mgKc(R, j) || '') + ' ' + mgReg(j); }).join(', ') + '. Reply YES <reg> to approve, or NO <reg> + what to change.', null, 'Joseph');
+  mgAct(R, 'ask', null, who.name, mgT(R) + 'Sent ' + who.name + ' ' + todo.length + ' cars in the workshop stuck in estimating / sign-off', null, text, 'Joseph');
 }
