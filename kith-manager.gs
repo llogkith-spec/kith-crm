@@ -2471,6 +2471,7 @@ function mgIjParse(j, text) {
   // 3 Dec 2026 (live, Logan): "bulb price change 15 plus markup get the invoice amended" was dropped whole.
   // A part price is ALWAYS cost + the standard markup, so "plus markup" says nothing new; "get the invoice amended"
   // is what every change does anyway. Both are taken out before reading the change.
+  var partHint = /mark\s?-?up|\bcost\b/i.test(String(text || ''));   // "plus markup" / "cost" = it's a PART price
   text = String(text || '')
     .replace(/[\s,]*(?:\+|plus|with|and|inc(?:luding)?)\s+(?:the\s+|our\s+)?(?:usual\s+|standard\s+|normal\s+)?mark\s?-?up\b/gi, '')
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:get|have)\s+(?:the\s+|this\s+)?invoices?\s+(?:amended|updated|changed|corrected|fixed|redone)\b/gi, '')
@@ -2537,7 +2538,7 @@ function mgIjParse(j, text) {
         (j.parts || []).forEach(function (p, i) { var n = hit2(mgQeWords(p.name)); if (n) cand.push({ kind: 'part', i: i, n: n, full: n === mgQeWords(p.name).length, name: p.name }); });
         mgSrt(j).forEach(function (l, i) { var n = hit2(mgQeWords(l.op)); if (n) cand.push({ kind: 'labour', i: i, n: n, full: n === mgQeWords(l.op).length, name: l.op }); });
         if (/\blabou?r\b/i.test(c)) cand = cand.filter(function (x) { return x.kind === 'labour'; });
-        else if (/\bparts?\b/i.test(c)) cand = cand.filter(function (x) { return x.kind === 'part'; });
+        else if (/\bparts?\b/i.test(c) || partHint || fitted) cand = cand.filter(function (x) { return x.kind === 'part'; });   // "plus markup" = a part (3 Dec)
         if (cand.length && mv > 0) {
           var top = Math.max.apply(null, cand.map(function (x) { return x.n; }));
           var best2 = cand.filter(function (x) { return x.n === top; });
@@ -2576,16 +2577,25 @@ function mgIjParse(j, text) {
       }
       if (sm) {
         var words = mgQeWords(sm[1].replace(/\blabou?r\b/ig, '')), best = -1, bs = 0;
+        if (partHint || fitted) words = [];   // "bulb to 15 plus markup" is the bulb PART, never the bulb-fitting labour line
         mgSrt(j).forEach(function (l, i) { var w = mgQeWords(l.op); var n = words.filter(function (a) { return w.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length; if (n > bs) { bs = n; best = i; } });
         if (best >= 0) { acts.push({ type: 'setlab', i: best, v: parseFloat(sm[2]), label: 'Labour "' + mgSrt(j)[best].op + '" → £' + parseFloat(sm[2]).toFixed(2) + ' ex VAT' }); return; }
+        // 3 Dec 2026 (Logan): "even if we didn't have it in the parts — add it". A price for a part that isn't on the job
+        // adds it as a new part at that cost (markup added), instead of "couldn't work out the change".
+        var nm = sm[1].replace(/\b(amend|change|pricing|price|cost|set|make|the|a|an|new|part|please|pls)\b/ig, ' ').replace(/\s+/g, ' ').trim();
+        // only a real price: "X to 15" / "X = £15" / "plus markup" — never "called him at 3", "collected at 5"
+        var priceLike = partHint || fitted || /£/.test(c) || /\s(?:to|=)\s*£?\s*\d/i.test(c);
+        var notPart = /\b(called|rang|phoned|collected|picked|dropped|booked|arrived|left|came|ready|done|finished|him|her|them|they|customer|at)\b/i.test(nm);
+        if (priceLike && !notPart && nm && !/\blabou?r\b/i.test(sm[1]) && /[a-z]{3,}/i.test(nm) && parseFloat(sm[2]) > 0) {
+          acts.push({ type: 'addpart', name: mgCap(nm), cost: parseFloat(sm[2]), qty: 1, label: 'Add part: ' + nm + ' — cost £' + parseFloat(sm[2]).toFixed(2) + ' ex VAT (markup added) (it wasn\'t on the job)' }); return; }
       }
       miss.push(c);
     });
   // 3 Dec 2026 (Logan): "bulb £15 plus markup — both labour and the bulb, it's a fixed price" = the part price is the
   // WHOLE price, fitting included: the labour line for that part comes off.
-  if (fitted && acts.some(function (a) { return a.type === 'setpart'; })) {
-    acts.filter(function (a) { return a.type === 'setpart'; }).forEach(function (a) {
-      var p = (j.parts || [])[a.i]; if (!p) return;
+  if (fitted && acts.some(function (a) { return a.type === 'setpart' || a.type === 'addpart'; })) {
+    acts.filter(function (a) { return a.type === 'setpart' || a.type === 'addpart'; }).forEach(function (a) {
+      var p = a.type === 'addpart' ? { name: a.name } : (j.parts || [])[a.i]; if (!p) return;
       var words = String(p.name || p.desc || '').toLowerCase().split(/[^a-z]+/).filter(function (w) { return w.length >= 4; });
       var hit = 0;
       mgSrt(j).forEach(function (l, li) {
