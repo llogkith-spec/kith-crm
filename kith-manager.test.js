@@ -1380,5 +1380,18 @@ console.log('65. Long WhatsApp invoice changes (live 3 Dec): removals no longer 
   ok(h && h.closed === 'KC-1963' && h.id === 'J9', 'a KC number for a closed job gets an answer, not silence');
 }
 
+console.log('66. Live KC-1893 again: "vaccum pump" never takes the water pump; camshaft 7 h → 4 h; nothing goes to the estimators (Logan 3 Dec)');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'DS22AAA', stage: 'accounts', quote: 4088, labourCost: 2000, srtLines: [{ op: 'Rocker shafts (x16) and rocker arms (x16) replacement', book: 5, charged: 5 }, { op: 'Camshaft carriers removal and refit', book: 7, charged: 7 }, { op: 'Camshaft cover gasket replacement', book: 1, charged: 1 }],
+    parts: [{ name: 'Rocker arms x16', price: 200, price1: 200 }, { name: 'Water pump (wet belt kit)', price: 150, price1: 150 }, { name: 'Vacuum pump', price: 150, price1: 150 }] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'Remove the labour hours for rocker shafts and rocker arms- it wasn’t done so also remove the rocker arms for parts- also remove the vaccum pump as part and as the labour. Also reduce the labour for the Camshaft carriers to 4 hours from 7 hours');
+  ok(!p.acts.some(a => a.type === 'remove' && /water/i.test(a.x.name)) && p.acts.some(a => a.type === 'remove' && /vacuum/i.test(a.x.name)), 'vacuum pump off, water pump stays');
+  ok(p.acts.some(a => a.type === 'hours' && a.h === 4 && /camshaft carriers/i.test(a.label)) && !p.miss.length, '"to 4 hours from 7 hours" → camshaft carriers 4 h');
+  const q = w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'remove the pump');
+  ok(!q.acts.length && /which one\?/.test(q.miss[0]), '"remove the pump" with two pumps → asks which, removes nothing');
+  ok(!/passed to the estimator/.test(require('fs').readFileSync(require('path').join(__dirname, 'kith-manager.gs'), 'utf8')), 'misses never go to the estimators — Joseph asks the sender');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
