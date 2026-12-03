@@ -2435,6 +2435,11 @@ var MG_LADDER = [{ to: 10, mult: 2.0, min: 0 }, { to: 20, mult: 1.8, min: 20 }, 
 var MG_SOP = null;
 var MG_BULB_RX = /\bbulbs?\b|\bheadlight bulb|\bmain beam\b|\bdipped beam\b|\bh(?:1|3|4|7|11)\b/i;
 var MG_BULB_NOT_RX = /xenon|\bhid\b|\bd[1-8][sr]?\b|\bled\b|ballast|projector|headlamp (?:unit|assembly)|headlight (?:unit|assembly|lens)|\bunit\b|wiring|diagnos|check|fault find|adjust|aim|alignment/i;
+function mgBulbQty(t) { t = String(t || '').toLowerCase(); var m = t.match(/(\d+)\s*(?:x\s*)?bulbs?/) || t.match(/\bbulbs?\s*x\s*(\d+)\b/);
+  if (m) return { q: Math.max(1, Math.min(10, parseInt(m[1], 10))), said: true };
+  if (/\b(both|pair|two|left and right|nearside and offside|n\/s and o\/s)\b/.test(t)) return { q: 2, said: true };
+  if (/\b(one|single|1)\s+bulb|just one|only one/.test(t)) return { q: 1, said: true };
+  return { q: 1, said: false }; }
 function mgBulbInc() { var v = parseFloat((((mgSopLive().sop || {}).fixedPrices) || {}).bulbInc); return v > 0 ? v : 20; }
 function mgBulbEx() { return Math.round(mgBulbInc() / 1.2 * 100) / 100; }
 function mgSopLive() {                                    // the live SOP (same row the CRM reads), once a run
@@ -2535,6 +2540,7 @@ function mgIjParse(j, text) {
   text = text.replace(/\s*(?:\+|plus)\s*vat\b/gi, ' ex vat').replace(/\bunit\s+(price|cost)\b/gi, '$1').replace(/\b(?:adjust|amend)\s+(?:the\s+)?/gi, '');
   // fillers that are reasons or reminders, not changes: "it wasn't done so…", "make sure it's updated too"
   text = text.replace(/[\s,\-–]*\b(?:as\s+|because\s+)?it\s+(?:wasn'?[’]?t|was\s+not|weren'?[’]?t|didn'?[’]?t\s+get)\s+(?:done|needed|fitted|used)\b\s*(?:so\b)?/gi, ' ')
+    .replace(/[\s,\-–.]*\b(?:the\s+)?(?:price|total|invoice|it|that)(?:'?[’]?s|\s+is)\s+(?:still\s+)?wrong\b[\s.]*/gi, ' ')
     .replace(/[\s,\-–.]*\bmake\s+sure\s+(?:it'?[’]?s?|the\s+invoice\s+is|that'?s?)?\s*(?:is\s+)?(?:updated|update|changed|done)(?:\s+too|\s+as\s+well)?\b[\s.]*/gi, ' ').trim();
   var FITTED = /[\s,\-–.]*(?:\bboth (?:the )?labou?r and (?:the )?[a-z]+|\b(?:fitting|labou?r) (?:is )?included|\bincludes? (?:the )?(?:fitting|labou?r)|\bno (?:separate )?labou?r(?: charge)?|\bfitted price|\bit'?[’]?s a fixed price|\b(?:a|as a) fixed price)\b[\s.]*/gi;
   var fitted = FITTED.test(text); text = text.replace(FITTED, ' ').trim();
@@ -2698,7 +2704,12 @@ function mgIjParse(j, text) {
   // price — any change that names a bulb (a price, "add bulb replacement", "fixed price") sets the fixed line, never cost + markup
   if (/\bbulbs?\b/i.test(text) && !MG_BULB_NOT_RX.test(text) && (bulbPart || /\badd\b|replace|fixed|fit/i.test(text))) {
     acts = acts.filter(function (a) { return !((a.type === 'setpart' && MG_BULB_RX.test(((j.parts || [])[a.i] || {}).name || '')) || a.type === 'labset' || ((a.type === 'addpart' || a.type === 'addjob' || a.type === 'addlab') && MG_BULB_RX.test(a.name || a.job || a.op || '')) || (a.type === 'remove' && a.x && a.x.kind === 'labour' && MG_BULB_RX.test(a.x.name || ''))); });
-    acts.push({ type: 'bulbfix', label: 'Bulb supply & fit: fixed £' + mgBulbEx().toFixed(2) + ' ex VAT (£' + mgBulbInc().toFixed(2) + ' inc VAT) — bulb not charged again, no separate labour' });
+    // 3 Dec 2026 (Logan): "it's just one bulb" — the number comes from the message (default 1), never from how many
+    // bulb lines happen to be on the job. A job that already has the bulb line and gets "add …bulb" again is asked first.
+    var bqm = mgBulbQty(text), had = mgSrt(j).filter(function (l) { return /^Bulb supply & fit/.test(l.op || ''); })[0];
+    var hadQ = had ? (parseInt((String(had.op).match(/×(\d+)/) || [])[1], 10) || 1) : 0;
+    if (had && /\badd\b/i.test(text) && !bqm.said) { miss.push('this job already has the bulb supply & fit line (' + hadQ + ' bulb' + (hadQ > 1 ? 's' : '') + '). Is this a SECOND bulb (another £' + mgBulbInc().toFixed(2) + ' inc VAT)? Reply "' + (mgKc(MG_R, j) || j.reg || 'KC') + ' ' + (hadQ + 1) + ' bulbs" to charge ' + (hadQ + 1) + ', or "' + (mgKc(MG_R, j) || j.reg || 'KC') + ' 1 bulb" to keep one'); }
+    else { miss = miss.filter(function (x) { return !/\bbulbs?\b/i.test(x); }); acts.push({ type: 'bulbfix', q: bqm.q, label: 'Bulb supply & fit' + (bqm.q > 1 ? ' ×' + bqm.q : '') + ': fixed £' + (Math.round(bqm.q * mgBulbInc() / 1.2 * 100) / 100).toFixed(2) + ' ex VAT (£' + (bqm.q * mgBulbInc()).toFixed(2) + ' inc VAT) — bulb not charged again, no separate labour' }); }
     fitted = false;
   }
   if (fitted && acts.some(function (a) { return a.type === 'setpart' || a.type === 'addpart'; })) {
@@ -2765,11 +2776,13 @@ function mgIjApply(j, P, R, brainCache) {
       if (a.type === 'bulbfix') {
         var bq = 0;
         (x.parts || []).forEach(function (p) { if (p && MG_BULB_RX.test(String(p.name || '')) && !MG_BULB_NOT_RX.test(String(p.name || ''))) { p.inFixedPrice = true; p.inFixedWhy = 'In the £20 bulb supply & fit price'; bq += mgPartQty(p); } });
-        bq = Math.max(1, bq);
+        bq = a.q > 0 ? a.q : 1;   // 3 Dec: the number said in the message (default ONE), not how many bulb lines are on the job
+        // repeated messages left several identical bulb part lines (KC-1922 had 3) — keep as many as bulbs charged
+        var seenB = 0; x.parts = (x.parts || []).filter(function (p) { if (!(p && p.inFixedPrice && MG_BULB_RX.test(String(p.name || '')))) return true; seenB++; return seenB <= bq; });
         var keepL = [], gone = 0;
         mgSrt(x).forEach(function (l) { if (MG_BULB_RX.test(String(l.op || '')) && !MG_BULB_NOT_RX.test(String(l.op || ''))) gone += l.fixed ? (parseFloat(l.labour) || 0) : (parseFloat(l.charged) || 0) * rate0; else keepL.push(l); });
         if (!mgSrt(x).length && (x.parts || []).every(function (p) { return !p || p.inFixedPrice; })) gone = parseFloat(x.labourCost) || 0;   // a bulb-only job: its one lump of labour IS the fitting
-        var fx = r2(bq * mgBulbEx());
+        var fx = r2(bq * mgBulbInc() / 1.2);
         x.srtLines = keepL.concat([{ op: 'Bulb supply & fit' + (bq > 1 ? ' ×' + bq : '') + ' (fixed price)', fixed: true, labour: fx, book: 0, charged: 0, by: 'Joseph', at: apTs() }]);
         x.labourCost = r2(Math.max(0, (parseFloat(x.labourCost) || 0) - gone) + fx); sync();
       }
