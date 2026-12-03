@@ -212,6 +212,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 17:2x Joseph hours changes: every key word must be in the line ("timing belt" never lands on "…wet belt service"; generic words like "replacement" don't pick a line); hours for a line the job hasn't got → "there's no 'X' labour on this job — to add it send 'add 8h X'". Tests 388.
 - 3 Dec 17:1x Joseph amends closed jobs by KC number (reads the row on its own); a KC-named message always gets a reply ("couldn't — why" if unreadable). Reads "need to add X 28 ex vat and Y 24.17 ex vat", "4 pounds a litre plus vat", "add X 136.12 ex vat, <next change>", "labour hours reduce from 11 to 8". Tests 385, phrases ok.
 - 3 Dec 15:5x Joseph (live: KC-1745 got one junk labour line "…but reduce the timing belt hours to — 10h" +£840 — Logan told to send "undo"): "but" splits changes; "add X for labour and parts" = a Brain-priced job; "X can be 4 hours" sets the hours of the line being added in the same message; a line name holding another instruction (reduce/but/to N) is never added. Tests 381.
 - 3 Dec 15:5x Joseph (live KC miss): "remove the vaccum pump" no longer also removes the water pump (typo-tolerant word match; several lines matching only the same common word = a "which one?" question); "to 4 hours from 7 hours" reads the 4; misses say "Couldn't do … Labour on the job: … Reply with the line name" instead of "passed to the estimator". Tests 378.

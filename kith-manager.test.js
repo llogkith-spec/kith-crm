@@ -1419,5 +1419,15 @@ console.log('68. Closed jobs amended from WhatsApp; the 17:07 messages read in f
   ok(b.acts.some(x => x.type === 'remove') && b.acts.some(x => x.type === 'addpart' && x.cost === 136.12) && b.acts.some(x => x.type === 'hours' && x.h === 8) && !b.miss.length, 'remove + add part + "hours reduce from 11 to 8" → 8 h');
 }
 
+console.log('69. Hours for a line the job doesn\'t have: Joseph says so (never lands on a "…belt…" lookalike) (live KC-1997)');
+{
+  const w = world({ jobs: [] });
+  const A = { id: 'A', reg: 'YE19AAA', stage: 'paid', quote: 1151, labourCost: 500, srtLines: [{ op: 'Water pump replacement (recommended at same time)', book: 1, charged: 1 }, { op: 'Vacuum pump replacement', book: 1, charged: 1 }, { op: 'Engine oil and filter change (required after wet belt service)', book: 0.5, charged: 0.5 }], parts: [] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'add alternator pulley 136.12 ex vat, timing belt kit replacement labour hours reduce from 11 to 8');
+  ok(p.acts.some(a => a.type === 'addpart' && a.cost === 136.12) && !p.acts.some(a => a.type === 'hours'), 'pulley added; no hours put on the oil change');
+  ok(/no "timing belt/.test(p.miss[0]) && /add 8h timing belt/.test(p.miss[0]), 'Joseph says there\'s no timing belt line and gives the "add 8h …" reply');
+  ok(w.ctx.mgIjParse(JSON.parse(JSON.stringify(A)), 'vacuum pump replacement 2 hours').acts[0].type === 'hours', 'a real line still works');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
