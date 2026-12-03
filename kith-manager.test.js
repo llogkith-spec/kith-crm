@@ -1662,5 +1662,21 @@ console.log('Oil added by WhatsApp goes on in litres at the oil price (live KC-1
   ok(!(w.job('O2').parts || []).some(p => /engine oil/i.test(p.name)) && to(w, L).some(m => /OL12ABD/.test(m.text)), 'no litres → nothing guessed, Logan told');
 }
 
+
+console.log('Lump labour kept when a labour line is added; "remove the agreed price adjustment" (live KC-1872, 3 Dec)');
+{
+  const base = { reg: 'LU12ABC', make: 'Ford', model: 'Tourneo', name: 'Sam', phone: '07700900152', stage: 'receivable', stageAt: T('2026-11-30T08:00:00Z'),
+    labourCost: 840, srt: 12, srtCharged: 12, labourDesc: 'Renew the timing belt kit: 12H @84/H', parts: [{ name: 'Timing belt kit', price: 84.5 }] };
+  const note = (by, text) => ({ at: '30 Nov 2026, 09:00', by, text, done: false });
+  const w = world({ jobs: [
+    Object.assign({ id: 'L1', quote: 1200, accountsNotes: [note('Logan', 'add 0.5h battery replacement')] }, base),
+    Object.assign({ id: 'L2', quote: 1200, accountsNotes: [note('Logan', 'remove labour saying agreed part adjustment')] }, base, { reg: 'LU12ABD' }) ] });
+  w.run('2026-11-30T10:00:00Z');
+  const l1 = w.job('L1').srtLines || [];
+  ok(l1.length === 2 && /timing belt/i.test(l1[0].op) && l1[0].charged === 12 && /battery/i.test(l1[1].op) && Math.abs(w.job('L1').labourCost - 875) < 0.01, 'timing belt 12h kept as its own line + battery 0.5h, labour £875');
+  const l2 = w.job('L2'), want = w.ctx.mgRepriceTotal(l2);
+  ok(Math.abs(l2.quote - want) < 0.01 && l2.quote !== 1200, 'adjustment removed → total = what the lines add up to');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
