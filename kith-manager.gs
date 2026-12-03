@@ -2084,7 +2084,9 @@ function mgInbound(leads, lastAsk, refs) {
       // 2 Dec 2026: a swipe-reply to one of our messages about a job → "[job <id>]" so Joseph knows which job
       var ref = m.replyTo && refs && refs[m.replyTo];
       if (ref && ref.job && t.indexOf('[job ') < 0) t = t + ' [job ' + ref.job + ']';
-      (by[agent][n] = by[agent][n] || []).push({ t: m.t, text: t, named: named, quoted: !!ref });
+      // 3 Dec 2026 (live): "Standard markup", swiped onto Joseph's own question, was filed as the answer to a chase on
+      // another car. A swipe-reply to a message that isn't about a job is an answer to THAT message, never a chase answer.
+      (by[agent][n] = by[agent][n] || []).push({ t: m.t, text: t, named: named, quoted: !!ref, swipedOff: !!m.replyTo && !(ref && ref.job) });
     });
   });
   ['Joseph', 'Aisha'].forEach(function (a) { Object.keys(by[a]).forEach(function (k) { by[a][k].sort(function (x, y) { return x.t - y.t; }); }); });
@@ -2103,7 +2105,7 @@ function mgIsRequest(t) {
 }
 function mgReplyAfter(R, agent, wa, t, reg) {
   // 1 Dec 2026 (Logan): "please tell me what each job involved" is a question for them, not the answer — leave it for mgQuestions
-  var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)) && !mgIsRequest(x.text) &&
+  var c = (R.inbox[agent][wa] || []).filter(function (x) { return x.t > t && !x.used && !x.swipedOff && !(x.named && /\?\s*$|^(status|report|summary|update)$/i.test(x.text)) && !mgIsRequest(x.text) &&
     !(R.which && R.which[wa] && x.t > R.which[wa].t && /^\s*(?:no\.?|number|job)?\s*\d{1,2}\s*[.)]?\s*$|\bKC\s*[-–#]?\s*\d{2,6}\b/i.test(x.text)) &&   // an answer to "which job?"
     !mgInvMsg(R, (R.staff || []).filter(function (s) { return s.wa === wa; })[0], x.text); });   // "AB12CDE total 450" is an instruction, not a chase reply
   var flat = function (x) { return x.text.replace(/\s+/g, '').toUpperCase(); };
@@ -2461,6 +2463,8 @@ function mgIjParse(j, text) {
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:get|have)\s+(?:the\s+|this\s+)?invoices?\s+(?:amended|updated|changed|corrected|fixed|redone)\b/gi, '')
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:amend|update|correct|fix|redo)\s+(?:the\s+|this\s+)?invoices?\b/gi, '')
     .replace(/\bprice\s+change\s+(?:to\s+)?(?=£?\d)/gi, 'to ');
+  var FITTED = /[\s,\-–.]*(?:\bboth (?:the )?labou?r and (?:the )?[a-z]+|\b(?:fitting|labou?r) (?:is )?included|\bincludes? (?:the )?(?:fitting|labou?r)|\bno (?:separate )?labou?r(?: charge)?|\bfitted price|\bit'?[’]?s a fixed price|\b(?:a|as a) fixed price)\b[\s.]*/gi;
+  var fitted = FITTED.test(text); text = text.replace(FITTED, ' ').trim();
   String(text || '').split(/(?<=[a-z0-9)])\.\s+(?=[A-Za-z])|\s*[-–]\s+(?=[A-Za-z])|\s*(?:;|\n|\band then\b|\balso\b)\s*|\s+and\s+(?=(?:remove|delete|take|drop|add|labour|rate|make|set|change|total|bill|put|mileage|po|order|terms|note|invoice)\b)/i)
     .map(function (x) { return x.trim(); }).filter(Boolean)
     // "pads to £35 and discs to £80" — two prices joined by "and" are two changes
@@ -2564,6 +2568,19 @@ function mgIjParse(j, text) {
       }
       miss.push(c);
     });
+  // 3 Dec 2026 (Logan): "bulb £15 plus markup — both labour and the bulb, it's a fixed price" = the part price is the
+  // WHOLE price, fitting included: the labour line for that part comes off.
+  if (fitted && acts.some(function (a) { return a.type === 'setpart'; })) {
+    acts.filter(function (a) { return a.type === 'setpart'; }).forEach(function (a) {
+      var p = (j.parts || [])[a.i]; if (!p) return;
+      var words = String(p.name || p.desc || '').toLowerCase().split(/[^a-z]+/).filter(function (w) { return w.length >= 4; });
+      mgSrt(j).forEach(function (l, li) {
+        var op = String(l.op || '').toLowerCase();
+        if (words.some(function (w) { return op.indexOf(w) >= 0; }) && !acts.some(function (b) { return b.type === 'remove' && b.x && b.x.kind === 'labour' && b.x.i === li; }))
+          acts.push({ type: 'remove', x: { kind: 'labour', i: li, name: l.op || '' }, label: 'Remove labour: ' + (l.op || '') + ' (fitting included in the part price)' });
+      });
+    });
+  }
   return { own: own, acts: acts, crm: crm, miss: miss };
 }
 // A job priced by the Brain + SOP, the same way Sarah and the estimator price it.
