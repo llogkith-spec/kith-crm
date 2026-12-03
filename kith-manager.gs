@@ -1064,10 +1064,17 @@ function mgInvMsg(R, p, text) {
   var kc = mgKcJobs(R, text);
   // 3 Dec 2026 (live): "KC-1963 remove …" got no answer at all — the job wasn't on the live board (paid / closed / lost)
   if (!kc.length) { var kn = (String(text || '').match(/\bKC\s*[-–#]?\s*(\d{3,6})\b/i) || [])[1];
-    if (kn) { var kid = Object.keys(R.jobNos || {}).filter(function (id) { return String(R.jobNos[id]) === kn; })[0]; return { closed: 'KC-' + kn, id: kid || '' }; } }
+    if (kn) { var kid = Object.keys(R.jobNos || {}).filter(function (id) { return String(R.jobNos[id]) === kn; })[0];
+      // 3 Dec 2026 (Logan: "get this changed — I need it amended"): closed jobs (invoiced / paid / done) are amended too.
+      // They aren't on the live board, so the job is read on its own.
+      R._closed = R._closed || {};
+      if (kid && !(kid in R._closed)) R._closed[kid] = apSafe(function () { var d = apGetRow(kid).data; if (d) d.id = d.id || kid; return d; }, null);
+      if (kid && R._closed[kid]) kc = [R._closed[kid]];
+      else return { closed: 'KC-' + kn, id: kid || '' }; } }
   if (kc.length === 1) {
     var kr = String(text || '').replace(/\bKC\s*[-–#]?\s*\d{3,6}\b|\bJ\d{5,7}\b/gi, ' ').replace(new RegExp('\\b' + (mgReg(kc[0]) || '#').split('').join('\\s*') + '\\b', 'i'), ' ').replace(/\s+/g, ' ').trim();
-    var KP = mgIjParse(kc[0], kr); return (KP.own.length || KP.acts.length) ? { j: kc[0], rest: kr } : null;
+    // the job is NAMED by its KC number: always take it, so even a change Joseph can't read gets a "couldn't — why" reply
+    return kr ? { j: kc[0], rest: kr } : null;
   }
   var t = String(text || '').trim(), m = t.match(/^([A-Za-z0-9]{2,4})\s?([A-Za-z0-9]{2,4})?\b[\s,:\-—]*(.*)$/);
   if (!m) return null;
@@ -2508,6 +2515,13 @@ function mgIjParse(j, text) {
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:get|have)\s+(?:the\s+|this\s+)?invoices?\s+(?:amended|updated|changed|corrected|fixed|redone)\b/gi, '')
     .replace(/[\s,\-–]*(?:and\s+|then\s+|please\s+)?(?:amend|update|correct|fix|redo)\s+(?:the\s+|this\s+)?invoices?\b/gi, '')
     .replace(/\bprice\s+change\s+(?:to\s+)?(?=£?\d)/gi, 'to ');
+  // 3 Dec 2026 (live): "need to add timing cover 28 ex vat and oil pump belt 24.17 ex vat. Change the coolant prices to 4 pounds a
+  // litres plus vat" / "timing belt kit replacement labour hours reduce from 11 to 8"
+  text = text.replace(/(^|[.;,\n]\s*)(?:i\s+|we\s+)?(?:need\s+to|needs\s+to|want\s+to|have\s+to|please|pls|can\s+you|could\s+you)\s+/gi, '$1')
+    .replace(/\bhours?\s+(?:\w+\s+){0,2}?(?:from\s+\d+(?:\.\d+)?\s*(?:h|hrs?|hours?)?\s+)?to\s+(\d+(?:\.\d+)?)\b(?!\s*(?:h|hrs?|hours?)\b)/gi, 'to $1 hours')
+    .replace(/(\d+(?:\.\d+)?)\s*(?:pounds?|quid)\b/gi, '£$1').replace(/\s+(?:a|per|each|\/)\s*(?:litre|liter|ltr|l|unit|each)s?\b/gi, '').replace(/\bprices\b/gi, 'price');
+  for (var ai = 0; ai < 5; ai++) text = text.replace(/(\badd\s+[^.;,\n]*?\d+(?:\.\d+)?(?:\s*(?:ex|inc|plus|\+)\s*vat)?)\s+and\s+(?=[a-z])/i, '$1; add ');
+  text = text.replace(/(\badd\s+[^.;,\n]*?\d+(?:\.\d+)?(?:\s*(?:ex|inc|plus|\+)\s*vat)?)\s*,\s*(?=[a-z])/gi, '$1; ');   // "add X 136.12 ex vat, timing belt …" = two changes
   text = text.replace(/\s+(?:from|instead of|was)\s+£?\d+(?:\.\d+)?\s*(?:h|hrs?|hours?)?(?=[\s.,;]|$)/gi, ' ');   // "to 4 hours from 7 hours": the 7 is the old value
   text = text.replace(/\s*(?:\+|plus)\s*vat\b/gi, ' ex vat').replace(/\bunit\s+(price|cost)\b/gi, '$1').replace(/\b(?:adjust|amend)\s+(?:the\s+)?/gi, '');
   // fillers that are reasons or reminders, not changes: "it wasn't done so…", "make sure it's updated too"
@@ -2555,9 +2569,9 @@ function mgIjParse(j, text) {
         if (hm) { var op = c.replace(/^add\s+/i, '').replace(new RegExp(hm[0], 'i'), '').replace(/\b(for|of|labour|on|job)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Additional labour';
           acts.push({ type: 'addlab', op: mgCap(op), h: parseFloat(hm[1]), label: 'Add labour: ' + op + ' — ' + hm[1] + 'h' }); return; }
         var pm = c.match(/£?\s*(\d+(?:\.\d+)?)/);
-        if (pm && /£|\bpart\b|\bcosts?\b|\bcosting\b|\bat\b|\bpounds?\b|\bquid\b|\d+\.\d{2}/i.test(c)) {
+        if (pm && /£|\bpart\b|\bcosts?\b|\bcosting\b|\bat\b|\bpounds?\b|\bquid\b|\d+\.\d{2}|\bex\s*vat\b/i.test(c)) {
           var qm = lc.match(/\bx\s*(\d+)\b|\b(\d+)\s*x\b/), qty = qm ? parseInt(qm[1] || qm[2], 10) : 1;
-          var name = c.replace(/^add\s+/i, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costs|costing|it|its|it's|pounds?|quid|a|an|the|and|which|that)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
+          var name = c.replace(/^add\s+/i, '').replace(/\s*\b(?:ex|inc|plus|\+)\s*vat\b/gi, '').replace(/\bparts?\b/i, '').replace(pm[0], '').replace(/\bx\s*\d+\b|\b\d+\s*x\b/i, '').replace(/\b(at|for|cost|costs|costing|it|its|it's|pounds?|quid|a|an|the|and|which|that)\b/ig, ' ').replace(/\s+/g, ' ').trim() || 'Part';
           acts.push({ type: 'addpart', name: mgCap(name), cost: parseFloat(pm[1]), qty: qty, label: 'Add part: ' + name + (qty > 1 ? ' ×' + qty : '') + ' — cost £' + parseFloat(pm[1]).toFixed(2) + ' ex VAT (markup added)' }); return; }
         var job = c.replace(/^add\s+(an?\s+|the\s+)?(job\s+(of\s+|for\s+)?)?/i, '').replace(/\s*(?:for|with|as|inc(?:luding)?)\s+(?:the\s+)?(?:labou?r|parts?)(?:\s+(?:and|&|\+)\s+(?:labou?r|parts?))?\s*$/i, '').trim();
         if (job.length >= 3) { acts.push({ type: 'addjob', job: job, label: 'Add job: ' + job + ' (hours from the Brain + SOP)' }); return; }
