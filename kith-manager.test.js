@@ -1267,5 +1267,14 @@ console.log('58. Sarah followed up, no reply → Elvis gets a call list; car in 
   ok(!to(w2, EL).some(m => /please call/.test(m.text)), 'nothing after 5pm');
 }
 
+console.log('59. "Joseph I need invoices amended" is a new request, never an answer to a chase on some other car (live 3 Dec)');
+{
+  const w = world({ jobs: [] });
+  const R = (t) => w.ctx.mgIsRequest(t);
+  ok(R('Joseph I need invoices amended') && R('I need invoices amended') && R('get the invoice amended') && R('Joseph, amend the invoice for the Golf'), 'requests to Joseph are requests');
+  ok(!R('done') && !R('parts ordered, here tomorrow') && !R('customer not answering') && !R('called him, booking Friday') && !R('yes all done'), 'real chase answers still count');
+  ok(/never guess/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI asks "which job?" instead of guessing');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

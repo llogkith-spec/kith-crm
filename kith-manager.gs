@@ -1183,6 +1183,7 @@ function mgBrainSystem(R, agent) {
     : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
   return me + '\n\n' +
     'Staff text fast on phones and by voice: expect typos, missing words, no punctuation, poor grammar and English as a second language ("remoev brake grese", "car is reach", "gx66 in", "custmer say ok"). Work out what they MEAN from the words and the CRM, never correct their English, and only if it is truly unclear ask ONE short question. A reg with one character off (O/0, I/1, a letter missed) means the open car it is closest to — say which reg you used.\n' +
+    'If they ask for an invoice, estimate or job change but do not say WHICH job (no reg, KC number, invoice number or customer name), never guess and never put it on a job: ask "Which job? Send the KC number or the reg — e.g. KC-1922 bulb to 15." If they say several invoices need changing, ask them to send each change as its own message starting with the KC number.\n' +
     'When they answer one of your numbered lists ("1 in progress", "2 not interested", "3 booking Friday"), the number is that line of your last list: act on that job (note, move or invoice change) and confirm each one by reg.\n' +
     'You are chatting on WhatsApp with a member of the team. Sound like a real, sharp UK workshop manager texting: short, natural, direct, friendly, no corporate waffle, no "As an AI", no long menus. ' +
     'First work out what they actually want or what the real issue is, then deal with it. Use their name now and then, not every message. Plain text; a short list only when listing several jobs. Normally 1–6 lines.\n\n' +
@@ -2091,7 +2092,11 @@ function mgInbound(leads, lastAsk, refs) {
 // The first unused reply after t — a named question ("Joseph, status?") isn't an answer
 // One reply answers one question: a reply naming this job's reg wins, else the first one.
 function mgIsRequest(t) {
-  t = String(t || '').trim();
+  // 3 Dec 2026 (live): "Joseph I need invoices amended" was filed as Logan's answer to a chase on another car.
+  // Talking TO Joseph / Aisha, "I need…", "get the…", "amend the invoices" is a new request, never a chase answer.
+  t = String(t || '').trim().replace(/^(hi|hey|ok|okay)?\s*(joseph|aisha|sarah)\b[\s,:.!-]*/i, '');
+  if (/^(i|we)\s+(need|want|would like|have)\b|^(need|get|amend|change|update|fix|correct|redo|resend|send|make|do)\b/i.test(t)) return true;
+  if (/\b(invoices?|estimates?|quotes?)\b[\s\S]*\b(amend\w*|chang\w*|fix\w*|correct\w*|updat\w*|redo)\b|\b(amend\w*|chang\w*|fix\w*|correct\w*|updat\w*)\b[\s\S]*\b(invoices?|estimates?|quotes?)\b/i.test(t)) return true;
   return /\?\s*$/.test(t) || /^(please|pls|plz|can you|could you|would you|tell me|tell us|explain|show me|send me|list|what|whats|what's|why|which|how|who|where|when)\b/i.test(t) ||
     /\b(please|pls|plz)\s+(tell|explain|send|list|show|give|let me know)\b/i.test(t);
 }
