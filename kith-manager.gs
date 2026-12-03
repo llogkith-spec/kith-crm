@@ -2513,7 +2513,7 @@ function mgQuickFind(j, clause) {
 function mgCap(t) { t = String(t || '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); }
 // → { own: [{k,v,label}], acts: [{type,...,label}], crm: [clauses needing the CRM], miss: [clauses not understood] }
 function mgIjParse(j, text) {
-  var own = [], acts = [], crm = [], miss = [];
+  var own = [], acts = [], crm = [], miss = [], okNote = [];
   text = mgFixWords(j, text);
   // 3 Dec 2026 (live, Logan): "bulb price change 15 plus markup get the invoice amended" was dropped whole.
   // A part price is ALWAYS cost + the standard markup, so "plus markup" says nothing new; "get the invoice amended"
@@ -2577,7 +2577,14 @@ function mgIjParse(j, text) {
         // matching only part of what was said is a question now, never a removal of all of them.
         if (h.length > 1 && h.partial && !/\b(all|both|every)\b/i.test(c)) { miss.push(c + ' (which one? ' + h.map(function (x) { return x.name; }).join(' / ') + ')'); return; }
         if (h.length) h.forEach(function (x) { acts.push({ type: 'remove', x: x, label: 'Remove ' + (x.kind === 'part' ? 'part' : 'labour') + ': ' + x.name }); });
-        else miss.push(c);
+        // 3 Dec 2026 (live, KC-1893): a remove for something not on the job is usually already done — say so, it isn't a failure
+        else {
+          var cw2 = mgQeWords(c).filter(function (w) { return !/^(remove|delete|take|off|out|drop|the|labou?r|line|hours?|part|parts|also|and|for|get|rid)$/.test(w); });
+          var gone = cw2.length && (j.accountsNotes || []).some(function (n) { return n && n.result && (n.result.done || []).some(function (d) {
+            return /^Remove /.test(d) && cw2.every(function (w) { return mgQeWords(d).some(function (b) { return b === w || (w.length >= 4 && b.length >= 4 && (b.indexOf(w) === 0 || w.indexOf(b) === 0)); }); }); }); });
+          if (gone) okNote.push('"' + c.replace(/^(remove|delete|take (off|out)|drop|get rid of)\s+(the\s+)?/i, '') + '" — already removed earlier, nothing to do');
+          else miss.push(c);
+        }
         return; }
       // add: hours → a labour line · a price → a part at cost (markup added) · neither → a job priced by the Brain
       if (/^add\b/.test(lc)) {
@@ -2709,7 +2716,7 @@ function mgIjParse(j, text) {
       else if (!hit && mgSrt(j).length) miss.push('which labour line is the fitting for "' + (p.name || p.desc) + '"? (send "remove <labour line>")');
     });
   }
-  return { own: own, acts: acts, crm: crm, miss: miss };
+  return { own: own, acts: acts, crm: crm, miss: miss, notes: okNote };
 }
 // A job priced by the Brain + SOP, the same way Sarah and the estimator price it.
 // → { op, h, labour, parts: [{name, cost}] } or { why }
@@ -2857,7 +2864,7 @@ function mgInvoiceServer(R, jobs, live) {
         var prev = {}; MG_UNDO_KEYS.forEach(function (k) { prev[k] = x[k] === undefined ? null : JSON.parse(JSON.stringify(x[k])); });
         y.ijUndo = { at: Date.now(), by: n.by, what: done.join(' · '), before: res.before, after: res.after, prev: prev };
         m2.autoAt = apTs(); m2.done = true; m2.doneAt = apTs(); m2.doneBy = 'Joseph (auto, no CRM needed)'; m2.how = 'auto';
-        m2.result = { done: done, miss: P.miss, before: res.before, after: res.after };
+        m2.result = { done: done.concat((P.notes || []).map(function (t) { return 'ℹ️ ' + t; })), miss: P.miss, before: res.before, after: res.after };
         // 2 Dec 2026: before accounts it's the estimate / quote that changes; in accounts, the invoice
         if (MG_INV_STAGES.indexOf(x.stage) >= 0) y.invoicePdfStale = true; else { m2.kind = 'estimate'; y.estChangedAt = Date.now(); }
         y.log = (y.log || []).concat([{ t: apTs(), s: '🧭 Joseph changed the ' + (m2.kind === 'estimate' ? 'estimate' : 'invoice') + ' for ' + n.by + ' (WhatsApp): ' + done.join(' · ') + (res.after !== res.before ? ' · total £' + res.before.toFixed(2) + ' → £' + res.after.toFixed(2) : '') }]);
