@@ -266,7 +266,7 @@ function mgrStep(out, now, fast) {
 
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
-            chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), openAsk: mgCopy(cfg.openAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), openAsk: mgCopy(cfg.openAsk, {}), lastAsk0: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
             sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             jobNos: apSafe(function () { return (apGetRow('__jobnos__').data || {}).map || {}; }, {}),
@@ -2118,7 +2118,12 @@ function mgReplyAfter(R, agent, wa, t, reg) {
     var hits = mgKcJobs(R, x.text); return hits.length > 0 && !hits.some(function (h) { return mgReg(h) === reg; });
   };
   c = c.filter(function (x) { var hits = mgKcJobs(R, x.text); return !hits.length || hits.some(function (h) { return mgReg(h) === reg; }); });
-  var m = (reg && c.filter(function (x) { return flat(x).indexOf(reg) >= 0; })[0]) || c.filter(function (x) { return !other(x); })[0] || null;
+  // 3 Dec 2026 (live, Logan: "why is PJ05LVD even showing up — I didn't ask about it"): a reply that doesn't name the car
+  // only counts as the answer to this chase if it came within 2 hours AND Joseph hadn't sent them anything else since —
+  // otherwise it answers his LATEST message, not an old chase.
+  var la0 = (R.lastAsk0 || {})[wa] || {};
+  var fresh = function (x) { return x.quoted || (x.t - t <= 2 * 3600e3 && !(la0.t && (la0.agent || "Joseph") === agent && la0.t > t + 60e3 && la0.t < x.t)); };
+  var m = (reg && c.filter(function (x) { return flat(x).indexOf(reg) >= 0; })[0]) || c.filter(function (x) { return !other(x) && fresh(x); })[0] || null;
   if (m) { m.used = true; if (R.usedMsgs) R.usedMsgs[wa + ':' + m.t] = R.now; }
   return m;
 }

@@ -1293,5 +1293,26 @@ console.log('60. "bulb price change 15 plus markup get the invoice amended" — 
   ok(xs[0].swipedOff && !xs[1].swipedOff, 'a swipe-reply to Joseph\'s own question is never taken as a chase answer on another car; a swipe onto a chase still is');
 }
 
+console.log('61. An old chase never grabs a reply meant for Joseph\'s latest message (live 3 Dec: PJ05… got "Standard markup")');
+{
+  const w = world({ jobs: [{ id: 'Q1', reg: 'QQ05AAA', stage: 'po', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w.run('2026-11-30T10:05:00Z');                                      // Joseph chases Paul about QQ05AAA
+  w.mgr().lastAsk['447700900002'] = { agent: 'Joseph', t: T('2026-11-30T10:30:00Z') };   // …then asks him something else
+  w.put('__manager__', w.mgr());
+  w.staffSays(P, '2026-11-30T10:31:00Z', 'standard one');
+  w.run('2026-11-30T10:32:00Z');
+  ok(!w.job('Q1').log.some(l => /replied/.test(l.s)), 'a reply after Joseph asked something newer is not filed on the old chase');
+  const w2 = world({ jobs: [{ id: 'Q2', reg: 'QQ06AAA', stage: 'po', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w2.run('2026-11-30T10:05:00Z');
+  w2.staffSays(P, '2026-11-30T13:00:00Z', 'ordered');
+  w2.run('2026-11-30T13:01:00Z');
+  ok(!w2.job('Q2').log.some(l => /replied to Joseph: "ordered"/.test(l.s)), 'a reply 3 hours later with no reg is not taken as that chase\'s answer');
+  const w3 = world({ jobs: [{ id: 'Q3', reg: 'QQ07AAA', stage: 'po', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w3.run('2026-11-30T10:05:00Z');
+  w3.staffSays(P, '2026-11-30T13:00:00Z', 'QQ07AAA ordered');
+  w3.run('2026-11-30T13:01:00Z');
+  ok(w3.job('Q3').log.some(l => /replied/.test(l.s)), '…but naming the reg always works, however late');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
