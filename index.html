@@ -6336,8 +6336,8 @@ function sbarH(j,s){
       (function(){const nx=nextStage(j.stage);
         return nx?'<button class="btn btn-gold btn-full" style="margin-top:8px;font-size:14px;padding:11px" onclick="moveToStage(\''+j.id+'\',\''+nx.id+'\')">'+
           '\u2192 Move to '+escHtml(nx.label)+'</button>':'';})()+
-      ((currentUser&&/^sudha/i.test(currentUser.name||'')&&j.stage==='signoff'&&Date.now()<Date.parse('2026-12-01T06:00:00Z'))?
-        '<button class="btn btn-full" style="margin-top:6px;background:var(--green);color:#111;font-weight:800" onclick="moveToStage(\''+j.id+'\',\'accounts\')">\u2192 Move to 18 \u00b7 Accounts (tonight only)</button>':'')+
+      ((j.stage!=='accounts'&&sudhaRange(j,'accounts'))?
+        '<button class="btn btn-full" style="margin-top:6px;background:var(--green);color:#111;font-weight:800" onclick="moveToStage(\''+j.id+'\',\'accounts\')">\u2192 Move to 18 \u00b7 Accounts</button>':'')+
       '<div style="margin-top:7px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">'+
         '<select class="fsel" id="dp-stage" style="font-size:12px;padding:5px 8px;flex:1;min-width:150px">'+
           '<option value="">\u2026 or jump to another stage</option>'+
@@ -6391,9 +6391,8 @@ function stageMoveProblem(j,to){
   const ix=id=>STAGES.findIndex(x=>x.id===id);
   if(!j||!to||to===j.stage)return '';
   if(['lost','later'].includes(to)||ix(to)<ix(j.stage))return '';
-  // 30 Nov 2026 (Logan): TONIGHT ONLY — Sudha may move jobs from Sign-Off straight to Accounts. Ends 6am 1 Dec.
-  if(currentUser&&/^sudha/i.test(currentUser.name||'')&&j.stage==='signoff'&&to==='accounts'&&Date.now()<Date.parse('2026-12-01T06:00:00Z'))return '';
-  const boss=!!(currentUser&&currentUser.name==='Logkith');
+  // 3 Dec 2026 (Logan): Sudha moves any job between Sign-Off (5) and Accounts (18), like Logan (warnings, no blocks).
+  const boss=!!(currentUser&&currentUser.name==='Logkith')||sudhaRange(j,to);
   if(!boss&&!canMove(to,j))
     return {hard:true,msg:'This stage belongs to: '+(stg(j.stage).owner||'another role')+'.\n\nOnly that role or Logkith can move it on.'};
   const past=ix(to)>ix('signoff');
@@ -10498,11 +10497,20 @@ function fireNotifForStage(job,newStage){
 }
 
 // ── MOVE / ACTIONS ───────────────────────────────────────
+// 3 Dec 2026 (Logan): "Give Sudha access from stage 5 to 18 to move" — any job sitting anywhere from
+// Sign-Off up to 18 · Accounts can be moved by Sudha to any stage up to Accounts (or back / Lost).
+function sudhaRange(j,to){
+  if(!currentUser||!/^sudha/i.test(currentUser.name||'')||!j)return false;
+  const ix=id=>STAGES.findIndex(x=>x.id===id);
+  const a=ix('signoff'),b=ix('accounts'),f=ix(j.stage),t=to?ix(to):b;
+  return f>=a&&f<=b&&(['lost','later'].includes(to)||(t>=0&&t<=b));
+}
 function canMove(target,forJob){
   if(!currentUser) return false;
   if(currentUser.name==='Logkith') return true;
   const j=forJob||gj();
   if(!j) return false;
+  if(sudhaRange(j,target))return true;
   const stage=j.stage;
   // ON-SITE: whoever is at the unit (Sudha) books the car in when it
   // arrives, whichever stage the job was sitting in, and can do the

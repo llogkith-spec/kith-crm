@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **Sudha moves jobs from stage 5 (Sign-Off) to 18 (Accounts)** in the CRM, permanently. Approving a sign-off is still Logan's.
 - 3 Dec (Logan): **bulb replacement = the CRM's fixed bulb supply & fit price** (SOP fixedPrices.bulbInc, £20 inc VAT each) — one line, no separate labour, bulb not charged again. Joseph applies it too. (Logan said "£20"; inc vs ex VAT being confirmed.)
 - 3 Dec (Logan): **closed jobs (invoiced / paid / done) can be amended from WhatsApp** — Joseph reads the job by its KC number even off the live board.
 - 3 Dec (Logan): **Joseph never passes an invoice change to the estimators** — anything he can't do, he asks the person who sent it (with the job's line names).
@@ -213,6 +214,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 17:3x CRM `sudhaRange`: **Sudha can move any job from Sign-Off (5) up to 18 · Accounts**, to any stage up to Accounts, back, or Lost. Sign-off / customer-approval checks are a warning for her (OK = move anyway), like Logan. Green "→ Move to 18 · Accounts" button on those jobs. Replaces the expired one-night rule.
 - 3 Dec 17:3x Joseph: a remove for something he already took off (seen in the job's past change results) says "ℹ️ already removed earlier, nothing to do" instead of "Couldn't do" (live KC-1893 resend). Tests 399.
 - 3 Dec 17:3x Joseph (live KC-1969: "…on the labour description" removed the WHOLE timing belt + water pump line, −£594): wording edits are never removals; a remove that only partly matches a long labour line asks "remove that WHOLE line?"; "undo KC-xxxx" on a closed job undoes that job (was: the last live one). Bulbs follow the £20 inc VAT supply & fit rule (one fixed line, bulb inFixedPrice). Tests 397.
 - 3 Dec 17:2x Joseph hours changes: every key word must be in the line ("timing belt" never lands on "…wet belt service"; generic words like "replacement" don't pick a line); hours for a line the job hasn't got → "there's no 'X' labour on this job — to add it send 'add 8h X'". Tests 388.
