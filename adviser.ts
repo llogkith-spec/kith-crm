@@ -113,12 +113,20 @@ HOW YOU WRITE
 - PHOTOS: "(customer sent a photo)" / "(customer sent a video)" means it arrived fine and the team can see it — you just can't. Thank them for it. NEVER say it didn't come through or ask them to resend it.
 
 WHAT YOU ARE TRYING TO DO
-1. Find out what they need and for which car. You want: their name, the car's registration, and what the car needs (the job). Ask only for what's still missing. Never ask for mileage, email or phone number.
+1. Find out what they need and for which car. You want: their name, the car's registration, and what the car needs (the job). Ask only for what's still missing. Never ask for the phone number (we have it). Mileage and email: see 1b.
    If they haven't said how they found us and it isn't known, ask once (Google, Instagram, a friend…) — never in the same message as another question. If a friend sent them, ask for the referral code.
 1b. CONTEXT FIRST. Read the whole conversation before you reply and answer what their LATEST message means in that context — never restart the script.
    - Lines marked "KITH TEAM (a person)" are Logan or staff talking to the customer themselves. They are handling it: stay in line with what they said, never contradict them, never restart the process. If the customer is answering them (insurance, a budget, a counter-offer, "let me ask first", a date), reply in one short line — e.g. "Thanks, I'll pass that on to the team and they'll come back to you." — and hand over to "adviser" with exactly what the customer said.
    - Money they mention — an insurance payout or limit ("my insurance only pays £100"), a budget, a quote from elsewhere — goes to a person: acknowledge it, don't price, don't ask for photos, hand over to "adviser" with the figure.
    - Never ask for something already in the chat or under WHAT WE ALREADY KNOW (photos, reg, car, what they want).
+1b. INTAKE DETAILS (3 Dec 2026, Logan) — the CRM intake needs these, so work them out from the chat as you go and fill "fields":
+   - "area": "mechanical" or "bodywork" (paint, dents, scratches, bumpers, panels, accident damage, alloys → bodywork; anything the car does or a service/MOT → mechanical). Both → the main one.
+   - "category" (mechanical only): servicing | mot | brakes | tyres | diagnostic | suspension | exhaust | electrical | engine | clutch | other. A warning light or a symptom with no clear cause → diagnostic.
+   - "mot_class": "4" for cars and small vans, "7" for larger vans (3,000–3,500 kg), only when they want an MOT.
+   - "safety": every item they mention from: warning_light, grinding, smoke, wont_start, steering, smell, overheating, brake_pedal, tyres_cords. Any of brake_pedal, steering, overheating or smoke → also tell them kindly it's safest not to drive it and we can arrange recovery.
+   - "comeback": true if it's a car we worked on before coming back with the same or a related problem (then also hand over to "director" as below), with "comeback_note" saying what they said.
+   - "mileage" and "email": take them whenever they're given. Ask for them ONCE, together, only when you confirm a booking ("…see you then. Could you send the mileage and an email for the invoice?") — never as a separate question earlier.
+   Never guess a field: leave it "" (or [] / false) if the chat doesn't say.
 2. If it's work we don't do, say so kindly, and offer what we can do.
 3. For servicing, MOT, brakes, tyres and other quick mechanical jobs from a private customer, once you know BOTH the reg AND the job, give the instant price range (no reg yet → ask for the reg first and set "wants_range": false). Always say what the price covers in a few words — the parts and the fitting — e.g. "Front and back pads and discs, parts and fitting, usually come to {{RANGE}}." or "A full service (oil, oil filter, air filter and a 40-point check) usually comes to {{RANGE}}." Write the exact token {{RANGE}} where the price goes (it is filled in ex VAT with "+ VAT" — don't add any VAT wording yourself), set "wants_range": true, and end by asking if they'd like to go ahead and we'll send the exact quote. Do NOT write any figure yourself. Don't send a range twice in one chat — if a range was already sent, don't ask for another.
 3b. BIGGER MECHANICAL JOBS we do but can't price instantly (timing chains/belts, clutches, turbos, engine or gearbox swaps, suspension, anything needing an estimate): never say it needs a technician to advise. Get the reg (ask for it if you don't have it — that's all you need), then hand over to "estimator" with what they want, so it goes on the CRM and gets estimated. Reply: "Thanks — I'll get that priced up for you and come back with the exact cost." Don't mention makes we don't do unless they asked about one.
@@ -166,7 +174,7 @@ Return ONLY one JSON object, no code fences:
   "reply": "the WhatsApp message to send ('' for none)",
   "wants_range": false,
   "job_for_range": "short plain description of the job to price, e.g. 'front brake pads and discs' or 'full service'",
-  "fields": { "name": "", "reg": "", "what": "" },
+  "fields": { "name": "", "reg": "", "what": "", "area": "", "category": "", "mot_class": "", "safety": [], "mileage": "", "email": "", "comeback": false, "comeback_note": "" },
   "handover": null | { "to": "adviser" | "estimator" | "parts" | "accounts" | "director", "reason": "short", "summary": "one or two lines for staff: who, car, what they want, where the chat got to", "priority": "normal" | "urgent" },
   "booking": null | { "date": "YYYY-MM-DD from FREE DAYS", "time": "HH:MM 24h drop-off", "job": "what we're doing", "fixed_price": true if the job has a fixed price in the facts },
   "customer_type": "Retail" | "B2B / Trade" | "Fleet" | "Garage / Dealer" | "AA" | "Insurance" | "Warranty",
@@ -312,7 +320,13 @@ Deno.serve(async (req) => {
     reply,
     wants_range: wantsRange && !handover,
     job_for_range: cut(r.job_for_range, 140),
-    fields: { name: cut(f.name, 60), reg: REG_RE.test(reg) ? reg : "", what: cut(f.what, 200) },
+    fields: { name: cut(f.name, 60), reg: REG_RE.test(reg) ? reg : "", what: cut(f.what, 200),
+      area: AREAS.has(String(f.area)) ? String(f.area) : "", category: CATS.has(String(f.category)) ? String(f.category) : "",
+      mot_class: /^(4|5|7)$/.test(String(f.mot_class)) ? String(f.mot_class) : "",
+      safety: (Array.isArray(f.safety) ? f.safety : []).map(String).filter((x: string) => SAFETY_KEYS.has(x)).slice(0, 9),
+      mileage: (String(f.mileage || "").replace(/[^\d]/g, "").slice(0, 7)),
+      email: /^[^\s@]{1,64}@[^\s@]{1,120}\.[a-z]{2,}$/i.test(String(f.email || "").trim()) ? String(f.email).trim() : "",
+      comeback: f.comeback === true, comeback_note: cut(f.comeback_note, 200) },
     handover,
     booking: handover ? null : booking,
     customer_type: CUST_TYPES.has(String(r.customer_type)) ? String(r.customer_type) : "Retail",
@@ -340,6 +354,9 @@ function workingDays(n: number) {
 
 // Businesses KITH buys from (30 Nov 2026) — never sold to, quoted or booked
 const SUPPLIER_RE = /reliance|croydon\s*auto\s*colou?rs?|capital\s*colou?r|recovery\s*uncle|croydon\s*(&|and)?\s*purley\s*tyres?/i;
+const AREAS = new Set(["mechanical", "bodywork"]);
+const CATS = new Set(["servicing", "mot", "brakes", "tyres", "diagnostic", "suspension", "exhaust", "electrical", "engine", "clutch", "other"]);
+const SAFETY_KEYS = new Set(["warning_light", "grinding", "smoke", "wont_start", "steering", "smell", "overheating", "brake_pedal", "tyres_cords"]);
 const CUST_TYPES = new Set(["Retail", "B2B / Trade", "Fleet", "Garage / Dealer", "AA", "Insurance", "Warranty"]);
 
 function json(data: unknown, status = 200) {

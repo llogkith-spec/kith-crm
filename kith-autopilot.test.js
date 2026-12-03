@@ -860,5 +860,24 @@ console.log('25. Details Sarah learns after the job is made follow it onto the C
   ok(staff.reg === 'XY99ZZZ' && staff.name === 'Samuel Jones' && /adviser/.test(staff.work), 'never overwrites what staff typed');
 }
 
+console.log('26. Sarah fills the intake: area, category, MOT class, safety, mileage, email, comeback');
+{
+  const ctx = world({}).ctx;
+  let it = ctx.apMergeIntake({}, { area: 'mechanical', category: 'brakes', safety: ['grinding', 'bogus'] });
+  it = ctx.apMergeIntake(it, { safety: ['warning_light'], mileage: '84213', email: 'sam@example.com' });
+  ok(it.area === 'mechanical' && it.category === 'brakes' && it.safety.join() === 'grinding,warning_light' && it.mileage === '84213', 'details build up across messages; unknown safety words dropped');
+  const job = { id: 'JI1', log: [], judgement: {} };
+  ok(ctx.apIntakeToJob(job, it, 'WhatsApp') === true, 'job changed');
+  ok(job.judgement.area === 'mechanical' && job.judgement.mechanical_category === 'brakes' && job.calSide === 'mechanical', 'area + category in the intake judgement, calendar side set');
+  ok(job.judgement.safety_flags.length === 2 && job.judgement.needs_diagnostic_first === true && /Safety/.test(job.log[0].s), 'safety flags in the intake wording, diagnostic first');
+  ok(job.mileage === '84213' && job.email === 'sam@example.com', 'mileage + email on the job');
+  ok(ctx.apIntakeToJob(job, it, 'WhatsApp') === false, 'nothing new → no change');
+  const staff = { id: 'JI2', log: [], mileage: '90000', judgement: { area: 'bodywork', safety_flags: ['Smoke from anywhere — exhaust, engine bay or inside the car'] } };
+  ctx.apIntakeToJob(staff, ctx.apMergeIntake({}, { area: 'mechanical', mileage: '1', safety: ['grinding'], comeback: true, comeback_note: 'same noise again' }), 'WhatsApp');
+  ok(staff.judgement.area === 'bodywork' && staff.mileage === '90000', 'never overwrites what staff set');
+  ok(staff.judgement.safety_flags.length === 2, 'safety only ever adds');
+  ok(staff.isComeback && staff.judgement.job_type === 'comeback' && staff.log.some(e => /same noise again/.test(e.s)), 'comeback marked with what they said');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

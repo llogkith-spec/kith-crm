@@ -687,6 +687,7 @@ function apStepAgent(out, now) {
       }
       if (f.reg && !fresh.reg) fresh.reg = String(f.reg).toUpperCase();
       if (f.what && !fresh.what) fresh.what = f.what;
+      fresh.intake = apMergeIntake(fresh.intake, f);                 // area, category, safety, mileage, email, comeback
       var na = {}; Object.keys(fa).forEach(function (k) { na[k] = fa[k]; });
       Object.keys(plan.agent).forEach(function (k) { na[k] = plan.agent[k]; });
       if (plan.failed && plan.agent.hashErr) { na.hash = plan.agent.hashErr; delete na.hashErr; }
@@ -860,6 +861,7 @@ function apAgentToCrm(l, crm, fields, agent) {
       createdAt: now.toISOString(), updatedAt: now.toISOString() };
     if (crm.sarahLead) j.sarahLead = true; else j.aiHandover = { at: now.toISOString(), note: crm.note };
     if (pics.length) j.photoLinks = pics;
+    apIntakeToJob(j, apMergeIntake(l.intake, fields), src);
     apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
     apSetCustType(j, agent || l.agent);
     return j;
@@ -882,6 +884,7 @@ function apSyncLeadToJob(job, l, fields) {
   ['make', 'model'].forEach(function (k) { var v = f[k] || l[k]; if (v && !job[k]) { job[k] = String(v); ch = true; } });
   var what = f.what || l.what;
   if (what && !job.work) { job.work = String(what); log.push({ t: t, s: 'What it needs (from ' + src + '): ' + apOneLine(what, 160) }); ch = true; }
+  if (apIntakeToJob(job, apMergeIntake(l.intake, f), src)) ch = true;
   var since = job.chatSyncT || 0, newest = since;
   (l.messages || []).filter(function (m) { return m && m.dir === 'in' && (m.t || 0) > since && String(m.text || '').trim(); }).slice(-8).forEach(function (m) {
     if (!since && (m.t || 0) <= Date.parse(job.createdAt || '') ) return;   // already copied when the job was made
@@ -892,6 +895,51 @@ function apSyncLeadToJob(job, l, fields) {
   var add = apLeadPhotos(l).filter(function (u) { return (job.photoLinks || []).indexOf(u) < 0; });
   if (add.length) { job.photoLinks = (job.photoLinks || []).concat(add); log.push({ t: t, s: '📷 ' + add.length + ' photo' + (add.length > 1 ? 's' : '') + ' from the customer on ' + src }); ch = true; }
   if (ch) job.updatedAt = new Date().toISOString();
+  return ch;
+}
+
+// 3 Dec 2026 (Logan): Sarah fills the intake from the chat — area, category, MOT class, safety,
+// mileage, email, comeback. Kept on the chat (l.intake) and copied onto the job the same way the
+// intake form does (job.judgement + mileage/email/isComeback). Blanks only; safety only ever adds.
+var AP_SAFETY_TEXT = {
+  warning_light: 'Any warning light on the dashboard (brake, engine, ABS, oil, coolant, airbag)',
+  grinding: 'Grinding, scraping, knocking or clunking',
+  smoke: 'Smoke from anywhere — exhaust, engine bay or inside the car',
+  wont_start: "Won't start, cranks but doesn't fire, or cuts out while driving",
+  steering: 'Steering feels loose, wobbles, pulls to one side, or vibrates',
+  smell: 'A smell inside the car — burning, fuel or coolant',
+  overheating: 'Overheating, or the temperature gauge going into the red',
+  brake_pedal: 'Brake pedal going to the floor, or brakes feeling soft',
+  tyres_cords: 'Tyres worn to the metal or cords showing'
+};
+function apMergeIntake(old, f) {
+  var o = JSON.parse(JSON.stringify(old || {})); f = f || {};
+  ['area', 'category', 'mot_class', 'mileage', 'email', 'comeback_note'].forEach(function (k) { if (f[k]) o[k] = String(f[k]); });
+  if (f.comeback === true) o.comeback = true;
+  var sf = (o.safety || []).slice();
+  (f.safety || []).forEach(function (k) { if (AP_SAFETY_TEXT[k] && sf.indexOf(k) < 0) sf.push(k); });
+  if (sf.length) o.safety = sf;
+  return o;
+}
+function apIntakeToJob(job, it, src) {
+  if (!job || !it) return false;
+  var ch = false, t = apTs(), jd = job.judgement = job.judgement || {}, log = job.log = job.log || [];
+  if (it.area && !jd.area) { jd.area = it.area; if (!job.calSide && !job.bookSide) job.calSide = it.area; ch = true; }
+  if (it.category && !jd.mechanical_category && it.area !== 'bodywork') { jd.mechanical_category = it.category; jd.mechanical_categories = [it.category]; ch = true; }
+  if (it.mot_class && !jd.mot_class) { jd.mot_class = it.mot_class; ch = true; }
+  var have = (jd.safety_flags || []).slice(), added = [];
+  (it.safety || []).forEach(function (k) { var txt = AP_SAFETY_TEXT[k]; if (txt && have.indexOf(txt) < 0) { have.push(txt); added.push(txt); } });
+  if (added.length) {
+    jd.safety_flags = have; jd.needs_diagnostic_first = true; ch = true;
+    log.push({ t: t, s: '⚠ Safety (customer on ' + src + '): ' + added.join(' · ') + ' — diagnostic first' });
+  }
+  if (it.mileage && !job.mileage) { job.mileage = String(it.mileage); ch = true; }
+  if (it.email && !job.email) { job.email = String(it.email); ch = true; }
+  if (it.comeback && !job.isComeback) {
+    job.isComeback = true; jd.job_type = jd.job_type || 'comeback'; ch = true;
+    log.push({ t: t, s: '↩ Comeback (customer on ' + src + '): ' + apOneLine(it.comeback_note || 'came back about earlier work', 160) });
+  }
+  if (ch) { jd.captured_by = jd.captured_by || 'Sarah (AI)'; jd.channel = jd.channel || src; }
   return ch;
 }
 
