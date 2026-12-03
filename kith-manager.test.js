@@ -172,7 +172,7 @@ console.log('7. Sign-off: the whole job to Logan, YES sends the quote');
   w.run('2026-11-30T10:02:00Z');
   const packs = () => to(w, L).filter(m => /^🧭 (Sign-off|Still waiting)/.test(m.text));
   const pack = packs()[0];
-  ok(pack && /Sign-off: SG12ABC \(VW Golf\)/.test(pack.text), 'Logan gets the pack');
+  ok(pack && /Sign-off: SG12ABC/.test(pack.text), 'Logan gets the pack');
   ok(pack && /Front pads 0\.8 h/.test(pack.text) && /Discs ×2 £60\.00/.test(pack.text) && /£312\.50 inc VAT/.test(pack.text) && /£250–£340/.test(pack.text) && /Elvis/.test(pack.text), 'labour, parts at cost, total, range, estimator');
   w.run('2026-11-30T10:20:00Z'); ok(packs().length === 1, 'no reminder before 30 min');
   w.run('2026-11-30T10:33:00Z'); ok(packs().length === 2 && /Still waiting/.test(packs()[0].text), 'reminder at 30 min');
@@ -683,7 +683,7 @@ console.log('43. Invoice change made in the CRM → Joseph tells the person');
     accountsNotes: [{ at: 'x', by: 'Logan', text: 'total 450 inc vat', done: true, autoAt: '30 Nov 2026, 10:00', result: { done: ['Total → £450.00 inc VAT'], miss: [], before: 540, after: 450 } },
                     { at: 'y', by: 'Sudha', text: 'make it nicer', autoAt: '30 Nov 2026, 10:00', result: { done: [], miss: ['make it nicer'] } }] }] });
   w.run('2026-11-30T10:01:00Z');
-  ok(to(w, L).some(m => /K6YTN \(Ford Focus\) — invoice changed/.test(m.text) && /£540\.00 → £450\.00/.test(m.text) && /\?job=IV1/.test(m.text)), 'Logan told what changed, new total, link');
+  ok(to(w, L).some(m => /K6YTN — invoice changed/.test(m.text) && /£540\.00 → £450\.00/.test(m.text) && /\?job=IV1/.test(m.text)), 'Logan told what changed, new total, link');
   ok(to(w, SU).some(m => /couldn't work out the invoice change/.test(m.text)), 'Sudha told it needs a clearer change');
   ok(w.job('IV1').accountsNotes.every(n => n.toldAt), 'marked as told');
   const n = w.outbox().length; w.run('2026-11-30T10:02:00Z');
@@ -1312,6 +1312,18 @@ console.log('61. An old chase never grabs a reply meant for Joseph\'s latest mes
   w3.staffSays(P, '2026-11-30T13:00:00Z', 'QQ07AAA ordered');
   w3.run('2026-11-30T13:01:00Z');
   ok(w3.job('Q3').log.some(l => /replied/.test(l.s)), '…but naming the reg always works, however late');
+}
+
+console.log('62. Fitted price on a job whose labour is one lump; receipts lead with the KC number (live 3 Dec)');
+{
+  const w = world({ jobs: [] });
+  const J = { id: 'X2', reg: 'BG21AAA', make: 'Minibus World', stage: 'accounts', quote: 87.2, labourCost: 60, parts: [{ name: 'Bulb', price: 12, price1: 12, chosenSupplier: 1 }] };
+  const p = w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), 'bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price');
+  ok(p.acts.some(a => a.type === 'setpart') && p.acts.some(a => a.type === 'labset' && a.v === 0), 'no labour lines: the lump labour comes off (bulb price is the whole price)');
+  const r = w.ctx.mgIjApply(JSON.parse(JSON.stringify(J)), p, { staff: [] }, {});
+  ok(r && r.job && +r.job.labourCost === 0, 'applied: labour £60 → £0');
+  w.ctx.MG_R = { jobNos: { X2: 1870 } };
+  ok(w.ctx.mgVehLine(J) === 'KC-1870 · BG21AAA', 'receipt header is "KC-1870 · reg" — no make/model junk');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

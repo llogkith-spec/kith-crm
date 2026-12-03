@@ -285,6 +285,7 @@ function mgrStep(out, now, fast) {
   ['Joseph', 'Aisha'].forEach(function (a) { Object.keys(R.inbox[a]).forEach(function (wa) {
     R.inbox[a][wa].forEach(function (x) { if (R.usedMsgs[wa + ':' + x.t]) x.used = true; });
   }); });
+  MG_R = R;
   R.leadsByPhone = {}; leads.forEach(function (l) { var n = l && apIntl(l.phone); if (n) R.leadsByPhone[n] = l; });
   jobs.forEach(function (j) { R.jobsById[j.id] = j; });
   // R.sayNow: answers, warnings and reports — never held. R.say: chases and pings — capped per person.
@@ -2186,7 +2187,9 @@ function mgPickJob(R, o) {
   var all = reg ? R.jobs.filter(function (x) { return mgReg(x) === reg; }) : [];
   return all.length === 1 ? all[0] : all.length ? (mgKcJobs(R, String(o && o.text || '')).filter(function (x) { return mgReg(x) === reg; })[0] || null) : null;
 }
-function mgVehLine(j) { var v = [j.make, j.model].filter(Boolean).join(' '); return mgReg(j) + (v ? ' (' + v + ')' : ''); }
+// 3 Dec 2026 (Logan): "tell me with the job number, not the reg" — and make/model can hold junk ("Minibus World")
+function mgVehLine(j) { var kc = mgKc(MG_R, j); return kc ? kc + ' · ' + mgReg(j) : mgReg(j); }
+var MG_R = null;
 function mgAge(ms) { var m = Math.round(ms / 60e3); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; }
 function mgTrimKeys(o, n) { var k = Object.keys(o).sort(); while (k.length > n) delete o[k.shift()]; }
 
@@ -2579,11 +2582,17 @@ function mgIjParse(j, text) {
     acts.filter(function (a) { return a.type === 'setpart'; }).forEach(function (a) {
       var p = (j.parts || [])[a.i]; if (!p) return;
       var words = String(p.name || p.desc || '').toLowerCase().split(/[^a-z]+/).filter(function (w) { return w.length >= 4; });
+      var hit = 0;
       mgSrt(j).forEach(function (l, li) {
         var op = String(l.op || '').toLowerCase();
-        if (words.some(function (w) { return op.indexOf(w) >= 0; }) && !acts.some(function (b) { return b.type === 'remove' && b.x && b.x.kind === 'labour' && b.x.i === li; }))
-          acts.push({ type: 'remove', x: { kind: 'labour', i: li, name: l.op || '' }, label: 'Remove labour: ' + (l.op || '') + ' (fitting included in the part price)' });
+        if (words.some(function (w) { return op.indexOf(w) >= 0; }) && !acts.some(function (b) { return b.type === 'remove' && b.x && b.x.kind === 'labour' && b.x.i === li; })) {
+          hit++; acts.push({ type: 'remove', x: { kind: 'labour', i: li, name: l.op || '' }, label: 'Remove labour: ' + (l.op || '') + ' (fitting included in the part price)' }); }
       });
+      // 3 Dec 2026 (live): jobs whose labour is one lump (no lines) kept their labour silently — now it comes off;
+      // with lines that don't name the part, Joseph says so instead of staying quiet
+      if (!hit && !mgSrt(j).length && (parseFloat(j.labourCost) || 0) > 0 && !acts.some(function (b) { return b.type === 'labset'; }))
+        acts.push({ type: 'labset', v: 0, label: 'Labour £' + (parseFloat(j.labourCost) || 0).toFixed(2) + ' → £0 (fitting included in the part price)' });
+      else if (!hit && mgSrt(j).length) miss.push('which labour line is the fitting for "' + (p.name || p.desc) + '"? (send "remove <labour line>")');
     });
   }
   return { own: own, acts: acts, crm: crm, miss: miss };
@@ -2623,6 +2632,7 @@ function mgIjApply(j, P, R, brainCache) {
     });
     for (var k = 0; k < P.acts.length; k++) {
       var a = P.acts[k];
+      if (a.type === 'labset') { if (mgSrt(x).length) return { why: 'the job has labour lines — say which to remove' }; x.labourCost = r2(a.v); }
       if (a.type === 'rate') { var h = mgQeHrs(x); if (!(h > 0)) return { why: 'there are no hourly labour lines' }; x.labourCost = r2(mgQeFixed(x) + h * a.rate); }
       if (a.type === 'hours') {
         var l = mgSrt(x)[a.i]; if (!l) return { why: 'labour line not found' };
