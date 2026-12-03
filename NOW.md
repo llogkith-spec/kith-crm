@@ -216,6 +216,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec: Joseph reads "we don't need (parts of) X", "X isn't needed", "no need for X", "didn't use X" as remove X (live KC message wasn't understood).
 - 3 Dec: Joseph now holds any removal that takes more than £250 / 25% off a job until the sender re-sends with CONFIRM (after a part was wrongly removed earlier). Test 76.
 - 3 Dec 18:5x Joseph reads misspelt change words ("ammed/ammend" → amend, "reduse", "chnage") and "amend/adjust … labour … to 9 hours from 6" (live KC-1969). Tests 408.
 - 3 Dec 18:5x Joseph bulbs: the number of bulbs comes from the message ("2 bulbs", "both"), default ONE — never from how many bulb part lines are on the job (KC-1922 showed ×3); duplicate bulb lines trimmed; a job that already has the bulb line + another "add bulb" → "is this a SECOND bulb?" question, nothing changed; "price is wrong" ignored. Exact £20/£40. Tests 407.
