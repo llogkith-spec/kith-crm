@@ -1699,5 +1699,25 @@ console.log('"Remove the water pump in the description" renames the line — nev
   ok(r && !r.why && r.job.srtLines.length === 1 && r.job.srtLines[0].op === 'Timing belt replacement (wet belt / timing belt in oil system)' && r.job.srtLines[0].charged === 6.75, 'the line stays with its hours, new name');
 }
 
+
+console.log('Read back, then act: big change held with the whole invoice, CONFIRM KC on its own applies it; self-check stops duplicates (Logan 3 Dec)');
+{
+  const base = { make: 'Ford', model: 'Tourneo', name: 'Sam', phone: '07700900170', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'),
+    quote: 1200, labourCost: 700, srtLines: [{ op: 'Timing belt replacement', book: 10, charged: 10 }], parts: [{ name: 'Timing belt kit', price: 250 }, { name: 'Battery', price: 100 }] };
+  const note = (by, text) => ({ at: '30 Nov 2026, 09:00', by, text, done: false });
+  const w = world({ jobs: [
+    Object.assign({ id: 'H1', reg: 'HB12ABC', accountsNotes: [note('Logan', 'timing belt replacement to 4 hours')] }, base),
+    Object.assign({ id: 'H2', reg: 'HB12ABD', accountsNotes: [note('Logan', 'add part battery 100 ex vat')] }, base) ] });
+  w.run('2026-11-30T10:00:00Z');
+  const held = to(w, L).find(m => /HB12ABC/.test(m.text) && /held for your OK/.test(m.text));
+  ok(held && /The invoice would be:/.test(held.text) && /Timing belt replacement — 4h/.test(held.text) && /📦 Battery/.test(held.text) && /reply CONFIRM/.test(held.text), 'held, with every line of the new invoice');
+  ok(w.job('H1').srtLines[0].charged === 10, 'nothing changed yet');
+  w.staffSays(L, '2026-11-30T10:05:00Z', 'CONFIRM HB12ABC');
+  w.run('2026-11-30T10:05:30Z');
+  ok(w.job('H1').srtLines[0].charged === 4, 'CONFIRM on its own applies it');
+  ok(to(w, L).some(m => /HB12ABC/.test(m.text) && /invoice changed/.test(m.text) && /The invoice is now:/.test(m.text)), 'receipt lists the whole invoice');
+  ok((w.job('H2').parts || []).filter(p => /battery/i.test(p.name)).length === 1 && to(w, L).some(m => /HB12ABD/.test(m.text) && /on twice/.test(m.text)), 'self-check: battery not put on twice');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -1,4 +1,4 @@
-/* RELAY · kith-relay.gs · v8 · goes in the "KITH whatsapp" project (the web app: Deploy → New version after pasting) ====
+/* RELAY · kith-relay.gs · v9 · goes in the "KITH whatsapp" project (the web app: Deploy → New version after pasting) ====
    KITH WHATSAPP + TEXT + EMAIL + STRIPE RELAY  ·  kith-relay.gs  ·  v8 (1 Dec 2026)
    =============================================================================
    Paste this whole file into a Google Apps Script project, set the Script
@@ -74,7 +74,7 @@ function doGet(e) {
     if (p['hub.verify_token'] === P('VERIFY_TOKEN')) return ContentService.createTextOutput(p['hub.challenge'] || '');
     return ContentService.createTextOutput('wrong verify token');
   }
-  return json({ ok: true, relay: 'kith', version: 8 });
+  return json({ ok: true, relay: 'kith', version: 9 });
 }
 
 /* --------------------------------------------------------------- POST ----- */
@@ -109,7 +109,7 @@ function doPost(e) {
   if (!P('SHARED_SECRET') || body.secret !== P('SHARED_SECRET')) return json({ ok: false, error: 'wrong secret' });
 
   if (body.action === 'ping') {
-    return json({ ok: true, version: 8, echoes: true, tplLangs: true, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
+    return json({ ok: true, version: 9, voice: !!P('OPENAI_API_KEY'), echoes: true, tplLangs: true, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
       ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
       sentThisHour: countThisHour(false) });
   }
@@ -356,6 +356,7 @@ function saveIncoming(m, name, channel) {
   var ms = (parseInt(m.timestamp, 10) * 1000) || Date.now();
   var media = null, ref = null;
   try { media = saveMedia(m); } catch (e) {}
+  if (media && media.transcript) text = '🎤 ' + media.transcript + ' [voice note]';   // read like a typed message
   try { ref = referralOf(m); } catch (e) {}
   var qlock = LockService.getScriptLock(), queued = false;
   try { queued = qlock.tryLock(28000); } catch (e) {}   // v6: a burst of WhatsApps waits its turn instead of clashing
@@ -543,6 +544,15 @@ function saveMedia(m) {
       headers: { apikey: P('SB_KEY'), Authorization: 'Bearer ' + P('SB_KEY'), 'x-upsert': 'true' } });
     if (up.getResponseCode() >= 300) throw new Error('Storage ' + up.getResponseCode() + ' ' + up.getContentText().slice(0, 120));
     out.url = base + '/storage/v1/object/public/' + bucket + '/' + path;
+    // 3 Dec 2026 (Logan: "voice notes"): a voice note is turned into words so Joseph / Sarah can read it. Needs the
+    // OPENAI_API_KEY script property (Logan adds it); without it the voice note is kept as before, unread.
+    if (m.type === 'audio' && P('OPENAI_API_KEY')) { try {
+      var tr = UrlFetchApp.fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'post', muteHttpExceptions: true,
+        headers: { Authorization: 'Bearer ' + P('OPENAI_API_KEY') },
+        payload: { model: P('VOICE_MODEL') || 'whisper-1', language: 'en', file: file.getBlob().setName('voice.' + mediaExt(out.mime, 'audio')) } });
+      var tj = JSON.parse(tr.getContentText() || '{}');
+      if (tr.getResponseCode() < 300 && tj.text) out.transcript = String(tj.text).trim().slice(0, 2000); else out.terr = 'voice ' + tr.getResponseCode();
+    } catch (e2) { out.terr = String(e2 && e2.message || e2).slice(0, 120); } }
   } catch (err) { out.err = String(err && err.message || err).slice(0, 200); console.error('media ' + o.id + ': ' + out.err); }
   return out;
 }
