@@ -792,11 +792,24 @@ function mgTellAsker(R, j, yes, by, note) {
                   : '↩ ' + by + ' didn\'t sign off ' + mgVehLine(j) + ': "' + apOneLine(note || '', 160) + '". It\'s gone back to the estimator.', j);
 }
 // Approved: Sarah sends the quote — but only with the estimate PDF. No PDF → hold it and ask the estimator.
+// 3 Dec 2026 (Logan): "Sarah should email the estimates" to email customers. Same rule as the CRM's sendPref():
+// named companies, the job's "send the estimate by", or an email and no mobile.
+var MG_EMAIL_COMPANIES = /wallington/i;
+function mgSendByEmail(j) {
+  var who = [j.name, j.company, j.judgement && j.judgement.company_name].filter(Boolean).join(' ');
+  if (/\bstj\b|st\.? ?joseph/i.test(who)) return false;
+  if (MG_EMAIL_COMPANIES.test(who)) return true;
+  var v = String(j.sendEstimateBy || '').toLowerCase();
+  if (/mail/.test(v)) return true;
+  if (/whats|\bwa\b|text|sms/.test(v)) return false;
+  return !apJobNumber(j) && apIsEmail(j.email);
+}
 function mgSendQuote(R, j, by, said) {
   {
     var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0, num = apJobNumber(j);
-    if (!amt || !num) {
-      var why = !amt ? 'there is no total on the job' : 'there is no mobile number on the job';
+    var byEmail = mgSendByEmail(j), mail = apIsEmail(j.email) ? String(j.email).trim() : '';
+    if (!amt || (byEmail ? !mail : !num)) {
+      var why = !amt ? 'there is no total on the job' : byEmail ? 'this customer gets estimates by email but there is no email on the job' : 'there is no mobile number on the job';
       mgAct(R, 'note', j, by, by + ' approved, but ' + why + ' — approve it in the CRM');
       // stress test: once per job — the auto-approve path used to retry (and tell Logan) every minute
       mgAlert(R, 'quotefail:' + j.id, '🧭 Couldn\'t send the quote for ' + mgReg(j) + ': ' + why + '. Approve it in the CRM instead.', j);
@@ -817,17 +830,21 @@ function mgSendQuote(R, j, by, said) {
       }
       return;
     }
-    var msg = apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-q' + j.id,
+    var msg = byEmail ? apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', email: mail, route: ['email'], idSuffix: '-q' + j.id,
+      text: 'Hi ' + apFirst(j.name) + ',\n\nPlease find attached your estimate from KITH Cars for ' + mgVeh(j) + '.\n' + (j.work ? '\n' + String(j.work).trim() + '\n' : '') +
+        '\nTotal: £' + (amt / 1.2).toFixed(2) + ' + VAT (£' + amt.toFixed(2) + ' inc VAT).\n\nReply to this email to go ahead or with any questions, or call us on 020 4629 9469.\n\nKind regards,\nSarah\nKITH Cars' })
+      : apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-q' + j.id,
       text: 'Hi ' + apFirst(j.name) + ', your quote from KITH Cars is ready.\n\n' + mgVeh(j) + '\n' + (j.work ? String(j.work).trim() + '\n' : '') +
         '\nTotal: £' + (amt / 1.2).toFixed(2) + ' + VAT.\n\nHappy to go ahead? Reply YES and we\'ll get you booked in. Any questions, just ask.\n\n— KITH Cars',
       smsText: 'KITH Cars: your quote for ' + mgVeh(j) + ' is £' + (amt / 1.2).toFixed(2) + ' + VAT' + (j.work ? ' (' + apOneLine(j.work, 60) + ')' : '') + '. Reply YES to book in, or call us on 020 4629 9469.' });
+    if (byEmail) msg.subject = 'Your estimate from KITH Cars — ' + mgReg(j);
     var saved = apCasJob(j.id, function (x) {
       if (x.stage !== 'signoff') return null;
       var t = Date.now();
       x.signedOff = true; x.signedOffAt = apTs(); x.signedOffBy = by + ' (WhatsApp, via Joseph)'; x.signedOffAmount = amt; x.signOffNote = ''; delete x.approvedAwaitingPdf;
       x.stageHistory = x.stageHistory || []; var l = x.stageHistory[x.stageHistory.length - 1]; if (l && !l.left) l.left = t;
       x.stageHistory.push({ stage: 'contacted', at: t, by: by + ' approved on WhatsApp (Joseph)' });
-      x.stage = 'contacted'; x.stageAt = t; x.quoteSentVia = 'auto';
+      x.stage = 'contacted'; x.stageAt = t; x.quoteSentVia = byEmail ? 'email' : 'auto';
       x.msgOutbox = (x.msgOutbox || []).concat([{ id: msg.id, kind: 'quote', jobId: x.id, status: 'queued', at: msg.at, by: 'Joseph' }]);
       x.log = (x.log || []).concat([{ t: apTs(), s: '✓ Approved at £' + amt.toFixed(2) + ' by ' + by + ' on WhatsApp ("' + apOneLine(said, 40) + '") — Joseph handed the quote to Sarah to send' }]);
       return x;

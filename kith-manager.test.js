@@ -1340,5 +1340,28 @@ console.log('63. A part that isn\'t on the job gets ADDED when a price is given 
   ok(!P('called him at 3').acts.length && !P('collected at 5').acts.length, 'never "called him at 3" / "collected at 5"');
 }
 
+console.log('64. Email customers: Logan\'s YES → Sarah EMAILS the estimate with the PDF (Logan 3 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'W1', reg: 'WA11CAR', name: 'Trade Garage Ltd', sendEstimateBy: 'Email', phone: '07700933333', email: 'trade@example.com', stage: 'signoff', stageAt: T('2026-11-30T10:00:00Z'),
+      srtLines: [{ op: 'Brakes', charged: 2 }], labourCost: 140, quote: 300, estimateDocs: [{ kith: true, url: 'https://x/w.pdf' }] },
+    { id: 'W2', reg: 'WA22CAR', name: 'Pat', phone: '07700944444', email: 'pat@example.com', stage: 'signoff', stageAt: T('2026-11-30T10:00:00Z'),
+      srtLines: [{ op: 'Brakes', charged: 2 }], labourCost: 140, quote: 300, estimateDocs: [{ kith: true, url: 'https://x/p.pdf' }] } ] });
+  w.run('2026-11-30T10:02:00Z');
+  w.staffSays(L, '2026-11-30T10:05:00Z', 'YES WA11CAR');
+  w.run('2026-11-30T10:06:00Z');
+  const q = w.outbox().find(m => m.kind === 'quote' && m.jobId === 'W1');
+  ok(q && q.route[0] === 'email' && q.email === 'trade@example.com' && /WA11CAR/.test(q.subject) && /£250\.00 \+ VAT \(£300\.00 inc VAT\)/.test(q.text), 'an email customer\'s quote goes by email, ex and inc VAT');
+  ok(w.job('W1').stage === 'contacted' && w.job('W1').quoteSentVia === 'email', 'job moves on, marked sent by email');
+  w.staffSays(L, '2026-11-30T10:07:00Z', 'YES WA22CAR');
+  w.run('2026-11-30T10:08:00Z');
+  const q2 = w.outbox().find(m => m.kind === 'quote' && m.jobId === 'W2');
+  ok(q2 && q2.route[0] === 'whatsapp', 'everyone else still gets WhatsApp');
+  const sent = []; w.ctx.GmailApp = { sendEmail: (to, sub, txt, o) => sent.push({ to, sub, n: (o.attachments || []).length }) };
+  w.ctx.UrlFetchApp = { fetch: () => ({ getBlob: () => ({ setName() {} }) }) };
+  const r = w.ctx.apSendEmail('trade@example.com', 'Your estimate', 'hi', { link: 'https://x/w.pdf', filename: 'e.pdf' });
+  ok(r.ok && r.via === 'email' && sent.length === 1 && sent[0].n === 1, 'the email is sent with the estimate PDF attached');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

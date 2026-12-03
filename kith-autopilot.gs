@@ -1317,7 +1317,7 @@ function apIsSupplier(l) {
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
   var due = box.filter(function (m) {
-    return m && m.status === 'queued' && ((m.route || []).indexOf('whatsapp') >= 0 || (m.route || []).indexOf('sms') >= 0) && m.to &&
+    return m && m.status === 'queued' && ((((m.route || []).indexOf('whatsapp') >= 0 || (m.route || []).indexOf('sms') >= 0) && m.to) || ((m.route || [])[0] === 'email' && apIsEmail(m.email))) &&
       !(m.notBefore && m.notBefore > now) && (m.t || 0) >= now - apMaxAgeMs();
   }).slice(0, AP_LIMIT.send);
   if (!due.length) return;
@@ -1349,7 +1349,10 @@ function apStepSend(out, now) {
     // 29 Nov 2026: WhatsApp first; a customer without WhatsApp (or a text-only
     // message) goes as a text through Twilio, the PDF as a link.
     var route = m.route || [], r;
-    if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady()) {
+    // 3 Dec 2026 (Logan): customers set to get estimates by email — Sarah emails it, PDF attached
+    if (route[0] === 'email') {
+      r = apSendEmail(m.email, m.subject || 'Your estimate from KITH Cars', m.text, doc);
+    } else if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady()) {
       if (tpl && tplDead[tpl[0]]) tpl = null;
       r = apSendWA(m.to, m.text, tpl, doc, apWindowOpen(m.to, now, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); }));
       if (r.tplError && tpl) tplDead[tpl[0]] = r.tplError;
@@ -1374,7 +1377,7 @@ function apStepSend(out, now) {
       var x = JSON.parse(JSON.stringify(m));
       if (r.cancel) { x.status = 'cancelled'; x.error = r.cancel; x.cancelledAt = apTs(); return x; }
       x.tries = (x.tries || 0) + 1;
-      if (r.ok) { x.status = 'sent'; x.sentVia = (r.via === 'sms' ? 'text' : 'whatsapp' + (r.viaTemplate ? ' (template)' : '')) + ' · autopilot'; x.sentAt = apTs(); x.waId = r.id || ''; if (r.tplError) { x.tplError = r.tplError; x.sentVia += ' · window closed, may not arrive'; } }
+      if (r.ok) { x.status = 'sent'; x.sentVia = (r.via === 'sms' ? 'text' : r.via === 'email' ? 'email' : 'whatsapp' + (r.viaTemplate ? ' (template)' : '')) + ' · autopilot'; x.sentAt = apTs(); x.waId = r.id || ''; if (r.tplError) { x.tplError = r.tplError; x.sentVia += ' · window closed, may not arrive'; } }
       else { x.error = r.error; x.lastTry = apTs(); if (x.tries >= 5 || r.permanent) x.status = 'stuck'; }
       return x;
     });
@@ -1408,15 +1411,15 @@ function apStepSend(out, now) {
       x.msgOutbox = (x.msgOutbox || []).map(function (q) {
         if (!q || q.id !== m.id || q.status !== 'queued') return q;
         q.tries = (q.tries || 0) + 1;
-        if (r.ok) { q.status = 'sent'; q.sentVia = (r.via === 'sms' ? 'text' : 'whatsapp') + ' · autopilot'; q.sentAt = apTs(); } else q.error = r.error;
+        if (r.ok) { q.status = 'sent'; q.sentVia = (r.via === 'sms' ? 'text' : r.via === 'email' ? 'email' : 'whatsapp') + ' · autopilot'; q.sentAt = apTs(); } else q.error = r.error;
         return q;
       });
       if (r.ok) {
         if (m.kind === 'quote') {
           x.waMsgs = (x.waMsgs || []).concat([{ id: r.id || '', kind: 'estimate', ms: Date.now(), at: apTs(), manual: false, auto: true }]).slice(-20);
-          x.estimateSentMs = Date.now(); x.estimateSentAt = apTs(); x.estimateSentVia = (r.via === 'sms' ? 'text' : 'whatsapp') + ' · autopilot';
+          x.estimateSentMs = Date.now(); x.estimateSentAt = apTs(); x.estimateSentVia = (r.via === 'sms' ? 'text' : r.via === 'email' ? 'email' : 'whatsapp') + ' · autopilot';
         }
-        x.log = (x.log || []).concat([{ t: apTs(), s: '💬 ' + (m.kind === 'quote' ? 'Quote' : 'Message') + ' sent ' + (r.via === 'sms' ? 'by text (no WhatsApp)' : 'on WhatsApp') + ' by the Autopilot' + (r.viaTemplate ? ' (template)' : '') }]);
+        x.log = (x.log || []).concat([{ t: apTs(), s: '💬 ' + (m.kind === 'quote' ? 'Quote' : 'Message') + ' sent ' + (r.via === 'sms' ? 'by text (no WhatsApp)' : r.via === 'email' ? 'by email to ' + m.email : 'on WhatsApp') + ' by the Autopilot' + (r.viaTemplate ? ' (template)' : '') }]);
       } else if ((m.tries || 0) + 1 >= 5 || r.permanent) {
         x.log = (x.log || []).concat([{ t: apTs(), s: '⚠ Autopilot could not send the ' + (m.kind || 'message') + ' on WhatsApp — ' + r.error + '. Send it by hand from the Inbox.' }]);
       }
@@ -1649,6 +1652,15 @@ function apVeh(j) {
   return mm && reg ? mm + ' (' + reg + ')' : (mm || reg || 'vehicle');
 }
 // The latest KITH estimate PDF on the job, as the relay wants it
+function apSendEmail(to, subject, text, doc) {
+  if (!apIsEmail(to)) return { ok: false, permanent: true, error: 'no email address' };
+  try {
+    var opts = { name: 'KITH Cars' };
+    if (doc && doc.link) { var blob = UrlFetchApp.fetch(doc.link, { muteHttpExceptions: true }).getBlob(); blob.setName(doc.filename || 'KITH Cars estimate.pdf'); opts.attachments = [blob]; }
+    GmailApp.sendEmail(String(to).trim(), subject, text, opts);
+    return { ok: true, via: 'email' };
+  } catch (err) { return { ok: false, error: 'email: ' + String(err && err.message || err) }; }
+}
 function apEstDoc(j) {
   // 29 Nov 2026 (Logan): the customer only ever gets the KITH estimate PDF — TechMan comes after booking
   var d = (j.estimateDocs || []).filter(function (x) { return x && x.kith; }).slice(-1)[0];
