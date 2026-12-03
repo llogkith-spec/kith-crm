@@ -1646,5 +1646,21 @@ console.log('Discount: "remove the discount" is a change, not "can\'t find" (liv
   ok(!P2.own.length && !P2.miss.length && /no discount/.test(P2.notes.join(' ')), 'no discount on the job → says so, no error');
 }
 
+
+console.log('Oil added by WhatsApp goes on in litres at the oil price (live KC-1963, 3 Dec)');
+{
+  const base = { reg: 'OL12ABC', make: 'Ford', model: 'Tourneo', name: 'Sam', phone: '07700900151', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'),
+    quote: 540, labourCost: 300, srtLines: [{ op: 'Clutch', book: 3, charged: 3 }], parts: [{ name: 'Clutch kit', price: 125 }] };
+  const note = (by, text) => ({ at: '30 Nov 2026, 09:00', by, text, done: false });
+  const w = world({ jobs: [
+    Object.assign({ id: 'O1', accountsNotes: [note('Logan', 'add engine oil 10 litres at 12 per litre ex vat')] }, base),
+    Object.assign({ id: 'O2', accountsNotes: [note('Logan', 'add engine oil 12')] }, base, { reg: 'OL12ABD' }) ] });
+  w.run('2026-11-30T10:00:00Z');
+  const o = (w.job('O1').parts || []).find(p => /engine oil/i.test(p.name));
+  ok(o && o.qty === 10 && o.unit === 'L' && +o.price === 12, '10 litres at £12/L, not 1 litre');
+  ok(Math.abs(w.job('O1').quote - (540 + 120 * 1.2)) < 0.01, 'total +£144 inc VAT');
+  ok(!(w.job('O2').parts || []).some(p => /engine oil/i.test(p.name)) && to(w, L).some(m => /OL12ABD/.test(m.text)), 'no litres → nothing guessed, Logan told');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

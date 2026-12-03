@@ -2990,7 +2990,7 @@ function mgIjApply(j, P, R, brainCache) {
       }
       if (a.type === 'addpart') {
         if (!(a.cost > 0 && a.cost <= 5000)) return { why: '£' + a.cost + ' for a part looks wrong' };
-        x.parts = (x.parts || []).concat([Object.assign({ name: a.name, qty: a.qty, price1: a.cost, supplier1: '', chosenSupplier: 1, price: a.cost, addedBy: 'Joseph (WhatsApp)', addedAt: apTs() }, a.noMarkup ? { noMarkup: true } : {})]);
+        x.parts = (x.parts || []).concat([Object.assign({ name: a.name, qty: a.qty, price1: a.cost, supplier1: '', chosenSupplier: 1, price: a.cost, addedBy: 'Joseph (WhatsApp)', addedAt: apTs() }, a.noMarkup ? { noMarkup: true } : {}, a.unit ? { unit: a.unit } : {})]);
       }
       if (a.type === 'addjob') {
         var bj = brainCache[a.job] || (brainCache[a.job] = mgBrainJob(R, x, a.job));
@@ -3050,6 +3050,17 @@ function mgInvoiceServer(R, jobs, live) {
       if (AI && AI.cmds) { P = mgIjParse(j, AI.cmds); if (!P.own.length && !P.acts.length && !P.miss.length) P = null; }
       if (AI && AI.ask && (!P || (!P.own.length && !P.acts.length))) P = { own: [], acts: [], crm: [], miss: [AI.ask], notes: [] };
       if (!P) P = mgIjParse(j, text);
+      // 3 Dec 2026 (live KC-1963): "add oil, 10 litres at 12 per litre" went on as 1 L. Engine oil added by message is in
+      // LITRES from the message, at the oil price per litre; no litres given → asked, not guessed.
+      P.acts.forEach(function (a) {
+        if (a.type !== 'addpart' || !/\boil\b/i.test(a.name || '') || /filter|pump|seal|cooler|pipe|cap\b|sump|gasket|change|service|gear|atf|steering|brake|hydraulic/i.test(a.name || '')) return;
+        var Lm = String(n.text || text).match(/(\d+(?:\.\d+)?)\s*(?:l|ltrs?|litres?|liters?)\b/i), L = Lm ? parseFloat(Lm[1]) : 0;
+        if (!(L > 0 && L <= 15)) { a.type = 'skip'; P.miss.push('how many litres of engine oil? e.g. "' + (j.reg || 'KC-…') + ' add engine oil 5.5 litres"'); return; }
+        var o = mgOilPerLitre();
+        a.name = 'Engine oil \u2014 ' + L + ' L'; a.qty = L; a.unit = 'L'; a.cost = o; a.noMarkup = undefined;
+        a.label = 'Add part: engine oil \u2014 ' + L + ' L at \u00a3' + o.toFixed(2) + '/L ex VAT';
+      });
+      P.acts = P.acts.filter(function (a) { return a.type !== 'skip'; });
       var bc = {}, res = (P.crm.length || (!P.own.length && !P.acts.length)) ? null : mgIjApply(j, P, R, bc);
       // 3 Dec 2026 (Logan: "make sure this never happens"): a change that REMOVES parts or labour and takes a lot off
       // (over £250 inc VAT, or over a quarter of the total) is held until it's sent again with CONFIRM — so a wrong match
@@ -3068,8 +3079,8 @@ function mgInvoiceServer(R, jobs, live) {
         if (!live) return;
         var why = res && res.why ? res.why : '';
         // not understood → Joseph says so now (mgInvoiceNews sends "couldn't work out" + examples); left for "Use this"
-        if (!why) { apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.autoAt = apTs(); m.result = { done: [], miss: [text] }; return x; }); });
-          n.autoAt = apTs(); n.result = { done: [], miss: [text] }; return; }
+        if (!why) { apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.autoAt = apTs(); m.result = { done: [], miss: (P.miss || []).length ? P.miss : [text] }; return x; }); });
+          n.autoAt = apTs(); n.result = { done: [], miss: (P.miss || []).length ? P.miss : [text] }; return; }
         apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (!m || m.done || m.autoAt || m.at !== n.at) return null; m.serverSkip = why; return x; }); });
         if (why) { var p = R.staff.filter(function (s) { return String(s.name).toLowerCase() === String(n.by).toLowerCase() || (/^logkith$/i.test(n.by) && s === R.logan); })[0];
           if (p && p.wa && /^held for your OK/.test(why)) { R.sayNow(p, '✋ ' + mgVehLine(j) + ' — "' + apOneLine(n.text, 100) + '": ' + why + '. Nothing has been changed.', null, 'Joseph'); return; }
