@@ -79,6 +79,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Joseph reads invoice changes with the AI first (3 Dec, Logan: "make him AI smarter"):** `mgIjAi` turns the message into plain commands using the job's own line names; the rules then make the change with every guard (CONFIRM hold, sanity checks). AI down → message read as sent. If the AI can't tell, Joseph asks one question.
+- **"no markup" / "at cost" / "that's the selling price"** on a part price = that figure is the selling price (part saved with noMarkup).
 - 3 Dec (Logan): **Engine oil is £12 per litre ex VAT on every job** — done, pending, or not yet paid get amended too.
 - **Joseph holds big removals (3 Dec):** if a WhatsApp change would remove parts/labour worth more than £250 or 25% of the job, Joseph changes nothing and asks Logan to send the same message again with CONFIRM at the end.
 - 3 Dec (Logan): **Sarah never sends a booking reminder to someone who cancelled on WhatsApp** — the chat is checked first; the workshop + director are told to move the job to Lost.
@@ -218,6 +220,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec: Joseph AI-first reading of invoice changes (test 79); "no markup" parts; "inc vat" on an added part is turned into ex VAT; "KC-#### send me the pdf" → Joseph sends the latest invoice/estimate PDF as a WhatsApp document, or says Make PDF if it's out of date (test 80).
 - 3 Dec 19:5x **Oil re-price run (live, Logan asked):** 93 unpaid jobs with engine oil (every stage except Lost / Later / Paid; stock orders and 20 L barrels left out) — oil lines set to £12/L ex VAT (whole-fill lines turned into litres from the name or engine size), totals moved by the oil difference: 76 totals changed, net +£722 inc VAT (biggest +£62, biggest −£19). Each job logged "🛢 Engine oil set to £12 a litre" + `oilRepricedAt`. Server checked: 93/93.
 - 3 Dec: Joseph reads the remove word at the end ("water pump part and labour remove"), "X part and labour" = both, ignores "not changed" complaints, ignores (brackets) in line names when matching; "add hours X 2" makes a line called X. Test 78.
 - 3 Dec 19:4x **Engine oil = £12 a litre ex VAT, always** (`oilPerLitre()` in index.html `applyMarkup`, `mgOilPerLitre()` in kith-manager.gs `mgMarkup`): whatever cost is typed, every customer type; price-list tap fills £12; Cost column says "Oil · £12/L". Override: `KITH_SOP.oilPerLitre`. Existing jobs re-priced live in the same session (see next line).

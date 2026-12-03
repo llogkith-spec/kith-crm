@@ -1372,7 +1372,7 @@ function apStepSend(out, now) {
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
     if (why) { results[m.id] = { ok: false, cancel: why }; out.notes.push(m.id + ' cancelled: ' + why); return; }
     var tpl = AP_TEMPLATES[m.kind] ? AP_TEMPLATES[m.kind](m, ctx) : null;
-    var doc = m.kind === 'quote' && ctx.job ? apEstDoc(ctx.job) : null;   // the quote goes WITH the PDF
+    var doc = m.doc && m.doc.link ? m.doc : m.kind === 'quote' && ctx.job ? apEstDoc(ctx.job) : null;   // the quote goes WITH the PDF; a PDF Joseph was asked for (3 Dec)
     // 29 Nov 2026: WhatsApp first; a customer without WhatsApp (or a text-only
     // message) goes as a text through Twilio, the PDF as a link.
     var route = m.route || [], r;
