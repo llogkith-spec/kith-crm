@@ -1515,5 +1515,23 @@ console.log('76. A big removal is held until CONFIRM (Logan 3 Dec: "make sure th
   ok(!w.job('CF1').srtLines.length, 'a small removal needs no CONFIRM');
 }
 
+console.log('77. "KC-1922 has this been updated" gets an answer, not "couldn\'t make this change" (live 3 Dec)');
+{
+  const w = world({ jobs: [{ id: 'QA1', reg: 'QA11AAA', name: 'Q Test', phone: '07700900962', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 60, labourCost: 40,
+    srtLines: [{ op: 'Wiper fitting', fixed: true, labour: 10 }], parts: [{ name: 'Wiper blade', price: 10, price1: 10, chosenSupplier: 1 }] }] });
+  w.rows.__jobnos__ = { data: { map: { QA1: 1922 }, next: 1990 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'KC-1922 wiper blade to 15');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  w.staffSays(L, '2026-11-30T10:02:20Z', 'KC-1922 has this been updated');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:02:25Z'), true);
+  const a = to(w, L).map(m => m.text).filter(t => /— Accounts/.test(t)).join('\n');
+  ok(/Yes — updated/.test(a) && /Wiper blade/.test(a) && /inc VAT/.test(a) && /ex VAT/.test(a), 'answers yes, says what changed and the total inc + ex VAT');
+  ok(!to(w, L).some(m => /couldn't make this change/.test(m.text)), 'never "couldn\'t make this change" for a question');
+  ok((w.job('QA1').accountsNotes || []).length === 1, 'the question isn\'t saved as a change');
+  ok(w.ctx.mgIsJobQ(w.job('QA1'), 'can you remove the wiper blade') === false, 'a change worded as a question is still a change');
+  ok(w.ctx.mgIsJobQ(w.job('QA1'), 'what is the total?') === true, '"what is the total?" is a question');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
