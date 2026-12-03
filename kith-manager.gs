@@ -2616,13 +2616,21 @@ function mgIjParse(j, text) {
       var hh = lc.match(/(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/) || (/\bhours?\b/.test(lc) && lc.match(/\b(?:to|=)\s*(\d+(?:\.\d+)?)\s*$/));
       if (hh) {
         var hc = c.replace(hh[0], ' ').replace(/\b(reduce|increase|change|set|make|cut|can|could|should|be|is|at|to)\b/gi, ' ');
-        var lab = mgQuickFind(j, hc + ' labour').filter(function (x) { return x.kind === 'labour'; });
+        // generic words ("replacement", "change", "service") never pick the line on their own
+        var hcCore = hc.replace(/\b(replacement|replace|change|service|repair|refit|fit|fitting|removal|remove|and|kit|job|work)\b/gi, ' ');
+        var lab = mgQuickFind(j, (mgQeWords(hcCore).length ? hcCore : hc) + ' labour').filter(function (x) { return x.kind === 'labour'; });
         // "add the camshaft carriers … the camshaft carriers can be 4 hours" — the hours are for the line being added now
         var hw = mgQeWords(hc), addAct = acts.filter(function (a) { return (a.type === 'addjob' || a.type === 'addlab') && hw.length &&
           hw.every(function (w) { return mgQeWords(a.job || a.op).some(function (b) { return b === w || (w.length >= 4 && b.length >= 4 && (b.indexOf(w) === 0 || w.indexOf(b) === 0)); }); }); })[0];
         if (addAct && !lab.length) { if (addAct.type === 'addlab') addAct.h = parseFloat(hh[1]); else addAct.hOverride = parseFloat(hh[1]);
           addAct.label = addAct.label.replace(/ \(hours from the Brain \+ SOP\)| — [\d.]+h$/, '') + ' — ' + parseFloat(hh[1]) + 'h' + (addAct.type === 'addjob' ? ' (parts from the Brain)' : ''); return; }
+        // every key word said must be in the line ("timing belt" never lands on "…wet belt service")
+        var core = mgQeWords(hcCore).filter(function (w) { return !/^(to|be|can|the|labou?r|hours?)$/.test(w); });
+        if (lab.length === 1 && core.length > 1 && !core.every(function (w) { return mgQeWords(lab[0].name).some(function (b) { return b === w || (w.length >= 4 && b.length >= 4 && (b.indexOf(w) === 0 || w.indexOf(b) === 0)) || (w.length >= 5 && b.length >= 5 && mgEd(w, b) <= 1); }); })) lab = [];
         if (lab.length === 1) { acts.push({ type: 'hours', i: lab[0].i, h: parseFloat(hh[1]), label: 'Hours "' + lab[0].name + '" → ' + parseFloat(hh[1]) + 'h' }); return; }
+        // 3 Dec 2026 (live, KC-1997): hours for a line the job doesn't have — say so and give the "add" reply
+        if (!lab.length) { var ln = hc.replace(/\b(the|labou?r|for|of|on|hours?|h|from|\d+(?:\.\d+)?)\b/gi, ' ').replace(/\s+/g, ' ').trim();
+          if (ln.length >= 3) { miss.push('there\'s no "' + ln + '" labour on this job — to add it send "add ' + parseFloat(hh[1]) + 'h ' + ln + '"'); return; } }
       }
       var sm = c.match(/^(.*?)\s+(?:to|at|=|for)\s*£?\s*(\d+(?:\.\d+)?)\s*(?:\+?\s*vat|ex vat)?$/i);
       // 2 Dec 2026 (live, Sudha): "amend the pricing of brake grease to £2" set the LABOUR "front brake pads…" to £2 —
