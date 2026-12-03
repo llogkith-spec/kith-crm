@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- [ ] **Re-make + resend 10 invoices after the oil change (3 Dec):** KC-1997, KC-1983, KC-3033, KC-2025, KC-1745, KC-1872, KC-1989, KC-1879, KC-1981, KC-1988 — open each, Make PDF, send again (Sudha can do it).
 - [ ] **WhatsApp Joseph the two invoice fixes (2 Dec 23:4x)** — the exact messages are in Logan's chat (not here: public repo). Then Make PDF and resend for the second job.
 - [ ] **Bad total on old job J032899 (stress test 2 Dec 14:4x):** Joseph's wrong-job change (#354 bug) left it at **£559,734** quote / £466,423 labour, a wiper-blade line, and moved it from Booked to Quote sent. Only Logan was messaged — the customer got the right bumper quote. Undo: quote £108, labour £90, remove the wiper line, back to Booked. Needs Logan's OK (a chat's live write was blocked) — or fix it in the CRM.
 - [x] 2 Dec 23:56 Logan: **the Brain is back up.** Don't re-ask.
@@ -217,6 +218,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 19:5x **Oil re-price run (live, Logan asked):** 93 unpaid jobs with engine oil (every stage except Lost / Later / Paid; stock orders and 20 L barrels left out) — oil lines set to £12/L ex VAT (whole-fill lines turned into litres from the name or engine size), totals moved by the oil difference: 76 totals changed, net +£722 inc VAT (biggest +£62, biggest −£19). Each job logged "🛢 Engine oil set to £12 a litre" + `oilRepricedAt`. Server checked: 93/93.
 - 3 Dec 19:4x **Engine oil = £12 a litre ex VAT, always** (`oilPerLitre()` in index.html `applyMarkup`, `mgOilPerLitre()` in kith-manager.gs `mgMarkup`): whatever cost is typed, every customer type; price-list tap fills £12; Cost column says "Oil · £12/L". Override: `KITH_SOP.oilPerLitre`. Existing jobs re-priced live in the same session (see next line).
 - 3 Dec: Joseph answers questions about a job ("KC-#### has this been updated?", "what's the total?") — says if the last change went in, what's on the job, total inc + ex VAT — instead of "couldn't make this change". Test 77.
 - 3 Dec: Joseph reads "we don't need (parts of) X", "X isn't needed", "no need for X", "didn't use X" as remove X (live KC message wasn't understood).
