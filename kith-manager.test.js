@@ -1328,5 +1328,17 @@ console.log('62. Fitted price on a job whose labour is one lump; receipts lead w
   ok(/inc VAT or ex VAT/.test(w.ctx.mgBrainSystem({}, 'Joseph')), 'the AI is told the same');
 }
 
+console.log('63. A part that isn\'t on the job gets ADDED when a price is given (Logan 3 Dec: "even if we didn\'t have it in the parts, add it")');
+{
+  const w = world({ jobs: [] });
+  const J = { id: 'X3', reg: 'YP65AAA', stage: 'accounts', quote: 120, labourCost: 50, srtLines: [{ op: 'Replace rear bulb', book: 0.3, charged: 0.3 }], parts: [{ name: 'W21W', price: 3, price1: 3, chosenSupplier: 1 }] };
+  const P = (t) => w.ctx.mgIjParse(JSON.parse(JSON.stringify(J)), t);
+  const a = P('bulb price change 15 plus markup get the invoice amended- both labour and the bulb. It’s a fixed price').acts;
+  ok(a.some(x => x.type === 'addpart' && /bulb/i.test(x.name) && x.cost === 15) && a.some(x => x.type === 'remove' && x.x.kind === 'labour'), 'no "bulb" part: bulb added at £15 + markup, and its fitting labour comes off');
+  ok(!a.some(x => x.type === 'setlab'), '"plus markup" never sets the bulb-fitting LABOUR to £15');
+  ok(P('wiper blades to 12').acts.some(x => x.type === 'addpart' && x.cost === 12), '"wiper blades to 12" on a job without them → added');
+  ok(!P('called him at 3').acts.length && !P('collected at 5').acts.length, 'never "called him at 3" / "collected at 5"');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

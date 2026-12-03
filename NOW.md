@@ -78,6 +78,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 3 Dec (Logan): **a price for a part that isn't on the job → ADD it** (cost + markup), don't refuse. "plus markup" / "cost" always means a part, never a labour line.
 - 3 Dec (Logan): **every £ figure Joseph/Aisha/Sarah send staff says inc VAT or ex VAT** — never a bare amount. Receipts lead with the KC number.
 - 3 Dec (Logan): **Sarah's follow-up with no reply → Joseph has Elvis call the customer, same day.** **A car already in the garage must never sit in labour / parts estimating or sign-off** — Joseph lists them to Sudha (and Logan for sign-offs).
 - 2 Dec 23:5x (Logan): **Range first, full estimate only after the customer says YES to the range.** No labour/parts estimating on a lead that hasn't said yes. Settled 23:59:
@@ -208,6 +209,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 3 Dec 15:1x Joseph adds a missing part when given a price ("bulb to 15 plus markup" on a job with no bulb part → bulb added; with "both labour and the bulb, fixed price" its fitting labour comes off). Only for real prices ("to"/"="/£/markup) — never "called him at 3". Tests 366, phrases ok.
 - 3 Dec 15:0x When Joseph can't make an invoice change he now says WHY and lists the job's parts and labour lines (with an example using the KC number), instead of "couldn't work out the invoice change" (Logan: a bulb change on a job with no part called 'bulb').
 - 3 Dec 15:0x Joseph receipts: part/labour lines say ex VAT, the total line always shows (inc VAT and ex VAT); AI told never to write a bare £. Tests 362.
 - 3 Dec 15:0x **Joseph receipts lead with the KC number** ("KC-1870 · reg", no make/model — make field had junk like a company name) (Logan). **Fitted price on a job with one lump of labour (no lines)** now takes the labour to £0; with lines that don't name the part he asks which to remove instead of staying silent (live: two bulb jobs kept their labour). Tests 360.
