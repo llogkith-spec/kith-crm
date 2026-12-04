@@ -315,8 +315,10 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 <div class="topbar">
   <div class="brand">
     <svg width="20" height="20" viewBox="0 0 20 20"><rect x="2" y="8" width="16" height="8" rx="2" fill="#c9a84c"/><rect x="5" y="5" width="10" height="5" rx="1.5" fill="#8a6d2a"/><circle cx="5.5" cy="16.5" r="1.5" fill="#0f0f0f"/><circle cx="14.5" cy="16.5" r="1.5" fill="#0f0f0f"/></svg>
-    KITH Cars <span class="brand-sub">CRM</span><span class="brand-sub" id="build-tag" style="opacity:.6"></span>
+    KITH Cars <span class="brand-sub" id="crm-name">CRM</span><span class="brand-sub" id="build-tag" style="opacity:.6"></span>
+    <a id="crm-switch" href="index.html?view=sales" class="btn btn-ghost btn-xs" style="margin-left:8px;text-decoration:none">Sales CRM ⇄</a>
   </div>
+  <script>document.addEventListener('DOMContentLoaded',function(){try{if(CRM_VIEW==='sales'){document.getElementById('crm-name').textContent='Sales CRM';document.title='KITH Cars Sales CRM';}var _cs=document.getElementById('crm-switch');_cs.href=otherViewUrl();_cs.textContent=CRM_VIEW==='sales'?'Workshop CRM ⇄':'Sales CRM ⇄';}catch(e){}});</script>
   <div class="topbar-right">
     <button class="btn btn-ghost btn-sm" id="q-btn" onclick="openQueue()" title="Your queue" style="position:relative">🔔<span id="q-count" style="display:none;position:absolute;top:-5px;right:-5px;background:var(--red);color:#fff;border-radius:10px;font-size:10px;font-weight:800;padding:1px 5px;min-width:16px;text-align:center"></span></button>
     <div class="user-chip" id="user-chip" onclick="showLogin()" title="Switch user">
@@ -1165,6 +1167,15 @@ const DEPTS=[
   {id:'aftercare',  label:'Aftercare',  col:'var(--teal)',  stages:['review','followup']},
 ];
 function deptOf(stage){return DEPTS.find(d=>d.stages.includes(stage))||null;}
+// 4 Dec 2026 (Logan): "Remove the sales bit from the pipeline — have it separate." Two CRMs, one system:
+// the Sales CRM (sales-crm.html or ?view=sales) shows enquiry → estimate → sign-off → contacted → deposit, plus
+// Still-interested and Lost; the CRM (index.html) shows Booked onwards — ordering, workshop, accounts, aftercare.
+// Same jobs, same logins, same job card; a search still finds a job in either.
+const SALES_VIEW_STAGES=['intake','range','labour','parts','financial','signoff','disapproved','contact','contacted','waiting','waiting2','ready','later','lost'];
+const CRM_VIEW=(()=>{try{return (new URLSearchParams(location.search).get('view')==='sales'||/sales-crm\.html$/i.test(location.pathname))?'sales':'ops';}catch(e){return 'ops';}})();
+function stageInView(id){return CRM_VIEW==='sales'?SALES_VIEW_STAGES.includes(id):!SALES_VIEW_STAGES.includes(id);}
+function otherViewUrl(){return CRM_VIEW==='sales'?'index.html':'index.html?view=sales';}
+function otherViewHits(list){try{return (list||[]).filter(j=>j&&j.stage&&!stageInView(j.stage)).length;}catch(e){return 0;}}
 function stg(id){return STAGES.find(s=>s.id===id)||{id,label:id,col:'var(--dim)',cls:'',badge:'',owner:''};}
 
 // ── SUPABASE REST API (no external library needed) ───────
@@ -2617,9 +2628,10 @@ function renderBoard(){
   STAGES.forEach(s=>{
     if(HIDDEN_STAGES.includes(s.id)&&!jobs.some(j=>j.stage===s.id))return;
     if(onCheckinTab&&!ARRIVAL_FROM.concat(['checkin']).includes(s.id))return;
+    if(!onCheckinTab&&!stageInView(s.id))return;   // Sales CRM / CRM split (4 Dec 2026)
     // 23 Nov 2026 (Logan): no Booked column — a booking lives on the calendar. A job
     // still waiting for its date shows in Deposit & T&Cs; dated ones go straight on to ordering.
-    if(s.id==='booked'&&!onCheckinTab)return;
+    if(s.id==='booked'&&!onCheckinTab&&CRM_VIEW==='sales')return;   // in the Sales CRM a booked job sits in Deposit & Booking; the CRM shows a Booked column (4 Dec split)
     const _d=deptOf(s.id);
     if(_d&&_d!==_lastDept&&!onCheckinTab){
       const sep=document.createElement('div');sep.className='dept-sep';
@@ -2650,6 +2662,9 @@ function renderBoard(){
     if(ob&&sh){if(ob.outerHTML!==sh)ob.outerHTML=sh;}else if(ob)ob.remove();
     else if(sh){const w=document.querySelector('#v-board .board-wrap');if(w)w.insertAdjacentHTML('beforebegin',sh);}
     if(_wrap&&_sl&&_wrap.scrollLeft!==_sl)_wrap.scrollLeft=_sl;}catch(e){}
+  try{const ov=document.getElementById('other-view-hint');if(ov)ov.remove();
+    const qv=(document.getElementById('search-bar')||{}).value||'';
+    if(qv.trim()){const n=otherViewHits(_F);if(n){const w=document.querySelector('#v-board .board-wrap');if(w)w.insertAdjacentHTML('beforebegin','<div id="other-view-hint" style="margin:6px 0;padding:8px 12px;border:1px solid var(--gold-dim,#8a6d2a);border-radius:8px;font-size:12px">'+n+' matching job'+(n>1?'s are':' is')+' in the '+(CRM_VIEW==='sales'?'CRM (booked onwards)':'Sales CRM')+' — <a href="'+otherViewUrl()+'" style="color:var(--gold)">open it</a></div>');}}}catch(e){}
   try{const old=document.getElementById('old-done-banner');if(old)old.remove();const h=oldDoneBannerH();if(h){const w=document.querySelector('#v-board .board-wrap');if(w)w.insertAdjacentHTML('beforebegin',h);}}catch(e){}
   setBoardTop();
   // if the page was left scrolled past the end (old tall board), bring it back
@@ -6265,6 +6280,7 @@ function renderPipeline(){
     let sj=live.filter(j=>j.stage===s.id);
     if(s.id==='done'||s.id==='lost')sj=sj.filter(j=>(j.stageAt||0)>=week);
     if(HIDDEN_STAGES.includes(s.id)&&!sj.length)return;
+    if(!q&&!stageInView(s.id))return;   // Sales CRM / CRM split (4 Dec 2026) — a search looks in both
     const shown=sj.filter(match);
     if(q&&!shown.length)return;
     total+=shown.length;
