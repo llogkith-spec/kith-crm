@@ -1777,5 +1777,33 @@ console.log('Plain YES / NO answers the read-back (Logan 3 Dec: "I don\'t want t
   ok(w.job(other).srtLines[0].charged === 10 && to(w, L).some(m => /left .* as it was/.test(m.text)), 'a plain NO leaves the other one and says so');
 }
 
+console.log('84. Once booked: the work list, price broken down, what is NOT included → the customer confirms (Logan 4 Dec)');
+{
+  const C = '447700900970';
+  const w = world({ jobs: [{ id: 'SC1', reg: 'SC11AAA', make: 'Ford', model: 'Fiesta', name: 'Mr Scope', phone: '07700900970', stage: 'booked', stageAt: T('2026-12-04T12:45:00Z'),
+    bookedFor: '2026-12-07', bookedTime: '09:00', quote: 480, labourCost: 300,
+    srtLines: [{ op: 'Front bumper repair and paint', book: 4, charged: 4 }, { op: 'Nearside front door dent repair and paint', book: 3, charged: 3 }],
+    parts: [{ name: 'Paint and materials', price: 50, price1: 50 }] }] });
+  w.staffSays(C, '2026-12-03T10:00:00Z', 'Hi I need the front bumper, the side door and the rear bumper has a scratch too, photos attached');
+  let seen = '';
+  const oldProp = w.ctx.apProp;
+  w.ctx.apProp = (k, d) => k === 'ANTHROPIC_API_KEY' ? 'test' : (oldProp ? oldProp(k, d) : d);
+  w.ctx.mgLLM = (sys, user) => { seen = user; return /PRICED WORK LIST/.test(user) ? JSON.stringify({ not_included: ['Rear bumper scratch'] }) : JSON.stringify({ reply: 'ok', notes: [], messages: [], moves: [] }); };
+  w.run('2026-12-04T13:00:00Z');
+  const m = to(w, C).find(x => x.kind === 'scope');
+  ok(m && /1\. Front bumper repair and paint\n2\. Nearside front door dent repair and paint/.test(m.text), 'numbered work list');
+  ok(m && /Labour £300\.00/.test(m.text) && /Parts £100\.00/.test(m.text) && /VAT £80\.00/.test(m.text) && /Total £480\.00 inc VAT/.test(m.text), 'price broken down: labour + parts + VAT = total');
+  ok(m && /NOT included \(not confirmed, not part of this price\):\n• Rear bumper scratch/.test(m.text) && /reply YES to confirm/.test(m.text), 'what they sent but isn\'t priced is listed as NOT included; asks for YES');
+  ok(/rear bumper has a scratch/.test(seen), 'the AI read the customer chat');
+  w.run('2026-12-04T13:05:00Z');
+  ok(to(w, C).filter(x => x.kind === 'scope').length === 1, 'sent once');
+  w.staffSays(C, '2026-12-04T13:20:00Z', 'Yes thats fine');
+  w.run('2026-12-04T13:21:00Z');
+  ok(w.job('SC1').scopeConfirmedAt && to(w, SU).some(x => /confirmed the work list/.test(x.text)), 'YES saved on the job, Sudha told');
+  const w2 = world({ jobs: [{ id: 'SC2', reg: 'SC22AAA', name: 'Old Booking', phone: '07700900971', stage: 'booked', stageAt: T('2026-12-02T09:00:00Z'), bookedFor: '2026-12-07', quote: 300, labourCost: 250, srtLines: [{ op: 'Service', book: 2, charged: 2 }] }] });
+  w2.run('2026-12-04T13:00:00Z');
+  ok(!w2.outbox().some(x => x.kind === 'scope'), 'jobs booked before today\'s change aren\'t messaged');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
