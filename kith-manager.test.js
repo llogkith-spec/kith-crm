@@ -1818,5 +1818,21 @@ console.log('85. "KC-2025 change oil quantity to 9 litres" — quantities (Logan
   ok(w.job('QT1').quote > before && to(w, L).some(m => /quantity 9 litres/.test(m.text) && /inc VAT/.test(m.text)), 'total goes up; the receipt says so with VAT');
 }
 
+console.log('86. "BW19 OFU new job. Needs DPF solution and AdBlue solution" → a NEW job, not "which of the 7?" (Logan 4 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'NJ1', reg: 'BW19OFU', make: 'Ford', model: 'Transit', name: 'Fleet Co', phone: '07700900973', stage: 'receivable', stageAt: T('2026-11-20T08:00:00Z'), quote: 188, work: 'Deep diagnostic' },
+    { id: 'NJ2', reg: 'BW19OFU', make: 'Ford', model: 'Transit', name: 'Fleet Co', phone: '07700900973', stage: 'accounts', stageAt: T('2026-11-28T08:00:00Z'), quote: 161, work: 'Drivebelt' }] });
+  w.rows.__jobnos__ = { data: { map: { NJ1: 1361, NJ2: 2371 }, next: 2400 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'Joseph BW19 OFU new job. Needs to dpf solution and add blue solution. It\'s come in');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  const nj = Object.keys(w.rows).map(id => w.rows[id].data).find(d => d && d.reg === 'BW19OFU' && d.stage === 'intake');
+  ok(nj && /DPF solution/.test(nj.work) && /AdBlue solution/.test(nj.work) && nj.name === 'Fleet Co' && nj.phone === '07700900973' && nj.make === 'Ford', 'new job at Intake, work from the message, customer + car copied');
+  ok(nj && nj.arrivedAt, '"it\'s come in" → marked as here');
+  ok(w.rows.__jobnos__.data.map[nj.id] === 2401, 'KC number straight away');
+  ok(to(w, L).some(m => /🆕 KC-2401 · BW19OFU/.test(m.text)) && !to(w, L).some(m => /which one\?/.test(m.text)), 'Logan gets the new KC number, not a "which job?" list');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
