@@ -356,6 +356,7 @@ function mgrStep(out, now, fast) {
   mgProgress(R);                                        // 2g. Sarah: progress updates
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders
+  apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2. Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
@@ -2219,6 +2220,78 @@ function aiPayReminders(R) {
 // customer their referral code — no adviser needed. Once per job, garage hours, never after a complaint.
 var MG_REVIEW_URL = 'https://www.google.com/maps/place/KITH+Cars+Garage+%26+Bodyshop/@51.3793389,-0.1572743,17z/data=!4m8!3m7!1s0x487607eaf5ef8273:0x62f758e7463a651d!8m2!3d51.3793389!4d-0.1546994!9m1!1b1';
 var MG_COMPLAINT_RE = /complain|unhappy|not happy|angry|disgust|terrible|rubbish|refund|ripped off|comeback|come back with|still (the same|not|making)|warranty claim/i;
+// 4 Dec 2026 (Logan, by voice): "once a job is booked in … what jobs are getting done step by step, and the customer
+// confirms it. They send loads of pictures and we confirm bumper, side door… things they don't confirm we say not
+// confirmed, not part of the pricing … an estimate of how much it is, broken down."
+// Once a priced job is booked, Sarah sends the customer ONE message: the numbered work list, the price broken down
+// (labour + parts + VAT = total), what is NOT included (things they mentioned or sent photos of that aren't priced —
+// the AI reads the chat), and asks them to reply YES. The estimate PDF goes with it when it's up to date.
+// A YES is saved on the job (scopeConfirmedAt) and Sudha is told; any other reply goes to the advisers.
+var MG_SCOPE_STAGES = ['booked', 'po', 'raised', 'so', 'soraised', 'ready'], MG_SCOPE_MAX = 3;
+var MG_SCOPE_FROM = Date.parse('2026-12-04T12:30:00Z');   // only bookings made from now — no flood to customers already booked
+var MG_SCOPE_YES = /^\s*(y|yes|yep|yeah|yh|ya|confirm(ed)?|ok(ay)?|that'?s (fine|right|correct|good|ok)|all (good|correct|fine)|agreed|perfect|correct|go ahead|happy with (that|it))\b/i;
+function mgScopeItems(j) {
+  var lab = (j.srtLines || []).filter(function (l) { return l && l.op; }).map(function (l) { return l.op; });
+  var parts = (j.parts || []).filter(function (p) { return p && (p.name || p.desc) && !p.maybe; }).map(function (p) { var q = parseFloat(p.qty) || 1; return (p.name || p.desc) + (q > 1 && q === Math.round(q) ? ' ×' + q : ''); });
+  if (!lab.length && j.work) lab = [apOneLine(j.work, 120)];
+  return { lab: lab, parts: parts };
+}
+function mgScopeNotIncluded(R, j, items) {
+  if (typeof mgLLM !== 'function' || !apProp('ANTHROPIC_API_KEY')) return null;
+  var l = R.leadsByPhone[apJobNumber(j)], chat = ((l && l.messages) || []).filter(function (m) { return m && m.text; }).slice(-30)
+    .map(function (m) { return (m.dir === 'in' ? 'CUSTOMER' : 'KITH') + ': ' + apOneLine(m.text, 300); }).join('\n');
+  var ctx = [j.work && 'Job notes: ' + apOneLine(j.work, 300), j.fault && 'Fault: ' + apOneLine(j.fault, 200), j.damageNotes && 'Damage notes: ' + apOneLine(j.damageNotes, 300)].filter(Boolean).join('\n');
+  if (!chat && !ctx) return [];
+  var sys = 'A UK garage is about to confirm the work it has priced with a customer. From the chat and job notes, list ONLY the damage or jobs the customer mentioned, asked about or sent ' +
+    'photos of that are NOT covered by the priced work list. Be specific and short ("rear bumper scuff", "nearside rear alloy", "wing mirror cover"). Never list something that is on the work list, ' +
+    'even in other words. Nothing missing → empty list. Reply JSON only: {"not_included":["…"]}';
+  var user = 'PRICED WORK LIST:\n- ' + items.lab.concat(items.parts).join('\n- ') + '\n\n' + ctx + (chat ? '\n\nCHAT (oldest first):\n' + chat : '');
+  var d = apSafe(function () { var t = String(mgLLM(sys, user) || ''); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); }, null);
+  return d && Array.isArray(d.not_included) ? d.not_included.map(function (x) { return apOneLine(x, 80); }).filter(Boolean).slice(0, 8) : null;
+}
+function mgScopeStep(R) {
+  var h = parseInt(apLondon(new Date(R.now), 'H'), 10); if (h < 8 || h >= 20) return;
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), sent = 0;
+  R.jobs.forEach(function (j) {
+    if (MG_SCOPE_STAGES.indexOf(j.stage) < 0 && !j.scopeSentAt) return;
+    // 1) replies to a work list already sent
+    if (j.scopeSentAt && !j.scopeConfirmedAt && !j.scopeReplyAt) {
+      var l = R.leadsByPhone[apJobNumber(j)], since = j.scopeSentT || 0;
+      var rep = ((l && l.messages) || []).filter(function (m) { return m && m.dir === 'in' && (m.t || 0) > since && m.text; })[0];
+      if (!rep) return;
+      var yes = MG_SCOPE_YES.test(rep.text) && !/\b(but|except|not|don'?t|no)\b/i.test(rep.text);
+      if (R.live) apCasJob(j.id, function (x) {
+        if (yes) { x.scopeConfirmedAt = apTs(); x.scopeConfirmedSaid = apOneLine(rep.text, 200); } else { x.scopeReplyAt = apTs(); x.scopeReplySaid = apOneLine(rep.text, 300); }
+        x.log = (x.log || []).concat([{ t: apTs(), s: yes ? '✅ Customer confirmed the work list on WhatsApp: "' + apOneLine(rep.text, 80) + '"' : '💬 Customer replied to the work list: "' + apOneLine(rep.text, 120) + '" — an adviser to check' }]); return x; });
+      var to = yes ? [mgByName(R, 'sudha', 'workshop')] : (R.staff || []).filter(function (p) { return p.wa && (p.roles || []).indexOf('adviser') >= 0; });
+      to.filter(Boolean).forEach(function (p) { R.say(p, (yes ? '✅ ' + mgVehLine(j) + ' · ' + (j.name || '') + ' confirmed the work list' : '💬 ' + mgVehLine(j) + ' · ' + (j.name || '') + ' replied to the work list: "' + apOneLine(rep.text, 200) + '" — please sort it with them') + (j.bookedFor ? ' (booked ' + j.bookedFor + ')' : ''), j, 'Joseph'); });
+      return;
+    }
+    // 2) send the work list once a priced job is booked
+    if (j.scopeSentAt || sent >= MG_SCOPE_MAX || MG_SCOPE_STAGES.indexOf(j.stage) < 0 || !j.bookedFor || j.bookedFor < today) return;
+    var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0, items = mgScopeItems(j);
+    if (mgStageSince(j) < MG_SCOPE_FROM && !j.scopeAsk) return;
+    if (!amt || !items.lab.length || !mgCustomerOk(R, j, 'scope') || !apJobNumber(j) || mgOwnCompany(j)) return;
+    var ni = mgScopeNotIncluded(R, j, items); if (ni === null && typeof mgLLM === 'function' && apProp('ANTHROPIC_API_KEY')) return;   // AI down → next run
+    ni = ni || [];
+    var ex = j.vatExempt ? amt : amt / 1.2, labour = parseFloat(j.labourCost) || 0, m = mgMargin(j), parts = m ? m.partsSell : Math.max(0, ex - labour);
+    var n = 0, lines = items.lab.map(function (x) { return (++n) + '. ' + x; });
+    var txt = 'Hi ' + apFirst(j.name) + ', here\'s exactly what we\'re doing on your ' + apVeh(j) + (j.reg ? ' (' + String(j.reg).toUpperCase() + ')' : '') +
+      ' on ' + apLondon(new Date(j.bookedFor + 'T12:00:00Z'), 'EEE d MMM') + (j.bookedTime ? ' at ' + apNiceTime(String(j.bookedTime).slice(0, 5)) : '') + ':\n' + lines.join('\n') +
+      (items.parts.length ? '\nParts: ' + items.parts.join(', ') : '') +
+      '\n\nPrice:' + (labour ? '\nLabour £' + labour.toFixed(2) : '') + (parts > 0.005 ? '\nParts £' + parts.toFixed(2) : '') +
+      (j.vatExempt ? '' : '\nVAT £' + (amt - ex).toFixed(2)) + '\nTotal £' + amt.toFixed(2) + (j.vatExempt ? '' : ' inc VAT') +
+      (ni.length ? '\n\nNOT included (not confirmed, not part of this price):\n' + ni.map(function (x) { return '• ' + x; }).join('\n') + '\nIf you want any of these done, tell us and we\'ll price it.'
+        : '\n\nAnything not listed above isn\'t part of this price.') +
+      '\n\nPlease reply YES to confirm, or tell us what to change.';
+    if (!mgCustomer(R, j, 'scope', txt, 'work list + price breakdown to confirm' + (ni.length ? ' (' + ni.length + ' not included)' : ''))) return;
+    var pdf = apSafe(function () { return mgPdfFor(j); }, null), last = R.msgs[R.msgs.length - 1];
+    if (pdf && !pdf.none && !pdf.stale && !pdf.inv && last && typeof last === 'object') last.doc = pdf.doc;
+    sent++;
+    if (R.live) apCasJob(j.id, function (x) { if (x.scopeSentAt) return null; x.scopeSentAt = apTs(); x.scopeSentT = R.now; x.scopeItems = items.lab.concat(items.parts); x.scopeNotIncluded = ni; return x; });
+    j.scopeSentAt = apTs();
+  });
+}
 function mgReviewAsk(R) {
   if (!mgOpen(R.now) || mgLondonMins(R.now) < 10 * 60 || mgLondonMins(R.now) >= 18 * 60) return;
   R.jobs.forEach(function (j0) {

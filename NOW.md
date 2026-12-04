@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Work list to confirm once booked (4 Dec, Logan):** a priced job booked from 4 Dec 12:30 gets ONE WhatsApp from Sarah: numbered work list, parts, price broken down (labour + parts + VAT = total), "NOT included (not confirmed, not part of this price)" — things the customer mentioned / sent photos of that aren't priced (AI reads the chat) — and "reply YES to confirm". Estimate PDF attached if up to date. YES → `scopeConfirmedAt` on the job + Sudha told; any other reply → advisers told. 08–20 only, 3 per run. (`mgScopeStep`)
 - **A customer never gets the same automatic text twice in 12 h (4 Dec, after the repeated booking confirmation):** apStepSend cancels the copy, whatever queued it. Team messages and ones a person sends (message/quote/estimate/invoice/receipt) are not affected.
 - **Bookings agreed in a chat a person is having (4 Dec, Logan):** Sarah still stays out of chats typed from the KITH phone, but once the customer answers a day/time the team offered and nobody has replied for 5 min, the AI reads the chat; if a day AND time are agreed (incl. the customer giving their own time on the offered day) she books it on the CRM calendar, confirms it to the customer in one line (`booking_confirm`) and tells advisers + workshop. Day full / job already in the workshop / unclear → no booking, the team is told.
 - **Last check before sending (4 Dec, Logan: "don't make this mistake"):** apStepSend reads the WhatsApp chat before ANY automatic booking/chase message (reminder, on-the-way, not-arrived, follow-up, range, triage) — if the customer cancelled, it's cancelled in the outbox, whatever step queued it.
@@ -233,6 +234,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 12:xx: mgScopeStep — work list + breakdown + not-included → customer YES. Test 84.
 - 4 Dec 11:2x HOTFIX: the phone-chat booking confirmation repeated every minute (live, 11:14–11:2x). Now once per customer message (Script Property PB_<number>) and the job remembers the booking it confirmed (pbConfirmed).
 - 4 Dec 11:xx: apStepPhoneBookings — books what the team agreed in a phone chat (live: "bring it tomorrow 9" → "I'll bring it at 10:30" sat unbooked).
 - 4 Dec 10:4x: live — a customer who cancelled Wed (and again after the reminder) got "on your way?" + "we were expecting you". Fixed: apHeldForCancel in apStepOnWay; re-book check tightened; Sarah's "noted your cancellation" counts.
