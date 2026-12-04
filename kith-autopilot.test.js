@@ -956,5 +956,24 @@ console.log('Chat a person is having: a day + time agreed → Sarah books it, co
   ok(a && !a.here, '"running late" counts as on the way');
 }
 
+console.log('Payment news: "sent £150 … extra £50 … reference RF63JUV" → accounts told, customer thanked (live 4 Dec)');
+{
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900555'] });
+  w.put('__msgcfg__', {});
+  w.put('__leads__', { leads: [waLead({ id: 'RC', name: 'Rico', phone: '+447700900555', messages: [
+    { dir: 'in', text: '[image]', t: NOW - 20 * 60e3 },
+    { dir: 'in', text: 'All sent reference is Rf63juv', t: NOW - 19 * 60e3 },
+    { dir: 'in', text: 'Sorry sent £150 instead of £200 will send the extra £50 now', t: NOW - 17 * 60e3 },
+    { dir: 'in', text: '[image]', t: NOW - 16 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] });
+  w.run();
+  const box = w.get('__outbox__').msgs;
+  const acc = box.filter(m => m.kind === 'staff_ping' && /Payment news/.test(m.text));
+  ok(acc.length >= 1 && /£150/.test(acc[0].text) && /£50/.test(acc[0].text) && /RF63JUV/.test(acc[0].text) && /2 screenshots/.test(acc[0].text), 'accounts get the amounts, the reference and the screenshots');
+  ok(box.some(m => m.kind === 'payment_ack' && /accounts team will check/.test(m.text)), 'the customer is thanked');
+  w.run();
+  ok(w.get('__outbox__').msgs.filter(m => m.kind === 'payment_ack').length === 1, 'only once');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
