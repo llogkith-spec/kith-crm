@@ -736,6 +736,17 @@ function apStepAgent(out, now) {
           }
         }
         reply = reply.replace(/\{\{RANGE\}\}/g, 'a price we’ll confirm');
+        // 4 Dec 2026 (live, Logan: "this isn't a voice note"): photos got "Sorry, voice notes don't play on this device". Sarah
+        // only talks about a voice note when the messages she's answering really have one; otherwise it's photos/files.
+        if (/voice ?notes?/i.test(reply)) {
+          var th0 = apThread(l), lo = -1; for (var vi = th0.length - 1; vi >= 0; vi--) if (th0[vi].dir === 'out') { lo = vi; break; }
+          var newIn = th0.slice(lo + 1).filter(function (m) { return m.dir === 'in'; });
+          if (!newIn.some(function (m) { return /^\s*\[audio\]|\[voice note\]|^🎤/i.test(String(m.text || '')) || m.mediaType === 'audio'; })) {
+            var pics = newIn.some(function (m) { return /^\s*\[(image|video|sticker)\]/i.test(String(m.text || '')) || /^(image|video)/.test(String(m.mediaType || '')); });
+            reply = 'Thanks' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — got ' + (pics ? 'the photos' : 'that') + '. I\'ve passed ' + (pics ? 'them' : 'it') + ' to the team and someone will come back to you shortly.';
+            if (!d.handover) d.handover = { to: 'adviser', reason: 'sent ' + (pics ? 'photos' : 'a file') + ' — needs a person to look', summary: apOneLine(l.what || '', 200), priority: 'normal' };
+          }
+        }
         if (reply) {
           var m = apMsg({ kind: 'agent_reply', leadId: l.id, phone: l.phone, text: reply, route: l.channel === 'sms' ? ['sms'] : ['whatsapp', 'sms'], idSuffix: '-ai' + (a.replies || 0) });
           var tm = apThreadMsg(m); tm.by = 'ai';
