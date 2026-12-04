@@ -179,6 +179,7 @@ function autopilotRun() {
     // answered FIRST (Joseph's quick pass, before Sarah's slower AI work), and again at the end of this run.
     apJosephQuick(out, cache);
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
+    if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_TOCRM'))  apStepToCrm(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
@@ -598,6 +599,71 @@ function apThreadsByPhone(leads) {
 }
 function apThread(l) { var n = l && apIntl(l.phone); return (_apThreads && n && _apThreads[n]) || (l && l.messages) || []; }
 
+// 4 Dec 2026 (live, Logan by voice: "make Sarah understand this and respond accordingly and book him in"). Logan wrote
+// "Bring it tomorrow. 9 o'clock" from the KITH phone; the customer answered "Ok — tomorrow I'm busy at 9, I will bring it at
+// 10:30" … and nothing happened: when a person chats from the phone Sarah stays out (1 Dec rule), so no booking, no reply.
+// Now, in a chat a PERSON is having: once the customer has answered a day/time the team offered and no one has replied for
+// AP_PB_WAIT, the AI reads the chat; if a day and time are agreed (the customer accepting, or giving their own time on the
+// day offered) Sarah puts it on the CRM calendar, confirms it to the customer in one line, and tells the team. If that day
+// is full, or anything is unclear, she doesn't book — the team is told what the customer said.
+var AP_PB_WAIT = 5 * 60e3, AP_PB_TIME_RX = /\b(today|tomorrow|tmrw|tomorow|tommorow|tommorrow|mon|tue|wed|thu|fri|sat|monday|tuesday|wednesday|thursday|friday|saturday|bring (it|the car)|drop (it|the car)|book(ed)? (you|it) in|come in|\d{1,2}\s*(am|pm|o'?\s?clock)|\d{1,2}\s*[:.]\s*\d{2})\b/i;
+function apStepPhoneBookings(out, now) {
+  if (typeof mgLLM !== 'function' || !apProp('ANTHROPIC_API_KEY')) return;
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  _apThreads = _apThreads || apThreadsByPhone(leads);
+  var todo = leads.filter(function (l) {
+    if (!l || l.deleted || !apPhoneHuman(l)) return false;
+    var th = apThread(l), last = th[th.length - 1];
+    if (!last || last.dir !== 'in' || now - (last.t || 0) < AP_PB_WAIT || now - (last.t || 0) > 6 * 3600e3) return false;
+    if ((l.agent || {}).pbHash === apTriageHash(l)) return false;
+    var ix = -1; for (var i = th.length - 1; i >= 0; i--) if (th[i].dir === 'out' && (th[i].fromPhone || apStaffSent(th[i]))) { ix = i; break; }
+    if (ix < 0 || now - (th[ix].t || 0) > 24 * 3600e3) return false;
+    // the team offered / talked about a day or time, and the customer has answered since
+    return AP_PB_TIME_RX.test(th[ix].text || '') || th.slice(ix + 1).some(function (m) { return m.dir === 'in' && AP_PB_TIME_RX.test(m.text || ''); });
+  }).slice(0, 3);
+  todo.forEach(function (l) {
+    var hash = apTriageHash(l), th = apThread(l).slice(-12);
+    var sys = 'You read a WhatsApp chat between a UK garage (KITH Cars) and a customer, and decide if a booking (a day AND a time to bring the car in) has been agreed. ' +
+      'Lines "KITH" are the garage staff; "CUSTOMER" is the customer. Agreed = the customer accepted a day/time KITH offered, OR KITH offered a day and the customer said they will bring it at a ' +
+      'different time that same day (e.g. "tomorrow I\'m busy at 9, I will bring it at 10:30" → agreed, tomorrow 10:30). Not agreed = still asking, "maybe", "I\'ll let you know", a different day ' +
+      'than offered, or no time at all. The garage opens Mon–Fri 08:00–17:30 and Sat 09:00–14:00, closed Sunday. Reply with JSON only: ' +
+      '{"agreed":true|false,"date":"yyyy-MM-dd","time":"HH:mm","job":"what the car is coming in for, from the chat, or empty","reason":"one short line"}';
+    var user = 'NOW: ' + apLondon(new Date(now), 'EEE yyyy-MM-dd HH:mm') + ' (London)\nCHAT (oldest first):\n' + th.map(function (m) {
+      return (m.dir === 'in' ? 'CUSTOMER' : 'KITH') + ' [' + (m.t ? apLondon(new Date(m.t), 'EEE dd MMM HH:mm') : '') + ']: ' + apOneLine(m.text, 300); }).join('\n');
+    var d = apSafe(function () { var t = String(mgLLM(sys, user) || ''); var a = t.indexOf('{'), z = t.lastIndexOf('}'); return JSON.parse(t.slice(a, z + 1)); }, null);
+    var mark = function (extra) { apCasRow('__leads__', function (data) { data.leads = (data.leads || []).map(function (x) { if (x && x.id === l.id) { x = JSON.parse(JSON.stringify(x)); x.agent = Object.assign(x.agent || {}, { pbHash: hash }, extra || {}); } return x; }); return data; }); };
+    if (!d) return;   // AI down — try again next run
+    var ok = d.agreed && /^\d{4}-\d{2}-\d{2}$/.test(d.date || '') && /^\d{1,2}:\d{2}$/.test(d.time || '') && d.date >= apLondon(new Date(now), 'yyyy-MM-dd') && new Date(d.date + 'T12:00:00Z').getUTCDay() !== 0;
+    if (!ok) { mark(); out.notes.push('phone chat ' + l.id + ': no booking agreed (' + apOneLine(d.reason || '', 60) + ')'); return; }
+    var time = ('0' + d.time).slice(-5), when = apLondon(new Date(d.date + 'T12:00:00Z'), 'EEE d MMM') + ' at ' + apNiceTime(time);
+    var free = apSafe(function () { return apFreeDays('mechanical', 14, now, l.jobId); }, []);
+    var full = free.length && !free.some(function (f) { return f.date === d.date && !f.full; });
+    var staff = (AP_STAFF_BY_ROLE.adviser || []).concat(AP_STAFF_BY_ROLE.workshop || []), seen = {}, msgs = [];
+    var tell = function (text) { staff.filter(function (s) { if (!s || !s.wa || seen[s.wa]) return false; seen[s.wa] = 1; return true; }).forEach(function (s, i) {
+      msgs.push(apMsg({ kind: 'staff_ping', leadId: l.id, jobId: l.jobId || '', phone: s.wa, route: ['whatsapp'], idSuffix: '-pb' + i + hash.slice(-6), text: text })); }); };
+    var who = (l.name || 'Customer') + (l.reg ? ' · ' + l.reg : '') + ' · ' + apIntl(l.phone);
+    if (full) {
+      tell('📅 ' + who + ' wants ' + when + ' (agreed in the chat) — but that day looks FULL on the calendar. I have NOT booked it or replied. Please sort it with them.');
+      mark(); if (msgs.length) apQueue(msgs); return;
+    }
+    var job = apAgentBook(l, { date: d.date, time: time, job: d.job || '' }, {}, l.agent);
+    if (!job || job === 'busy') {
+      tell('📅 ' + who + ' agreed ' + when + ' in the chat, but their job is already in the workshop, so I didn\'t change it. Please check.');
+      mark(); if (msgs.length) apQueue(msgs); return;
+    }
+    if (!l.jobId) apCasRow('__leads__', function (data) { data.leads = (data.leads || []).map(function (x) { if (x && x.id === l.id && !x.jobId) { x = JSON.parse(JSON.stringify(x)); x.jobId = job.id; x.state = 'job'; x.jobAt = apTs(); x.jobBy = 'Sarah (AI)'; } return x; }); return data; });
+    var veh = [job.make, job.model].filter(Boolean).join(' ');
+    var conf = 'Perfect' + (apFirst(l.name || job.name) ? ' ' + apFirst(l.name || job.name) : '') + ' — that\'s booked in for ' + (d.date === apLondon(new Date(now + 864e5), 'yyyy-MM-dd') ? 'tomorrow (' + when + ')' : when) +
+      (veh || job.reg ? ' for your ' + (veh || 'car') + (job.reg ? ' (' + job.reg + ')' : '') : '') + '. We\'re at Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN. See you then! — Sarah, KITH Cars';
+    var cm = apMsg({ kind: 'booking_confirm', leadId: l.id, jobId: job.id, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-pbc' + hash.slice(-6), text: conf });
+    msgs.push(cm);
+    tell('📅 Booked from the chat: ' + who + ' · ' + when + (d.job ? '\n' + apOneLine(d.job, 100) : '') + '\nI\'ve confirmed it to them and put it on the calendar.');
+    apCasJob(job.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '📅 Sarah booked ' + when + ' — agreed in the WhatsApp chat with the team ("' + apOneLine((apThread(l).slice(-1)[0] || {}).text, 80) + '")' }]); return x; });
+    mark({ pbBooked: d.date + ' ' + time });
+    apQueue(msgs);
+    out.booked = (out.booked || 0) + 1;
+  });
+}
 function apStepAgent(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   _apThreads = apThreadsByPhone(leads);
@@ -1348,7 +1414,7 @@ function apRangeWhyNot(j, leads, now) {
 
 /* ================================================================== 3 SEND */
 var AP_SEND_BUDGET_MS = 240e3;
-var AP_QUIET_OK = ['quote', 'estimate', 'message', 'invoice', 'receipt', 'staff_ping'];
+var AP_QUIET_OK = ['quote', 'estimate', 'message', 'invoice', 'receipt', 'staff_ping', 'booking_confirm'];
 function apIsQuiet(to, getLeads) {
   var n = apIntl(to); if (!n) return false;
   return (getLeads() || []).some(function (l) { return l && (l.quiet || apIsSupplier(l)) && apIntl(l.phone) === n; });

@@ -869,5 +869,42 @@ console.log('Reminder held when the customer cancelled on WhatsApp (live 3 Dec)'
   ok(M('OW2').status === 'sent', 'everyone else still gets theirs');
 }
 
+console.log('Chat a person is having: a day + time agreed → Sarah books it, confirms, tells the team (live 4 Dec)');
+{
+  const day = (() => { for (let i = 1; i < 4; i++) { const d = new Date(NOW + i * 864e5); const ds = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(d);
+    if (new Date(ds + 'T12:00:00Z').getUTCDay() !== 0) return ds; } })();
+  const w = world({ props: { AUTOPILOT: 'on', ANTHROPIC_API_KEY: 'k' }, window: ['447700900888'] });
+  w.put('__msgcfg__', {});
+  w.put('__leads__', { leads: [waLead({ id: 'PB', name: 'Akref', phone: '+447700900888', reg: 'AK12REF', what: 'service', messages: [
+    { dir: 'in', text: 'I\'m still waiting for you respond', t: NOW - 30 * 60e3 },
+    { dir: 'out', text: 'Bring it tommorow. 9\'oclock', t: NOW - 12 * 60e3, fromPhone: true, msgId: 'wamid.p1' },
+    { dir: 'in', text: 'Ok', t: NOW - 11 * 60e3 },
+    { dir: 'in', text: 'Tomorrow I\'m busy at 9 clock I will bring it at 10 :30', t: NOW - 10 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] });
+  let asked = '';
+  w.ctx.mgLLM = (sys, user) => { asked = sys + user; return JSON.stringify({ agreed: true, date: day, time: '10:30', job: 'service', reason: 'customer will bring it at 10:30 on the day offered' }); };
+  w.run();
+  const jb = Object.keys(w.rows).map(id => w.get(id)).find(d => d && d.leadId === 'PB');
+  ok(/I will bring it at 10 :30/.test(asked) && /KITH \[/.test(asked), 'the AI reads the whole chat, team lines marked');
+  ok(jb && jb.stage === 'booked' && jb.bookedFor === day && jb.bookedTime === '10:30', 'on the CRM calendar at the customer\'s time');
+  const box = w.get('__outbox__').msgs;
+  const cf = box.find(m => m.kind === 'booking_confirm');
+  ok(cf && /that's booked in for/.test(cf.text) && /10:30am/.test(cf.text) && cf.status === 'sent', 'Sarah confirms it to the customer');
+  ok(box.some(m => m.kind === 'staff_ping' && /Booked from the chat/.test(m.text)), 'the team is told');
+  w.run();
+  ok(w.get('__outbox__').msgs.filter(m => m.kind === 'booking_confirm').length === 1, 'only once');
+}
+{
+  const w = world({ props: { AUTOPILOT: 'on', ANTHROPIC_API_KEY: 'k' }, window: ['447700900889'] });
+  w.put('__msgcfg__', {});
+  w.put('__leads__', { leads: [waLead({ id: 'PN', phone: '+447700900889', messages: [
+    { dir: 'out', text: 'Can you bring it tomorrow at 9?', t: NOW - 12 * 60e3, fromPhone: true, msgId: 'wamid.p2' },
+    { dir: 'in', text: 'not sure, I will let you know', t: NOW - 10 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] });
+  w.ctx.mgLLM = () => JSON.stringify({ agreed: false, reason: 'customer will let them know' });
+  w.run();
+  ok(!w.get('__outbox__').msgs.some(m => m.kind === 'booking_confirm') && !Object.keys(w.rows).some(id => (w.get(id) || {}).leadId === 'PN'), 'nothing agreed → nothing booked or sent');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
