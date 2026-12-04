@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Sarah's price follow-ups ask first (4 Dec, Logan: "she's got to ask us if it's done before sending"):** no follow-up if ANY job on that number is booked / in the workshop / done or paid in the last 30 days. If a person has been in the chat (last 21 days), Sarah doesn't chase on her own — she asks advisers + Logan; "chase <reg>" sends it, "done <reg>" or no answer = leave it (asks again after 3 days).
 - **Customer says they've paid (4 Dec, Logan):** any customer chat saying they've paid/sent/transferred with an amount or reference → Sudha + Logan get "💷 Payment news" (what they said, amounts, reference, screenshots, job), it's logged on the job (`paymentClaims`), and the customer gets one thank-you unless a person already replied. Once per message.
 - **Joseph's "didn't get it" replies are short (4 Dec, Logan: "too long — quick and sharp"):** one line of what was said, one line of what's on the job, one example. No "Why:" paragraph.
 - **"new job" on WhatsApp makes a NEW job (4 Dec, Logan):** Logan/Sudha: "<reg> new job … <work>" → Joseph creates it at 1 · Intake with the customer + car copied from that reg's latest job, the work from the message, a KC number straight away (written to `__jobnos__`), and marks it here if they say it's come in. Never asks which old job.
