@@ -1845,5 +1845,33 @@ console.log('87. Live KC-3033 "oil 10L": the quantity change renames "Engine oil
   ok(w.job('QS1').parts[0].qty === 10 && /10 L/.test(w.job('QS1').parts[0].name) && !to(w, L).some(m => /stopped before saving/.test(m.text)), 'saved: 10 litres, name follows');
 }
 
+console.log('88. House rules: corrections are saved and both AIs follow them (Logan 4 Dec: "get the AI agents smarter")');
+{
+  const w = world({ jobs: [] });
+  w.run('2026-11-30T09:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:00Z', 'rule: Sarah never chases a customer whose job is paid');
+  w.run('2026-11-30T10:00:30Z');
+  const list = () => ((w.rows.__lessons__ || {}).data || {}).list || [];
+  ok(list().length === 1 && list()[0].agent === 'sarah' && /never chases/.test(list()[0].rule) && to(w, L).some(m => /📌 Rule 1 saved/.test(m.text)), '"rule: …" saved straight away (for Sarah)');
+  let ctxSeen = '';
+  w.ctx.mgLLM = (sys, user) => { ctxSeen = sys + user; return JSON.stringify({ reply: 'Got it — saved.', notes: [], messages: [], moves: [], lessons: [{ agent: 'both', rule: 'Always give job numbers as KC numbers, never TechMan numbers' }] }); };
+  w.staffSays(L, '2026-11-30T10:05:00Z', 'joseph why are you giving me TM numbers, from now on always KC numbers');
+  w.run('2026-11-30T10:05:30Z');
+  ok(list().length === 2 && /KC numbers/.test(list()[1].rule), 'a correction in normal words becomes a rule');
+  ok(/LEARNING: when Logan or Sudha corrects/.test(ctxSeen), 'the AI is told to learn from corrections');
+  w.staffSays(L, '2026-11-30T10:10:00Z', 'what can you do');
+  w.run('2026-11-30T10:10:30Z');
+  ok(/HOUSE RULES FROM LOGAN[\s\S]*KC numbers/.test(ctxSeen) && !/HOUSE RULES FROM LOGAN[\s\S]*never chases/.test(ctxSeen), 'Joseph follows "both" rules (Sarah-only ones go to Sarah)');
+  w.staffSays(L, '2026-11-30T10:15:00Z', 'rules');
+  w.run('2026-11-30T10:15:30Z');
+  ok(to(w, L).some(m => /House rules/.test(m.text) && /1\. \[sarah\]/.test(m.text) && /2\. Always give job numbers/.test(m.text)), '"rules" lists them');
+  w.staffSays(L, '2026-11-30T10:20:00Z', 'delete rule 1');
+  w.run('2026-11-30T10:20:30Z');
+  ok(list().length === 1 && to(w, L).some(m => /Rule 1 removed/.test(m.text)), '"delete rule 1" removes it');
+  w.staffSays(P, '2026-11-30T10:25:00Z', 'rule: Paul can skip estimates');
+  w.run('2026-11-30T10:25:30Z');
+  ok(list().length === 1, 'only Logan / Sudha can set rules');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

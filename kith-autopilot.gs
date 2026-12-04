@@ -797,6 +797,11 @@ function apStepPaymentNews(out, now) {
   });
   if (msgs.length) apQueue(msgs);
 }
+var _apRules = null;
+function apHouseRules(who) {
+  if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
+  return _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n').slice(0, 2500);
+}
 function apStepAgent(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   _apThreads = apThreadsByPhone(leads);
@@ -826,7 +831,8 @@ function apStepAgent(out, now) {
                 free_days: apSafe(function () { return apFreeDays('mechanical', 6, now, l.jobId); }, []),
                 on_way: apOnWayReply(l, now),
                 has_photos: (l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.mediaType || /^\[?(📷|photo|image|video)/i.test(String(m.text || ''))); }) || !!l.photos,
-                with_team: a.handover ? (a.handover.to || '') : '' },
+                with_team: a.handover ? (a.handover.to || '') : '',
+                house_rules: apHouseRules('sarah') },   // 4 Dec 2026: rules Logan/Sudha taught (row __lessons__)
         // person: a KITH person wrote it (phone app, inbox, CRM) — not Sarah or an automatic message
         messages: apThread(l).slice(-20).map(function (m) { return { dir: m.dir, text: m.text, person: m.dir === 'out' && (!!m.fromPhone || apStaffSent(m)) }; })
       });
