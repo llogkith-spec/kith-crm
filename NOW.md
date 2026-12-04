@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **No booking message to anyone who cancelled (4 Dec):** the day-before reminder, the morning "on your way?" and the "we were expecting you" message all read the WhatsApp chat first; a cancellation (or Sarah noting one) → nothing goes to the customer and workshop + director are told once that day to move the job to Lost. Saying "cancelled" again never counts as re-booking.
 - 3 Dec (Logan): **Logan answers Joseph with a plain YES or NO** — never has to type a reg or KC number to answer what Joseph just asked.
 - **Joseph is everyone's personal workshop manager — tasks (3 Dec, Logan):** anyone tells Joseph what needs doing; the AI makes a task (T1, T2…) for the person named, or the right role (parts → parts, pricing → estimator, customer calls → Elvis, floor/cars/on-site money → Sudha, sign-offs/money decisions → Logan). Joseph sends it, chases at the due time then every 3 h (08–20, not Sunday), tells the asker when it's done ("T1 done" or in their own words), flags it after 3 chases, stops after 6. "Remind me at 4…" = one reminder. Open tasks are in the 10/13/17 reports. State: `__manager__.tasks`.
 - **Talk to Joseph like a person (3 Dec, Logan: "I don't want to talk like a robot to it"):** a follow-up with no job number goes on the job Joseph's last receipt/answer was about (20 min); the AI is shown the job's recent changes and Joseph's last messages, so "this is wrong", "take it off", "make it 13.75" are understood and wrong changes are fixed.
@@ -229,6 +230,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 10:4x: live — a customer who cancelled Wed (and again after the reminder) got "on your way?" + "we were expecting you". Fixed: apHeldForCancel in apStepOnWay; re-book check tightened; Sarah's "noted your cancellation" counts.
 - 3 Dec 23:3x CRM **💷 Breakdown** on every job's estimate/invoice panel (`invBreakdownH`, internal, folded): labour per line — book hours, multiplier, charged hours, rate, total; parts — qty, cost each, markup (or rule: oil £/L, no markup), sell each, total; parts cost → profit; sub-total, VAT, total; warns if the job total ≠ the lines (adjustment).
 - 3 Dec 23:3x **Plain YES / NO to Joseph — no codes** (Logan: "I don't want to be writing codes… just say yes or no"): a bare yes/ok/👍 or no answers what Joseph asked LAST — a read-back ("Reply YES to do it, or NO to leave it"; NO leaves it and says so) or a sign-off / "is it done?" (several waiting → the one he asked last). Single-job messages no longer say "Reply YES <reg>"; lists of several still name them. Tests pass.
 - 3 Dec 23:xx: Joseph tasks (mgTaskDo / mgTaskStep), routed by role, chased, reported back; in the reports. Test 83.

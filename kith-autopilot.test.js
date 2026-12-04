@@ -839,6 +839,15 @@ console.log('Reminder held when the customer cancelled on WhatsApp (live 3 Dec)'
   ok(!c.apCancelledInChat(L([{ dir: 'in', t: now - 864e5, text: 'see you tomorrow at 9' }]), num, J), 'a normal chat → reminder goes');
   ok(!c.apCancelledInChat(L([{ dir: 'in', t: now - 2 * 864e5, text: 'I need to cancel' }, { dir: 'in', t: now - 864e5, text: 'actually can I still come tomorrow?' }]), num, J), 'cancelled then re-booked → reminder goes');
   ok(!c.apCancelledInChat(L([{ dir: 'in', t: now - 30 * 864e5, text: 'cancel my old booking' }]), num, J), 'an old cancellation (before this booking) doesn\'t count');
+  // 4 Dec (live): cancelled Wednesday, said so again after the reminder → still got "on your way?" and "we were expecting you"
+  ok(c.apCancelledInChat(L([{ dir: 'in', t: now - 2 * 864e5, text: 'Hi, I need to cancel Friday please' }, { dir: 'in', t: now - 864e5, text: 'Yes I cancelled already, not coming tomorrow' }]), num, J), 'saying "cancelled" again is never a re-booking');
+  ok(c.apCancelledInChat(L([{ dir: 'out', t: now - 864e5, text: 'Thanks Thomas, I\'ve noted your cancellation and let the team know.' }]), num, J), 'Sarah noting the cancellation counts');
+  const sent = [], logs = [];
+  c.apCasJob = (id, fn) => { const x = { log: [] }; const r = fn(x); if (r) logs.push(r.log[0].s); return r; };
+  c.AP_STAFF_BY_ROLE = { workshop: [{ wa: '447700900003' }], director: [{ wa: '447700900001' }] };
+  const held = c.apHeldForCancel(sent, { id: 'J1', name: 'Thomas', reg: 'AB12CDE', bookedAt: J.bookedAt }, num, L([{ dir: 'in', t: now - 864e5, text: 'I cancelled on Wednesday' }]), '2026-12-04', 'on-the-way message');
+  ok(held && sent.length === 2 && sent.every(m => m.kind === 'staff_ping' && /move the job to Lost/.test(m.text)) && /No on-the-way message sent/.test(logs[0]), 'on-the-way / not-arrived: nothing to the customer, workshop + director told to move it to Lost');
+  ok(!c.apHeldForCancel([], { id: 'J2', bookedAt: J.bookedAt }, num, L([{ dir: 'in', t: now - 864e5, text: 'see you at 9' }]), '2026-12-04', 'x'), 'not cancelled → message goes');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
