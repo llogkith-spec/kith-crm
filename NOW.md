@@ -239,6 +239,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 13:5x: live fixes — KC-3033 "oil 10L" was blocked by the self-check (renamed oil line looked like a removal); payment news fired on a customer weighing up a price — now only "I've paid / sent £… / all sent / payment made". Test 87.
 - 4 Dec 13:3x: Joseph makes new jobs from WhatsApp (mgNewJob). Test 86.
 - 4 Dec 13:2x: check-in tidy list shows KC numbers instead of TechMan numbers.
 - 4 Dec 13:2x: Joseph changes part quantities ("oil quantity to 9 litres", "oil 9L", "oil filter qty 2"); "oil" = the engine oil, not the filter. Test 85.

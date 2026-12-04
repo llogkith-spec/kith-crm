@@ -973,6 +973,7 @@ console.log('Payment news: "sent £150 … extra £50 … reference RF63JUV" →
   ok(box.some(m => m.kind === 'payment_ack' && /accounts team will check/.test(m.text)), 'the customer is thanked');
   w.run();
   ok(w.get('__outbox__').msgs.filter(m => m.kind === 'payment_ack').length === 1, 'only once');
+  ok(!w.ctx.AP_PAID_RX.test('That sounds good, I will need to get back to you tonight to see if we can do it this month. Does this mean the discounted price would be £450 cash, or £540'), 'a customer weighing up a price is not a payment (live 4 Dec)');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');

@@ -1834,5 +1834,16 @@ console.log('86. "BW19 OFU new job. Needs DPF solution and AdBlue solution" → 
   ok(to(w, L).some(m => /🆕 KC-2401 · BW19OFU/.test(m.text)) && !to(w, L).some(m => /which one\?/.test(m.text)), 'Logan gets the new KC number, not a "which job?" list');
 }
 
+console.log('87. Live KC-3033 "oil 10L": the quantity change renames "Engine oil — 5.8 L" and is not blocked as a removal');
+{
+  const w = world({ jobs: [{ id: 'QS1', reg: 'MV16XGY', name: 'Q', phone: '07700900974', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 220, labourCost: 90,
+    srtLines: [{ op: 'Full service', book: 1.5, charged: 1.5 }], parts: [{ name: 'Engine oil — 5.8 L', qty: 5.8, price: 12, price1: 12, chosenSupplier: 1 }, { name: 'Oil filter', price: 9, price1: 9, chosenSupplier: 1 }] }] });
+  w.rows.__jobnos__ = { data: { map: { QS1: 3033 }, next: 3100 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'KC-3033 oil 10L');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  ok(w.job('QS1').parts[0].qty === 10 && /10 L/.test(w.job('QS1').parts[0].name) && !to(w, L).some(m => /stopped before saving/.test(m.text)), 'saved: 10 litres, name follows');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

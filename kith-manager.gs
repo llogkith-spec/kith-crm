@@ -3338,6 +3338,8 @@ function mgSelfCheck(before, after, P) {
   var bp = (before.parts || []).map(function (p) { return nm(p && p.name); }), ap = (after.parts || []).map(function (p) { return nm(p && p.name); });
   var bl = mgSrt(before).map(function (l) { return nm(l.op); }), al = mgSrt(after).map(function (l) { return nm(l.op); });
   var asked = (P.acts || []).filter(function (a) { return a.type === 'remove'; }).map(function (a) { return nm(a.x && a.x.name); });
+  // 4 Dec 2026 (live, KC-3033 "oil 10L"): a quantity change renames "Engine oil — 5.8 L" to "… 10 L" — that's not a removal
+  (P.acts || []).forEach(function (a) { if (a.type === 'setqty') asked.push(nm(((before.parts || [])[a.i] || {}).name)); });
   var renamed = (P.own || []).some(function (a) { return a.k === '__rename'; });
   var dupP = ap.filter(function (n, i) { return n && ap.indexOf(n) !== i && bp.filter(function (b) { return b === n; }).length < ap.filter(function (b) { return b === n; }).length; });
   if (dupP.length) return 'that would put "' + dupP[0] + '" on twice — it\'s already on the job';

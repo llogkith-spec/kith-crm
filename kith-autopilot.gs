@@ -706,7 +706,9 @@ function apStepPhoneBookings(out, now) {
 // Any customer chat: a message saying they've paid / sent money → Sudha (accounts) gets it straight away with the
 // amounts, reference and job, it goes on the job's history, and the customer gets one short thank-you (unless a person
 // replies within 10 minutes). Each message is handled once (Script Property).
-var AP_PAID_RX = /\b(paid|sent|transferred|transfer(ed)?|bank transfer|payment (made|sent|done)|made (the )?payment|deposit)\b/i;
+// 4 Dec (live): "That sounds good, I will need to get back to you … £450 cash or £540" was read as a payment. Only a
+// customer saying THEY have paid counts: "I've paid", "sent £150", "all sent", "payment made", "transferred the deposit".
+var AP_PAID_RX = /\b((i'?ve|i have|we'?ve|we have|i|we|just|have|has)\s+(just\s+)?(paid|sent|transferred|made (the )?payment|done the (transfer|payment))|(all|money|payment|deposit|balance|transfer)\s+(is\s+|has been\s+|been\s+)?(sent|paid|made|done|gone|transferred)|sent (you )?(the )?£\s?\d+|paid (you )?(the )?£\s?\d+|transferred (you )?£?\s?\d+)/i;
 function apStepPaymentNews(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   _apThreads = _apThreads || apThreadsByPhone(leads);
@@ -715,7 +717,7 @@ function apStepPaymentNews(out, now) {
     if (!l || l.deleted || l.junk || apIsStaff(l.phone) || apIsSupplier(l)) return;
     var num = apIntl(l.phone); if (!num || seenNum[num]) return;
     var th = apThread(l), recent = th.filter(function (m) { return m.dir === 'in' && (m.t || 0) > now - 6 * 3600e3 && m.text; });
-    var pay = recent.filter(function (m) { return AP_PAID_RX.test(m.text) && /£\s?\d|\d+\s?(pounds|quid)|\bref(erence)?\b/i.test(m.text) && !/\b(how much|can i pay|how (do|can) i pay|will pay|going to pay|pay (on|at) collection)\b/i.test(m.text); });
+    var pay = recent.filter(function (m) { return AP_PAID_RX.test(m.text) && !/\?/.test(m.text) && !/\b(how much|can i pay|how (do|can) i pay|will (pay|need|get back|let you know)|going to pay|pay (on|at) collection|get back to you|does this mean|would be|if (i|we)|quote|discount)\b/i.test(m.text); });
     if (!pay.length) return;
     var last = pay[pay.length - 1], key = 'PAY_' + num, val = String(last.t || '');
     if (P.getProperty(key) === val) return;
