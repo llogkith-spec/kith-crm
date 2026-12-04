@@ -240,7 +240,7 @@ function apLondonMs(ds, hm) {
 }
 // The last few days of the chat say the booking is off: the customer cancelled, or KITH replied as if it was off
 var AP_CANCEL_IN = /\b(cancel+(ed|ing)?|can'?[’]?t make it|cannot make it|won'?[’]?t (be (coming|able)|make it)|not coming|no longer (need|coming|required)|don'?[’]?t need (it|you|the booking)|found (someone|another garage)|going (elsewhere|with another)|got it (done|fixed) elsewhere|sorted it elsewhere)\b/i;
-var AP_CANCEL_OUT = /if you need us (in|for) the future|sorry (to hear|you can'?[’]?t)|booking (is |has been )?cancel+ed|we'?ve cancel+ed|no problem,? (we'?ll|i'?ll) cancel/i;
+var AP_CANCEL_OUT = /if you need us (in|for) the future|sorry (to hear|you can'?[’]?t)|booking (is |has been )?cancel+ed|we'?ve cancel+ed|i'?ve cancel+ed|no problem,? (we'?ll|i'?ll) cancel|cancel+(ation|ed|ing)?\b.{0,60}\b(noted|passed (it|this|that)? ?on|let the team know|told the team|sorted)|(noted|passed (it|this|that)? ?on|let the team know|told the team)\b.{0,60}\bcancel/i;   // 4 Dec: Sarah's own "noted your cancellation" replies count
 function apCancelledInChat(leads, num, j) {
   var l = (leads || []).filter(function (x) { return x && !x.deleted && apIntl(x.phone) === num; })[0]; if (!l) return '';
   var since = Date.parse(j.bookedAt || j.stageAt || '') || (Date.now() - 7 * 864e5);
@@ -248,8 +248,23 @@ function apCancelledInChat(leads, num, j) {
   var hit = (l.messages || []).filter(function (m) { return m && m.text && (m.t || 0) >= since && (m.dir === 'in' ? AP_CANCEL_IN.test(m.text) : AP_CANCEL_OUT.test(m.text)); }).slice(-1)[0];
   if (!hit) return '';
   // they booked again AFTER cancelling ("actually can I still come tomorrow?") → not cancelled
-  if ((l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.t || 0) > hit.t && /\b(still (come|coming|on)|book (me )?(in|again)|rebook|see you tomorrow|yes.*tomorrow)\b/i.test(m.text || ''); })) return '';
+  // 4 Dec 2026 (live): "I cancelled on Wednesday…" must never read as booking again — a message that cancels is never a rebook
+  if ((l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.t || 0) > hit.t && !AP_CANCEL_IN.test(m.text || '') && /\b(still (come|coming|on for)|book (me )?(in|again)|rebook|see you (tomorrow|today|then)|yes,? (i'?ll|i will|i am|i'?m) (be )?(there|coming))\b/i.test(m.text || ''); })) return '';
   return hit.text;
+}
+// 4 Dec 2026 (live, Logan: "why does he keep doing this"): a customer who'd cancelled on Wednesday AND told us again after
+// the reminder still got "are you on your way?" at 08:32 and "we were expecting you" at 09:36 — only the day-before reminder
+// read the chat. Every booking message (reminder, on-the-way, not-arrived) now checks it; the workshop + director are told
+// once per day to move the job to Lost.
+function apHeldForCancel(msgs, j, num, allLeads, day, what) {
+  var cx = apCancelledInChat(allLeads, num, j); if (!cx) return false;
+  var held = apCasJob(j.id, function (x) { if (x.cxToldFor === day) return null; x.cxToldFor = day;
+    x.log = (x.log || []).concat([{ t: apTs(), s: '🔕 No ' + what + ' sent — the customer cancelled on WhatsApp: "' + apOneLine(cx, 80) + '". Move the job to Lost.' }]); return x; });
+  var seen = {};
+  if (held) (AP_STAFF_BY_ROLE.workshop || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (s) { if (!s || !s.wa || seen[s.wa]) return false; seen[s.wa] = 1; return true; }).forEach(function (s, i) {
+    msgs.push(apMsg({ kind: 'staff_ping', jobId: j.id, phone: s.wa, route: ['whatsapp'], idSuffix: '-cx' + day + i + j.id,
+      text: '🔕 ' + (j.name || '?') + ' · ' + (j.reg || '') + ' is still booked in but cancelled on WhatsApp ("' + apOneLine(cx, 60) + '"). I have NOT messaged them. Please move the job to Lost in the CRM.' })); });
+  return true;
 }
 // The day before (from 6pm): every car on tomorrow's calendar gets one reminder
 var AP_REMIND_FROM_H = 18, AP_REMIND_TO_H = 21;
@@ -401,11 +416,14 @@ function apStepOnWay(out, now) {
   if (res.code >= 300 || !Array.isArray(res.data)) { out.notes.push('could not read today’s bookings: ' + res.code); return; }
   var jobs = res.data.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; })
     .filter(function (j) { return j && !j.mergedInto && j.bookedFor === today; });
-  var msgs = [], leadMsgs = {};
+  var msgs = [], leadMsgs = {}, allLeads = null;
   jobs.forEach(function (j) {
     if (j.isInternal || j.jobType === 'recovery') return;
     var num = apJobNumber(j); if (!/^447\d{9}$/.test(num)) return;
     var hm = apOnWayTime(j, today), at = apLondonMs(today, hm);
+    var due = (j.lateAsked !== today && now >= at + AP_LATE_AFTER_MS && now <= at + 4 * 3600e3) || (j.onWayAsked !== today && now >= at - AP_ONWAY_BEFORE_MS && now < at + AP_LATE_AFTER_MS);
+    if (due) { allLeads = allLeads || apSafe(function () { return (apGetRow('__leads__').data || {}).leads || []; }, []);
+      if (apHeldForCancel(msgs, j, num, allLeads, today, 'on-the-way / not-arrived message')) { out.onWayHeld = (out.onWayHeld || 0) + 1; return; } }
     // Still not checked in 30 min after the booked time → one nudge + tell the workshop manager
     if (j.lateAsked !== today && now >= at + AP_LATE_AFTER_MS && now <= at + 4 * 3600e3) {
       var lm = apMsg({ kind: 'late', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-owl' + j.id,
