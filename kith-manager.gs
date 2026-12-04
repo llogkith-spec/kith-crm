@@ -2795,6 +2795,7 @@ function mgIjAi(R, j, text, n) {
     'add part <name> <price> ex vat no markup   (when they say no markup / at cost / that is the selling price)\n' +
     'add <hours>h <labour line name>\nadd <job description>   (a new job with no price or hours given — priced by the system)\n' +
     '<part name> to £<price> ex vat   (change a part\'s cost price; add "no markup" if they say so)\n' +
+    '<part name> quantity <n>   (how many / how many litres)\n' +
     '<labour line name> to <hours> hours\n<labour line name> to £<amount> ex vat   (a fixed labour price)\n' +
     'add <n> bulb replacement   (any bulb change — bulbs are a fixed supply & fit price)\n' +
     'rename labour <labour line name> to <new name>   (when they want words taken out of / changed in a DESCRIPTION — never remove the line for that)\n' +
@@ -2925,6 +2926,22 @@ function mgIjParse(j, text) {
       for (var lead = 0; lead < 3; lead++) c = c.replace(/^(?:please|pls|plz|kindly|can you|could you|can u|would you|joseph,?|aisha,?|hi joseph,?|i need (?:you )?to|we need to|need to|i want (?:you )?to|just|also)\s+/i, '');
       var lc = c.toLowerCase(), m;
       if ((m = lc.match(/\b(?:mileage|miles|odometer)\b\D*(\d[\d,]*)/))) { var v = m[1].replace(/,/g, ''); own.push({ k: 'mileageOut', v: v, label: 'Mileage on the invoice → ' + Number(v).toLocaleString('en-GB') }); return; }
+      // 4 Dec 2026 (Logan: "KC-2025 change oil quantity to 9 litres"): quantities — "<part> quantity / qty to N",
+      // "oil 9 litres", "make it 2 x pads". Parts only; "oil" means the engine oil, not the oil filter.
+      if (!/£/.test(c) && (m = lc.match(/^(?:change|set|make|amend|update)?\s*(?:the\s+)?(.*?)\s*(?:qty|quantity|quantities)?\s*(?:to|=|:|should be|is|be)?\s*(\d+(?:\.\d+)?)\s*(?:x|×|off|pcs|pieces|units|litres?|liters?|ltrs?|l)\b\s*(?:of\s+(.+))?$/)) ||
+          !/£/.test(c) && (m = lc.match(/^(?:change|set|make|amend|update)?\s*(?:the\s+)?(.*?)\s*(?:qty|quantity)\s*(?:to|=|:|should be|is|be)?\s*(\d+(?:\.\d+)?)\s*$/))) {
+        var qName = String(m[3] || m[1] || '').replace(/\b(qty|quantity|the|of|change|set|make|to)\b/g, ' ').trim(), qv = parseFloat(m[2]);
+        var qWords = mgQeWords(qName), qCand = [];
+        (j.parts || []).forEach(function (p, i) { if (!p || !(p.name || p.desc)) return; var pw = mgQeWords(p.name || p.desc);
+          var n = qWords.filter(function (a) { return pw.some(function (b) { return b === a || (a.length >= 4 && b.length >= 4 && (b.indexOf(a) === 0 || a.indexOf(b) === 0)); }); }).length;
+          if (n) qCand.push({ i: i, n: n, name: p.name || p.desc, oil: mgIsOilPart(p.name || p.desc) }); });
+        if (/\boil\b/.test(qName) && !/filter/.test(qName)) { var oo = qCand.filter(function (x) { return x.oil; }); if (oo.length) qCand = oo; }
+        var qTop = Math.max.apply(null, qCand.map(function (x) { return x.n; }).concat([0])), qBest = qCand.filter(function (x) { return x.n === qTop; });
+        if (qv > 0 && qv <= 200 && qBest.length === 1) {
+          acts.push({ type: 'setqty', i: qBest[0].i, q: qv, label: 'Part "' + qBest[0].name + '" → quantity ' + qv + (/litre|liter|ltr|\dl\b/.test(lc) || qBest[0].oil ? ' litres' : '') });
+          return;
+        }
+      }
       if ((m = c.match(/\b(?:po\b|p\.o\.|purchase order\b|order\b)\s*(?:number|no\.?|#|ref(?:erence)?)?\s*(?:is|:|=|-)?\s*([A-Za-z0-9\-\/]{2,})/i))) { own.push({ k: 'custPO', v: m[1], label: 'Customer PO / order number → ' + m[1] }); return; }
       if ((m = lc.match(/\b(?:terms|payment terms|pay terms)\b.*?(on collection|7 days|14 days|30 days|end of month|[0-9]+ days)/))) {
         var t = MG_PAY_TERMS.filter(function (x) { return x.toLowerCase() === m[1]; })[0] || m[1].replace(/^./, function (ch) { return ch.toUpperCase(); });
@@ -3211,6 +3228,7 @@ function mgIjApply(j, P, R, brainCache) {
         bj.parts.forEach(function (pp) { x.parts = (x.parts || []).concat([{ name: pp.name, qty: 1, price1: pp.cost, supplier1: '', chosenSupplier: 1, price: pp.cost, addedBy: 'Joseph (Brain)', addedAt: apTs() }]); });
         extra.push('  ' + bj.op + ': ' + bj.h + 'h, labour £' + (bj.labour > 0 ? bj.labour : bj.h * rate0).toFixed(2) + (bj.parts.length ? ' + parts ' + bj.parts.map(function (pp) { return pp.name + ' (cost £' + pp.cost.toFixed(2) + ')'; }).join(', ') : ''));
       }
+      if (a.type === 'setqty') { var sq = (x.parts || [])[a.i]; if (!sq) return { why: 'part not found' }; sq.qty = a.q; }
       if (a.type === 'setpart') {
         var sp = (x.parts || [])[a.i]; if (!sp) return { why: 'part not found' };
         if (!(a.cost > 0 && a.cost <= 5000)) return { why: '£' + a.cost + ' for a part looks wrong' };
