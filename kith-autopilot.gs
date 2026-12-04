@@ -267,6 +267,20 @@ function apHeldForCancel(msgs, j, num, allLeads, day, what) {
       text: '🔕 ' + (j.name || '?') + ' · ' + (j.reg || '') + ' is still booked in but cancelled on WhatsApp ("' + apOneLine(cx, 60) + '"). I have NOT messaged them. Please move the job to Lost in the CRM.' })); });
   return true;
 }
+// 4 Dec 2026 (live, Logan: "look, vehicle arrived"): the customer answered "Yeah I'm here" at 09:07, Sarah even said
+// "welcome in", and at 09:36 they still got "we were expecting you at 9am" — the job hadn't been checked in on the CRM.
+// The chat counts: "I'm here / arrived / dropped it off" → no late message, the workshop is told to check the car in;
+// "on my way / running late / 10 mins" → no late message either.
+var AP_HERE_RX = /\b(i'?m here|i am here|we'?re here|here now|just arrived|arrived|i'?m outside|outside now|in the car ?park|pulled in|at the garage|at yours|dropped (it|the car|off)|left (it|the car|the keys))\b/i;
+var AP_COMING_RX = /\b(on (my|the|our) way|omw|running (a bit |abit )?late|be there (in|at|soon)|\d+\s*min(ute)?s?( away)?|stuck in traffic|nearly there|leaving now|coming now|5 mins)\b/i;
+function apArrivalInChat(leads, num, since) {
+  var l = (leads || []).filter(function (x) { return x && !x.deleted && apIntl(x.phone) === num; })[0]; if (!l) return null;
+  var ins = (l.messages || []).filter(function (m) { return m && m.dir === 'in' && (m.t || 0) >= since && m.text; });
+  var here = ins.filter(function (m) { return AP_HERE_RX.test(m.text); }).slice(-1)[0];
+  if (here) return { here: true, text: here.text };
+  var coming = ins.filter(function (m) { return AP_COMING_RX.test(m.text); }).slice(-1)[0];
+  return coming ? { here: false, text: coming.text } : null;
+}
 // The day before (from 6pm): every car on tomorrow's calendar gets one reminder
 var AP_REMIND_FROM_H = 18, AP_REMIND_TO_H = 21;
 function apStepReminders(out, now) {
@@ -427,6 +441,17 @@ function apStepOnWay(out, now) {
       if (apHeldForCancel(msgs, j, num, allLeads, today, 'on-the-way / not-arrived message')) { out.onWayHeld = (out.onWayHeld || 0) + 1; return; } }
     // Still not checked in 30 min after the booked time → one nudge + tell the workshop manager
     if (j.lateAsked !== today && now >= at + AP_LATE_AFTER_MS && now <= at + 4 * 3600e3) {
+      allLeads = allLeads || apSafe(function () { return (apGetRow('__leads__').data || {}).leads || []; }, []);
+      var arr = apArrivalInChat(allLeads, num, Math.min(apLondonMs(today, '00:00'), at - 3 * 3600e3));
+      if (arr) {
+        var told = apCasJob(j.id, function (x) { if (x.lateAsked === today) return null; x.lateAsked = today;
+          x.log = (x.log || []).concat([{ t: apTs(), s: (arr.here ? '📍 Customer said on WhatsApp they\'re here' : '🚗 Customer said on WhatsApp they\'re on the way') + ': "' + apOneLine(arr.text, 60) + '" — no "are you still coming?" sent' }]); return x; });
+        if (told && arr.here) (AP_STAFF_BY_ROLE.workshop || []).filter(function (s) { return s.wa; }).forEach(function (s, i) {
+          msgs.push(apMsg({ kind: 'staff_ping', jobId: j.id, phone: s.wa, route: ['whatsapp'], idSuffix: '-here' + i + j.id,
+            text: '📍 ' + (j.name || '?') + ' · ' + (j.reg || '') + ' says they\'re here ("' + apOneLine(arr.text, 40) + '") but the job isn\'t checked in. Please check the car in on the CRM.' })); });
+        out.lateHeld = (out.lateHeld || 0) + 1;
+        return;
+      }
       var lm = apMsg({ kind: 'late', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-owl' + j.id,
         text: 'Hi ' + apFirst(j.name) + ', we were expecting you at ' + apNiceTime(hm) + ' — are you still coming in today? If today doesn\'t suit, just say and I\'ll find you another day. — Sarah' });
       lm.bookedTime = hm; lm.bookedFor = today;
@@ -1482,6 +1507,11 @@ function apStepSend(out, now) {
       m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
       m.kind === 'agent_reply' && ctx.lead && apPhoneHuman(ctx.lead, (m.t || 0) - 5 * 60e3) ? 'a person replied from the KITH phone' :
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
+    if (!why && m.kind === 'late') {   // 4 Dec: they've said on WhatsApp they're here / on the way
+      leads = leads || ((apGetRow('__leads__').data || {}).leads || []);
+      var arr2 = apArrivalInChat(leads, apIntl(m.to), (m.t || now) - 4 * 3600e3);
+      if (arr2) why = 'the customer said on WhatsApp they\'re ' + (arr2.here ? 'here' : 'on the way') + ' ("' + apOneLine(arr2.text, 40) + '")';
+    }
     // 4 Dec 2026 (Logan: "don't make this mistake"): the last check before ANY automatic booking / chase message leaves —
     // whatever step queued it — is the chat itself. A customer who cancelled gets nothing.
     if (!why && AP_CX_KINDS.indexOf(m.kind) >= 0 && (ctx.job || m.jobId || m.leadId)) {

@@ -937,5 +937,24 @@ console.log('Chat a person is having: a day + time agreed → Sarah books it, co
   ok(/voice notes don't play/.test(r('447700900322')), 'a real voice note still gets the voice-note line');
 }
 
+{
+  // 4 Dec 2026 (live): "Yeah I'm here" at 09:07 and still "we were expecting you at 9am" at 09:36
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900444', '447700900445'] });
+  w.put('__msgcfg__', {});
+  w.put('__leads__', { leads: [
+    waLead({ id: 'HR', phone: '+447700900444', messages: [{ dir: 'in', text: "Yeah I'm here", t: NOW - 30 * 60e3 }] }),
+    waLead({ id: 'NR', phone: '+447700900445', messages: [{ dir: 'in', text: 'ok thanks', t: NOW - 20 * 3600e3 }] })] });
+  w.put('__outbox__', { msgs: [
+    { id: 'L1', kind: 'late', to: '447700900444', route: ['whatsapp'], text: 'we were expecting you', status: 'queued', t: NOW - 60e3 },
+    { id: 'L2', kind: 'late', to: '447700900445', route: ['whatsapp'], text: 'we were expecting you', status: 'queued', t: NOW - 60e3 }] });
+  w.run();
+  const box = w.get('__outbox__').msgs, M = id => box.find(m => m.id === id);
+  ok(M('L1').status === 'cancelled' && /said on WhatsApp they're here/.test(M('L1').error), '"I\'m here" → no "we were expecting you"');
+  ok(M('L2').status === 'sent', 'no word from them → the late message still goes');
+  const L = [{ phone: '+447700900446', messages: [{ dir: 'in', t: NOW - 60e3, text: 'running 10 mins late sorry' }] }];
+  const a = w.ctx.apArrivalInChat(L, '447700900446', NOW - 3600e3);
+  ok(a && !a.here, '"running late" counts as on the way');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
