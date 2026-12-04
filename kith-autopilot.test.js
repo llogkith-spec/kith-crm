@@ -850,5 +850,24 @@ console.log('Reminder held when the customer cancelled on WhatsApp (live 3 Dec)'
   ok(!c.apHeldForCancel([], { id: 'J2', bookedAt: J.bookedAt }, num, L([{ dir: 'in', t: now - 864e5, text: 'see you at 9' }]), '2026-12-04', 'x'), 'not cancelled → message goes');
 }
 
+{
+  // 4 Dec 2026 (live): whatever step queued it, an automatic booking message never goes to a customer who cancelled
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900777', '447700900778'] });
+  w.put('__msgcfg__', {});
+  w.put('__leads__', { leads: [
+    waLead({ id: 'CX', phone: '+447700900777', messages: [{ dir: 'in', text: 'Hello, I cancelled on Wednesday', t: NOW - 864e5 }] }),
+    waLead({ id: 'OK', phone: '+447700900778', messages: [{ dir: 'in', text: 'see you at 9', t: NOW - 864e5 }] })] });
+  w.put('JC', job({ id: 'JC', stage: 'booked', bookedFor: '2026-12-04', bookedAt: new Date(NOW - 3 * 864e5).toISOString() }));
+  w.put('JK', job({ id: 'JK', stage: 'booked', bookedFor: '2026-12-04', bookedAt: new Date(NOW - 3 * 864e5).toISOString() }));
+  w.put('__outbox__', { msgs: [
+    { id: 'OW1', kind: 'on_way', jobId: 'JC', leadId: 'CX', to: '447700900777', route: ['whatsapp'], text: 'on your way?', status: 'queued', t: NOW - 60e3 },
+    { id: 'LT1', kind: 'late', jobId: 'JC', leadId: 'CX', to: '447700900777', route: ['whatsapp'], text: 'we were expecting you', status: 'queued', t: NOW - 60e3 },
+    { id: 'OW2', kind: 'on_way', jobId: 'JK', leadId: 'OK', to: '447700900778', route: ['whatsapp'], text: 'on your way?', status: 'queued', t: NOW - 60e3 }] });
+  w.run();
+  const box = w.get('__outbox__').msgs, M = id => box.find(m => m.id === id);
+  ok(M('OW1').status === 'cancelled' && M('LT1').status === 'cancelled' && /cancelled on WhatsApp/.test(M('OW1').error), 'cancelled customer: on-the-way and not-arrived both stopped at the last step');
+  ok(M('OW2').status === 'sent', 'everyone else still gets theirs');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -1359,6 +1359,7 @@ var AP_SUPPLIER_RE = /\b(reliance|croydon\s*auto\s*colou?rs?|capital\s*colou?rs?
 function apIsSupplier(l) {
   return !!l && (l.customerType === 'Supplier' || AP_SUPPLIER_RE.test([l.name, l.waName, l.company].filter(Boolean).join(' ')));
 }
+var AP_CX_KINDS = ['booking_reminder', 'on_way', 'late', 'follow_up', 'range', 'triage_rapid_fire'];   // automatic messages that make no sense after a cancellation
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
   var due = box.filter(function (m) {
@@ -1388,6 +1389,13 @@ function apStepSend(out, now) {
       m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
       m.kind === 'agent_reply' && ctx.lead && apPhoneHuman(ctx.lead, (m.t || 0) - 5 * 60e3) ? 'a person replied from the KITH phone' :
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
+    // 4 Dec 2026 (Logan: "don't make this mistake"): the last check before ANY automatic booking / chase message leaves —
+    // whatever step queued it — is the chat itself. A customer who cancelled gets nothing.
+    if (!why && AP_CX_KINDS.indexOf(m.kind) >= 0 && (ctx.job || m.jobId || m.leadId)) {
+      leads = leads || ((apGetRow('__leads__').data || {}).leads || []);
+      var cxw = apCancelledInChat(leads, apIntl(m.to), ctx.job || {});
+      if (cxw) why = 'customer cancelled on WhatsApp ("' + apOneLine(cxw, 50) + '")';
+    }
     if (why) { results[m.id] = { ok: false, cancel: why }; out.notes.push(m.id + ' cancelled: ' + why); return; }
     var tpl = AP_TEMPLATES[m.kind] ? AP_TEMPLATES[m.kind](m, ctx) : null;
     var doc = m.doc && m.doc.link ? m.doc : m.kind === 'quote' && ctx.job ? apEstDoc(ctx.job) : null;   // the quote goes WITH the PDF; a PDF Joseph was asked for (3 Dec)
