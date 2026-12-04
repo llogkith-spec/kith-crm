@@ -785,6 +785,12 @@ console.log('22. Follow-ups: a priced chat that went quiet gets a nudge after 2 
   ok(ctx.apFollowWhyNot(two(8), NOW, so) === '', 'day-14 win-back due 7 days after the second nudge');
   ok(ctx.apFollowWhyNot(two(6), NOW, so) === 'not quiet long enough', 'win-back waits the full 7 days');
   ok(ctx.apFollowWhyNot(Object.assign({}, base, { agent: { followUps: [{}, {}, {}] } }), NOW, so) === 'already followed up 3 times', 'stops after three (day-14 win-back is the last)');
+  // 4 Dec 2026 (live): done + paid yesterday on another job for the same number → no "checking in about the price"
+  ok(/another job for this number/.test(ctx.apFollowWhyNot(base, NOW, id => id === 'num:447706941991' ? 'past' : '')), 'any booked / done / paid job on the number stops the chase');
+  // the team answers Sarah's "shall I chase?"
+  ctx.apIsStaff = p => /900001/.test(p);
+  const ans = ctx.apFollowAnswers([{ phone: '+447700900001', messages: [{ dir: 'in', t: NOW - 60e3, text: 'chase KS53 SXL' }, { dir: 'in', t: NOW - 30e3, text: 'done AB12CDE' }] }], NOW);
+  ok(ans.KS53SXL && ans.KS53SXL.go && ans.AB12CDE && !ans.AB12CDE.go, '"chase <reg>" = send it, "done <reg>" = leave it');
 }
 
 console.log('23. Two chat records for one number: a phone reply on one stops Sarah on the other');

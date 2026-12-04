@@ -358,6 +358,7 @@ function apFollowWhyNot(l, now, stageOf) {
   if (a.optedOut || apIsStopReply(l)) return 'opted out';
   if (a.outcome && (a.outcomeAt || 0) >= ((msgs[msgs.length - 1] || {}).t || 0)) return 'won/lost';
   if (l.jobId && AP_FOLLOWUP_PAST.indexOf(stageOf(l.jobId)) >= 0) return 'booked or done';
+  if (stageOf('num:' + apIntl(l.phone))) return 'another job for this number is booked, done or paid';   // 4 Dec (live): done + paid yesterday, still chased
   var last = msgs[msgs.length - 1]; if (!last || !last.t) return 'no messages';
   var priced = !!apLeadRange(l) || !!a.rangeSent || msgs.some(function (m) { return m.dir === 'out' && (/£\s?\d/.test(m.text) || /estimate|quote/i.test(m.kind || '')); });
   if (!priced) return 'no price given yet';
@@ -370,6 +371,33 @@ function apFollowWhyNot(l, now, stageOf) {
   var quiet = now - last.t, need = AP_FOLLOWUP_DAYS[fu.length] * 864e5;
   if (quiet < need) return 'not quiet long enough';
   return '';
+}
+// Answers from the team to "shall I chase …?": "chase AB12CDE" / "follow up AB12CDE" → go; "done / paid / leave / no AB12CDE" → stop
+function apFollowAnswers(leads, now) {
+  var out = {};
+  (leads || []).forEach(function (l) {
+    if (!l || !apIsStaff(l.phone)) return;
+    (l.messages || []).forEach(function (m) {
+      if (!m || m.dir !== 'in' || (m.t || 0) < now - 3 * 864e5) return;
+      var t = String(m.text || '').replace(/\s+/g, ' ').trim(), g = t.match(/^(chase|follow ?up|send( it)?|yes)\s+([a-z0-9 ]{4,9})$/i), s2 = t.match(/^(done|paid|leave( it)?|no|stop|don'?t)\s+([a-z0-9 ]{4,9})$/i);
+      var hit = g || s2; if (!hit) return;
+      var reg = hit[3].toUpperCase().replace(/\s+/g, '');
+      if (!out[reg] || m.t > out[reg].t) out[reg] = { go: !!g, t: m.t };
+    });
+  });
+  return out;
+}
+function apFollowAsk(list, now) {
+  var lines = list.map(function (l) { var reg = String(l.reg || '').toUpperCase().replace(/\s+/g, '');
+    return '• ' + (l.name || 'Customer') + ' · ' + (reg || 'no reg') + ' · ' + apOneLine(l.what || '', 50); });
+  var text = '⏰ Sarah: these customers were given a price and went quiet — someone on the team has been talking to them, so I won\'t chase on my own:\n' +
+    lines.join('\n') + '\nReply "chase <reg>" and I\'ll send a friendly follow-up, or "done <reg>" if it\'s sorted / paid. No answer = I leave it.';
+  var msgs = [], seen = {};
+  (AP_STAFF_BY_ROLE.adviser || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (p) { if (!p || !p.wa || seen[p.wa]) return false; seen[p.wa] = 1; return true; }).forEach(function (p, i) {
+    msgs.push(apMsg({ kind: 'staff_ping', phone: p.wa, route: ['whatsapp'], idSuffix: '-fuask' + i + now, text: text })); });
+  var ids = {}; list.forEach(function (l) { ids[l.id] = 1; });
+  apCasRow('__leads__', function (data) { data.leads = (data.leads || []).map(function (x) { if (x && ids[x.id]) { x = JSON.parse(JSON.stringify(x)); x.agent = Object.assign(x.agent || {}, { fuAsk: { t: now } }); } return x; }); return data; });
+  if (msgs.length) apQueue(msgs);
 }
 function apStepFollowUp(out, now) {
   var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
@@ -384,7 +412,31 @@ function apStepFollowUp(out, now) {
     if (r.code < 300 && Array.isArray(r.data)) r.data.forEach(function (x) { stages[x.id] = x.stage || ''; });
   }
   var stageOf = function (id) { return stages[id] || ''; };
-  var due = leads.filter(function (l) { return !apFollowWhyNot(l, now, stageOf); }).slice(0, AP_FOLLOWUP_MAX);
+  // 4 Dec 2026 (live, Logan: "she's got to ask us if it's done before sending"): Elise's check was done and paid
+  // yesterday on a job her chat wasn't linked to, and she still got "just checking in about the price".
+  // (1) every job on the customer's number counts — booked, in the workshop, done or paid in the last 30 days → no chase;
+  // (2) a chat a PERSON has been handling isn't chased by Sarah on her own — she asks the advisers first:
+  //     "chase <reg>" sends it, "done <reg>" (or nothing) and she leaves it.
+  var pre = leads.filter(function (l) { return !apFollowWhyNot(l, now, stageOf); }).slice(0, 25);
+  pre.forEach(function (l) {
+    var last = apIntl(l.phone).slice(-10);
+    var r = apSb('jobs?select=id,stage:data->>stage,up:data->>updatedAt,merged:data->>mergedInto&or=(data->>phone.ilike.*' + last + '*,data->>waNumber.ilike.*' + last + '*)&limit=20');
+    if (r.code < 300 && Array.isArray(r.data) && r.data.some(function (x) { return !x.merged && AP_FOLLOWUP_PAST.indexOf(x.stage) >= 0 && (AP_DONE_STAGES.indexOf(x.stage) < 0 || (Date.parse(x.up || '') || now) > now - 30 * 864e5); }))
+      stages['num:' + apIntl(l.phone)] = 'past';
+  });
+  var answers = apFollowAnswers(leads, now);
+  var asks = [];
+  var due = leads.filter(function (l) {
+    if (apFollowWhyNot(l, now, stageOf)) return false;
+    var a = l.agent || {}, reg = String(l.reg || '').toUpperCase().replace(/\s+/g, '');
+    var human = apThread(l).some(function (m) { return m.dir === 'out' && (m.fromPhone || apStaffSent(m)) && (m.t || 0) > now - 21 * 864e5; });
+    if (!human) return true;
+    var ans = reg && answers[reg];
+    if (ans && ans.t > ((a.fuAsk || {}).t || 0)) return ans.go;          // they answered our question
+    if (!a.fuAsk || now - a.fuAsk.t > 3 * 864e5) asks.push(l);           // ask (again after 3 days without an answer)
+    return false;
+  }).slice(0, AP_FOLLOWUP_MAX);
+  if (asks.length) apFollowAsk(asks.slice(0, 5), now);
   if (!due.length) return;
   var msgs = [], byLead = {};
   due.forEach(function (l) {
