@@ -1805,5 +1805,18 @@ console.log('84. Once booked: the work list, price broken down, what is NOT incl
   ok(!w2.outbox().some(x => x.kind === 'scope'), 'jobs booked before today\'s change aren\'t messaged');
 }
 
+console.log('85. "KC-2025 change oil quantity to 9 litres" — quantities (Logan 4 Dec)');
+{
+  const w = world({ jobs: [{ id: 'QT1', reg: 'QT11AAA', name: 'Qty Test', phone: '07700900972', stage: 'accounts', stageAt: T('2026-11-30T08:00:00Z'), quote: 200, labourCost: 80,
+    srtLines: [{ op: 'Oil and filter service', book: 1, charged: 1 }], parts: [{ name: 'Engine oil 5W30', qty: 5, price: 12, price1: 12, chosenSupplier: 1 }, { name: 'Oil filter', price: 9, price1: 9, chosenSupplier: 1 }] }] });
+  w.rows.__jobnos__ = { data: { map: { QT1: 2025 }, next: 2100 }, updated_at: 'x' };
+  w.run('2026-11-30T10:00:00Z');
+  const before = w.job('QT1').quote;
+  w.staffSays(L, '2026-11-30T10:00:20Z', 'KC-2025 change oil quantity to 9 litres');
+  w.ctx.mgrStep({ notes: [] }, T('2026-11-30T10:00:25Z'), true);
+  ok(w.job('QT1').parts[0].qty === 9 && w.job('QT1').parts[1].qty !== 9, 'the engine oil is 9 litres, the oil filter untouched');
+  ok(w.job('QT1').quote > before && to(w, L).some(m => /quantity 9 litres/.test(m.text) && /inc VAT/.test(m.text)), 'total goes up; the receipt says so with VAT');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
