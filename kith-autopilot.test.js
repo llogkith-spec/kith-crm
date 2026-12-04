@@ -906,5 +906,21 @@ console.log('Chat a person is having: a day + time agreed → Sarah books it, co
   ok(!w.get('__outbox__').msgs.some(m => m.kind === 'booking_confirm') && !Object.keys(w.rows).some(id => (w.get(id) || {}).leadId === 'PN'), 'nothing agreed → nothing booked or sent');
 }
 
+{
+  // 4 Dec 2026 (live): the same automatic text never goes to a customer twice in 12 hours, whatever queued it
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900999'] });
+  w.put('__msgcfg__', {}); w.put('__leads__', { leads: [] });
+  const txt = 'Perfect — that\'s booked in for tomorrow at 10:30am. See you then! — Sarah, KITH Cars';
+  w.put('__outbox__', { msgs: [
+    { id: 'S0', kind: 'booking_confirm', to: '447700900999', route: ['whatsapp'], text: txt, status: 'sent', t: NOW - 5 * 60e3 },
+    { id: 'S1', kind: 'booking_confirm', to: '447700900999', route: ['whatsapp'], text: txt, status: 'queued', t: NOW - 60e3 },
+    { id: 'S2', kind: 'agent_reply', to: '447700900999', route: ['whatsapp'], text: 'Something new', status: 'queued', t: NOW - 60e3 },
+    { id: 'S3', kind: 'agent_reply', to: '447700900999', route: ['whatsapp'], text: 'Something new', status: 'queued', t: NOW - 30e3 }] });
+  w.run();
+  const box = w.get('__outbox__').msgs, M = id => box.find(m => m.id === id);
+  ok(M('S1').status === 'cancelled' && /same message already went/.test(M('S1').error), 'a repeat of a sent text is stopped');
+  ok(M('S2').status === 'sent' && M('S3').status === 'cancelled', 'two identical in one batch → only one goes');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
