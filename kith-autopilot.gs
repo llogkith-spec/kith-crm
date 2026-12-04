@@ -1436,6 +1436,7 @@ var AP_SUPPLIER_RE = /\b(reliance|croydon\s*auto\s*colou?rs?|capital\s*colou?rs?
 function apIsSupplier(l) {
   return !!l && (l.customerType === 'Supplier' || AP_SUPPLIER_RE.test([l.name, l.waName, l.company].filter(Boolean).join(' ')));
 }
+var AP_STAFF_KINDS = ['staff_ping', 'manager', 'message', 'quote', 'estimate', 'invoice', 'receipt'];   // team messages and ones a person sends — repeats can be on purpose
 var AP_CX_KINDS = ['booking_reminder', 'on_way', 'late', 'follow_up', 'range', 'triage_rapid_fire'];   // automatic messages that make no sense after a cancellation
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
@@ -1452,6 +1453,10 @@ function apStepSend(out, now) {
   // 1 Dec 2026: Apps Script stops a run at 6 min — and a run stopped mid-send never writes
   // back what it sent. Past 4 min from the start of the run the rest wait for the next minute.
   var tplDead = {};   // a template Meta refused once this run isn't tried again for every message
+  // 4 Dec 2026 (live, Logan: "get this issue sorted"): one booking confirmation went to a customer again and again. Whatever
+  // queues it, a customer never gets the SAME automatic text twice within 12 hours — the copy is cancelled here.
+  var sameKey = function (m) { return m.to + '|' + String(m.text || '').replace(/\s+/g, ' ').trim().toLowerCase(); }, sentSame = {};
+  box.forEach(function (m) { if (m && m.status === 'sent' && AP_STAFF_KINDS.indexOf(m.kind) < 0 && (m.t || 0) > now - 12 * 3600e3) sentSame[sameKey(m)] = 1; });
   due.forEach(function (m) {
     if (Date.now() - now > AP_SEND_BUDGET_MS) { out.sendLeft = (out.sendLeft || 0) + 1; return; }
     var ctx = {};
@@ -1473,6 +1478,7 @@ function apStepSend(out, now) {
       var cxw = apCancelledInChat(leads, apIntl(m.to), ctx.job || {});
       if (cxw) why = 'customer cancelled on WhatsApp ("' + apOneLine(cxw, 50) + '")';
     }
+    if (!why && AP_STAFF_KINDS.indexOf(m.kind) < 0) { if (sentSame[sameKey(m)]) why = 'the same message already went to this customer in the last 12 hours'; else sentSame[sameKey(m)] = 1; }
     if (why) { results[m.id] = { ok: false, cancel: why }; out.notes.push(m.id + ' cancelled: ' + why); return; }
     var tpl = AP_TEMPLATES[m.kind] ? AP_TEMPLATES[m.kind](m, ctx) : null;
     var doc = m.doc && m.doc.link ? m.doc : m.kind === 'quote' && ctx.job ? apEstDoc(ctx.job) : null;   // the quote goes WITH the PDF; a PDF Joseph was asked for (3 Dec)
