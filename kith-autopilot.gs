@@ -621,7 +621,14 @@ function apStepPhoneBookings(out, now) {
     // the team offered / talked about a day or time, and the customer has answered since
     return AP_PB_TIME_RX.test(th[ix].text || '') || th.slice(ix + 1).some(function (m) { return m.dir === 'in' && AP_PB_TIME_RX.test(m.text || ''); });
   }).slice(0, 3);
+  // 4 Dec 11:14 (live): the confirmation went out every minute — the "done" mark didn't stick. Now the key is the number +
+  // the customer's last message, kept in Script Properties, and the job itself remembers the booking it confirmed.
+  var P = PropertiesService.getScriptProperties(), seenNum = {};
   todo.forEach(function (l) {
+    var num = apIntl(l.phone), lastIn = apThread(l).filter(function (m) { return m.dir === 'in'; }).slice(-1)[0] || {};
+    var pk = 'PB_' + num, pv = String(lastIn.t || '') + ':' + String(lastIn.text || '').length;
+    if (seenNum[num] || P.getProperty(pk) === pv) return;
+    seenNum[num] = 1; P.setProperty(pk, pv);
     var hash = apTriageHash(l), th = apThread(l).slice(-12);
     var sys = 'You read a WhatsApp chat between a UK garage (KITH Cars) and a customer, and decide if a booking (a day AND a time to bring the car in) has been agreed. ' +
       'Lines "KITH" are the garage staff; "CUSTOMER" is the customer. Agreed = the customer accepted a day/time KITH offered, OR KITH offered a day and the customer said they will bring it at a ' +
@@ -646,6 +653,8 @@ function apStepPhoneBookings(out, now) {
       tell('📅 ' + who + ' wants ' + when + ' (agreed in the chat) — but that day looks FULL on the calendar. I have NOT booked it or replied. Please sort it with them.');
       mark(); if (msgs.length) apQueue(msgs); return;
     }
+    var already = l.jobId && apSafe(function () { var x = apGetRow(l.jobId).data || {}; return x.pbConfirmed === d.date + ' ' + time; }, false);
+    if (already) { mark(); return; }
     var job = apAgentBook(l, { date: d.date, time: time, job: d.job || '' }, {}, l.agent);
     if (!job || job === 'busy') {
       tell('📅 ' + who + ' agreed ' + when + ' in the chat, but their job is already in the workshop, so I didn\'t change it. Please check.');
@@ -658,8 +667,10 @@ function apStepPhoneBookings(out, now) {
     var cm = apMsg({ kind: 'booking_confirm', leadId: l.id, jobId: job.id, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-pbc' + hash.slice(-6), text: conf });
     msgs.push(cm);
     tell('📅 Booked from the chat: ' + who + ' · ' + when + (d.job ? '\n' + apOneLine(d.job, 100) : '') + '\nI\'ve confirmed it to them and put it on the calendar.');
-    apCasJob(job.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '📅 Sarah booked ' + when + ' — agreed in the WhatsApp chat with the team ("' + apOneLine((apThread(l).slice(-1)[0] || {}).text, 80) + '")' }]); return x; });
+    var first = true;
+    apCasJob(job.id, function (x) { if (x.pbConfirmed === d.date + ' ' + time) { first = false; return null; } x.pbConfirmed = d.date + ' ' + time; x.log = (x.log || []).concat([{ t: apTs(), s: '📅 Sarah booked ' + when + ' — agreed in the WhatsApp chat with the team ("' + apOneLine((apThread(l).slice(-1)[0] || {}).text, 80) + '")' }]); return x; });
     mark({ pbBooked: d.date + ' ' + time });
+    if (!first) return;   // this booking was already confirmed
     apQueue(msgs);
     out.booked = (out.booked || 0) + 1;
   });

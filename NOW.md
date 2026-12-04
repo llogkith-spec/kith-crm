@@ -232,6 +232,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 11:2x HOTFIX: the phone-chat booking confirmation repeated every minute (live, 11:14–11:2x). Now once per customer message (Script Property PB_<number>) and the job remembers the booking it confirmed (pbConfirmed).
 - 4 Dec 11:xx: apStepPhoneBookings — books what the team agreed in a phone chat (live: "bring it tomorrow 9" → "I'll bring it at 10:30" sat unbooked).
 - 4 Dec 10:4x: live — a customer who cancelled Wed (and again after the reminder) got "on your way?" + "we were expecting you". Fixed: apHeldForCancel in apStepOnWay; re-book check tightened; Sarah's "noted your cancellation" counts.
 - 3 Dec 23:3x CRM **💷 Breakdown** on every job's estimate/invoice panel (`invBreakdownH`, internal, folded): labour per line — book hours, multiplier, charged hours, rate, total; parts — qty, cost each, markup (or rule: oil £/L, no markup), sell each, total; parts cost → profit; sub-total, VAT, total; warns if the job total ≠ the lines (adjustment).
