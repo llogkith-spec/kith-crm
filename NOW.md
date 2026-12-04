@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Customer says they've paid (4 Dec, Logan):** any customer chat saying they've paid/sent/transferred with an amount or reference → Sudha + Logan get "💷 Payment news" (what they said, amounts, reference, screenshots, job), it's logged on the job (`paymentClaims`), and the customer gets one thank-you unless a person already replied. Once per message.
 - **Joseph's "didn't get it" replies are short (4 Dec, Logan: "too long — quick and sharp"):** one line of what was said, one line of what's on the job, one example. No "Why:" paragraph.
 - **"new job" on WhatsApp makes a NEW job (4 Dec, Logan):** Logan/Sudha: "<reg> new job … <work>" → Joseph creates it at 1 · Intake with the customer + car copied from that reg's latest job, the work from the message, a KC number straight away (written to `__jobnos__`), and marks it here if they say it's come in. Never asks which old job.
 - **"I'm here" counts (4 Dec):** if the customer says on WhatsApp they're here / arrived / dropped it off, no "we were expecting you" goes and Sudha is told to check the car in; "on my way / running late" also stops it. Checked in apStepOnWay and again at the send step.

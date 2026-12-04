@@ -179,7 +179,8 @@ function autopilotRun() {
     // answered FIRST (Joseph's quick pass, before Sarah's slower AI work), and again at the end of this run.
     apJosephQuick(out, cache);
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
-    if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
+    if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
+    if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_TOCRM'))  apStepToCrm(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
@@ -699,6 +700,48 @@ function apStepPhoneBookings(out, now) {
     apQueue(msgs);
     out.booked = (out.booked || 0) + 1;
   });
+}
+// 4 Dec 2026 (live, Logan: "why is there no response … telling Aisha it has come through"): a customer sent bank
+// screenshots and "Sorry sent £150 instead of £200, will send the extra £50 now … reference RF63JUV" and nobody heard.
+// Any customer chat: a message saying they've paid / sent money → Sudha (accounts) gets it straight away with the
+// amounts, reference and job, it goes on the job's history, and the customer gets one short thank-you (unless a person
+// replies within 10 minutes). Each message is handled once (Script Property).
+var AP_PAID_RX = /\b(paid|sent|transferred|transfer(ed)?|bank transfer|payment (made|sent|done)|made (the )?payment|deposit)\b/i;
+function apStepPaymentNews(out, now) {
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  _apThreads = _apThreads || apThreadsByPhone(leads);
+  var P = PropertiesService.getScriptProperties(), msgs = [], seenNum = {};
+  leads.forEach(function (l) {
+    if (!l || l.deleted || l.junk || apIsStaff(l.phone) || apIsSupplier(l)) return;
+    var num = apIntl(l.phone); if (!num || seenNum[num]) return;
+    var th = apThread(l), recent = th.filter(function (m) { return m.dir === 'in' && (m.t || 0) > now - 6 * 3600e3 && m.text; });
+    var pay = recent.filter(function (m) { return AP_PAID_RX.test(m.text) && /£\s?\d|\d+\s?(pounds|quid)|\bref(erence)?\b/i.test(m.text) && !/\b(how much|can i pay|how (do|can) i pay|will pay|going to pay|pay (on|at) collection)\b/i.test(m.text); });
+    if (!pay.length) return;
+    var last = pay[pay.length - 1], key = 'PAY_' + num, val = String(last.t || '');
+    if (P.getProperty(key) === val) return;
+    var lastT = th.length ? (th[th.length - 1].t || 0) : 0;
+    var personAfter = th.some(function (m) { return m.dir === 'out' && (m.t || 0) > (last.t || 0) && (m.fromPhone || apStaffSent(m)); });
+    if (!personAfter && now - (last.t || 0) < 3 * 60e3) return;   // give them a moment to finish (screenshots come in bursts)
+    seenNum[num] = 1; P.setProperty(key, val);
+    var said = pay.map(function (m) { return '"' + apOneLine(m.text, 120) + '"'; }).join(' · ');
+    var amts = []; pay.forEach(function (m) { (String(m.text).match(/£\s?\d[\d,]*(?:\.\d{2})?/g) || []).forEach(function (a) { amts.push(a.replace(/\s/g, '')); }); });
+    var ref = ((pay.map(function (m) { return m.text; }).join(' ').match(/\bref(?:erence)?\s*(?:is|:|-)?\s*([A-Za-z0-9\-]{3,})/i) || [])[1] || '').toUpperCase();
+    var shots = recent.filter(function (m) { return /^\s*\[(image|document)\]/i.test(m.text); }).length;
+    var jobId = l.jobId || apOpenJobFor(l) || '', job = jobId ? apSafe(function () { return apGetRow(jobId).data; }, null) : null;
+    var who = (l.name || (job && job.name) || 'A customer') + ' · ' + ((job && job.reg) || l.reg || ref || '') + ' · ' + num;
+    var text = '💷 Payment news — ' + who + '\nThey said: ' + said + (amts.length ? '\nAmounts: ' + amts.join(' + ') : '') + (ref ? '\nReference: ' + ref : '') +
+      (shots ? '\n' + shots + ' screenshot' + (shots > 1 ? 's' : '') + ' in the chat' : '') + (job ? '\nJob: ' + (job.work ? apOneLine(job.work, 60) + ' · ' : '') + 'stage ' + job.stage : '\nNo open job found for this number') +
+      '\nPlease check the bank and record it on the job.';
+    var seen = {};
+    (AP_STAFF_BY_ROLE.accounts || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (p) { if (!p || !p.wa || seen[p.wa]) return false; seen[p.wa] = 1; return true; }).forEach(function (p, i) {
+      msgs.push(apMsg({ kind: 'staff_ping', leadId: l.id, jobId: jobId, phone: p.wa, route: ['whatsapp'], idSuffix: '-pay' + i + val, text: text })); });
+    if (jobId) apCasJob(jobId, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '💷 Customer says they\'ve paid: ' + apOneLine(said, 200) + (ref ? ' · ref ' + ref : '') + ' — accounts told to check the bank' }]);
+      x.paymentClaims = (x.paymentClaims || []).concat([{ at: apTs(), said: apOneLine(said, 300), amounts: amts, ref: ref }]); return x; });
+    if (!personAfter) msgs.push(apMsg({ kind: 'payment_ack', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-pya' + val,
+      text: 'Thanks' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — got that' + (amts.length ? ' (' + amts.join(' + ') + ')' : '') + '. Our accounts team will check it\'s come through and confirm. — Sarah, KITH Cars' }));
+    out.paymentNews = (out.paymentNews || 0) + 1;
+  });
+  if (msgs.length) apQueue(msgs);
 }
 function apStepAgent(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
@@ -1461,7 +1504,7 @@ function apRangeWhyNot(j, leads, now) {
 
 /* ================================================================== 3 SEND */
 var AP_SEND_BUDGET_MS = 240e3;
-var AP_QUIET_OK = ['quote', 'estimate', 'message', 'invoice', 'receipt', 'staff_ping', 'booking_confirm'];
+var AP_QUIET_OK = ['quote', 'estimate', 'message', 'invoice', 'receipt', 'staff_ping', 'booking_confirm', 'payment_ack'];
 function apIsQuiet(to, getLeads) {
   var n = apIntl(to); if (!n) return false;
   return (getLeads() || []).some(function (l) { return l && (l.quiet || apIsSupplier(l)) && apIntl(l.phone) === n; });
