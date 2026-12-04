@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Sales CRM is separate from the CRM (4 Dec, Logan):** `sales-crm.html` (= `index.html?view=sales`) shows Intake → Price Range → Labour/Parts Estimate → Sign-Off → Service Adviser → Contacted → Awaiting → Deposit & Booking, plus Still interested and Lost. `index.html` (the CRM) shows Booked onwards: POs/SOs, check-in, workshop, accounts, aftercare. Same jobs, same logins; a search hints when the match is in the other one; button top-left switches. (`SALES_VIEW_STAGES`, `stageInView`)
 - **Work list to confirm once booked (4 Dec, Logan):** a priced job booked from 4 Dec 12:30 gets ONE WhatsApp from Sarah: numbered work list, parts, price broken down (labour + parts + VAT = total), "NOT included (not confirmed, not part of this price)" — things the customer mentioned / sent photos of that aren't priced (AI reads the chat) — and "reply YES to confirm". Estimate PDF attached if up to date. YES → `scopeConfirmedAt` on the job + Sudha told; any other reply → advisers told. 08–20 only, 3 per run. (`mgScopeStep`)
 - **A customer never gets the same automatic text twice in 12 h (4 Dec, after the repeated booking confirmation):** apStepSend cancels the copy, whatever queued it. Team messages and ones a person sends (message/quote/estimate/invoice/receipt) are not affected.
 - **Bookings agreed in a chat a person is having (4 Dec, Logan):** Sarah still stays out of chats typed from the KITH phone, but once the customer answers a day/time the team offered and nobody has replied for 5 min, the AI reads the chat; if a day AND time are agreed (incl. the customer giving their own time on the offered day) she books it on the CRM calendar, confirms it to the customer in one line (`booking_confirm`) and tells advisers + workshop. Day full / job already in the workshop / unclear → no booking, the team is told.
@@ -234,6 +235,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 12:4x: CRM split — Sales CRM page + CRM shows booked onwards only.
 - 4 Dec 12:1x: live — Sarah answered photos with "voice notes don't play". Now she only mentions a voice note if one was actually sent; photos → "got the photos, passed to the team" + handover.
 - 4 Dec 12:xx: mgScopeStep — work list + breakdown + not-included → customer YES. Test 84.
 - 4 Dec 11:2x HOTFIX: the phone-chat booking confirmation repeated every minute (live, 11:14–11:2x). Now once per customer message (Script Property PB_<number>) and the job remembers the booking it confirmed (pbConfirmed).
