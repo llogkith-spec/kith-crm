@@ -3509,7 +3509,9 @@ function ciParse(text, letters) {
 }
 function ciLine(j) {
   var v = [j.make, j.model].filter(Boolean).join(' ');
-  return mgReg(j) + (v ? ' ' + v : '') + (j.name ? ' · ' + apOneLine(j.name, 30) : '') + (j.tmJob ? ' · TM ' + j.tmJob : '');
+  // 4 Dec 2026 (Logan: "I need job numbers"): the KC number leads, the old TechMan number is gone
+  var kc = apSafe(function () { return mgKc(MG_R, j); }, '');
+  return (kc ? kc + ' · ' : '') + mgReg(j) + (v ? ' ' + v : '') + (j.name ? ' · ' + apOneLine(j.name, 30) : '');
 }
 function ciStep(R, jobs, cfg, live) {
   var L = R.logan; if (!L || !L.wa || R.now < CI_START || R.now > Date.parse('2026-12-20T00:00:00Z')) return;
