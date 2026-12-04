@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **"new job" on WhatsApp makes a NEW job (4 Dec, Logan):** Logan/Sudha: "<reg> new job … <work>" → Joseph creates it at 1 · Intake with the customer + car copied from that reg's latest job, the work from the message, a KC number straight away (written to `__jobnos__`), and marks it here if they say it's come in. Never asks which old job.
 - **"I'm here" counts (4 Dec):** if the customer says on WhatsApp they're here / arrived / dropped it off, no "we were expecting you" goes and Sudha is told to check the car in; "on my way / running late" also stops it. Checked in apStepOnWay and again at the send step.
 - **Sales CRM is separate from the CRM (4 Dec, Logan):** `sales-crm.html` (= `index.html?view=sales`) shows Intake → Price Range → Labour/Parts Estimate → Sign-Off → Service Adviser → Contacted → Awaiting → Deposit & Booking, plus Still interested and Lost. `index.html` (the CRM) shows Booked onwards: POs/SOs, check-in, workshop, accounts, aftercare. Same jobs, same logins; a search hints when the match is in the other one; button top-left switches. (`SALES_VIEW_STAGES`, `stageInView`)
 - **Work list to confirm once booked (4 Dec, Logan):** a priced job booked from 4 Dec 12:30 gets ONE WhatsApp from Sarah: numbered work list, parts, price broken down (labour + parts + VAT = total), "NOT included (not confirmed, not part of this price)" — things the customer mentioned / sent photos of that aren't priced (AI reads the chat) — and "reply YES to confirm". Estimate PDF attached if up to date. YES → `scopeConfirmedAt` on the job + Sudha told; any other reply → advisers told. 08–20 only, 3 per run. (`mgScopeStep`)
@@ -236,6 +237,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 13:3x: Joseph makes new jobs from WhatsApp (mgNewJob). Test 86.
 - 4 Dec 13:2x: check-in tidy list shows KC numbers instead of TechMan numbers.
 - 4 Dec 13:2x: Joseph changes part quantities ("oil quantity to 9 litres", "oil 9L", "oil filter qty 2"); "oil" = the engine oil, not the filter. Test 85.
 - 4 Dec 12:4x: CRM split — Sales CRM page + CRM shows booked onwards only.
