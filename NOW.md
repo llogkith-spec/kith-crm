@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Bookings agreed in a chat a person is having (4 Dec, Logan):** Sarah still stays out of chats typed from the KITH phone, but once the customer answers a day/time the team offered and nobody has replied for 5 min, the AI reads the chat; if a day AND time are agreed (incl. the customer giving their own time on the offered day) she books it on the CRM calendar, confirms it to the customer in one line (`booking_confirm`) and tells advisers + workshop. Day full / job already in the workshop / unclear → no booking, the team is told.
 - **Last check before sending (4 Dec, Logan: "don't make this mistake"):** apStepSend reads the WhatsApp chat before ANY automatic booking/chase message (reminder, on-the-way, not-arrived, follow-up, range, triage) — if the customer cancelled, it's cancelled in the outbox, whatever step queued it.
 - **No booking message to anyone who cancelled (4 Dec):** the day-before reminder, the morning "on your way?" and the "we were expecting you" message all read the WhatsApp chat first; a cancellation (or Sarah noting one) → nothing goes to the customer and workshop + director are told once that day to move the job to Lost. Saying "cancelled" again never counts as re-booking.
 - 3 Dec (Logan): **Logan answers Joseph with a plain YES or NO** — never has to type a reg or KC number to answer what Joseph just asked.
@@ -231,6 +232,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 11:xx: apStepPhoneBookings — books what the team agreed in a phone chat (live: "bring it tomorrow 9" → "I'll bring it at 10:30" sat unbooked).
 - 4 Dec 10:4x: live — a customer who cancelled Wed (and again after the reminder) got "on your way?" + "we were expecting you". Fixed: apHeldForCancel in apStepOnWay; re-book check tightened; Sarah's "noted your cancellation" counts.
 - 3 Dec 23:3x CRM **💷 Breakdown** on every job's estimate/invoice panel (`invBreakdownH`, internal, folded): labour per line — book hours, multiplier, charged hours, rate, total; parts — qty, cost each, markup (or rule: oil £/L, no markup), sell each, total; parts cost → profit; sub-total, VAT, total; warns if the job total ≠ the lines (adjustment).
 - 3 Dec 23:3x **Plain YES / NO to Joseph — no codes** (Logan: "I don't want to be writing codes… just say yes or no"): a bare yes/ok/👍 or no answers what Joseph asked LAST — a read-back ("Reply YES to do it, or NO to leave it"; NO leaves it and says so) or a sign-off / "is it done?" (several waiting → the one he asked last). Single-job messages no longer say "Reply YES <reg>"; lists of several still name them. Tests pass.
