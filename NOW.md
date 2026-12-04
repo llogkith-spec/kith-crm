@@ -236,6 +236,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 13:2x: check-in tidy list shows KC numbers instead of TechMan numbers.
 - 4 Dec 13:2x: Joseph changes part quantities ("oil quantity to 9 litres", "oil 9L", "oil filter qty 2"); "oil" = the engine oil, not the filter. Test 85.
 - 4 Dec 12:4x: CRM split — Sales CRM page + CRM shows booked onwards only.
 - 4 Dec 12:1x: live — Sarah answered photos with "voice notes don't play". Now she only mentions a voice note if one was actually sent; photos → "got the photos, passed to the team" + handover.

@@ -768,7 +768,7 @@ console.log('44. Check-in tidy: Joseph asks Logan which old check-in cars are st
   const ciq = () => to(w, L).filter(m => /Check-in tidy|old check-in cars done/.test(m.text)).reverse();
   w.run('2026-12-01T23:00:00Z'); ok(!ciq().length, 'not before it starts');
   w.run('2026-12-01T23:40:00Z');
-  ok(ciq().length === 1 && /12 old cars/.test(ciq()[0].text) && /^A · CI1 Ford · Cust 1 · TM MWJ1$/m.test(ciq()[0].text) && /J · CI10/.test(ciq()[0].text), 'first 10, lettered, stock + new cars left out');
+  ok(ciq().length === 1 && /12 old cars/.test(ciq()[0].text) && /^A · (KC-\d+ · )?CI1 Ford · Cust 1$/m.test(ciq()[0].text) && /J · CI10/.test(ciq()[0].text), 'first 10, lettered, stock + new cars left out');
   w.run('2026-12-01T23:45:00Z'); ok(ciq().length === 1, 'waits for his answer');
   w.staffSays(L, '2026-12-01T23:50:00Z', 'A C here, rest gone except J lost');
   w.run('2026-12-01T23:51:00Z');
