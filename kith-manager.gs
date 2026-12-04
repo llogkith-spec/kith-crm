@@ -2647,16 +2647,15 @@ function mgInvoiceNews(R, jobs, live) {
         ? '🧾 ' + mgVehLine(j) + ' — invoice changed:\n' + d.map(function (x) { return '• ' + x; }).join('\n') +
           (r.after ? '\nTotal £' + (+r.before).toFixed(2) + ' → £' + (+r.after).toFixed(2) + ' inc VAT (£' + (r.after / 1.2).toFixed(2) + ' ex VAT)' : '') +
           // 3 Dec 2026 (Logan): "I don't want it to go through estimators" — Joseph asks the person who sent it
-          ((r.miss || []).length ? '\n\n❓ Couldn\'t do: ' + r.miss.join(' · ') + '\nLabour on the job: ' + (mgSrt(j).map(function (l) { return l.op; }).filter(Boolean).join(' · ') || 'none') +
-            '\nReply with the line name, e.g. "' + (mgKc(R, j) || mgReg(j)) + ' ' + String((mgSrt(j)[0] || {}).op || 'brakes').toLowerCase() + ' 4 hours".' : '') +
+          ((r.miss || []).length ? '\n❓ Didn\'t get: ' + r.miss.map(function (x) { return '"' + apOneLine(x, 40) + '"'; }).join(', ') : '') +
           '\n\nThe invoice is now:\n' + mgLinesText(j) +
           '\n\nOpen it, press Make PDF, then send it: ' + MG_CRM_URL + encodeURIComponent(j.id)
         // 3 Dec 2026 (Logan: "why does it say that?"): say WHY, and list what IS on the job so he can name it
-        : '🧾 ' + mgVehLine(j) + ' — I couldn\'t make this change: "' + apOneLine(n.text, 120) + '"' +
-          (n.serverSkip ? '\nWhy: ' + n.serverSkip + '.' : (r.miss || []).length ? '\nWhy: I can\'t find "' + apOneLine(r.miss[0], 60) + '" on this job.' : '') +
-          '\nOn the job — parts: ' + ((j.parts || []).map(function (q) { return q && (q.name || q.desc); }).filter(Boolean).join(', ') || 'none') +
-          ' · labour: ' + (mgSrt(j).map(function (l) { return l.op; }).filter(Boolean).join(', ') || (parseFloat(j.labourCost) ? 'one lump £' + (+j.labourCost).toFixed(2) + ' ex VAT' : 'none')) +
-          '\nSend it again using one of those names, e.g. ' + (mgKc(R, j) || mgReg(j)) + ' ' + String(((j.parts || [])[0] || {}).name || 'wiper blades').toLowerCase() + ' to 15';
+        // 4 Dec 2026 (Logan: "too long … make it quick and sharp"): one short line of what he said, what's on the job, done
+        : '🧾 ' + mgVehLine(j) + ' — didn\'t get "' + apOneLine(String(n.said || n.text).replace(/\s*\[job [^\]]*\]/gi, '').replace(/\bKC\s*[-–#]?\s*\d{3,6}\b/i, '').trim(), 50) + '"' +
+          (n.serverSkip ? ' (' + apOneLine(n.serverSkip, 60) + ')' : '') +
+          '\nOn it: ' + ((j.parts || []).map(function (q) { return q && (q.name || q.desc); }).filter(Boolean).concat(mgSrt(j).map(function (l) { return l.op; }).filter(Boolean)).map(function (x) { return apOneLine(x, 28); }).join(', ') || 'nothing yet') +
+          '\nTry e.g. "' + (mgKc(R, j) || mgReg(j)) + ' ' + String(((j.parts || [])[0] || {}).name || 'wiper blades').toLowerCase().replace(/\s*[—-]\s*[\d.]+\s*l\b.*$/, '') + ' 9L" or "… to £15"';
       if (!R.sayNow(p, text, j, 'Joseph')) return;
       if (live) apSafe(function () { apCasJob(j.id, function (x) { var m = (x.accountsNotes || [])[i]; if (m && m.autoAt === n.autoAt) m.toldAt = apTs(); return x; }); });
       n.toldAt = apTs();
@@ -3271,7 +3270,8 @@ function mgIjApply(j, P, R, brainCache) {
         bj.parts.forEach(function (pp) { x.parts = (x.parts || []).concat([{ name: pp.name, qty: 1, price1: pp.cost, supplier1: '', chosenSupplier: 1, price: pp.cost, addedBy: 'Joseph (Brain)', addedAt: apTs() }]); });
         extra.push('  ' + bj.op + ': ' + bj.h + 'h, labour £' + (bj.labour > 0 ? bj.labour : bj.h * rate0).toFixed(2) + (bj.parts.length ? ' + parts ' + bj.parts.map(function (pp) { return pp.name + ' (cost £' + pp.cost.toFixed(2) + ')'; }).join(', ') : ''));
       }
-      if (a.type === 'setqty') { var sq = (x.parts || [])[a.i]; if (!sq) return { why: 'part not found' }; sq.qty = a.q; }
+      if (a.type === 'setqty') { var sq = (x.parts || [])[a.i]; if (!sq) return { why: 'part not found' }; sq.qty = a.q;
+        if (sq.name && /[\d.]+\s*(l|litres?|ltrs?)\b/i.test(sq.name)) sq.name = sq.name.replace(/[\d.]+(\s*)(l|litres?|ltrs?)\b/i, a.q + '$1$2'); }   // "Engine oil — 5.5 L" → "… 9 L"
       if (a.type === 'setpart') {
         var sp = (x.parts || [])[a.i]; if (!sp) return { why: 'part not found' };
         if (!(a.cost > 0 && a.cost <= 5000)) return { why: '£' + a.cost + ' for a part looks wrong' };

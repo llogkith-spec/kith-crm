@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Joseph's "didn't get it" replies are short (4 Dec, Logan: "too long — quick and sharp"):** one line of what was said, one line of what's on the job, one example. No "Why:" paragraph.
 - **"new job" on WhatsApp makes a NEW job (4 Dec, Logan):** Logan/Sudha: "<reg> new job … <work>" → Joseph creates it at 1 · Intake with the customer + car copied from that reg's latest job, the work from the message, a KC number straight away (written to `__jobnos__`), and marks it here if they say it's come in. Never asks which old job.
 - **"I'm here" counts (4 Dec):** if the customer says on WhatsApp they're here / arrived / dropped it off, no "we were expecting you" goes and Sudha is told to check the car in; "on my way / running late" also stops it. Checked in apStepOnWay and again at the send step.
 - **Sales CRM is separate from the CRM (4 Dec, Logan):** `sales-crm.html` (= `index.html?view=sales`) shows Intake → Price Range → Labour/Parts Estimate → Sign-Off → Service Adviser → Contacted → Awaiting → Deposit & Booking, plus Still interested and Lost. `index.html` (the CRM) shows Booked onwards: POs/SOs, check-in, workshop, accounts, aftercare. Same jobs, same logins; a search hints when the match is in the other one; button top-left switches. (`SALES_VIEW_STAGES`, `stageInView`)
