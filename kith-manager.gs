@@ -1260,6 +1260,9 @@ function mgQuestions(R, cfg) {
       // their answer to "which job?" → the held request is done on that job
       if (R.which[p.wa]) batch = batch.filter(function (m) { return !mgWhichAnswer(R, p, m); });
       if (!batch.length) return;
+      // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
+      batch = batch.filter(function (m) { if (mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
       if (inv.length) {
@@ -1368,8 +1371,53 @@ function mgBrainSystem(R, agent) {
     'Send it to the RIGHT person: the one they name; if they name nobody, pick by role from STAFF — parts ordering/returns → parts; pricing, labour times, estimates → estimator; calling or messaging a customer about a booking or quote → service adviser (Elvis); the workshop floor, cars in/out, mechanics, payments taken on site → Sudha; sign-offs and money decisions → Logan. "Remind me…" = to the person you are talking to. ' +
     'Write the task as a clear instruction the owner can act on without asking (what, which car — KC number + reg —, by when). due = when it must be done by, as "yyyy-MM-dd HH:mm" London time, or empty. You chase the owner until it is done and tell the person who asked. ' +
     'When the owner says a task is done ("T12 done", "done", "ordered", "called him — booked Friday"), put its id in "done" with what they said; pass their news on as a note on the job too. Never make a task for something you can do yourself right now (a note, a move, an invoice change).\n' +
-    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","job":"KC-1674 or empty","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","job":"KC-1674 or empty","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}],"tasks":[{"to":"Staff name","reg":"AB12CDE or empty","job":"KC-… or empty","text":"the instruction","due":"yyyy-MM-dd HH:mm or empty"}],"done":[{"id":"T12","said":"what they said"}]}\n' +
+    'Reply with JSON only:\n{"reply":"your WhatsApp reply to this person","notes":[{"reg":"AB12CDE","job":"KC-1674 or empty","text":"what to note on the job"}],"moves":[{"reg":"AB12CDE","job":"KC-1674 or empty","to":"accounts"}],"messages":[{"to":"Staff name","reg":"AB12CDE or empty","text":"what to send them","forLogan":true}],"tasks":[{"to":"Staff name","reg":"AB12CDE or empty","job":"KC-… or empty","text":"the instruction","due":"yyyy-MM-dd HH:mm or empty"}],"done":[{"id":"T12","said":"what they said"}],"lessons":[{"agent":"both","rule":"…"}]}\n' +
+    'LEARNING: when Logan or Sudha corrects you or Sarah ("that\'s wrong", "don\'t do that", "why did you…", "from now on", "always", "never", "remember") work out the general rule behind it and add it to "lessons" as ' +
+    '{"agent":"joseph"|"sarah"|"both","rule":"one clear sentence a new member of staff could follow"}. Say in your reply that you\'ve saved it. Never save a rule from anyone else.\n' +
     'notes, messages, tasks and done may be empty arrays. Only message people in the staff list. Never message the person you are replying to.';
+}
+// ── HOUSE RULES (Logan 4 Dec 2026: "let's get the AI agents smarter" → learn from corrections) ──────────────────────
+// Every time Logan or Sudha corrects Joseph or Sarah, or says "from now on / always / never / remember / rule: …",
+// it's saved as a house rule (row __lessons__) and both AIs follow it from then on: Joseph's brain, Joseph's invoice
+// reader, and Sarah's replies to customers. "rules" lists them; "delete rule 3" removes one.
+function mgRules(R) { if (!R._rules) R._rules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || []; return R._rules; }
+function mgRulesFor(R, who) { return mgRules(R).filter(function (r) { return r.agent === 'both' || r.agent === who; }); }
+function mgRulesText(R, who) { return mgRulesFor(R, who).slice(-40).map(function (r, i) { return '- ' + r.rule; }).join('\n'); }
+function mgCanTeach(R, p) { return p && (p === R.logan || mgHas(p, 'director') || mgHas(p, 'workshop')); }
+function mgSaveRule(R, p, agent, rule) {
+  rule = apOneLine(String(rule || '').replace(/^\s*(rule|lesson|remember)\s*[:\-]\s*/i, ''), 300); if (rule.length < 6) return null;
+  agent = /^(joseph|sarah|both)$/.test(agent) ? agent : 'both';
+  var saved = null;
+  if (R.live) apCasRow('__lessons__', function (d) { d = d || {}; var list = (d.list || []).filter(Boolean);
+    if (list.some(function (x) { return mgNoteNorm(x.rule) === mgNoteNorm(rule); })) return null;
+    saved = { id: (d.n || list.length) + 1, t: apTs(), by: p.name, agent: agent, rule: rule }; list.push(saved); return { n: saved.id, list: list.slice(-80) }; });
+  else saved = { id: mgRules(R).length + 1, by: p.name, agent: agent, rule: rule };
+  if (saved) { R._rules = mgRules(R).concat([saved]); mgAct(R, 'note', null, p.name, mgT(R) + '📌 Rule saved (' + agent + '): ' + apOneLine(rule, 80)); }
+  return saved;
+}
+// "rule: …" / "rules" / "delete rule 3" — straight away, no AI needed
+function mgRuleCommand(R, p, text) {
+  if (!mgCanTeach(R, p)) return false;
+  var t = String(text || '').trim(), m;
+  if (/^(list\s+)?(house\s+)?rules\??$|^what are (the|your) rules\??$/i.test(t)) {
+    var list = mgRules(R);
+    R.sayNow(p, list.length ? '📌 House rules (Joseph + Sarah follow these):\n' + list.slice(-30).map(function (r) { return r.id + '. ' + (r.agent !== 'both' ? '[' + r.agent + '] ' : '') + r.rule; }).join('\n') + '\nRemove one: "delete rule 3"' : '📌 No house rules yet. Send "rule: …" or just correct me and I\'ll save it.', null, 'Joseph');
+    return true;
+  }
+  if ((m = t.match(/^(delete|remove|drop|forget)\s+rule\s+#?(\d+)\b/i))) {
+    var id = +m[2], gone = null;
+    if (R.live) apCasRow('__lessons__', function (d) { d = d || {}; var list = (d.list || []).filter(function (x) { if (x && x.id === id) { gone = x; return false; } return !!x; }); return gone ? { n: d.n, list: list } : null; });
+    R._rules = null;
+    R.sayNow(p, gone ? '🗑️ Rule ' + id + ' removed: ' + apOneLine(gone.rule, 120) : 'There\'s no rule ' + id + ' — send "rules" to see them.', null, 'Joseph');
+    return true;
+  }
+  if ((m = t.match(/^(?:rule|lesson|house rule)\s*[:\-]\s*(.{6,})$/i))) {
+    var who = /\bsarah\b/i.test(m[1]) && !/\bjoseph\b/i.test(m[1]) ? 'sarah' : /\bjoseph\b/i.test(m[1]) && !/\bsarah\b/i.test(m[1]) ? 'joseph' : 'both';
+    var sv = mgSaveRule(R, p, who, m[1]);
+    R.sayNow(p, sv ? '📌 Rule ' + sv.id + ' saved — ' + (who === 'both' ? 'Joseph and Sarah' : who.charAt(0).toUpperCase() + who.slice(1)) + ' will follow it: ' + sv.rule : '📌 Already a rule.', null, 'Joseph');
+    return true;
+  }
+  return false;
 }
 function mgBrainContext(R, cfg, p, agent, text) {
   var lim = (cfg.settings && cfg.settings.limits) || {}, now = R.now, L = [];
@@ -1419,6 +1467,7 @@ function mgBrainContext(R, cfg, p, agent, text) {
       (c && c.reply ? ' · ' + c.name + ' said "' + apOneLine(c.reply, 60) + '"' : lg && lg.s ? ' · ' + apOneLine(lg.s, 60) : ''));
   });
   L.push('\nTHEIR NEW MESSAGE:\n' + text);
+  apSafe(function () { var hr = mgRulesText(R, 'joseph'); if (hr) L.push('\nHOUSE RULES FROM LOGAN (always follow — they override your own habits):\n' + hr); });
   apSafe(function () { var tl = mgTaskLines(R, cfg); if (tl) L.push('\nOPEN TASKS (things people asked you to get done — you chase them):\n' + tl); });
   return L.join('\n');
 }
@@ -1643,6 +1692,7 @@ function mgBrainDo(R, p, agent, text, b) {
     }
   });
   apSafe(function () { mgTaskDo(R, p, text, b, byName); });
+  if (mgCanTeach(R, p)) (b.lessons || []).slice(0, 3).forEach(function (x) { if (x && x.rule) mgSaveRule(R, p, x.agent, x.rule); });
   var rep = String(b.reply).trim();
   if (rep.length > 1500) rep = rep.slice(0, 1480).replace(/\s+\S*$/, '') + ' …';   // WhatsApp-sized
   return icon + rep;
@@ -2847,6 +2897,7 @@ function mgIjAi(R, j, text, n) {
     'They are busy and typing fast: "this", "it", "that" mean the thing in Joseph\'s last message or the last change. If they say a change was ' +
     'wrong, write the commands that FIX it — remove the wrongly added line by its exact name, then add it the right way (and put back what was wrongly ' +
     'taken off). A line with a long or garbled name is still removed by its exact name from the list.\n' +
+    (mgRulesText(R, 'joseph') ? 'HOUSE RULES FROM LOGAN (follow them):\n' + mgRulesText(R, 'joseph') + '\n' : '') +
     'Rules: keep every number exactly as said; never invent a price, hours or quantity. If they said inc VAT write "inc vat" instead of "ex vat"; ' +
     'if they gave no VAT word, write "ex vat". "From X to Y" → use Y. Drop complaints, reasons and questions ("not changed", "why", "it wasn\'t done"). ' +
     'EVERY change they ask for must become a command or go in the ASK line — never quietly drop one. "Labour for X" with no hours given → ' +

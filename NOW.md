@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **House rules — the AIs learn from corrections (4 Dec, Logan):** Logan/Sudha correct Joseph or Sarah in normal words (or "rule: …") → saved in row `__lessons__` (agent joseph/sarah/both). Joseph's brain + invoice reader get them every message; Sarah gets them as `lead.house_rules` in the adviser call. "rules" lists, "delete rule 3" removes. Only Logan/Sudha can set rules.
 - **Sarah's price follow-ups ask first (4 Dec, Logan: "she's got to ask us if it's done before sending"):** no follow-up if ANY job on that number is booked / in the workshop / done or paid in the last 30 days. If a person has been in the chat (last 21 days), Sarah doesn't chase on her own — she asks advisers + Logan; "chase <reg>" sends it, "done <reg>" or no answer = leave it (asks again after 3 days).
 - **Customer says they've paid (4 Dec, Logan):** any customer chat saying they've paid/sent/transferred with an amount or reference → Sudha + Logan get "💷 Payment news" (what they said, amounts, reference, screenshots, job), it's logged on the job (`paymentClaims`), and the customer gets one thank-you unless a person already replied. Once per message.
 - **Joseph's "didn't get it" replies are short (4 Dec, Logan: "too long — quick and sharp"):** one line of what was said, one line of what's on the job, one example. No "Why:" paragraph.
@@ -240,6 +241,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 23:xx: house rules / learning from corrections (Joseph live; Sarah after the adviser.ts paste). Test 88.
 - 4 Dec 13:5x: live fixes — KC-3033 "oil 10L" was blocked by the self-check (renamed oil line looked like a removal); payment news fired on a customer weighing up a price — now only "I've paid / sent £… / all sent / payment made". Test 87.
 - 4 Dec 13:3x: Joseph makes new jobs from WhatsApp (mgNewJob). Test 86.
 - 4 Dec 13:2x: check-in tidy list shows KC numbers instead of TechMan numbers.
