@@ -234,6 +234,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 4 Dec 12:1x: live — Sarah answered photos with "voice notes don't play". Now she only mentions a voice note if one was actually sent; photos → "got the photos, passed to the team" + handover.
 - 4 Dec 12:xx: mgScopeStep — work list + breakdown + not-included → customer YES. Test 84.
 - 4 Dec 11:2x HOTFIX: the phone-chat booking confirmation repeated every minute (live, 11:14–11:2x). Now once per customer message (Script Property PB_<number>) and the job remembers the booking it confirmed (pbConfirmed).
 - 4 Dec 11:xx: apStepPhoneBookings — books what the team agreed in a phone chat (live: "bring it tomorrow 9" → "I'll bring it at 10:30" sat unbooked).

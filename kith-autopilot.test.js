@@ -922,5 +922,20 @@ console.log('Chat a person is having: a day + time agreed → Sarah books it, co
   ok(M('S2').status === 'sent' && M('S3').status === 'cancelled', 'two identical in one batch → only one goes');
 }
 
+{
+  // 4 Dec 2026 (live): photos → Sarah said "voice notes don't play on this device"
+  const vn = () => ({ reply: "Sorry, voice notes don't play on this device — I've asked the manager to listen to it.", wants_range: false, fields: {}, handover: { to: 'adviser', reason: 'voice note', summary: '', priority: 'normal' }, intent: 'other' });
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900321', '447700900322'], adviser: vn });
+  w.put('__msgcfg__', {});
+  w.put('__leads__', { leads: [
+    waLead({ id: 'PH', name: 'Sam', phone: '+447700900321', messages: [{ dir: 'in', text: '[image]', t: NOW - 5 * 60e3 }, { dir: 'in', text: '[image]', t: NOW - 4 * 60e3 }] }),
+    waLead({ id: 'VN', name: 'Kim', phone: '+447700900322', messages: [{ dir: 'in', text: '[audio]', t: NOW - 4 * 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] });
+  w.run();
+  const box = w.get('__outbox__').msgs, r = to => (box.find(m => m.kind === 'agent_reply' && m.to === to) || {}).text || '';
+  ok(/got the photos/.test(r('447700900321')) && !/voice/i.test(r('447700900321')), 'photos are never called a voice note');
+  ok(/voice notes don't play/.test(r('447700900322')), 'a real voice note still gets the voice-note line');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
