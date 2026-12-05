@@ -2557,9 +2557,18 @@ function aiBankTx(R) {
     .map(function (r) { var t = r.data; t.id = t.id || r.id; return t; }) : [];
   return R._bankTx;
 }
+// 5 Dec (live): the first bank question went to Logan on a Saturday, and asked about a £5,000 move between KITH's own
+// accounts. Questions go to accounts staff only (Sudha, not a director) and only on their shift; transfers to or from
+// KITH itself are skipped; a reply that just says "check with Sudha" is passed on, never saved as the reason.
+var AI_BANK_OWN_RE = /\bkith\b/i;
+var AI_BANK_DELEGATE_RE = /^\W*(?:can you |could you |please |pls )?(?:check|ask|chase|confirm)(?: with| this with)? (?:sudha|her|accounts)\b|\b(?:ask|check with) (?:sudha|her)\b|^\W*sudha\W*$/i;
+function aiBankPerson(R) {
+  var c = R.staff.filter(function (p) { return mgHas(p, 'accounts') && !mgHas(p, 'director') && p !== R.logan && p.wa; });
+  return c.filter(function (p) { return mgOnShift(p, R.now, 'accounts'); })[0] || null;
+}
 function aiBankUnexplained(txs, now) {
   var cut = apLondon(new Date(now - AI_BANK.days * 864e5), 'yyyy-MM-dd');
-  return txs.filter(function (t) { return t && t.dir === 'out' && (parseFloat(t.amount) || 0) >= 1 && !t.billId && !t.why && !t.confirmed && t.status !== 'matched' && !t.ignore && String(t.date || '') >= cut; })
+  return txs.filter(function (t) { return t && t.dir === 'out' && (parseFloat(t.amount) || 0) >= 1 && !t.billId && !(t.why && !AI_BANK_DELEGATE_RE.test(t.why.replace(/^NOT KNOWN — /, ''))) && !t.confirmed && !AI_BANK_OWN_RE.test([t.payee, t.desc].join(' ')) && t.status !== 'matched' && !t.ignore && String(t.date || '') >= cut; })
     .sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || (b.amount - a.amount); });
 }
 function aiBankLine(t) {
@@ -2570,6 +2579,11 @@ function aiBankLine(t) {
 function aiBankWhy(R) {
   var mins = mgLondonMins(R.now); if (apLondon(new Date(R.now), 'u') === '7' || mins < mgMins(AI_BANK.from) || mins >= mgMins(AI_BANK.to)) return;
   var q = R.items.bankq;
+  if (q && q.id && !q.done) {                                                         // the line no longer needs a reason (own transfer, matched, answered) / asked the wrong person
+    var still = aiBankUnexplained(aiBankTx(R), R.now).some(function (t) { return t.id === q.id; });
+    var okWho = R.staff.some(function (x) { return x.wa === q.wa && mgHas(x, 'accounts') && !mgHas(x, 'director') && x !== R.logan; });
+    if (!still || !okWho) q.done = true;
+  }
   if (q && q.id && !q.done) {
     if (R.now - q.t < AI_BANK.reAskMs) return;                                     // waiting for her answer
     var tx0 = aiBankTx(R).filter(function (t) { return t.id === q.id; })[0];
@@ -2578,14 +2592,14 @@ function aiBankWhy(R) {
       q.done = true; R.items['bankskip:' + q.id] = { t: R.now };
       if (R.logan) R.sayNow(R.logan, '💸 ' + (q.to || 'Accounts') + ' hasn\'t explained this after ' + AI_BANK.tries + ' asks: ' + aiBankLine(tx0) + '.', null, 'Aisha');
     } else {
-      var p0 = R.staff.filter(function (s) { return s.wa === q.wa; })[0] || mgPickRole(R, 'accounts');
+      var p0 = R.staff.filter(function (s) { return s.wa === q.wa; })[0] || aiBankPerson(R); if (!p0) return;
       if (p0 && R.sayNow(p0, '💸 ' + p0.name + ', still need this one: ' + aiBankLine(tx0) + '. What was it for?', { id: 'BANK-' + q.id }, 'Aisha')) { q.t = R.now; q.tries = (q.tries || 1) + 1; }
       return;
     }
   }
   var list = aiBankUnexplained(aiBankTx(R), R.now).filter(function (t) { return !R.items['bankskip:' + t.id]; });
   if (!list.length) return;
-  var p = mgPickRole(R, 'accounts'); if (!p || !p.wa) return;
+  var p = aiBankPerson(R); if (!p) return;                                           // Sudha's not on shift — wait, don't ask Logan
   var t = list[0];
   var text = '💸 Bank check, ' + p.name + ': ' + aiBankLine(t) + '. What was it for?\nReply e.g. "brake parts KC-2041", "wages – Ahmad", "fuel", "rent", "personal"' + (list.length > 1 ? '\n(' + (list.length - 1) + ' more to go after this one)' : '');
   if (R.sayNow(p, text, { id: 'BANK-' + t.id }, 'Aisha')) {
@@ -2605,6 +2619,15 @@ function aiBankAnswer(R, p, text) {
   }
   var why = apOneLine(t.replace(/\s*\[job [^\]]*\]/g, ''), 200).replace(/^(aisha[,:\s]+)/i, '');
   if (!why) return false;
+  if (AI_BANK_DELEGATE_RE.test(why)) {                                                  // "can you check Sudha" — ask her, save nothing
+    if (q && q.id === id) q.done = true;
+    delete R.items['bankskip:' + id];
+    var tx1 = aiBankTx(R).filter(function (x) { return x.id === id; })[0] || { id: id };
+    var su = R.staff.filter(function (x) { return mgHas(x, 'accounts') && !mgHas(x, 'director') && x.wa; })[0];
+    R.sayNow(p, '💸 OK — I\'ll ask ' + (su ? su.name : 'accounts') + ' about ' + aiBankLine(tx1) + (su && !mgOnShift(su, R.now, 'accounts') ? ' when she\'s next in.' : '.'), null, 'Aisha');
+    if (q && q.id === id && p === R.logan) R.items.bankq = null;                         // next run asks Sudha (when she's on)
+    return true;
+  }
   var unsure = /\b(don'?t know|no idea|not sure|dunno|ask logan)\b/i.test(why);
   var kc = (why.match(/\bKC\s*[-–#]?\s*(\d{2,6})\b/i) || [])[1] || '';
   var res = apSb('kith_bank_tx?select=id,data&id=eq.' + encodeURIComponent(id)), row = res && Array.isArray(res.data) && res.data[0];
