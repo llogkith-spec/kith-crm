@@ -355,7 +355,9 @@ function mgrStep(out, now, fast) {
   mgNoShows(R, leads);                                  // 2f. Sarah: no-show, then a new slot
   mgProgress(R);                                        // 2g. Sarah: progress updates
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
-  aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders
+  apSafe(function () { aiPayCheck(R); });               // 2h. Aisha asks Sudha which unpaid ones are paid (10:00, 5 Dec)
+  aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
+  apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgSpinAsk(R); });
@@ -527,6 +529,12 @@ function mgOnReply0(R, j, rule, chase, rep) {
   if (j.stage === 'done' && /\b(collected|picked up|gone|left)\b/i.test(text)) {
     mgAct(R, 'note', j, chase.name, chase.name + ' says the car has been collected');
     return function (x) { x.collectedAt = x.collectedAt || apTs(); x.collectedNotedBy = chase.name; };
+  }
+  // 5 Dec 2026 (Aisha handbook): "paid" / "yes paid, bank" in answer to "is it paid?" marks it paid (a question doesn't)
+  if (['accounts', 'receivable'].indexOf(j.stage) >= 0 && (trusted || mgHas(who, 'accounts')) && /\b(paid|has paid|cleared|in the bank|money'?s in)\b/i.test(text) && !/\b(not|isn'?t|hasn'?t|unpaid|didn'?t|no)\b|\?/i.test(text)) {
+    var how = (text.match(/\b(bank|cash|card|revolut|metro)\b/i) || [])[1] || '';
+    j.paid = true; j.payStatus = 'Paid';
+    return mgMoveTo(R, j, 'review', chase.name + ' says it\'s paid ("' + apOneLine(text, 60) + '")', function (x) { x.payStatus = 'Paid'; x.paid = true; x.paidAt = x.paidAt || apTs(new Date(R.now)); if (how) x.payMethod = how; });
   }
   if (j.stage === 'accounts' && /\binvoiced\b/i.test(text)) {
     mgAct(R, 'note', j, chase.name, chase.name + ' says it has been invoiced', null, null, 'Aisha');
@@ -1264,7 +1272,7 @@ function mgQuestions(R, cfg) {
       if (R.which[p.wa]) batch = batch.filter(function (m) { return !mgWhichAnswer(R, p, m); });
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
-      batch = batch.filter(function (m) { if (mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -2301,20 +2309,103 @@ function mgCollection(R) {
     if (mgCustomer(R, j, 'collect', txt, 'collection reminder' + (days >= 1 ? ', £' + (days * fee) + ' parking so far' : ''))) R.items[k] = { t: R.now };
   });
 }
-// Unpaid (retail): Sarah reminds the customer daily from day 1, garage hours
-function aiPayReminders(R) {
-  if (!mgOpen(R.now) || mgLondonMins(R.now) < 10 * 60) return;
-  var today = apLondon(new Date(R.now), 'yyyy-MM-dd');
+// 5 Dec 2026 (Logan's handbook: "friendly reminder only after checking with Sudha … same day if unpaid, trade every two
+// weeks"). 10:00 Aisha sends Sudha the unpaid list ("any of these paid? reply 'KC-1234 paid'"); from 12:00 Sarah sends
+// the friendly reminders to the ones still unpaid — retail daily from day 1, trade every 14 days. Nothing goes on a
+// day Sudha wasn't asked; a customer who told Sarah they've paid in the last 3 days is left alone.
+var AI_PAYCHECK_AT = '10:00', AI_PAYREM_AT = '12:00';
+function aiUnpaid(R) {
+  var D = 864e5, out = [];
   R.jobs.forEach(function (j0) {
-    var j = R.jobsById[j0.id]; if (!j || j.stage !== 'receivable' || !mgRetail(j) || j.paid) return;
-    var since = mgStageSince(j); if (!since || R.now - since < 864e5) return;
-    var k = 'pay:' + j.id + ':' + today; if (R.items[k]) return;
-    var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
-    if (mgCustomer(R, j, 'payrem', 'Hi ' + apFirst(j.name) + ', a reminder that ' + (amt ? '£' + amt.toFixed(2) : 'the invoice') + ' for the work on your ' + apVeh(j) + ' is still outstanding. Reply here and we\'ll send you the payment details or a link.', 'payment reminder (' + (amt ? '£' + amt.toFixed(2) : 'invoice') + ')')) {
+    var j = R.jobsById[j0.id]; if (!j || j.stage !== 'receivable' || j.paid || /^paid/i.test(String(j.payStatus || '')) || mgOwnCompany(j)) return;
+    var since = mgStageSince(j); if (!since || R.now - since < D) return;
+    var days = Math.floor((R.now - since) / D), retail = mgRetail(j);
+    if (!retail && (days < 14 || days % 14)) return;                          // trade: every two weeks
+    var claim = (j.paymentClaims || []).slice(-1)[0];
+    if (claim && R.now - mgParseTs(claim.at) < 3 * D) return;                 // they said they've paid — accounts were told
+    out.push({ j: j, days: days, amt: parseFloat(j.quote) || parseFloat(j.finalEst) || 0, retail: retail });
+  });
+  return out;
+}
+function aiPayCheck(R) {
+  if (!mgOpen(R.now)) return;
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now);
+  if (R.items['paycheck:' + today] || mins < mgMins(AI_PAYCHECK_AT)) return;
+  var list = R.S.customerMsgs ? aiUnpaid(R).filter(function (x) { return mgCustomerOk(R, x.j, 'payrem'); }) : [];
+  if (!list.length) { R.items['paycheck:' + today] = { t: R.now, none: true }; return; }
+  var p = mgPickRole(R, 'accounts'); if (!p || !p.wa) return;                // no one to ask → no reminders today
+  var text = '💷 Morning ' + p.name + ' — before Sarah sends friendly payment reminders at ' + AI_PAYREM_AT + ', have any of these been paid?\n' +
+    list.slice(0, 20).map(function (x) { return '• ' + mgVehLine(x.j) + ' · ' + (x.j.name || '?') + ' · £' + x.amt.toFixed(2) + ' · ' + x.days + ' day' + (x.days === 1 ? '' : 's') + (x.retail ? '' : ' (trade)'); }).join('\n') +
+    (list.length > 20 ? '\n…and ' + (list.length - 20) + ' more' : '') + '\nReply e.g. "' + (mgKc(R, list[0].j) || mgReg(list[0].j)) + ' paid" and I\'ll mark it and leave them out.';
+  var ok = R.sayNow(p, text, null, 'Aisha');   // once a day — not held behind the hourly chase cap
+  R.items['paycheck:' + today] = { t: R.now, to: p.name, n: list.length, ok: ok };
+  mgAct(R, 'note', null, p.name, mgT(R) + 'Aisha asked ' + p.name + ' which of ' + list.length + ' unpaid invoices are paid before reminders go', null, text, 'Aisha');
+}
+function aiPayReminders(R) {
+  if (!mgOpen(R.now) || mgLondonMins(R.now) < mgMins(AI_PAYREM_AT)) return;
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), chk = R.items['paycheck:' + today];
+  if (!chk || chk.none) return;                                               // Sudha wasn't asked today
+  aiUnpaid(R).forEach(function (x) {
+    var j = x.j, k = 'pay:' + j.id + ':' + today; if (R.items[k]) return;
+    if (mgCustomer(R, j, 'payrem', 'Hi ' + apFirst(j.name) + ', a friendly reminder that ' + (x.amt ? '£' + x.amt.toFixed(2) : 'the invoice') + ' for the work on your ' + apVeh(j) + ' is still outstanding. Reply here and we\'ll send you the payment details or a link — and if you\'ve already paid, thank you, just let us know.', 'payment reminder (' + (x.amt ? '£' + x.amt.toFixed(2) : 'invoice') + (x.retail ? '' : ', trade — every 2 weeks') + ')')) {
       R.items[k] = { t: R.now };
-      mgAct(R, 'note', j, 'Aisha', 'Aisha had Sarah send a payment reminder', null, null, 'Aisha');
+      mgAct(R, 'note', j, 'Aisha', 'Aisha had Sarah send a payment reminder (checked with ' + (chk.to || 'accounts') + ' first)', null, null, 'Aisha');
     }
   });
+}
+// "KC-1234 paid" / "AB12CDE paid" / "paid KC-1234 £250 bank" from accounts, Logan or Sudha → the job is marked paid
+// (payStatus Paid, paidAt, Review stage). Several at once: "KC-1234 KC-1250 paid".
+function mgPaidCommand(R, p, text) {
+  if (!p || !(p === R.logan || mgHas(p, 'director') || mgHas(p, 'accounts') || mgHas(p, 'workshop'))) return false;
+  var t = String(text || '').trim();
+  if (!/^(?:paid\b[\s\S]{0,80}|[\s\S]{0,80}\b(?:paid|has paid|is paid|now paid)\s*(?:in full)?[.!✅👍 ]*(?:£?\d+(?:\.\d\d)?)?\s*(?:bank|cash|card|revolut|metro)?[.! ]*)$/i.test(t)) return false;
+  if (/\b(not|isn'?t|hasn'?t|unpaid|still|has he|has she|have they|\?)/i.test(t)) return false;
+  var jobs = mgKcJobs(R, t);
+  if (!jobs.length) { var flat = ' ' + t.toUpperCase().replace(/[^A-Z0-9]+/g, ' ') + ' ', squash = t.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    R.jobs.forEach(function (j) { var r = mgReg(j); if (!r || r.length < 3 || ['accounts', 'receivable', 'done'].indexOf(j.stage) < 0) return;
+      if (flat.indexOf(' ' + r + ' ') >= 0 || (r.length >= 6 && squash.indexOf(r) >= 0)) jobs.push(j); }); }
+  jobs = jobs.filter(function (j) { return ['accounts', 'receivable', 'done', 'review', 'followup'].indexOf(j.stage) >= 0; });
+  if (!jobs.length) return false;
+  var how = (t.match(/\b(bank|cash|card|revolut|metro)\b/i) || [])[1] || '';
+  jobs.forEach(function (j) {
+    var already = j.paid || /^paid/i.test(String(j.payStatus || ''));
+    if (R.live && !already) apCasJob(j.id, function (x) { if (x.paid || /^paid/i.test(String(x.payStatus || ''))) return null;
+      x.payStatus = 'Paid'; x.paid = true; x.paidAt = x.paidAt || apTs(new Date(R.now)); if (how) x.payMethod = how;
+      if (['accounts', 'receivable', 'done'].indexOf(x.stage) >= 0) { x.stage = 'review'; x.stageAt = Date.now(); }
+      x.log = (x.log || []).concat([{ t: apTs(), s: '💷 Marked paid' + (how ? ' (' + how + ')' : '') + ' — ' + p.name + ' told Joseph' }]); return x; });
+    j.paid = true; j.payStatus = 'Paid';
+  });
+  R.sayNow(p, '💷 Marked paid: ' + jobs.map(function (j) { return mgVehLine(j); }).join(', ') + '. No more reminders for ' + (jobs.length > 1 ? 'them' : 'it') + '.', null, 'Aisha');
+  return true;
+}
+// 5 Dec 2026 (Logan's handbook: Aisha's summary "every day"): 18:00 Mon–Sat to Logan + Sudha — money in today,
+// invoiced today, still owed (and the oldest), suppliers to pay, customers who say they've paid but aren't marked.
+var AI_SUMMARY_AT = '18:00';
+function aiMoneySummary(R) {
+  if (apLondon(new Date(R.now), 'u') === '7') return;            // Mon–Sat (after closing time is fine)
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now), at = mgMins(AI_SUMMARY_AT);
+  if (R.items['money:' + today] || mins < at || mins >= at + 90) return;
+  var isToday = function (v) { var t = mgParseTs(v); return t && apLondon(new Date(t), 'yyyy-MM-dd') === today; };
+  var amt = function (j) { return parseFloat(j.quote) || parseFloat(j.finalEst) || 0; }, sum = function (l) { return l.reduce(function (a, j) { return a + amt(j); }, 0); };
+  var jobs = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) { return !mgOwnCompany(j); });
+  var paid = jobs.filter(function (j) { return (j.paid || /^paid/i.test(String(j.payStatus || ''))) && isToday(j.paidAt); });
+  var inv = jobs.filter(function (j) { return isToday(j.invoicedAt); });
+  var owed = jobs.filter(function (j) { return j.stage === 'receivable' && !j.paid && !/^paid/i.test(String(j.payStatus || '')); })
+    .map(function (j) { return { j: j, d: Math.floor((R.now - (mgStageSince(j) || R.now)) / 864e5) }; }).sort(function (a, b) { return b.d - a.d; });
+  var claims = jobs.filter(function (j) { return (j.paymentClaims || []).length && !j.paid && !/^paid/i.test(String(j.payStatus || '')); });
+  var sup = apSafe(function () { return aiToPay(R); }, { list: [], total: 0 });
+  var gbp = function (n) { return '£' + n.toFixed(2); };
+  var text = '💷 Money today (' + apLondon(new Date(R.now), 'EEE d MMM') + ')\n' +
+    '• In: ' + gbp(sum(paid)) + ' from ' + paid.length + ' job' + (paid.length === 1 ? '' : 's') + '\n' +
+    '• Invoiced: ' + gbp(sum(inv)) + ' (' + inv.length + ')\n' +
+    '• Still owed: ' + gbp(sum(owed.map(function (x) { return x.j; }))) + ' on ' + owed.length + (owed.length ? ' — oldest ' + mgVehLine(owed[0].j) + ', ' + owed[0].d + ' days' : '') + '\n' +
+    '• Suppliers to pay: ' + gbp(sup.total) + ' (' + sup.list.length + ')' +
+    (claims.length ? '\n• Say they\'ve paid, not marked yet: ' + claims.slice(0, 6).map(function (j) { return mgVehLine(j); }).join(', ') + ' — check the bank and reply "<job> paid"' : '');
+  var sent = 0;
+  [R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'accounts'); })).filter(function (p, i, a) { return p && p.wa && a.indexOf(p) === i; })
+    .forEach(function (p) { if (R.sayNow(p, text, null, 'Aisha')) sent++; });
+  R.items['money:' + today] = { t: R.now, sent: sent };
+  mgAct(R, 'note', null, 'Logan', mgT(R) + 'Aisha sent the daily money summary', null, text, 'Aisha');
 }
 // 1 Dec 2026 (Logan): the day after a job is paid, Sarah asks for a Google review and gives the
 // customer their referral code — no adviser needed. Once per job, garage hours, never after a complaint.
