@@ -889,6 +889,11 @@ function apStepMissedCalls(out, now) {
       msgs.push(apMsg({ kind: 'staff_ping', leadId: p.lead ? p.lead.id : '', phone: s.wa, route: ['whatsapp'], idSuffix: '-mcs' + role + k + i + p.num, text: note })); }); });
   });
   if (msgs.length) apQueue(msgs);
+  // 5 Dec 2026 (Logan: missed calls "must be sent to us … or into the sales CRM"): every missed call is listed in the
+  // __missed__ row, which crm.html shows at the top of "To call" until someone rings them back.
+  apSafe(function () { apCasRow('__missed__', function (d) { d = d || {}; var L = d.list || [];
+    plan.forEach(function (p) { L.push({ id: 'MC' + p.t + p.num, num: p.num, t: p.t, name: (p.lead && p.lead.name) || '', leadId: p.lead ? p.lead.id : '', texted: !!p.text, status: 'call' }); });
+    d.list = L.slice(-300); return d; }); });
   out.missedCalls = plan.length;
 }
 // A customer replies "WIN <code>" from spin.html → checked against their job(s), Logan told to send the £10 Amazon voucher,
