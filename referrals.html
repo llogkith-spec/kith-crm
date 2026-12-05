@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — Referrals &amp; reviews</title>
+<script src="kith-core.js"></script>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#0b0b0b;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;color:var(--gold)}
+  header .who{margin-left:auto;color:var(--dim);font-size:12px}
+  a{color:var(--gold)}
+  main{max-width:1000px;margin:0 auto;padding:12px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  .tab.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0 4px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .kpi b{display:block;font-size:26px;color:var(--gold);line-height:1.1}
+  .kpi span{color:var(--dim);font-size:12.5px}
+  h2{font-size:15px;color:var(--gold);margin:22px 0 6px;text-transform:uppercase;letter-spacing:.6px}
+  .sub{color:var(--dim);font-size:12.5px;margin:-2px 0 8px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:13px;vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12px;background:#141414}
+  tr:last-child td{border-bottom:0}
+  .pill{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .pill.green{border-color:var(--green);color:var(--green)} .pill.amber{border-color:var(--amber);color:var(--amber)} .pill.red{border-color:var(--red);color:var(--red)}
+  .btn{background:#222;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:5px 9px;font-size:12.5px;cursor:pointer}
+  .btn.green{border-color:var(--green);color:var(--green)}
+  .gate{max-width:340px;margin:80px auto;text-align:center}
+  .gate select,.gate input{width:100%;margin:6px 0;padding:10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+  .empty{color:var(--dim);padding:14px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .wrapt{overflow-x:auto}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--gold);color:#111;padding:9px 16px;border-radius:999px;font-weight:700;display:none;z-index:9}
+</style></head>
+<body>
+<div id="gate" class="gate">
+  <h1 style="color:var(--gold)">Referrals &amp; reviews</h1>
+  <p class="sub">Codes sent, codes used, credit owed, reviews and the thank-you spin.</p>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn" style="width:100%;padding:11px;background:var(--gold);color:#111;font-weight:700" onclick="login()">Open</button>
+  <p id="gerr" class="sub" style="color:var(--red)"></p>
+</div>
+<div id="app" style="display:none">
+<header>
+  <h1>Referrals &amp; reviews</h1>
+  <div class="tabs" id="tabs"></div>
+  <a href="index.html" style="font-size:12.5px">Pipeline</a> · <a href="crm.html" style="font-size:12.5px">Sales CRM</a>
+  <span class="who" id="me"></span>
+</header>
+<main id="out"><div class="empty">Loading…</div></main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+// 5 Dec 2026 (Logan, voice): "I need the system … so I know how many people have sent the referral code … how many people
+// have actually used the referral code. I need to see all of that. And … the review thing." One page, read from the jobs:
+//   sent  = the day-after-payment message went with a code (reviewSentAt + referralCode, retail) — mgReviewAsk
+//   used  = a job whose discount came from someone's code (discount.referrer) — pipeline discount box
+//   paid  = that friend's job was paid and the referrer got £20 (refCredited / refCredit) — mgReferralCredits
+//   reviews asked = reviewSentAt; "review left" is ticked here (Google doesn't tell us who reviewed)
+//   spins = spinSentAt / spinWin; voucher claimed = spinClaimedAt (Sarah, on "WIN <code>"); sent = spinVoucherSentAt (ticked here)
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const DAY = 864e5;
+let ME = null, JOBS = [], BYID = {}, RANGE = '30';
+const RANGES = { '7': 'Last 7 days', '30': 'Last 30 days', '90': 'Last 90 days', all: 'All time' };
+
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => (list || KithCore.now()).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)) && (KithCore.hasRole(p, 'director') || KithCore.hasRole(p, 'adviser') || KithCore.hasRole(p, 'accounts')))
+    .forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }));
+  try { const saved = JSON.parse(localStorage.getItem('kith-crm-me') || 'null'); if (saved && saved.t > Date.now() - 12 * 3600e3) { ME = saved.name; setTimeout(start, 0); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, pin = document.getElementById('pin').value;
+  const p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, pin)) { document.getElementById('gerr').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-crm-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {}
+  start();
+}
+const myName = () => ME === KithCore.BOSS ? 'Logan' : ME;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Timestamps on jobs are "05 Dec 2026, 10:00" (apTs), ISO, or epoch ms
+function tms(v) { if (!v) return 0; if (typeof v === 'number') return v; const n = Date.parse(String(v).replace(',', '')); return isNaN(n) ? 0 : n; }
+const dshort = t => t ? new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '';
+const retail = j => { const t = String(j.custType || (j.judgement && j.judgement.customer_type) || 'retail').toLowerCase(); return !t || /retail|private/.test(t); };
+const paid = j => !!(j.paid || /^paid/i.test(String(j.payStatus || '')) || ['review', 'followup'].indexOf(j.stage) >= 0);
+const veh = j => [j.reg, [j.make, j.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
+
+async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+async function load() {
+  const sel = 'select=id,data,updated_at&limit=3000';
+  const [a, b, c] = await Promise.all([
+    get('jobs?' + sel + '&data->>reviewSentAt=not.is.null'),
+    get('jobs?' + sel + '&data->discount->>referrer=not.is.null'),
+    get('jobs?' + sel + '&data->>refCredit=not.is.null')]);
+  const seen = {}; JOBS = [];
+  a.concat(b, c).forEach(r => { if (seen[r.id]) return; seen[r.id] = 1; const j = Object.assign({}, r.data || {}, { id: r.id }); if (!j.deleted && !j.mergedInto && !j.isInternal) JOBS.push(j); });
+  BYID = {}; JOBS.forEach(j => BYID[j.id] = j);
+  // referrers not in the lists above (their job had no review message) — fetch by id
+  const missing = [...new Set(JOBS.map(j => j.discount && j.discount.referrer).filter(id => id && !BYID[id]))];
+  if (missing.length) { const m = await get('jobs?select=id,data&id=in.(' + missing.map(encodeURIComponent).join(',') + ')'); m.forEach(r => BYID[r.id] = Object.assign({}, r.data || {}, { id: r.id })); }
+  render();
+}
+function inRange(t) { return RANGE === 'all' ? !!t : t && t >= Date.now() - (+RANGE) * DAY; }
+function render() {
+  document.getElementById('tabs').innerHTML = Object.keys(RANGES).map(k => `<button class="tab${k === RANGE ? ' on' : ''}" onclick="RANGE='${k}';render()">${RANGES[k]}</button>`).join('');
+  const asked = JOBS.filter(j => inRange(tms(j.reviewSentAt)));
+  const codesSent = asked.filter(j => j.referralCode && retail(j));
+  const used = JOBS.filter(j => j.discount && j.discount.referrer && inRange(tms(j.discount.at) || tms(j.createdAt) || tms(j.refCredited)));
+  const usedPaid = used.filter(j => j.refCredited || paid(j));
+  const left = asked.filter(j => j.reviewLeftAt);
+  const spins = JOBS.filter(j => inRange(tms(j.spinSentAt)));
+  const wins = spins.filter(j => j.spinWin);
+  const claimed = wins.filter(j => j.spinClaimedAt), vsent = wins.filter(j => j.spinVoucherSentAt);
+  const credit = Object.values(BYID).reduce((s, j) => s + (parseFloat(j.refCredit) || 0), 0);
+  const creditUsed = Object.values(BYID).reduce((s, j) => s + (parseFloat(j.refCreditUsed) || 0), 0);
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+  const kpi = (n, t) => `<div class="kpi"><b>${n}</b><span>${t}</span></div>`;
+  let h = `<div class="kpis">
+    ${kpi(codesSent.length, 'Referral codes sent')}
+    ${kpi(used.length, 'Codes used by a friend')}
+    ${kpi(usedPaid.length, 'Friends who paid')}
+    ${kpi(pct(used.length, codesSent.length), 'Codes used ÷ sent')}
+    ${kpi('£' + (credit - creditUsed), 'Referral credit owed (all time)')}
+    ${kpi(asked.length, 'Review requests sent')}
+    ${kpi(left.length + ' <small style="font-size:14px;color:var(--dim)">' + pct(left.length, asked.length) + '</small>', 'Reviews left (ticked)')}
+    ${kpi(spins.length, 'Thank-you spins sent')}
+    ${kpi(wins.length + ' / ' + claimed.length + ' / ' + vsent.length, 'Spin winners / claimed / voucher sent')}
+  </div>`;
+
+  // Top referrers (all-time credit + friends in range)
+  const refs = {};
+  used.forEach(j => { const id = j.discount.referrer, r = refs[id] = refs[id] || { id, friends: [], paid: 0 }; r.friends.push(j); if (j.refCredited || paid(j)) r.paid++; });
+  const refRows = Object.values(refs).sort((a, b) => b.friends.length - a.friends.length);
+  h += `<h2>Who's referring</h2><p class="sub">Customers whose code a friend used${RANGE === 'all' ? '' : ' in this period'}.</p>`;
+  h += refRows.length ? `<div class="wrapt"><table><tr><th>Customer</th><th>Code</th><th>Friends</th><th>Paid</th><th>Credit</th><th></th></tr>` + refRows.map(r => {
+    const j = BYID[r.id] || {}, cr = (parseFloat(j.refCredit) || 0) - (parseFloat(j.refCreditUsed) || 0);
+    return `<tr><td><b>${esc(j.name || '?')}</b><br><span class="sub">${esc(veh(j))}</span></td><td>${esc(j.referralCode || '')}</td><td>${r.friends.map(f => esc(f.name || '?')).join(', ')}</td><td>${r.paid}</td>
+      <td>${cr > 0 ? '<span class="pill amber">£' + cr + ' to use</span>' : j.refCredit ? '<span class="pill green">used</span>' : '—'}</td>
+      <td>${cr > 0 ? `<button class="btn" onclick="useCredit('${esc(r.id)}')">Mark £20 used</button>` : ''}</td></tr>`; }).join('') + '</table></div>' : '<div class="empty">No codes used yet in this period.</div>';
+
+  h += `<h2>Codes used</h2>`;
+  h += used.length ? `<div class="wrapt"><table><tr><th>Friend</th><th>Code</th><th>Referred by</th><th>Status</th></tr>` + used.sort((a, b) => tms(b.discount.at) - tms(a.discount.at)).map(j => {
+    const r = BYID[j.discount.referrer] || {};
+    return `<tr><td><b>${esc(j.name || '?')}</b><br><span class="sub">${esc(veh(j))} · ${dshort(tms(j.discount.at))}</span></td><td>${esc(j.discount.code || '')}</td><td>${esc(r.name || '?')}</td>
+      <td>${j.refCredited ? '<span class="pill green">paid · £20 credited</span>' : paid(j) ? '<span class="pill green">paid</span>' : j.stage === 'lost' ? '<span class="pill red">lost</span>' : '<span class="pill amber">' + esc(j.stage || 'open') + '</span>'}</td></tr>`; }).join('') + '</table></div>' : '<div class="empty">None yet.</div>';
+
+  h += `<h2>Reviews</h2><p class="sub">Google doesn't say who left a review — tick it here when you see theirs come in.</p>`;
+  h += asked.length ? `<div class="wrapt"><table><tr><th>Customer</th><th>Asked</th><th>Code sent</th><th>Review</th></tr>` + asked.sort((a, b) => tms(b.reviewSentAt) - tms(a.reviewSentAt)).map(j =>
+    `<tr><td><b>${esc(j.name || '?')}</b><br><span class="sub">${esc(veh(j))}</span></td><td>${dshort(tms(j.reviewSentAt))}</td><td>${j.referralCode && retail(j) ? esc(j.referralCode) : '—'}</td>
+     <td>${j.reviewLeftAt ? '<span class="pill green">★ left</span>' : `<button class="btn green" onclick="mark('${esc(j.id)}','reviewLeftAt')">★ They left one</button>`}</td></tr>`).join('') + '</table></div>' : '<div class="empty">No review requests in this period.</div>';
+
+  h += `<h2>Thank-you spin</h2><p class="sub">1 in 10 wins a £10 Amazon voucher. Tick when you've sent it.</p>`;
+  h += wins.length ? `<div class="wrapt"><table><tr><th>Winner</th><th>Spin sent</th><th>Claimed</th><th>Voucher</th></tr>` + wins.map(j =>
+    `<tr><td><b>${esc(j.name || '?')}</b><br><span class="sub">${esc(veh(j))}</span></td><td>${dshort(tms(j.spinSentAt))}</td><td>${j.spinClaimedAt ? '<span class="pill green">' + dshort(tms(j.spinClaimedAt)) + '</span>' : '<span class="pill">not yet</span>'}</td>
+     <td>${j.spinVoucherSentAt ? '<span class="pill green">sent</span>' : `<button class="btn green" onclick="mark('${esc(j.id)}','spinVoucherSentAt')">Voucher sent</button>`}</td></tr>`).join('') + '</table></div>'
+    : `<div class="empty">${spins.length} spins sent, no winners yet in this period.</div>`;
+  document.getElementById('out').innerHTML = h;
+}
+
+async function cas(id, build) {
+  for (let i = 0; i < 6; i++) {
+    const rows = await get('jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at'), row = rows[0];
+    if (!row) throw new Error('not found');
+    const data = build(JSON.parse(JSON.stringify(row.data))); if (!data) return;
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + encodeURIComponent(id) + '&updated_at=eq.' + encodeURIComponent(row.updated_at),
+      { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) return;
+    await new Promise(z => setTimeout(z, 80 + Math.random() * 200));
+  }
+  throw new Error('busy — try again');
+}
+const stamp = () => new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+async function mark(id, field) {
+  const words = { reviewLeftAt: '★ Google review left (ticked on Referrals & reviews)', spinVoucherSentAt: '🎁 £10 Amazon voucher sent (spin win)' };
+  try { await cas(id, x => { if (x[field]) return null; x[field] = stamp(); x.log = (x.log || []).concat([{ t: stamp(), s: words[field] + ' — ' + myName() }]); return x; }); toast('Saved'); await load(); }
+  catch (e) { toast('Not saved: ' + e.message); }
+}
+async function useCredit(id) {
+  if (!confirm('Mark £20 of their referral credit as used?')) return;
+  try { await cas(id, x => { x.refCreditUsed = (parseFloat(x.refCreditUsed) || 0) + 20; x.log = (x.log || []).concat([{ t: stamp(), s: '🎁 £20 referral credit used — ' + myName() }]); return x; }); toast('Saved'); await load(); }
+  catch (e) { toast('Not saved: ' + e.message); }
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2600); }
+function start() {
+  document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
+  document.getElementById('me').textContent = myName();
+  load().catch(e => document.getElementById('out').innerHTML = `<div class="empty">Couldn't load: ${esc(e.message)}</div>`);
+  setInterval(() => load().catch(() => {}), 120000);
+}
+</script>
+</body></html>
