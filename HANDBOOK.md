@@ -31,3 +31,17 @@ From Logan's voice interview, 5 Dec 2026. These are fed to the AIs (`MG_HANDBOOK
 - Joseph phones staff who ignore him (automatic voice call — needs a calling service, e.g. Twilio).
 - Aisha: marks jobs paid after asking Sudha + checking the bank (Metro / Revolut CSV upload, later a Revolut feed); same-day / two-weekly payment reminders; supplier payment reminders + return credits; daily money summary.
 - Joseph: labour-estimate double-check before sign-off; tells the team what's coming in once booked; upsells from mechanic findings into the CRM.
+# Sales CRM + landing pages — Logan's answers (5 Dec 2026, voice)
+Sales CRM: build FIRST. For Logan (+ Joe, Elvis). A customer goes into the sales CRM AS SOON AS Sarah sends the price range, so they can be called. Each card: what the customer wants + a sales script. Won/lost tracked.
+Landing pages: four, each with its own sales funnel but the same structure as the current one — mechanical, bodywork, starlights, accident management.
+Mechanical offers:
+- Christmas gift voucher campaign (Meta/Facebook ads): "Get your dad something he actually wants for Christmas" — a full service voucher, redeemable whenever.
+- Raffle campaign: people enter a raffle; the leads get a full service at a fixed price; they come through the landing-page sales funnel.
+Bodywork offer: 20% off for Christmas.
+(Open: mechanical full-service fixed price; raffle prize.)
+Starlights offer: 15% off. Referral: £20 off for the friend + £20 off the referrer's next job (built 5 Dec).
+Accident management: NO offer — it costs the customer nothing; KITH claims from the third party's insurer. The page is simply "Had a non-fault accident? We handle everything." They also get a referral link.
+Starlights: 15% off.
+Raffle prize: a free full service + MOT. (Open: fixed price of the full service for voucher buyers / raffle entrants.)
+Dads-for-Christmas offer: 20% off a full service (gift voucher).
+Accident management guarantee: courtesy car within 24 hours, or KITH pays the customer (amount TBD) — to show how good the service is.
