@@ -357,7 +357,8 @@ function mgrStep(out, now, fast) {
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
-  mgReviewAsk(R);                                       // 2i2. Sarah: Google review + referral code the day after it's paid
+  mgReviewAsk(R);                                       // 2i2.
+  apSafe(function () { mgSpinAsk(R); });                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
   aiReturns(R);                                         // 4. Aisha: return orders
@@ -2405,6 +2406,25 @@ function mgReviewAsk(R) {
     if (mgCustomer(R, j, 'review', 'Hi ' + apFirst(j.name) + ', thank you for choosing KITH Cars for your ' + apVeh(j) + '. If you\'re happy with the work, a quick Google review would really help us:\n' + MG_REVIEW_URL + ref, 'review request' + (ref ? ' + referral code' : ''))) {
       R.items['rev:' + j.id] = { t: R.now };
       if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (auto)'; return x; });
+    }
+  });
+}
+// 5 Dec 2026 (Logan): spin-the-wheel thank-you. A SEPARATE message, 3 h after the review request (the prize is never tied
+// to a review — Google rules + UK law). Retail jobs only, once. 1 in 10 wins a £10 Amazon voucher; the result is fixed by
+// the job (spin.html has the same function). A "WIN <code>" reply goes to Logan to send the voucher.
+var MG_SPIN_URL = 'https://llogkith-spec.github.io/kith-crm/spin.html';
+function mgSpinResult(jobId) { var s = String(jobId || '') + '|kith-spin-1', h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return { win: h % 10 === 0, code: 'K' + h.toString(36).toUpperCase().slice(0, 6) }; }
+function mgSpinAsk(R) {
+  if (!mgOpen(R.now) || mgLondonMins(R.now) < 10 * 60 || mgLondonMins(R.now) >= 19 * 60) return;
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id]; if (!j || j.spinSentAt || !j.reviewSentAt || R.items['spin:' + j.id]) return;
+    var rs = Date.parse(String(j.reviewSentAt).replace(',', '')) || 0; if (rs && R.now - rs < 3 * 3600e3) return;
+    if (!mgRetail(j) || mgOwnCompany(j)) return;
+    if (mgCustomer(R, j, 'spin', 'Hi ' + apFirst(j.name) + ', one more thank-you from KITH Cars — have a free spin, 1 in 10 wins a £10 Amazon voucher 🎁\n' +
+        MG_SPIN_URL + '?j=' + encodeURIComponent(j.id) + '&n=' + encodeURIComponent(apFirst(j.name) || ''), 'spin-the-wheel thank-you')) {
+      R.items['spin:' + j.id] = { t: R.now };
+      if (R.live) apCasJob(j.id, function (x) { x.spinSentAt = apTs(); x.spinWin = mgSpinResult(x.id).win; return x; });
     }
   });
 }

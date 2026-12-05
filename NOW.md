@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Spin-the-wheel thank-you (5 Dec, Logan):** `spin.html` — retail customers get a SEPARATE message 3 h after the review request (prize never tied to a review: Google rules + UK law). 1 in 10 wins a £10 Amazon voucher, fixed by the job id (`mgSpinResult` / `apSpinResult` / page agree). "WIN <code>" reply → checked → Logan told to send the voucher, customer congratulated.
 - **Logan's handbooks (5 Dec, voice interview) — `HANDBOOK.md`:** how Sarah, Joseph and Aisha should work, fed to the AIs (`MG_HANDBOOK`, `AP_SARAH_HANDBOOK`). Read it before changing how any of them behave. Its "Still to build" list is the agreed backlog.
 - **Words (5 Dec, Logan): the job board is THE PIPELINE, not a CRM** — Sales pipeline (sales-crm.html / ?view=sales) and Workshop pipeline (index.html). "CRM" now means a future customer database for Logan (every customer, won/lost, details) to convert more — not built yet.
 - **House rules — the AIs learn from corrections (4 Dec, Logan):** Logan/Sudha correct Joseph or Sarah in normal words (or "rule: …") → saved in row `__lessons__` (agent joseph/sarah/both). Joseph's brain + invoice reader get them every message; Sarah gets them as `lead.house_rules` in the adviser call. "rules" lists, "delete rule 3" removes. Only Logan/Sudha can set rules.

@@ -982,5 +982,21 @@ console.log('Payment news: "sent £150 … extra £50 … reference RF63JUV" →
   ok(!w.ctx.AP_PAID_RX.test('That sounds good, I will need to get back to you tonight to see if we can do it this month. Does this mean the discounted price would be £450 cash, or £540'), 'a customer weighing up a price is not a payment (live 4 Dec)');
 }
 
+{
+  // 5 Dec 2026: spin-the-wheel — same result in spin.html, Joseph and Sarah; a WIN code is checked and Logan told
+  const page = require('fs').readFileSync(__dirname + '/spin.html', 'utf8');
+  const fn = new Function(page.match(/function spinResult[\s\S]*?\n  return\{[^}]*\};\}/)[0] + '; return spinResult;')();
+  const w = world({ props: { AUTOPILOT: 'on' }, window: ['447700900666'] });
+  let id = ''; for (let i = 0; i < 200 && !id; i++) if (w.ctx.apSpinResult('JSP' + i).win) id = 'JSP' + i;
+  ok(fn(id).code === w.ctx.apSpinResult(id).code && fn('JX').win === w.ctx.apSpinResult('JX').win, 'the page and Sarah agree on every result');
+  w.put('__msgcfg__', {});
+  w.put('__leads__', { leads: [waLead({ id: 'SPL', name: 'Ann', phone: '+447700900666', jobId: id, messages: [{ dir: 'in', text: 'WIN ' + w.ctx.apSpinResult(id).code, t: NOW - 60e3 }] })] });
+  w.put('__outbox__', { msgs: [] });
+  w.run();
+  const box = w.get('__outbox__').msgs;
+  ok(box.some(m => m.kind === 'staff_ping' && /Spin winner/.test(m.text) && /checked ✓/.test(m.text)) && box.some(m => m.kind === 'payment_ack' && /voucher is on its way/.test(m.text)), 'a real winner: Logan told to send the voucher, customer congratulated');
+  ok(!box.some(m => m.kind === 'agent_reply'), 'Sarah\'s AI doesn\'t also answer the code');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

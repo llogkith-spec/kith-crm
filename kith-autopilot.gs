@@ -180,7 +180,8 @@ function autopilotRun() {
     apJosephQuick(out, cache);
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
-    if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
+    if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
+    apSafe(function () { apStepSpinWins(out, now); });   // 5 Dec: "WIN K3F9QX" from the spin-the-wheel → Logan sends the voucher   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_TOCRM'))  apStepToCrm(out, now);
     if (apOn('AP_RANGE'))  apStepRange(out, now);
@@ -619,6 +620,8 @@ function apAgentOwns(l) {
 }
 // …and should it answer right now?
 function apAgentWhyNot(l, now) {
+  var _lin = (l.messages || []).filter(function (m) { return m && m.dir === 'in'; }).slice(-1)[0];
+  if (_lin && /^\s*WIN\s*K[A-Z0-9]{3,6}\s*$/i.test(String(_lin.text || ''))) return 'spin-the-wheel code — handled by apStepSpinWins';
   if (!apAgentOwns(l)) return 'not the agent’s';
   var a = l.agent || {};
   if (a.optedOut || (l.triage && l.triage.optedOut)) return 'opted out';
@@ -804,6 +807,36 @@ function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
   var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
   return (hb + _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n')).slice(0, 3500);
+}
+// A customer replies "WIN <code>" from spin.html → checked against their job(s), Logan told to send the £10 Amazon voucher,
+// the customer thanked. Once per number + code (Script Property).
+function apSpinResult(jobId) { var s = String(jobId || '') + '|kith-spin-1', h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return { win: h % 10 === 0, code: 'K' + h.toString(36).toUpperCase().slice(0, 6) }; }
+function apStepSpinWins(out, now) {
+  var leads = (apGetRow('__leads__').data || {}).leads || [], P = PropertiesService.getScriptProperties(), msgs = [];
+  leads.forEach(function (l) {
+    if (!l || l.deleted || apIsStaff(l.phone)) return;
+    (l.messages || []).forEach(function (m) {
+      if (!m || m.dir !== 'in' || (m.t || 0) < now - 2 * 864e5) return;
+      var mm = String(m.text || '').match(/\bWIN\s*(K[A-Z0-9]{3,6})\b/i); if (!mm) return;
+      var code = mm[1].toUpperCase(), num = apIntl(l.phone), key = 'SPIN_' + num + '_' + code;
+      if (P.getProperty(key)) return; P.setProperty(key, '1');
+      var last = num.slice(-10), ids = [l.jobId, l.returningJobId].filter(Boolean);
+      var r = apSb('jobs?select=id,reg:data->>reg,name:data->>name&or=(data->>phone.ilike.*' + last + '*,data->>waNumber.ilike.*' + last + '*)&limit=30');
+      if (r.code < 300 && Array.isArray(r.data)) r.data.forEach(function (x) { ids.push(x.id); });
+      var hit = ids.filter(function (id) { var s = apSpinResult(id); return s.win && s.code === code; })[0];
+      var who = (l.name || 'Customer') + ' · ' + num;
+      (AP_STAFF_BY_ROLE.director || []).filter(function (p) { return p.wa; }).forEach(function (p, i) {
+        msgs.push(apMsg({ kind: 'staff_ping', leadId: l.id, jobId: hit || '', phone: p.wa, route: ['whatsapp'], idSuffix: '-spin' + i + code,
+          text: hit ? '🎁 Spin winner — ' + who + ' (job ' + hit + ', code ' + code + ' checked ✓). Please send them a £10 Amazon voucher.'
+                    : '⚠️ ' + who + ' sent spin code ' + code + ' but it doesn\'t match a winning job on their number — no voucher unless you say so.' })); });
+      msgs.push(apMsg({ kind: 'payment_ack', leadId: l.id, jobId: hit || '', phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-spina' + code,
+        text: hit ? 'Congratulations ' + (apFirst(l.name) || '') + '! 🎉 Your £10 Amazon voucher is on its way — Logan will send it over shortly. — Sarah, KITH Cars'
+                  : 'Thanks! I\'ve passed your code to the team to check. — Sarah, KITH Cars' }));
+      out.spinWins = (out.spinWins || 0) + 1;
+    });
+  });
+  if (msgs.length) apQueue(msgs);
 }
 function apStepAgent(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
