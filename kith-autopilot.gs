@@ -137,6 +137,7 @@ var AP_TEMPLATES = {
   service_reminder: function (m, ctx) { var j = ctx.job || {}; return ['kith_service_reminder', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
   winback: function (m, ctx) { var j = ctx.job || {}; return ['kith_we_miss_you', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
   missed_call: function () { return ['kith_missed_call', []]; },
+  xmas_winback: function (m, ctx) { var j = ctx.job || {}; return ['kith_christmas_miss_you', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
   staff_ping: function (m) {
     return ['kith_staff_alert', [apOneLine(m.text, 200)]];
   },
