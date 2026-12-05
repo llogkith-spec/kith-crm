@@ -362,6 +362,7 @@ function mgrStep(out, now, fast) {
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgSpinAsk(R); });
   apSafe(function () { mgReferralCredits(R); });
+  if (R.live) apSafe(function () { mgSeedDirectory(); });   // 5 Dec: Logan — add subcontractor "Ahmed MOTs" (once)
   apSafe(function () { mgLifecycle(R); });
   apSafe(function () { mgXmas(R); });                    // 2i5b. Christmas "we miss you" to past customers, in daily batches (5 Dec)
   apSafe(function () { mgBookedNews(R); });
@@ -2748,6 +2749,19 @@ function mgReferralCredits(R) {
     mgCustomer(R, ref, 'referral', 'Hi ' + apFirst(ref.name) + ', ' + (apFirst(j.name) || 'your friend') + ' used your KITH Cars code — thank you! You\'ve got £20 off your next visit; just mention it when you book. — Sarah, KITH Cars', 'referral thank-you (£20 credit)');
     if (R.logan) R.say(R.logan, '🎁 Referral: ' + (j.name || '?') + ' (' + mgVehLine(j) + ') used ' + (ref.name || '?') + '\'s code and has paid — ' + (ref.name || 'they') + ' now has £20 off their next job.', ref, 'Joseph');
   });
+}
+// 5 Dec 2026 (Logan: "on the operations pipeline add subcontractor Ahmed MOTs") — added once to the shared
+// supplier & subcontractor directory (row __directory__), so it's in the Subcontractor list on every device.
+var MG_DIR_SEED = [{ id: 'd40', name: 'Ahmed MOTs', type: 'subcontractor', phone: '', email: '', account: '', notes: 'MOT testing station (Logan 5 Dec 2026)', cat: 'MOT', active: true }];
+function mgSeedDirectory() {
+  var Pp = PropertiesService.getScriptProperties(); if (Pp.getProperty('MG_DIR_SEED') === '1') return;
+  var row = apGetRow('__directory__'); if (!row || !row.data || !Array.isArray(row.data.DIRECTORY)) return;   // the CRM hasn't saved one yet — its defaults include it
+  apCasRow('__directory__', function (d) {
+    if (!d || !Array.isArray(d.DIRECTORY)) return null;
+    var add = MG_DIR_SEED.filter(function (x) { return !d.DIRECTORY.some(function (y) { return y && (y.id === x.id || String(y.name || '').toLowerCase() === x.name.toLowerCase()); }); });
+    if (!add.length) return null; d.DIRECTORY = d.DIRECTORY.concat(add); return d;
+  });
+  Pp.setProperty('MG_DIR_SEED', '1');
 }
 // 5 Dec 2026 (Logan: "just all three" — MOT and service reminders, win-back). Once a day, 11:00–17:00 Mon–Sat, Sarah
 // messages past customers from the jobs we did:
