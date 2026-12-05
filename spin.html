@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — spin to win</title>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--ink:#f3ead2}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+  h1{color:var(--gold);font-size:26px;margin:0 0 6px;letter-spacing:.5px}
+  p{max-width:420px;line-height:1.45;margin:6px 0}
+  .wrap{position:relative;width:min(86vw,360px);height:min(86vw,360px);margin:22px 0}
+  canvas{width:100%;height:100%;border-radius:50%;box-shadow:0 0 0 6px var(--gold),0 10px 40px rgba(0,0,0,.6);transition:transform 4.8s cubic-bezier(.12,.66,.12,1)}
+  .pin{position:absolute;top:-14px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:26px solid var(--gold);filter:drop-shadow(0 2px 2px #000)}
+  button{background:var(--gold);color:#111;border:0;border-radius:999px;padding:14px 34px;font-size:18px;font-weight:700;cursor:pointer}
+  button:disabled{opacity:.5;cursor:default}
+  .res{margin-top:18px;min-height:90px}
+  .code{display:inline-block;margin-top:8px;padding:8px 14px;border:1px dashed var(--gold);border-radius:8px;font-size:20px;letter-spacing:2px;color:var(--gold)}
+  small{opacity:.6;max-width:420px;margin-top:22px;display:block;line-height:1.4}
+</style></head>
+<body>
+  <h1>KITH Cars</h1>
+  <p id="hi">Thanks for choosing us! Give the wheel a spin — you could win a <b>£10 Amazon voucher</b>.</p>
+  <div class="wrap"><div class="pin"></div><canvas id="w" width="720" height="720"></canvas></div>
+  <button id="go">SPIN</button>
+  <div class="res" id="res"></div>
+  <small>One spin per finished job. 1 in 10 spins wins a £10 Amazon voucher. No purchase, review or anything else needed to enter or to claim. KITH Cars Ltd, Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN.</small>
+<script>
+// 5 Dec 2026 (Logan): spin-the-wheel thank-you for finished jobs. The result is fixed by the job (same spin every time,
+// can't be re-rolled) — kith-manager.gs has the same function (mgSpinResult) so Sarah/Joseph can check a "WIN" code.
+// The prize is NOT tied to leaving a review (Google rules + UK law on rewarded reviews).
+function spinResult(jobId){var s=String(jobId||'')+'|kith-spin-1',h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}
+  return{win:h%10===0,code:'K'+h.toString(36).toUpperCase().slice(0,6)};}
+var q=new URLSearchParams(location.search),job=q.get('j')||'',name=(q.get('n')||'').replace(/[^\w' -]/g,'').slice(0,30);
+if(name)document.getElementById('hi').innerHTML='Thanks '+name+'! Give the wheel a spin — you could win a <b>£10 Amazon voucher</b>.';
+var segs=['£10 Amazon','Thank you!','Not this time','Thank you!','Not this time','Thank you!','Not this time','Thank you!','Not this time','Thank you!'];
+var cv=document.getElementById('w'),c=cv.getContext('2d'),n=segs.length,R=360;
+segs.forEach(function(t,i){var a0=(i/n)*2*Math.PI-Math.PI/2,a1=((i+1)/n)*2*Math.PI-Math.PI/2;
+  c.beginPath();c.moveTo(R,R);c.arc(R,R,R,a0,a1);c.closePath();c.fillStyle=i===0?'#c9a84c':(i%2?'#1c1c1c':'#2a2a2a');c.fill();
+  c.save();c.translate(R,R);c.rotate((a0+a1)/2);c.textAlign='right';c.fillStyle=i===0?'#111':'#f3ead2';c.font='bold 30px system-ui';c.fillText(t,R-24,10);c.restore();});
+var key='kith-spin-'+job,btn=document.getElementById('go'),res=document.getElementById('res');
+function show(r){res.innerHTML=r.win?'<p style="font-size:22px;color:var(--gold)"><b>🎉 You won a £10 Amazon voucher!</b></p><p>Reply on WhatsApp with this code and we\'ll send it over:</p><div class="code">WIN '+r.code+'</div>'
+  :'<p style="font-size:20px"><b>Not this time</b> — thank you for choosing KITH Cars. See you next time!</p>';}
+if(!job){btn.disabled=true;res.innerHTML='<p>This link is missing its job — please use the link we sent you.</p>';}
+else{var r=spinResult(job),done=null;try{done=localStorage.getItem(key);}catch(e){}
+  if(done){btn.disabled=true;show(r);}
+  btn.onclick=function(){btn.disabled=true;var slot=r.win?0:[1,2,3,4,5,6,7,8,9][Math.floor(Math.random()*9)];
+    var deg=360*6+(360-(slot+0.5)*(360/n));cv.style.transform='rotate('+deg+'deg)';
+    setTimeout(function(){show(r);try{localStorage.setItem(key,'1');}catch(e){}},5000);};}
+</script>
+</body></html>
