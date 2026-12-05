@@ -132,6 +132,11 @@ var AP_TEMPLATES = {
     var j = ctx.job || {};
     return ['kith_review_request', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]];
   },
+  // 5 Dec 2026 — reminders / win-back / missed call (templates to create in Meta: see NOW.md "Waiting on Logan")
+  mot_reminder: function (m, ctx) { var j = ctx.job || {}; return ['kith_mot_reminder', [apFirst(j.name || ''), String(j.reg || 'your car').toUpperCase()]]; },
+  service_reminder: function (m, ctx) { var j = ctx.job || {}; return ['kith_service_reminder', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
+  winback: function (m, ctx) { var j = ctx.job || {}; return ['kith_we_miss_you', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
+  missed_call: function () { return ['kith_missed_call', []]; },
   staff_ping: function (m) {
     return ['kith_staff_alert', [apOneLine(m.text, 200)]];
   },
@@ -181,6 +186,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
+    apSafe(function () { apStepMissedCalls(out, now); });   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
     apSafe(function () { apStepSpinWins(out, now); });   // 5 Dec: "WIN K3F9QX" from the spin-the-wheel → Logan sends the voucher   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_TOCRM'))  apStepToCrm(out, now);
@@ -807,6 +813,45 @@ function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
   var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
   return (hb + _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n')).slice(0, 3500);
+}
+// 5 Dec 2026 (Logan): missed-call text-back. kith-relay.gs puts each missed call in the MISSED_CALLS Script Property;
+// this sends the caller one text (once per number per 2 h), skips staff and chats a person is already in (anything in
+// the last 10 min), and tells the advisers + Logan so someone rings back. A landline / foreign number can't be texted:
+// the team is just told to ring back.
+var AP_MISSED_TEXT = 'Hi, sorry we missed your call at KITH Cars! How can we help — is it a repair, service/MOT, bodywork or something else? Reply here and we\'ll get straight back to you.';
+function apMissedPlan(calls, leads, now, recent) {
+  var byNum = {}; (leads || []).forEach(function (l) { var n = l && apIntl(l.phone); if (n) byNum[n] = l; });
+  var out = [], seen = {};
+  (calls || []).forEach(function (c) {
+    var n = apIntl(c.from); if (!n || seen[n] || apIsStaff(n)) return; seen[n] = 1;
+    if (now - (c.t || now) > 6 * 3600e3) return;                                                  // stale
+    var l = byNum[n] || null, last = l ? Math.max.apply(null, [0].concat((l.messages || []).map(function (m) { return (m && m.t) || 0; }))) : 0;
+    var text = /^447\d{9}$/.test(n) && !(recent && recent[n]) && !(last && now - last < 10 * 60e3) && !(l && ((l.agent || {}).optedOut || apIsStopReply(l)));
+    out.push({ num: n, lead: l, text: text, t: c.t || now });
+  });
+  return out;
+}
+function apStepMissedCalls(out, now) {
+  var P = PropertiesService.getScriptProperties(), lock = LockService.getScriptLock(), calls = [];
+  try { lock.waitLock(5000); } catch (e) { return; }
+  try { calls = JSON.parse(P.getProperty('MISSED_CALLS') || '[]'); if (calls.length) P.setProperty('MISSED_CALLS', '[]'); } catch (e) { calls = []; }
+  finally { lock.releaseLock(); }
+  if (!calls.length) return;
+  var leads = (apGetRow('__leads__').data || {}).leads || [], recent = {};
+  calls.forEach(function (c) { var n = apIntl(c.from), k = P.getProperty('MC_' + n); if (k && now - (+k) < 2 * 3600e3) recent[n] = 1; });
+  var msgs = [], plan = apMissedPlan(calls, leads, now, recent);
+  plan.forEach(function (p, i) {
+    var who = (p.lead && p.lead.name ? p.lead.name + ' · ' : '') + '+' + p.num, at = apLondon(new Date(p.t), 'HH:mm');
+    if (p.text) {
+      P.setProperty('MC_' + p.num, String(now));
+      msgs.push(apMsg({ kind: 'missed_call', leadId: p.lead ? p.lead.id : '', phone: p.num, route: apSmsReady() ? ['sms'] : ['whatsapp'], idSuffix: '-mc' + i + p.num, text: AP_MISSED_TEXT + ' — Sarah, KITH Cars' }));
+    }
+    var note = '📞 Missed call from ' + who + ' at ' + at + (p.text ? ' — Sarah has texted them. Ring back if you can.' : ' — please ring them back' + (/^447/.test(p.num) ? '.' : ' (not a mobile, so no text went).'));
+    ['adviser', 'director'].forEach(function (role) { (AP_STAFF_BY_ROLE[role] || []).filter(function (s) { return s.wa && (role === 'adviser' || s.name === 'Logan'); }).forEach(function (s, k) {
+      msgs.push(apMsg({ kind: 'staff_ping', leadId: p.lead ? p.lead.id : '', phone: s.wa, route: ['whatsapp'], idSuffix: '-mcs' + role + k + i + p.num, text: note })); }); });
+  });
+  if (msgs.length) apQueue(msgs);
+  out.missedCalls = plan.length;
 }
 // A customer replies "WIN <code>" from spin.html → checked against their job(s), Logan told to send the £10 Amazon voucher,
 // the customer thanked. Once per number + code (Script Property).

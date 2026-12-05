@@ -3,7 +3,10 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- Merge kithcars-v2 PR #15 (landing pages); confirm the courtesy-car-late payout and the prize-draw dates (draft: closes 24 Dec, drawn 28 Dec).
+- **Missed calls:** tell me which phone system runs 020 4629 9469. Then set Script Property `MISSED_CALL_KEY` (any password) and point its "missed call" webhook / Zapier at `<relay URL>?missed=<caller number>&key=<that password>` (a Twilio voice number can use its status callback instead).
+- **Meta → Message templates** (so reminders reach people outside 24 h): `kith_mot_reminder` (Utility) "Hi {{1}}, just a heads-up — the MOT on {{2}} is due soon. Want us to book it in at KITH Cars? Reply with a day that suits." · `kith_service_reminder` (Utility) "Hi {{1}}, it's nearly a year since we serviced your {{2}}, so it's due again soon. Want us to book it in? Reply with a day that suits." · `kith_we_miss_you` (Marketing) "Hi {{1}}, it's been a while since we saw your {{2}} at KITH Cars. If it needs anything, reply here — £20 off your next job if you book before the end of next month." · `kith_missed_call` (Utility, no variables) "Sorry we missed your call at KITH Cars! How can we help? Reply here and we'll get straight back to you."
+- Prize draw dates (draft: closes 24 Dec, drawn 28 Dec, prize used by 30 Jun 2027) — Logan thinking about it.
+- Merge kithcars-v2 PR #15 (landing pages); prize-draw dates still open (below).
 - [ ] **Voice notes for Joseph (3 Dec):** Apps Script → KITH whatsapp → Project Settings → Script properties → add `OPENAI_API_KEY` (an OpenAI API key, platform.openai.com → API keys; costs pennies a month). Until then voice notes are saved but not read — iPhone keyboard dictation works now.
 - [ ] **Open/refresh the CRM once (Logan or Sudha)** so the oil sweep runs on paid + receivable jobs — a toast says how many changed. Paid jobs whose total went up: the customer may owe the difference (or a credit note if down).
 - [ ] **Re-make + resend 10 invoices after the oil change (3 Dec):** KC-1997, KC-1983, KC-3033, KC-2025, KC-1745, KC-1872, KC-1989, KC-1879, KC-1981, KC-1988 — open each, Make PDF, send again (Sudha can do it).
@@ -84,6 +87,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Win-back offer (5 Dec, my pick — Logan can change `MG_WINBACK_OFFER`):** £20 off the next job if booked before the end of next month. **Courtesy car guarantee: 24 h or we pay £50 (Logan).**
 - **Sales CRM = `crm.html` (5 Dec, Logan):** for Logan, Joe, Elvis to call and convert. A card appears once Sarah has sent a price range or the job is at a calling stage (sign-off → contacted → deposit, still interested). Each card: what they want, price, their last message, "waiting on us" in red first, a sales script by service line (with the current offers), and call results — Won (books the job), Call back, No answer, Lost (reason) — saved on the chat (`lead.agent.crm`) + job log. 📞 CRM button on the pipeline. Offers: bodywork 20% off (Christmas), starlights 15%, full service 20% (Christmas gift voucher), accident management free + courtesy car in 24 h or we pay. Landing pages + raffle answers in HANDBOOK.md.
 - **Referrals are £20 each way (5 Dec, Logan):** a customer's referral code gives the friend £20 off (pipeline discount box, fixed £20); once the friend's job is paid, Joseph puts £20 credit on the referrer's record (`refCredit`), Sarah thanks them, Logan is told (`mgReferralCredits`). Review message wording updated.
 - **Spin-the-wheel thank-you (5 Dec, Logan):** `spin.html` — retail customers get a SEPARATE message 3 h after the review request (prize never tied to a review: Google rules + UK law). 1 in 10 wins a £10 Amazon voucher, fixed by the job id (`mgSpinResult` / `apSpinResult` / page agree). "WIN <code>" reply → checked → Logan told to send the voucher, customer congratulated.
@@ -247,6 +251,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 5 Dec: **MOT / service reminders + 6-month win-back** (`mgLifecycle`, Joseph's run, once a day 11:00–17:00 Mon–Sat, max 25): MOT 330–345 days after one we did, service 335–350 days, win-back 180–240 days after the last paid job with £20 off if booked by end of next month. Skips open jobs, trade, complaints, opted out, cars marked gone; skips any automation already switched on in the Campaigns screen. Logan gets a one-line count.
+- 5 Dec: **Missed-call text-back** (`missedCallFrom` in the relay → `apStepMissedCalls`): caller gets one text within a minute (once per 2 h), advisers + Logan told to ring back; landlines/foreign numbers just go to the team. Accident page + CRM script: courtesy car in 24 h **or we pay you £50**.
 - 5 Dec: **referrals.html** (🎁 Referrals on the pipeline): codes sent, codes used, friends paid, credit owed (with 'Mark £20 used'), review requests sent + '★ They left one' tick, spin winners / claimed / voucher sent. Sarah now logs `spinClaimedAt` on the winning job.
 - 5 Dec: four Christmas landing pages built in kithcars-v2 (PR #15, not merged yet): /christmas-service (20% off service voucher + free prize draw), /christmas-bodywork (20%), /starlight-offer (15%), /accident-management-offer (courtesy car in 24h).
 - 4 Dec 23:xx: house rules / learning from corrections (Joseph live; Sarah after the adviser.ts paste). Test 88.
