@@ -323,7 +323,7 @@ function apStepReminders(out, now) {
     var m = apMsg({ kind: 'booking_reminder', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-rem' + j.id,
       text: 'Hi ' + apFirst(j.name) + ', just a reminder you\'re booked in at KITH Cars tomorrow' + (hm ? ' at ' + apNiceTime(hm) : '') +
         (veh || j.reg ? ' for your ' + (veh || 'car') + (j.reg ? ' (' + j.reg + ')' : '') : '') +
-        ' — Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN. Reply here if anything changes. — Sarah, KITH Cars' });
+        ' — Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN.' + apBringText(j) + ' Reply here if anything changes. — Sarah, KITH Cars' });
     m.bookedFor = tomorrow; m.bookedTime = hm;
     var marked = apCasJob(j.id, function (x) {
       if (x.remindedFor === tomorrow || x.bookedFor !== tomorrow || AP_NOT_ARRIVED.indexOf(x.stage) < 0) return null;
@@ -815,6 +815,23 @@ function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
   var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
   return (hb + _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n')).slice(0, 3500);
+}
+// 5 Dec 2026 (Logan): "service book and locking wheel nut — ask when the vehicle arrives or just before the booking
+// slot, if it's needed. The service book isn't needed for a bodywork job. No need to ask mechanics." So Sarah asks the
+// customer in the day-before reminder: mechanical jobs → bring the locking wheel nut key, and the service book for a
+// service/MOT; wheel/tyre/brake/suspension work → the locking wheel nut key; bodywork → nothing.
+var AP_WHEELS_RE = /\b(tyre|tire|wheel|brake|pad|disc|caliper|suspension|shock|spring|arm|bush|track ?rod|cv|drive ?shaft|hub|bearing|alignment|tracking|alloy)\b/i;
+var AP_SERVICE_RE = /\b(service|servicing|mot|oil change|service book|history)\b/i;
+function apBringText(j) {
+  var work = [j.work, j.jobType, ((j.srtLines || []).map(function (l) { return l && l.op; })).join(' ')].join(' ');
+  var body = apSideOf(j) === 'bodywork' && !AP_WHEELS_RE.test(work);
+  if (body) return '';
+  var wheels = AP_WHEELS_RE.test(work) || AP_SERVICE_RE.test(work) || !String(work).trim();
+  var book = AP_SERVICE_RE.test(work);
+  var ask = [];
+  if (wheels) ask.push('the locking wheel nut key (if your wheels have locking nuts) — please leave it in the car or hand it to us');
+  if (book) ask.push('the service book, if you have one, so we can stamp it');
+  return ask.length ? ' Please bring ' + ask.join(', and ') + '.' : '';
 }
 // 5 Dec 2026 (live, KC-3042): jobs the Autopilot opened from a chat that turns out to be a supplier / business
 // auto-greeting, still at Intake / Price range / Labour estimate → moved to Lost, "Not a job — supplier", so they leave

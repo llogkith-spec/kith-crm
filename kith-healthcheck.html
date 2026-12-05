@@ -396,7 +396,7 @@ $('search').addEventListener('input', renderList);
 const draftKey = id => 'kith_hc_draft_' + id;
 async function openJob(id) {
   const j = JOBS.find(x => x.id === id); if (!j) return;
-  JOB = j; SHOW_WHY = false; OPEN = {};
+  JOB = j; SHOW_WHY = false; OPEN = {}; DASH_STATE = '';
   const local = (() => { try { return JSON.parse(store.get(draftKey(id)) || 'null'); } catch (e) { return null; } })();
   HC = local ? H.mergeHC(j.healthCheck, local) : (j.healthCheck ? H.clone(j.healthCheck) : null);
   if (local) DIRTY = true;
@@ -565,23 +565,63 @@ async function ciPhoto(side, file) {
   CI_UP[side] = (CI_UP[side] || 0) + 1; render();
   try {
     const p = await prepImage(file, 1600);
-    const url = await putPhoto(H.jobFolder(JOB) + '/in-' + side + '-' + Date.now() + '.jpg', p.blob, p.type);
+    const url = window.KITH_DEMO ? p.dataUrl : await putPhoto(H.jobFolder(JOB) + '/in-' + side + '-' + Date.now() + '.jpg', p.blob, p.type);
     if (CI && CI.jobId === jobId) { CI.photos = CI.photos || {}; CI.photos[side] = (CI.photos[side] || []).concat(url); await ciSave(); }
   } catch (e) { toast(e.message + ' — try again', 4000); }
   finally { CI_UP[side]--; if (JOB && JOB.id === jobId) render(); }
+}
+// 5 Dec 2026 (Logan: "just get one picture of the dash"). One photo of the instrument cluster, engine running: saved
+// as the dash photo, and the AI reads the mileage, fuel level and any warning lights into the boxes below — the
+// mechanic only checks them. Same AI photo reader the CRM uses for invoices (AI_PROXY). If it can't read something,
+// that box stays empty and they fill it in.
+const AI_PROXY = 'https://script.google.com/macros/s/AKfycbyUGppzV1hOyq-9U4-k60lz68j9lpPloXw2am7j4iXDMhG4shbuVbbEd9crukVr_Nhj-A/exec';
+let DASH_STATE = '';   // '' | 'reading' | 'done' | 'fail'
+function dashShotH(ci) {
+  const shots = (ci.photos && ci.photos.dash) || [], last = shots[shots.length - 1];
+  const msg = DASH_STATE === 'reading' ? '<span class="spin"></span> Reading the dash…' : DASH_STATE === 'done' ? '✓ Filled in from the photo — check the boxes below' : DASH_STATE === 'fail' ? 'Couldn\'t read it — fill the boxes below, or take it again' : 'Engine running, whole cluster in shot. It fills the mileage, fuel and warning lights for you.';
+  return '<label class="side ' + (last ? 'ok' : '') + '" style="display:flex;gap:12px;align-items:center;padding:14px;margin:6px 0 4px;border:2px solid var(--gold);border-radius:14px;cursor:pointer">' +
+    (last ? '<img src="' + esc(last) + '" alt="" style="width:84px;height:64px;object-fit:cover;border-radius:8px">' : '<span style="font-size:2rem">📸</span>') +
+    '<span style="flex:1;text-align:left"><b style="display:block;font-size:1.05rem">' + (last ? 'Dash photo — tap to retake' : 'Take one photo of the dash') + '</b><span class="hint" style="margin:0">' + msg + '</span></span>' +
+    '<input type="file" accept="image/*" capture="environment" id="dashShot" hidden></label>';
+}
+async function dashRead(file) {
+  ciLoad(); const jobId = JOB.id; DASH_STATE = 'reading'; render();
+  let p;
+  try { p = await prepImage(file, 1600); } catch (e) { DASH_STATE = 'fail'; render(); return; }
+  // save the photo (as before, under "Dash + mileage") — reading it doesn't wait for the upload
+  (window.KITH_DEMO ? Promise.resolve(p.dataUrl) : putPhoto(H.jobFolder(JOB) + '/in-dash-' + Date.now() + '.jpg', p.blob, p.type)).then(url => {   // practice mode: keep it on the phone
+    if (CI && CI.jobId === jobId) { CI.photos = CI.photos || {}; CI.photos.dash = (CI.photos.dash || []).concat(url); ciSave(); if (JOB && JOB.id === jobId) render(); }
+  }).catch(e => toast(e.message + ' — photo not saved', 4000));
+  try {
+    const prompt = 'This is a photo of a car instrument cluster / dashboard. Reply with ONLY this JSON: {"mileage": number or null (the ODOMETER reading in miles — not trip, not range, not speed; if it shows km put the km number and set "km": true), "km": false, "fuel": one of "E","1/4","1/2","3/4","F" or null (nearest quarter of the fuel gauge), "lights": array of any warning lights that are ON, using only: "eml" (engine / check engine), "abs", "srs" (airbag), "oil", "batt" (battery / charging), "tpms" (tyre pressure), "glow" (glow plug or DPF), "brake", "service" (service due / spanner), "other"; [] if none are on}. If you cannot see something clearly, use null.';
+    const resp = await fetch(AI_PROXY, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ prompt, image: p.dataUrl.split(',')[1], mimeType: 'image/jpeg' }) });
+    const data = await resp.json(); const raw = String(data.response || data.text || '').replace(/```json|```/g, '');
+    const a = raw.indexOf('{'), b = raw.lastIndexOf('}'); const r = JSON.parse(raw.slice(a, b + 1));
+    if (!CI || CI.jobId !== jobId) return;
+    const fuelMap = { 'E': 'E', '1/4': '¼', '1/2': '½', '3/4': '¾', 'F': 'F' };
+    let n = 0;
+    if (r.mileage && +r.mileage > 0) { CI.mileage = String(Math.round(r.km ? +r.mileage * 0.621371 : +r.mileage)); n++; }
+    if (r.fuel && fuelMap[r.fuel]) { CI.fuel = fuelMap[r.fuel]; n++; }
+    const ok = DASH.map(x => x[0]); const lights = (Array.isArray(r.lights) ? r.lights : []).filter(x => ok.includes(x) && x !== 'none');
+    if (Array.isArray(r.lights)) { CI.dash = lights.length ? lights : ['none']; n++; }
+    DASH_STATE = n ? 'done' : 'fail'; ciQueue();
+  } catch (e) { DASH_STATE = 'fail'; }
+  if (JOB && JOB.id === jobId) render();
 }
 function renderIntake() {
   const ci = ciLoad(), j = JOB, ph = ci.photos || {}, dash = ci.dash || [];
   const seg = (k, opts, cur) => '<div class="seg">' + opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o]; return '<button data-ci="' + k + '" data-v="' + esc(v) + '" class="' + (String(cur) === String(v) ? 'on' : '') + '">' + esc(l) + '</button>'; }).join('') + '</div>';
   let html = partBarH() + carHeadH('Intake') +
     (ci.done ? '<div class="note go"><b>✓ Checked in</b>' + esc((ci.by || '') + ' · ' + (ci.at || '')) + ' — you can still change anything below.</div>' : '<p class="hint">Do this with the customer before they leave, or as soon as the car arrives.</p>') +
+    dashShotH(ci) +
     '<label class="lbl" for="ciMiles">Mileage in *</label><input class="field mono" id="ciMiles" inputmode="numeric" placeholder="e.g. 84210" value="' + esc(ci.mileage || j.mileage || '') + '">' +
     '<label class="lbl">Fuel level *</label>' + seg('fuel', FUEL, ci.fuel) +
     '<label class="lbl">Warning lights on the dash</label><div class="seg">' + DASH.map(([v, l]) => '<button data-dash="' + v + '" class="' + (dash.includes(v) ? 'on' : '') + '">' + esc(l) + '</button>').join('') + '</div>' +
     '<label class="lbl">Keys handed in</label>' + seg('keys', ['1', '2', '3+', 'Keyless'], ci.keys) +
-    '<label class="lbl">Locking wheel nut</label>' + seg('lwn', [['car', 'In the car'], ['given', 'Customer gave it'], ['none', 'None fitted'], ['missing', 'Fitted — no key']], ci.lwn) +
+
     '<label class="lbl">Spare wheel / repair kit</label>' + seg('spare', [['spare', 'Spare'], ['kit', 'Repair kit'], ['none', 'Neither']], ci.spare) +
-    '<label class="lbl">Service book / history</label>' + seg('book', [['yes', 'In the car'], ['no', 'None'], ['digital', 'Digital']], ci.book) +
+    // 5 Dec 2026 (Logan): locking wheel nut + service book are Sarah's questions to the customer before the slot — not the mechanics'
+    (j.lwnNote || j.serviceBookNote ? '<div class="note"><b>From the customer</b>' + esc([j.lwnNote ? 'Locking wheel nut: ' + j.lwnNote : '', j.serviceBookNote ? 'Service book: ' + j.serviceBookNote : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
     '<label class="lbl">Walk-round photos (front, rear, both sides *)</label><div class="sidegrid">' + SIDES.map(([k, l]) => {
       const list = ph[k] || [], up = CI_UP[k] > 0;
       return '<label class="side ' + (list.length ? 'ok' : '') + '">' + (list.length ? '<img src="' + esc(list[list.length - 1]) + '" alt="">' : '<span style="font-size:1.4rem">📷</span>') +
@@ -606,6 +646,7 @@ function renderIntake() {
     ciSet('dash', d);
   });
   v.querySelectorAll('[data-side]').forEach(inp => inp.onchange = () => { Array.from(inp.files || []).forEach(f => ciPhoto(inp.dataset.side, f)); inp.value = ''; });
+  const dsh = $('dashShot'); if (dsh) dsh.onchange = () => { const f = dsh.files && dsh.files[0]; dsh.value = ''; if (f) dashRead(f); };
   $('dockIn').innerHTML = '<button class="btn gold wide" id="btnCiDone">' + (ci.done ? '✓ Save intake' : '✓ Intake done — car checked in') + '</button>';
   $('btnCiDone').onclick = ciDone;
 }

@@ -1035,5 +1035,13 @@ console.log('Supplier auto-greeting is not a job (live KC-3042, 5 Dec)');
   ok(j.stage === 'lost' && /supplier/.test(j.lostReason), 'the job it made goes to Lost');
 }
 
+console.log('Reminder asks for the locking wheel nut key / service book only when needed (Logan 5 Dec)');
+{
+  const c = world({}).ctx;
+  ok(/locking wheel nut key/.test(c.apBringText({ work: 'Front brake pads' })) && !/service book/.test(c.apBringText({ work: 'Front brake pads' })), 'brakes: wheel nut key, no service book');
+  ok(/locking wheel nut key/.test(c.apBringText({ work: 'Full service' })) && /service book/.test(c.apBringText({ work: 'Full service' })), 'service: both');
+  ok(c.apBringText({ work: 'Respray rear bumper', bookSide: 'bodywork' }) === '', 'bodywork: nothing');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
