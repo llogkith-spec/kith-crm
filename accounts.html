@@ -7998,6 +7998,21 @@ body{background:#f0f2f5;color:#1a1a2e;font-family:-apple-system,BlinkMacSystemFo
 .tab.on{color:#1a1a2e;border-bottom-color:#1a1a2e}
 .overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:500;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto}
 .panel{background:#fff;border-radius:12px;width:100%;max-width:680px;margin:auto}
+/* 5 Dec 2026 (Logan, phone screenshot "Broken"): on a phone the dashboard was wider than the screen — two-column
+   grids and wide tables pushed the page sideways, so the dark header stopped halfway and Log Out sat on white.
+   Phones: header wraps, grids stack to one column, wide tables scroll inside their card. */
+html,body{max-width:100%}
+#app [style*="display:grid"]>*{min-width:0}
+#app table{max-width:100%}
+@media (max-width:760px){
+  #acc-hdr{flex-wrap:wrap;gap:8px;padding:10px 12px}
+  #acc-hdr>div:last-child{flex-wrap:wrap;gap:8px;width:100%}
+  #acc-hdr input[type=search]{flex:1 1 100%;min-width:0;width:auto!important}
+  #app [style*="grid-template-columns:1fr 1fr"],#app [style*="grid-template-columns: 1fr 1fr"],#app [style*="grid-template-columns:repeat(2"]{grid-template-columns:1fr!important}
+  #app [style*="grid-template-columns:repeat(3"],#app [style*="grid-template-columns:repeat(4"],#app [style*="grid-template-columns:repeat(5"]{grid-template-columns:1fr 1fr!important}
+  #app table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  #app .tab{padding:11px 12px}
+}
 </style>
 </head>
 <body>
@@ -8050,7 +8065,7 @@ body{background:#f0f2f5;color:#1a1a2e;font-family:-apple-system,BlinkMacSystemFo
 </div>
 
 <div id="app" style="display:none">
-  <div style="background:#1a1a2e;color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100">
+  <div id="acc-hdr" style="background:#1a1a2e;color:#fff;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100">
     <div style="font-size:17px;font-weight:900">🚗 KITH Cars <span style="color:#c9a84c;font-size:13px">Accounts</span></div>
     <div style="display:flex;align-items:center;gap:12px">
       <span id="live-dot" style="font-size:11px" title="Checks the CRM for changes every 20 seconds"></span>
