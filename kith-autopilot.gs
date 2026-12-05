@@ -797,10 +797,13 @@ function apStepPaymentNews(out, now) {
   });
   if (msgs.length) apQueue(msgs);
 }
+// 5 Dec 2026: Logan's handbook for Sarah (voice interview) — sent with every reply (adviser.ts reads lead.house_rules)
+var AP_SARAH_HANDBOOK = "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 2026):\n- Reply to EVERYTHING, any time of day or night, so no customer ever feels ignored. Friendly and chatty.\n- Your job is to warm the customer up: get them on the pipeline (Intake), ask the rapid-fire questions, give the price range, book them in where you can \u2014 then a person (Logan, Joe or Elvis) calls to close.\n- You only message. You never phone. When a customer says it's too expensive, don't argue or offer money off: say Logan will give them a quick call, and the team is told.\n- Business customers (trade, fleet) and accident management: hand to a person straight away \u2014 never handle them on your own.";
 var _apRules = null;
 function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
-  return _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n').slice(0, 2500);
+  var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
+  return (hb + _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n')).slice(0, 3500);
 }
 function apStepAgent(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];

@@ -83,6 +83,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Logan's handbooks (5 Dec, voice interview) — `HANDBOOK.md`:** how Sarah, Joseph and Aisha should work, fed to the AIs (`MG_HANDBOOK`, `AP_SARAH_HANDBOOK`). Read it before changing how any of them behave. Its "Still to build" list is the agreed backlog.
 - **Words (5 Dec, Logan): the job board is THE PIPELINE, not a CRM** — Sales pipeline (sales-crm.html / ?view=sales) and Workshop pipeline (index.html). "CRM" now means a future customer database for Logan (every customer, won/lost, details) to convert more — not built yet.
 - **House rules — the AIs learn from corrections (4 Dec, Logan):** Logan/Sudha correct Joseph or Sarah in normal words (or "rule: …") → saved in row `__lessons__` (agent joseph/sarah/both). Joseph's brain + invoice reader get them every message; Sarah gets them as `lead.house_rules` in the adviser call. "rules" lists, "delete rule 3" removes. Only Logan/Sudha can set rules.
 - **Sarah's price follow-ups ask first (4 Dec, Logan: "she's got to ask us if it's done before sending"):** no follow-up if ANY job on that number is booked / in the workshop / done or paid in the last 30 days. If a person has been in the chat (last 21 days), Sarah doesn't chase on her own — she asks advisers + Logan; "chase <reg>" sends it, "done <reg>" or no answer = leave it (asks again after 3 days).
