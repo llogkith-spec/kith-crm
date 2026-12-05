@@ -771,7 +771,7 @@ function apStepPhoneBookings(out, now) {
 // replies within 10 minutes). Each message is handled once (Script Property).
 // 4 Dec (live): "That sounds good, I will need to get back to you … £450 cash or £540" was read as a payment. Only a
 // customer saying THEY have paid counts: "I've paid", "sent £150", "all sent", "payment made", "transferred the deposit".
-var AP_PAID_RX = /\b((i'?ve|i have|we'?ve|we have|i|we|just|have|has)\s+(just\s+)?(paid|sent|transferred|made (the )?payment|done the (transfer|payment))|(all|money|payment|deposit|balance|transfer)\s+(is\s+|has been\s+|been\s+)?(sent|paid|made|done|gone|transferred)|sent (you )?(the )?£\s?\d+|paid (you )?(the )?£\s?\d+|transferred (you )?£?\s?\d+)/i;
+var AP_PAID_RX = /\b((i'?ve|i have|we'?ve|we have|i|we|just|have|has)\s+(just\s+)?(paid|sent|transferred|made (the )?payment|done the (transfer|payment))|(all|money|payment|deposit|balance|transfer)\s+(is\s+|has been\s+|been\s+)?(sent|paid|made|done|gone|transferred)|sent (you )?(the )?£\s?\d+|paid (you )?(the )?£\s?\d+|transferred (you )?£?\s?\d+|(paid|sent|transferred)\s+(you\s+)?(the|a|my)\s+(deposit|balance|money|payment))/i;   // 5 Dec: "paid the deposit"
 function apStepPaymentNews(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   _apThreads = _apThreads || apThreadsByPhone(leads);

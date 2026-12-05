@@ -1044,5 +1044,9 @@ console.log('Reminder asks for the locking wheel nut key / service book only whe
   ok(c.apBringText({ work: 'Respray rear bumper', bookSide: 'bodywork' }) === '', 'bodywork: nothing');
 }
 
+console.log('Deposit wording counts as a payment (Logan 5 Dec, Rico)');
+{ const c = world({}).ctx; ['paid the deposit', 'transferred the deposit now', 'I have sent the deposit for the parts'].forEach(t => ok(c.AP_PAID_RX.test(t), '"' + t + '" is a payment'));
+  ok(!c.AP_PAID_RX.test('how much is the deposit?'), 'asking about the deposit is not'); }
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
