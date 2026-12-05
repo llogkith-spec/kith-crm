@@ -356,6 +356,7 @@ function mgrStep(out, now, fast) {
   mgProgress(R);                                        // 2g. Sarah: progress updates
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
+  apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
   apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
@@ -1272,6 +1273,9 @@ function mgQuestions(R, cfg) {
       });
       if (!batch.length) return;
       batch.forEach(function (m) { R.handled[hk] = Math.max(R.handled[hk] || 0, m.t); R.handled[fk] = Math.max(R.handled[fk], m.t); });
+      // 5 Dec: an answer to Aisha's bank question ("no idea", "fuel") — before the yes/no filter below
+      batch = batch.filter(function (m) { if (aiBankAnswer(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      if (!batch.length) return;
       batch = batch.filter(function (m) { return !/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text) || m.text.split(/\s+/).length > 6; });
       if (!batch.length) return;
       // their answer to "which job?" → the held request is done on that job
@@ -2495,6 +2499,82 @@ function mgPaidCommand(R, p, text) {
   R.sayNow(p, '💷 Marked paid: ' + jobs.map(function (j) { return mgVehLine(j); }).join(', ') + '. No more reminders for ' + (jobs.length > 1 ? 'them' : 'it') + '.', null, 'Aisha');
   return true;
 }
+// 5 Dec 2026 (Logan: "comparing the statements … why is this money going out? What's the reason?"). The accounts
+// app's Bank tab keeps the uploaded statement lines (kith_bank_tx). Every payment OUT that isn't matched to a bill /
+// receipt and has no reason gets asked about — one at a time — to accounts (Sudha): "£250 went out on 3 Dec to EURO
+// CAR PARTS — what was it for?". Her reply (swipe or plain) is saved on the line (why, whyBy, whyAt, kc) and shows in
+// the Bank tab. No answer after 3 asks (4 h apart) → Logan told, next one. "Don't know" → Logan told.
+var AI_BANK = { from: '09:30', to: '18:30', days: 45, reAskMs: 4 * 3600e3, tries: 3 };
+function aiBankTx(R) {
+  if (R._bankTx) return R._bankTx;
+  var res = apSb('kith_bank_tx?select=id,data&order=id.desc&limit=1000');
+  R._bankTx = (res && res.code < 300 && Array.isArray(res.data)) ? res.data.filter(function (r) { return r && r.data && /^[^_]/.test(r.id) && !/^(SUPACCT|SNOOZE)-/.test(r.id); })
+    .map(function (r) { var t = r.data; t.id = t.id || r.id; return t; }) : [];
+  return R._bankTx;
+}
+function aiBankUnexplained(txs, now) {
+  var cut = apLondon(new Date(now - AI_BANK.days * 864e5), 'yyyy-MM-dd');
+  return txs.filter(function (t) { return t && t.dir === 'out' && (parseFloat(t.amount) || 0) >= 1 && !t.billId && !t.why && !t.confirmed && t.status !== 'matched' && !t.ignore && String(t.date || '') >= cut; })
+    .sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || (b.amount - a.amount); });
+}
+function aiBankLine(t) {
+  var d = Date.parse(String(t.date) + 'T12:00:00Z');
+  return '£' + (parseFloat(t.amount) || 0).toFixed(2) + ' went out' + (isNaN(d) ? '' : ' on ' + apLondon(new Date(d), 'EEE d MMM')) + ' to ' + (t.payee || t.desc || 'unknown') +
+    (t.acct || t.ref ? ' (' + [t.acct, t.ref ? 'ref ' + t.ref : ''].filter(Boolean).join(', ') + ')' : '');
+}
+function aiBankWhy(R) {
+  var mins = mgLondonMins(R.now); if (apLondon(new Date(R.now), 'u') === '7' || mins < mgMins(AI_BANK.from) || mins >= mgMins(AI_BANK.to)) return;
+  var q = R.items.bankq;
+  if (q && q.id && !q.done) {
+    if (R.now - q.t < AI_BANK.reAskMs) return;                                     // waiting for her answer
+    var tx0 = aiBankTx(R).filter(function (t) { return t.id === q.id; })[0];
+    if (!tx0 || tx0.why || tx0.billId || tx0.confirmed) { q.done = true; }
+    else if ((q.tries || 1) >= AI_BANK.tries) {
+      q.done = true; R.items['bankskip:' + q.id] = { t: R.now };
+      if (R.logan) R.sayNow(R.logan, '💸 ' + (q.to || 'Accounts') + ' hasn\'t explained this after ' + AI_BANK.tries + ' asks: ' + aiBankLine(tx0) + '.', null, 'Aisha');
+    } else {
+      var p0 = R.staff.filter(function (s) { return s.wa === q.wa; })[0] || mgPickRole(R, 'accounts');
+      if (p0 && R.sayNow(p0, '💸 ' + p0.name + ', still need this one: ' + aiBankLine(tx0) + '. What was it for?', { id: 'BANK-' + q.id }, 'Aisha')) { q.t = R.now; q.tries = (q.tries || 1) + 1; }
+      return;
+    }
+  }
+  var list = aiBankUnexplained(aiBankTx(R), R.now).filter(function (t) { return !R.items['bankskip:' + t.id]; });
+  if (!list.length) return;
+  var p = mgPickRole(R, 'accounts'); if (!p || !p.wa) return;
+  var t = list[0];
+  var text = '💸 Bank check, ' + p.name + ': ' + aiBankLine(t) + '. What was it for?\nReply e.g. "brake parts KC-2041", "wages – Ahmad", "fuel", "rent", "personal"' + (list.length > 1 ? '\n(' + (list.length - 1) + ' more to go after this one)' : '');
+  if (R.sayNow(p, text, { id: 'BANK-' + t.id }, 'Aisha')) {
+    R.items.bankq = { id: t.id, t: R.now, wa: p.wa, to: p.name, tries: 1 };
+    mgAct(R, 'note', null, p.name, mgT(R) + 'Aisha asked ' + p.name + ' why ' + aiBankLine(t), null, null, 'Aisha');
+  }
+}
+// Sudha's reply: a swipe onto the question ("[job BANK-<id>]"), or a plain answer while a question is open.
+function aiBankAnswer(R, p, text) {
+  if (!p) return false;
+  var t = String(text || ''), tag = t.match(/\[job BANK-([^\]]+)\]/), q = R.items.bankq, id = tag ? tag[1] : '';
+  if (!id) {
+    if (!q || q.done || q.wa !== p.wa || R.now - q.t > 12 * 3600e3) return false;
+    if (/\[job [^\]]+\]/.test(t) || /\?\s*$/.test(t) || t.split(/\s+/).length > 20) return false;          // about a job / a question / a long message
+    if (mgKcJobs(R, t).some(function (j) { return ['accounts', 'receivable'].indexOf(j.stage) >= 0; }) && /\b(paid|plan|part)\b/i.test(t)) return false;  // a payment answer
+    id = q.id;
+  }
+  var why = apOneLine(t.replace(/\s*\[job [^\]]*\]/g, ''), 200).replace(/^(aisha[,:\s]+)/i, '');
+  if (!why) return false;
+  var unsure = /\b(don'?t know|no idea|not sure|dunno|ask logan)\b/i.test(why);
+  var kc = (why.match(/\bKC\s*[-–#]?\s*(\d{2,6})\b/i) || [])[1] || '';
+  var res = apSb('kith_bank_tx?select=id,data&id=eq.' + encodeURIComponent(id)), row = res && Array.isArray(res.data) && res.data[0];
+  var tx = row ? row.data : (aiBankTx(R).filter(function (x) { return x.id === id; })[0] || { id: id });
+  if (R.live && row) {
+    var d = JSON.parse(JSON.stringify(row.data)); d.why = unsure ? 'NOT KNOWN — ' + why : why; d.whyBy = p.name; d.whyAt = apTs(new Date(R.now)); if (kc) d.kc = 'KC-' + kc;
+    apSb('kith_bank_tx?id=eq.' + encodeURIComponent(id), { method: 'patch', body: { data: d, updated_at: new Date().toISOString() } });
+  }
+  if (q && q.id === id) q.done = true;
+  R.items['bankskip:' + id] = { t: R.now, why: why };
+  R.sayNow(p, '💸 Noted: ' + aiBankLine(tx) + ' — "' + apOneLine(why, 100) + '". Thanks.', null, 'Aisha');
+  if (unsure && R.logan && R.logan !== p) R.sayNow(R.logan, '💸⚠️ ' + p.name + ' doesn\'t know what this was: ' + aiBankLine(tx) + '.', null, 'Aisha');
+  mgAct(R, 'note', null, p.name, mgT(R) + 'Bank: ' + aiBankLine(tx) + ' — ' + p.name + ' says "' + apOneLine(why, 100) + '"', null, null, 'Aisha');
+  return true;
+}
 // 5 Dec 2026 (Logan's handbook: Aisha's summary "every day"): 18:00 Mon–Sat to Logan + Sudha — money in today,
 // invoiced today, still owed (and the oldest), suppliers to pay, customers who say they've paid but aren't marked.
 var AI_SUMMARY_AT = '18:00';
@@ -2526,6 +2606,7 @@ function aiMoneySummary(R) {
     '• Invoiced: ' + gbp(sum(inv)) + ' (' + inv.length + ')\n' +
     '• Still owed: ' + gbp(owed.reduce(function (a, x) { return a + (aiPaidSoFar(x.j) ? aiBalance(x.j) : amt(x.j)); }, 0)) + ' on ' + owed.length + (owed.length ? ' — oldest ' + mgVehLine(owed[0].j) + ', ' + owed[0].d + ' days' : '') + '\n' +
     '• Suppliers to pay: ' + gbp(sup.total) + ' (' + sup.list.length + ')' +
+    (function () { var u = apSafe(function () { return aiBankUnexplained(aiBankTx(R), R.now); }, []) || []; return u.length ? '\n• Money out with no reason yet: ' + u.length + ' (£' + u.reduce(function (a, t) { return a + (parseFloat(t.amount) || 0); }, 0).toFixed(2) + ') — Aisha is asking' : ''; })() +
     (plans.length ? '\n• On payment plans: ' + plans.length + ' (' + plans.slice(0, 4).map(function (j) { return mgVehLine(j); }).join(', ') + ')' : '') +
     (claims.length ? '\n• Say they\'ve paid, not marked yet: ' + claims.slice(0, 6).map(function (j) { return mgVehLine(j); }).join(', ') + ' — check the bank and reply "<job> paid"' : '');
   var sent = 0;
