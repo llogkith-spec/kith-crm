@@ -187,7 +187,8 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apStepAgent(out, now);
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
-    apSafe(function () { apStepMissedCalls(out, now); });   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
+    apSafe(function () { apStepMissedCalls(out, now); });
+    apSafe(function () { apStepSupplierJobs(out, now); });  // 5 Dec: a job Sarah made from a supplier's auto-greeting → Lost (not a job)   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
     apSafe(function () { apStepSpinWins(out, now); });   // 5 Dec: "WIN K3F9QX" from the spin-the-wheel → Logan sends the voucher   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
     if (apOn('AP_TOCRM'))  apStepToCrm(out, now);
@@ -814,6 +815,25 @@ function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
   var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
   return (hb + _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n')).slice(0, 3500);
+}
+// 5 Dec 2026 (live, KC-3042): jobs the Autopilot opened from a chat that turns out to be a supplier / business
+// auto-greeting, still at Intake / Price range / Labour estimate → moved to Lost, "Not a job — supplier", so they leave
+// the pipeline. Once every 10 minutes.
+function apStepSupplierJobs(out, now) {
+  var c = apSafe(function () { return CacheService.getScriptCache(); }, null);
+  if (c && c.get('ap-supjobs')) return; if (c) c.put('ap-supjobs', '1', 600);
+  var leads = (apGetRow('__leads__').data || {}).leads || [], byId = {}, byNum = {};
+  leads.forEach(function (l) { if (l && apIsSupplier(l)) { if (l.id) byId[l.id] = l; var n = apIntl(l.phone); if (n) byNum[n] = l; } });
+  if (!Object.keys(byId).length && !Object.keys(byNum).length) return;
+  var res = apSb('jobs?select=id,data&data-%3E%3Estage=in.(intake,range,labour)&limit=500');
+  ((res && res.data) || []).forEach(function (r) {
+    var j = r.data || {}; if (!/autopilot|ai adviser|sarah/i.test(String(j.intakeBy || j.by || ''))) return;
+    var l = (j.leadId && byId[j.leadId]) || byNum[apIntl(j.phone || j.waNumber)]; if (!l) return;
+    apCasJob(r.id, function (x) { if (['intake', 'range', 'labour'].indexOf(x.stage) < 0) return null;
+      x.stage = 'lost'; x.stageAt = now; x.lostReason = 'Not a job — supplier / business auto-reply';
+      x.log = (x.log || []).concat([{ t: apTs(), s: '🚫 Not a job: this chat is a supplier / business auto-greeting ("' + apOneLine(((l.messages || []).filter(function (m) { return m && m.dir === 'in'; })[0] || {}).text || '', 70) + '") — moved to Lost by the Autopilot' }]); return x; });
+    out.notes && out.notes.push('supplier job ' + r.id + ' → lost');
+  });
 }
 // 5 Dec 2026 (Logan): missed-call text-back. kith-relay.gs puts each missed call in the MISSED_CALLS Script Property;
 // this sends the caller one text (once per number per 2 h), skips staff and chats a person is already in (anything in
@@ -1655,9 +1675,17 @@ function apIsQuiet(to, getLeads) {
 }
 // 1 Dec 2026 (Logan): "no need to respond to suppliers" — businesses we buy from get no reply
 // from Sarah and no automatic messages; the chat still goes to accounts / the adviser.
-var AP_SUPPLIER_RE = /\b(reliance|croydon\s*auto\s*colou?rs?|capital\s*colou?rs?|recovery\s*uncle|croydon\s*(&|and)\s*purley\s*tyres?)\b/i;
+var AP_SUPPLIER_RE = /\b(certified\s*plates|reliance|croydon\s*auto\s*colou?rs?|capital\s*colou?rs?|recovery\s*uncle|croydon\s*(&|and)\s*purley\s*tyres?)\b/i;
 function apIsSupplier(l) {
-  return !!l && (l.customerType === 'Supplier' || AP_SUPPLIER_RE.test([l.name, l.waName, l.company].filter(Boolean).join(' ')));
+  return !!l && (l.customerType === 'Supplier' || AP_SUPPLIER_RE.test([l.name, l.waName, l.company].filter(Boolean).join(' ')) || apIsBizAutoReply(l));
+}
+// 5 Dec 2026 (live, KC-3042): a supplier's WhatsApp Business greeting — "Thank you for contacting CERTIFIED PLATES &
+// TYRES, Please let us know how we can help you." — became a job and got a price range. A chat that OPENS with a
+// business's automatic greeting is a business (supplier / trade), not a customer: no job, no automatic messages.
+var AP_BIZ_GREETING_RE = /^\s*(?:hi[,!.]?\s*|hello[,!.]?\s*)?(?:thank(?:s| you)(?: so much)? for (?:contacting|messaging|getting in touch with|reaching out to|choosing|your message to)|welcome to)\s+[^.!?\n]{2,60}[.!,]?\s*(?:please\s+)?(?:let us know how we can help|how (?:can|may) we (?:help|assist)|we(?:'ll| will) (?:get back|reply|respond)|our team will|we are (?:currently )?(?:closed|away)|our (?:opening|business) hours)/i;
+function apIsBizAutoReply(l) {
+  var first = ((l && l.messages) || []).filter(function (m) { return m && m.dir === 'in' && m.text; })[0];
+  return !!first && AP_BIZ_GREETING_RE.test(String(first.text));
 }
 var AP_STAFF_KINDS = ['staff_ping', 'manager', 'message', 'quote', 'estimate', 'invoice', 'receipt'];   // team messages and ones a person sends — repeats can be on purpose
 var AP_CX_KINDS = ['booking_reminder', 'on_way', 'late', 'follow_up', 'range', 'triage_rapid_fire'];   // automatic messages that make no sense after a cancellation

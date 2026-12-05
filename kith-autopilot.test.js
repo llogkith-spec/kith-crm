@@ -1022,5 +1022,18 @@ console.log('Missed-call text-back (Logan 5 Dec)');
   ok(box.filter(m => m.kind === 'missed_call' && m.to === '447700900123').length === 1, 'a second missed call within 2 hours gets no second text');
 }
 
+console.log('Supplier auto-greeting is not a job (live KC-3042, 5 Dec)');
+{
+  const w = world({});
+  const lead = { id: 'LSUP', phone: '447392373779', name: 'CERTIFIED PLATES & TYRES', state: 'new', messages: [{ dir: 'in', t: Date.now() - 600e3, at: 'x', text: 'Thank you for contacting CERTIFIED PLATES & TYRES, Please let us know how we can help you.' }] };
+  ok(w.ctx.apIsSupplier(lead), 'a business auto-greeting marks the chat as a supplier');
+  ok(!w.ctx.apIsSupplier({ messages: [{ dir: 'in', text: 'Thanks for contacting me back, can you do my brakes?' }] }), 'a customer saying thanks is still a customer');
+  w.put('__leads__', { leads: [lead] }); w.put('__outbox__', { msgs: [] });
+  w.put('JSUP', { stage: 'range', phone: '+447392373779', leadId: 'LSUP', intakeBy: 'Autopilot', name: 'CERTIFIED PLATES & TYRES' });
+  w.ctx.apStepSupplierJobs({ notes: [] }, Date.now());
+  const j = w.get('JSUP');
+  ok(j.stage === 'lost' && /supplier/.test(j.lostReason), 'the job it made goes to Lost');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
