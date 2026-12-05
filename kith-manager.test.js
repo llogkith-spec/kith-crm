@@ -2016,7 +2016,8 @@ console.log('94. Bank check: money out with no reason → Aisha asks Sudha why (
     TX1: { id: 'TX1', date: '2026-11-28', dir: 'out', amount: 250, payee: 'EURO CAR PARTS', acct: 'Metro' },
     TX2: { id: 'TX2', date: '2026-11-27', dir: 'out', amount: 40, payee: 'SHELL', acct: 'Revolut' },
     TX3: { id: 'TX3', date: '2026-11-27', dir: 'out', amount: 99, payee: 'GSF', billId: 'INV1', status: 'matched' },
-    TX4: { id: 'TX4', date: '2026-11-27', dir: 'in', amount: 300, payee: 'CUSTOMER' } } });
+    TX4: { id: 'TX4', date: '2026-11-27', dir: 'in', amount: 300, payee: 'CUSTOMER' },
+    TX5: { id: 'TX5', date: '2026-11-29', dir: 'out', amount: 5000, payee: 'kith cars Ltd', ref: 'Parts', acct: 'Metro Instant Access' } } });
   w.run('2026-11-30T09:40:00Z');
   ok(to(w, SU).some(m => /Bank check, Sudha: £250\.00 went out on .*28 Nov.* to EURO CAR PARTS/.test(m.text) && /What was it for/.test(m.text) && /1 more/.test(m.text)), 'Sudha asked about the newest unexplained payment out');
   ok(!to(w, SU).some(m => /GSF|CUSTOMER/.test(m.text)), 'matched bills and money in are left alone');
@@ -2031,6 +2032,9 @@ console.log('94. Bank check: money out with no reason → Aisha asks Sudha why (
   w.staffSays(SU, '2026-11-30T09:55:00Z', 'no idea');
   w.run('2026-11-30T09:55:30Z');
   ok(/NOT KNOWN/.test(w.bank.TX2.why) && to(w, L).some(m => /doesn't know what this was: £40\.00/.test(m.text)), '"no idea" → Logan told');
+  ok(!w.all().some(m => /kith cars Ltd/.test(m.text)), 'money moved between KITH\'s own accounts is not asked about');
+  ok(!to(w, L).some(m => /Bank check/.test(m.text)), 'bank questions never go to Logan');
+  ok(w.ctx.AI_BANK_DELEGATE_RE.test('Can you check Sudha') && !w.ctx.AI_BANK_DELEGATE_RE.test('parts for Sudha\'s car'), '"Can you check Sudha" is passing it on, not a reason');
 }
 
 console.log('95. Voice briefing, photo check-in, parts list, weekly business numbers (Logan 5 Dec)');
