@@ -70,7 +70,7 @@ const CALL_STAGES = ['signoff', 'contact', 'contacted', 'waiting', 'waiting2', '
 const STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', financial: 'Final estimate', signoff: 'Your sign-off',
   disapproved: 'Sent back', contact: 'Service adviser', contacted: 'Contacted', waiting: 'Awaiting deposit', waiting2: 'Awaiting deposit 2', ready: 'Deposit & booking', later: 'Still interested' };
 const OFFERS = { bodywork: '20% off bodywork for Christmas', starlight: '15% off starlights', mechanical: '', service: '20% off a full service for Christmas', accident: 'nothing to pay if it wasn\'t your fault — we claim from the other driver\'s insurer, and you\'re in a courtesy car within 24 hours (if not, we pay you £50)' };
-let ME = null, LEADS = [], JOBS = [], TAB = 'call', JOBNOS = {};
+let ME = null, LEADS = [], JOBS = [], TAB = 'call', JOBNOS = {}, UPS = [];
 
 // ── login ──
 (function () {
@@ -91,10 +91,14 @@ function myName() { return ME === KithCore.BOSS ? 'Logan' : ME; }
 // ── data ──
 async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 async function load() {
-  const [lr, jr, nr] = await Promise.all([
+  const [lr, jr, nr, ur] = await Promise.all([
     get('jobs?id=eq.__leads__&select=data'),
     get('jobs?select=id,data,updated_at&data->>stage=in.(' + ['intake', 'range', 'labour', 'parts', 'financial'].concat(CALL_STAGES).join(',') + ')&limit=600'),
-    get('jobs?id=eq.__jobnos__&select=data').catch(() => [])]);
+    get('jobs?id=eq.__jobnos__&select=data').catch(() => []),
+    get('jobs?select=id,data,updated_at&data->upsells=not.is.null&limit=400').catch(() => [])]);
+  UPS = [];
+  (ur || []).forEach(r => { const j = Object.assign({}, r.data || {}, { id: r.id }); if (j.deleted || j.mergedInto) return;
+    (j.upsells || []).forEach((u, k) => { if (u && u.what) UPS.push({ j, u, k }); }); });
   LEADS = ((lr[0] || {}).data || {}).leads || [];
   JOBS = jr.map(r => Object.assign({}, r.data || {}, { id: r.id, _up: r.updated_at })).filter(j => !j.mergedInto && !j.deleted && !j.isInternal);
   JOBNOS = (((nr || [])[0] || {}).data || {}).map || {};
@@ -171,8 +175,10 @@ function script(c) {
 function render() {
   const all = cards(), q = document.getElementById('q').value.trim().toLowerCase();
   const counts = { call: 0, later: 0, won: 0, lost: 0 }; all.forEach(c => counts[bucket(c)]++);
-  document.getElementById('tabs').innerHTML = [['call', '📞 To call'], ['later', '⏰ Call back'], ['won', '✅ Won'], ['lost', '✖ Lost']]
+  counts.ups = UPS.filter(x => (x.u.status || 'call') === 'call').length;
+  document.getElementById('tabs').innerHTML = [['call', '📞 To call'], ['later', '⏰ Call back'], ['ups', '💡 Upsells'], ['won', '✅ Won'], ['lost', '✖ Lost']]
     .map(([k, t]) => `<button class="tab${TAB === k ? ' on' : ''}" onclick="TAB='${k}';render()">${t}<b>${counts[k]}</b></button>`).join('');
+  if (TAB === 'ups') { renderUps(q); return; }
   let list = all.filter(c => bucket(c) === TAB);
   if (q) list = all.filter(c => [c.name, c.reg, c.phone, c.kc, c.want].join(' ').toLowerCase().includes(q));
   list.sort((a, b) => (b.owesUs - a.owesUs) || ((a.lastIn ? a.lastIn.t : 9e15) - (b.lastIn ? b.lastIn.t : 9e15)));
@@ -206,6 +212,44 @@ function card(c, i) {
         <button class="btn red" onclick="act(${i},'lost')">✖ Lost</button>
       </div></details>
     ${hist ? `<div class="notes">${hist}</div>` : ''}</div>`;
+}
+
+// ── upsells (5 Dec 2026, Logan's handbook): extra work the workshop spotted on a car that's in — Joseph saves it on the
+// job (job.upsells) when Sudha / a mechanic says "also needs …". Call the customer while the car is still here.
+function renderUps(q) {
+  let list = UPS.filter(x => (x.u.status || 'call') === 'call');
+  if (q) list = UPS.filter(x => [x.j.name, x.j.reg, x.u.what, JOBNOS[x.j.id]].join(' ').toLowerCase().includes(q));
+  list.sort((a, b) => (b.u.t || 0) - (a.u.t || 0));
+  document.getElementById('list').innerHTML = list.length ? list.map((x, i) => {
+    const j = x.j, fn = String(j.name || '').split(/\s+/)[0] || 'there', car = [j.make, j.model].filter(Boolean).join(' ') || 'your car', tel = j.phone ? '+' + intl(j.phone) : '';
+    const sc = `<h4>1 · Open</h4>Hi ${esc(fn)}, it's ${esc(myName())} from KITH Cars — your ${esc(car)} is with us now. While it was up on the ramp our technician spotted something I wanted to flag.` +
+      `<h4>2 · What we found</h4>${esc(x.u.what)}` +
+      `<h4>3 · Why now</h4>The car's already in and stripped down, so doing it now saves you a second visit and usually some labour. I'll send you the price on WhatsApp before we touch anything.` +
+      `<h4>4 · Close</h4>Shall I get that priced up and added while it's here?` +
+      `<h4>After the call</h4>Yes → "Yes — add it" (Joseph tells the workshop and it goes for pricing). Not now → "Not now" (saved on the job). No answer → try again, then WhatsApp.`;
+    return `<div class="card hot"><div class="row"><span class="name">${esc(j.name || 'Customer')}</span>${j.reg ? `<span class="pill gold">${esc(String(j.reg).toUpperCase())}</span>` : ''}${JOBNOS[j.id] ? `<span class="pill">KC-${JOBNOS[j.id]}</span>` : ''}<span class="pill">${esc(STAGE_NAME[j.stage] || ({ booked: 'Booked', checkin: 'Checked in', inprog: 'In the workshop', authwait: 'Awaiting OK', done: 'Work complete' })[j.stage] || j.stage || '')}</span><span class="pill amber">💡 ${esc(x.u.by || 'workshop')} · ${esc(x.u.at || '')}</span>${x.u.status && x.u.status !== 'call' ? `<span class="pill">${esc(x.u.status)}</span>` : ''}</div>
+      <div class="want"><b>Found:</b> ${esc(x.u.what)}</div>
+      <div class="row">${tel ? `<a class="btn gold" href="tel:${tel}">📞 Call</a><a class="btn" target="_blank" href="https://wa.me/${intl(j.phone)}">WhatsApp</a>` : ''}<a class="btn" target="_blank" href="index.html?job=${encodeURIComponent(j.id)}">Open job</a></div>
+      <details><summary>Upsell script</summary><div class="script">${sc}</div></details>
+      <div class="row" style="margin-top:8px"><input id="un${i}" placeholder="Notes" style="flex:1;min-width:160px">
+        <button class="btn green" onclick="upAct('${esc(j.id)}',${x.k},'yes',${i})">✅ Yes — add it</button>
+        <button class="btn" onclick="upAct('${esc(j.id)}',${x.k},'later',${i})">⏰ Not now</button>
+        <button class="btn" onclick="upAct('${esc(j.id)}',${x.k},'noanswer',${i})">📵 No answer</button>
+        <button class="btn red" onclick="upAct('${esc(j.id)}',${x.k},'no',${i})">✖ No</button></div></div>`; }).join('')
+    : `<div class="empty">No upsells waiting. When Sudha or a mechanic tells Joseph a car "also needs …", it shows here.</div>`;
+}
+async function upAct(id, k, kind, i) {
+  const note = (document.getElementById('un' + i) || {}).value || '';
+  const at = new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const say = { yes: 'customer said YES — add it and price it', later: 'not now — remind later', noanswer: 'no answer', no: 'customer said no' }[kind];
+  try {
+    await cas(id, x => { const u = (x.upsells || [])[k]; if (!u) return null;
+      if (kind !== 'noanswer') u.status = kind; u.tries = (u.tries || 0) + (kind === 'noanswer' ? 1 : 0); u.by2 = myName(); u.at2 = at; if (note) u.note = note;
+      x.log = (x.log || []).concat([{ t: at, s: '💡 Upsell "' + u.what + '" — ' + myName() + ': ' + say + (note ? ' · "' + note + '"' : '') }]);
+      if (kind === 'yes') x.notes = ((x.notes || '') + '\n[' + at + '] Customer agreed extra work (upsell): ' + u.what + ' — ' + myName()).trim();
+      return x; });
+    toast(kind === 'yes' ? 'Added ✅ — on the job notes' : 'Saved'); await load();
+  } catch (e) { toast('Not saved: ' + e.message); }
 }
 
 // ── saving ──

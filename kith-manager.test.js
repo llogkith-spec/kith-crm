@@ -1918,5 +1918,26 @@ console.log('90. Aisha (5 Dec handbook): "PY1 paid", trade every 2 weeks, daily 
   ok(to(w, L).some(m => /Money today/.test(m.text) && /In: £370\.00 from 2 jobs/.test(m.text) && /Still owed: £900\.00 on 1/.test(m.text)), 'Logan gets the daily money summary');
 }
 
+console.log('91. Booked → team told what\'s coming in; "also needs …" → upsell for the Sales CRM (5 Dec handbook)');
+{
+  const w = world({ jobs: [{ id: 'B1', reg: 'BK19ABC', name: 'Tom', phone: '07700955501', make: 'Ford', model: 'Focus', stage: 'booked', stageAt: T('2026-11-30T09:00:00Z'), bookedFor: '2026-12-02', bookedTime: '09:00', srtLines: [{ op: 'Front brake pads' }, { op: 'Front discs' }] },
+    { id: 'B2', reg: 'IN19ABC', name: 'Jo', phone: '07700955502', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w.run('2026-11-30T09:05:00Z');
+  ok(to(w, SU).some(m => /Booked in: .*BK19ABC/.test(m.text) && /Front brake pads, Front discs/.test(m.text)) && to(w, P).some(m => /Booked in: .*BK19ABC/.test(m.text) && /Parts: please/.test(m.text)), 'Sudha and parts told the car, day and work');
+  w.run('2026-11-30T09:10:00Z');
+  ok(to(w, SU).filter(m => /Booked in: .*BK19ABC/.test(m.text)).length === 1, 'once per job');
+  w.staffSays(SU, '2026-11-30T09:20:00Z', 'IN19ABC also needs rear tyres, both worn to the limit');
+  w.run('2026-11-30T09:20:30Z');
+  const u = (w.job('B2').upsells || [])[0];
+  ok(u && /rear tyres/.test(u.what) && u.status === 'call' && u.by === 'Sudha', 'upsell saved on the job for the Sales CRM');
+  ok(to(w, L).some(m => /Upsell on .*IN19ABC/.test(m.text)), 'Logan told');
+  w.staffSays(SU, '2026-11-30T09:25:00Z', 'does IN19ABC need rear tyres?');
+  w.run('2026-11-30T09:25:30Z');
+  ok((w.job('B2').upsells || []).length === 1, 'a question is not an upsell');
+  w.rows.B2.data.upsells[0].status = 'yes'; w.rows.B2.data.upsells[0].by2 = 'Logan';
+  w.run('2026-11-30T09:40:00Z');
+  ok(to(w, SU).some(m => /said YES to extra work on .*IN19ABC/.test(m.text)) && w.job('B2').upsells[0].toldAt, 'a YES in the CRM goes to the workshop to price');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
