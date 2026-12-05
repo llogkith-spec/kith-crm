@@ -362,7 +362,9 @@ function mgrStep(out, now, fast) {
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgSpinAsk(R); });
   apSafe(function () { mgReferralCredits(R); });
-  apSafe(function () { mgLifecycle(R); });               // 2i6. MOT / service reminders + 6-month win-back, once a day (5 Dec)         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
+  apSafe(function () { mgLifecycle(R); });
+  apSafe(function () { mgBookedNews(R); });
+  apSafe(function () { mgUpsellYes(R); });               // 2i8. customer said yes to an upsell in the Sales CRM → workshop + estimator told (5 Dec)              // 2i7. booked → Sudha + parts told what's coming in (5 Dec)               // 2i6. MOT / service reminders + 6-month win-back, once a day (5 Dec)         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
   aiReturns(R);                                         // 4. Aisha: return orders
@@ -1272,6 +1274,7 @@ function mgQuestions(R, cfg) {
       if (R.which[p.wa]) batch = batch.filter(function (m) { return !mgWhichAnswer(R, p, m); });
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
+      batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
       batch = batch.filter(function (m) { if (mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
@@ -2623,6 +2626,58 @@ function mgLifecycle(R) {
   });
   var n = sent.mot_reminder + sent.service_reminder + sent.winback;
   if (n && R.logan) R.say(R.logan, '📅 Sarah sent today\'s reminders: ' + sent.mot_reminder + ' MOT, ' + sent.service_reminder + ' service, ' + sent.winback + ' win-back. Replies come into the chats as usual.', null, 'Joseph');
+}
+// 5 Dec 2026 (Logan's handbook): "once a job is booked into the pipeline, tell the team what's coming in and what the
+// job is". Once per job, the moment it reaches Booked (jobs booked in the last 2 days only — no backlog flood):
+// Sudha (workshop) and parts get the KC, car, day/time and the work list.
+function mgBookedNews(R) {
+  var D = 864e5, sent = 0;
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id]; if (!j || j.stage !== 'booked' || j.bookedNewsAt || R.items['bkn:' + j.id] || sent >= 6) return;
+    var since = mgStageSince(j); if (!since || R.now - since > 2 * D) return;
+    var lines = (j.srtLines || []).map(function (l) { return l && (l.op || l.name); }).concat((j.lines || j.items || []).map(function (l) { return l && (l.name || l.desc); })).filter(Boolean);
+    var work = lines.length ? lines.slice(0, 8).join(', ') + (lines.length > 8 ? ' +' + (lines.length - 8) + ' more' : '') : (j.work || j.jobType || 'see the job');
+    var when = j.bookedFor ? apLondon(new Date(apLondonMs(j.bookedFor, '12:00')), 'EEE d MMM') + (j.bookedTime ? ' ' + j.bookedTime : '') : 'date not set';
+    var text = '📅 Booked in: ' + mgVehLine(j) + (j.make || j.model ? ' · ' + [j.make, j.model].filter(Boolean).join(' ') : '') + '\nWhen: ' + when + '\nWork: ' + work;
+    var who = [], seen = {};
+    ['workshop', 'parts'].forEach(function (role) { var p = mgPickRole(R, role); if (p && p.wa && !seen[p.wa]) { seen[p.wa] = 1; who.push(p); } });
+    who.forEach(function (p) { R.sayNow(p, text + (mgHas(p, 'parts') ? '\nParts: please make sure everything is ordered for the day.' : ''), j, 'Joseph'); });
+    R.items['bkn:' + j.id] = { t: R.now }; sent++;
+    if (R.live) apCasJob(j.id, function (x) { if (x.bookedNewsAt) return null; x.bookedNewsAt = apTs(new Date(R.now)); x.log = (x.log || []).concat([{ t: apTs(new Date(R.now)), s: '📅 Joseph told ' + who.map(function (p) { return p.name; }).join(' + ') + ' what\'s coming in' }]); return x; });
+  });
+}
+// 5 Dec 2026 (Logan's handbook): "anything the mechanic says the car needs gets upsold — it goes to the CRM for Logan /
+// Joe / Elvis to call". A workshop message about a car that's in ("KC-2041 also needs rear pads", "GX66OFU front tyres
+// are low, recommend replacing") is saved on the job as an upsell; crm.html shows it under Upsells with a call script.
+var MG_UPSELL_RE = /\b(also needs?|will need|needs? (?:a |new |replacing|replacement|changing|doing)|recommend(?:ed)?|advis(?:e|ory)|worn|leak(?:ing|s)?|low on|is low|are low|perished|cracked|split|seized|snapped|play in|knocking|due (?:a|an|for))\b/i;
+function mgUpsellFromText(R, p, text) {
+  var t = String(text || ''); if (!MG_UPSELL_RE.test(t) || /\?\s*$/.test(t)) return false;
+  var jobs = mgKcJobs(R, t);
+  if (!jobs.length) { var flat = ' ' + t.toUpperCase().replace(/[^A-Z0-9]+/g, ' ') + ' ';
+    R.jobs.forEach(function (j) { var r = mgReg(j); if (r && r.length >= 5 && flat.indexOf(' ' + r + ' ') >= 0) jobs.push(j); }); }
+  jobs = jobs.filter(function (j) { return ['checkin', 'inprog', 'authwait', 'done', 'booked'].indexOf(j.stage) >= 0; });
+  if (jobs.length !== 1) return false;
+  var j = jobs[0], what = apOneLine(t.replace(/\bKC\s*[-–#]?\s*\d{2,6}\b/gi, '').replace(new RegExp(mgReg(j).split('').join('\\s*'), 'i'), '').replace(/^[\s,.:\-–]+/, ''), 200);
+  if (what.length < 4 || (j.upsells || []).some(function (u) { return u && u.what === what; })) return false;
+  var u = { what: what, by: p.name, at: apTs(new Date(R.now)), t: R.now, status: 'call' };
+  j.upsells = (j.upsells || []).concat([u]);
+  if (R.live) apCasJob(j.id, function (x) { if ((x.upsells || []).some(function (y) { return y && y.what === what; })) return null;
+    x.upsells = (x.upsells || []).concat([u]); x.log = (x.log || []).concat([{ t: u.at, s: '💡 Upsell from ' + p.name + ': ' + what + ' — in the Sales CRM to call the customer' }]); return x; });
+  mgAct(R, 'note', j, p.name, mgT(R) + p.name + ' spotted extra work: ' + what + ' — added to the Sales CRM to call');
+  if (R.logan && R.logan.wa && R.logan !== p) R.sayNow(R.logan, '💡 Upsell on ' + mgVehLine(j) + ' (' + (j.name || 'customer') + '): ' + what + ' — ' + p.name + '. It\'s in the Sales CRM under Upsells to call.', j, 'Joseph');
+  return true;
+}
+function mgUpsellYes(R) {
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id]; if (!j || !(j.upsells || []).length) return;
+    (j.upsells || []).forEach(function (u, k) {
+      if (!u || u.status !== 'yes' || u.toldAt || R.items['upy:' + j.id + ':' + k]) return;
+      R.items['upy:' + j.id + ':' + k] = { t: R.now };
+      var text = '✅ ' + (j.name || 'The customer') + ' said YES to extra work on ' + mgVehLine(j) + ': ' + u.what + ' (' + (u.by2 || 'sales') + '). Please price it and add it to the job before it\'s done.';
+      var seen = {}; ['workshop', 'estimator'].forEach(function (role) { var p = mgPickRole(R, role); if (p && p.wa && !seen[p.wa]) { seen[p.wa] = 1; R.sayNow(p, text, j, 'Joseph'); } });
+      if (R.live) apCasJob(j.id, function (x) { var y = (x.upsells || [])[k]; if (!y || y.toldAt) return null; y.toldAt = apTs(new Date(R.now)); return x; });
+    });
+  });
 }
 // Monday 09:00: scorecards — each person, and each estimator
 function mgScorecard(R, cfg) {
