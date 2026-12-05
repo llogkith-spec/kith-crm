@@ -956,6 +956,7 @@ function itemH(it, why) {
   } else {
     h += '<div style="margin-top:.45rem"><button class="allok" style="margin:0" data-addmore>+ Note or photo</button></div>';
   }
+  if (rag === 'red' && !(e.photos || []).length && !pendingFor(it.id).length && !why) h += '<div class="why">📷 Urgent — a photo is needed before you can finish</div>';
   if (why) h += why.map(w => '<div class="why">⚠ ' + esc(w.why) + '</div>').join('');
   return h + '</div>';
 }
@@ -992,6 +993,11 @@ function wireCheck() {
       if (b.classList.contains('lock')) { toast('The reading says ' + H.RAG_LABEL[H.ragFromReading(it.m, e.reading)] + ' — change the mm if it is wrong'); return; }
       e.rag = e.rag === r ? null : r; e.by = ME; e.t = Date.now();
       changed(); render();
+      // 5 Dec 2026 (Logan: "if it's urgent make them take a picture"): Urgent with no photo opens the camera straight away
+      // (same tap, so the phone allows it); Finish is already blocked until every Urgent item has a photo and a note.
+      if (e.rag === 'red' && !(e.photos || []).length && !pendingFor(id).length) {
+        const cam = document.querySelector('[data-it="' + id + '"] [data-cam]'); if (cam) { toast('Urgent — take a photo of it', 2500); try { cam.click(); } catch (x) {} }
+      }
       if (r === 'red' || r === 'amber') setTimeout(() => { const t = document.querySelector('[data-it="' + id + '"] [data-note]'); if (t && !t.value) t.focus(); }, 50);
     });
     row.querySelectorAll('[data-mm]').forEach(inp => inp.onchange = () => {
