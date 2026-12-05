@@ -7775,7 +7775,12 @@ async function saveStaffForm(id) {
   var btn = document.getElementById('sa2-save'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
     var r;
-    if (id) r = await fetch(SB+'/rest/v1/kith_staff?id=eq.'+encodeURIComponent(id), {method:'PATCH', headers:SH, body: JSON.stringify(row)});
+    // 5 Dec 2026 (Logan: new PIN "saying wrong"): a PATCH the database silently ignores (0 rows) used to show as saved.
+    // Ask for the row back and say so if nothing changed.
+    if (id) {
+      r = await fetch(SB+'/rest/v1/kith_staff?id=eq.'+encodeURIComponent(id), {method:'PATCH', headers:Object.assign({}, SH, {Prefer:'return=representation'}), body: JSON.stringify(row)});
+      if (r.ok) { var back = await r.clone().json().catch(function(){ return null; }); if (Array.isArray(back) && !back.length) throw new Error('the database didn\'t accept the change (0 rows) — tell Claude'); }
+    }
     else {
       id = name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || ('staff-' + Date.now());
       if (all.some(function(x){ return String(x.id) === id; })) id += '-' + String(Date.now()).slice(-4);
@@ -7783,6 +7788,7 @@ async function saveStaffForm(id) {
       r = await fetch(SB+'/rest/v1/kith_staff', {method:'POST', headers:SH, body: JSON.stringify(row)});
     }
     if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0,120));
+    if (pinV && window.KithCore && KithCore.staff) { try { KithCore.staff(true); } catch(e){} }
     if (rate !== null || dayRate !== null || payBy === 'day') await _saveRateRow(id, payBy, rate || 0, dayRate || 0);
     _wageRateCache = null;
   } catch(e) { btn.disabled = false; btn.textContent = 'Save'; return err('Save failed: ' + e.message); }
