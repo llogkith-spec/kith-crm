@@ -826,6 +826,8 @@ function apStepSpinWins(out, now) {
       if (r.code < 300 && Array.isArray(r.data)) r.data.forEach(function (x) { ids.push(x.id); });
       var hit = ids.filter(function (id) { var s = apSpinResult(id); return s.win && s.code === code; })[0];
       var who = (l.name || 'Customer') + ' · ' + num;
+      // 5 Dec: logged on the winning job so referrals.html can show claimed / voucher sent
+      if (hit) apSafe(function () { apCasJob(hit, function (x) { if (x.spinClaimedAt) return null; x.spinClaimedAt = apTs(); x.log = (x.log || []).concat([{ t: apTs(), s: '🎁 Spin win claimed (code ' + code + ') — Logan to send the £10 voucher' }]); return x; }); });
       (AP_STAFF_BY_ROLE.director || []).filter(function (p) { return p.wa; }).forEach(function (p, i) {
         msgs.push(apMsg({ kind: 'staff_ping', leadId: l.id, jobId: hit || '', phone: p.wa, route: ['whatsapp'], idSuffix: '-spin' + i + code,
           text: hit ? '🎁 Spin winner — ' + who + ' (job ' + hit + ', code ' + code + ' checked ✓). Please send them a £10 Amazon voucher.'

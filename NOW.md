@@ -247,6 +247,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 5 Dec: **referrals.html** (🎁 Referrals on the pipeline): codes sent, codes used, friends paid, credit owed (with 'Mark £20 used'), review requests sent + '★ They left one' tick, spin winners / claimed / voucher sent. Sarah now logs `spinClaimedAt` on the winning job.
 - 5 Dec: four Christmas landing pages built in kithcars-v2 (PR #15, not merged yet): /christmas-service (20% off service voucher + free prize draw), /christmas-bodywork (20%), /starlight-offer (15%), /accident-management-offer (courtesy car in 24h).
 - 4 Dec 23:xx: house rules / learning from corrections (Joseph live; Sarah after the adviser.ts paste). Test 88.
 - 4 Dec 13:5x: live fixes — KC-3033 "oil 10L" was blocked by the self-check (renamed oil line looked like a removal); payment news fired on a customer weighing up a price — now only "I've paid / sent £… / all sent / payment made". Test 87.
