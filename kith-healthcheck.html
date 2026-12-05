@@ -312,9 +312,9 @@ async function doLogin() {
     ME = PICKED.name; MY_ROLE = PICKED.role || '';
   }
   store.set('kith_hc_me', JSON.stringify({ name: ME, role: MY_ROLE }));
-  // 5 Dec 2026 (Logan): each mechanic's own language on sign-in — Abu Tamil, Janaka Sinhala, Usman English
+  // 5 Dec 2026 (Logan): each mechanic's own language on sign-in — Abu Tamil, Janaka + Usman English
   // (the EN / தமிழ் / සිංහල button still changes it). A staff row's "lang" wins over this list.
-  const WS_LANG = { abu: 'ta', janak: 'si', janaka: 'si', usman: 'en' };
+  const WS_LANG = { abu: 'ta', janak: 'en', janaka: 'en', usman: 'en' };   // Janaka back to English (Logan, 5 Dec 14:08)
   const myLang = (PICKED && PICKED.lang) || WS_LANG[String(ME).toLowerCase().replace(/\s*uncle$/, '').split(/\s+/)[0]];
   if (myLang && window.KITHLANG && KITHLANG.lang !== myLang) { KITHLANG.setLang(myLang); location.reload(); return; }
   showList();
