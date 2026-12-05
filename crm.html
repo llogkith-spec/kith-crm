@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — Sales CRM</title>
+<script src="kith-core.js"></script>
+<style>
+  :root{--gold:#c9a84c;--gold-dim:#8a6d2a;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#0b0b0b;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;color:var(--gold);letter-spacing:.3px}
+  header .who{margin-left:auto;color:var(--dim);font-size:12px}
+  a{color:var(--gold)}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  .tab.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .tab b{opacity:.75;margin-left:4px}
+  main{max-width:980px;margin:0 auto;padding:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+  .card.hot{border-color:var(--red)}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .name{font-size:16px;font-weight:700}
+  .pill{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .pill.red{border-color:var(--red);color:var(--red)} .pill.green{border-color:var(--green);color:var(--green)} .pill.amber{border-color:var(--amber);color:var(--amber)} .pill.gold{border-color:var(--gold);color:var(--gold)}
+  .meta{color:var(--dim);font-size:12.5px;margin-top:4px}
+  .want{margin:8px 0 4px}
+  .last{background:#111;border-left:3px solid var(--gold-dim);padding:6px 10px;border-radius:6px;margin:6px 0;font-size:13px}
+  .btn{background:#222;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 11px;font-size:13px;cursor:pointer;text-decoration:none;display:inline-block}
+  .btn.gold{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .btn.green{border-color:var(--green);color:var(--green)} .btn.red{border-color:var(--red);color:var(--red)}
+  details{margin-top:8px} summary{cursor:pointer;color:var(--gold);font-weight:600}
+  .script{background:#121212;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:6px;white-space:pre-wrap;font-size:13.5px}
+  .script h4{margin:8px 0 2px;color:var(--gold);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+  textarea,input,select{background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:inherit}
+  textarea{width:100%;min-height:54px}
+  .gate{max-width:340px;margin:80px auto;text-align:center}
+  .gate select,.gate input{width:100%;margin:6px 0;padding:10px}
+  .empty{color:var(--dim);text-align:center;padding:40px 10px}
+  .notes{font-size:12.5px;color:var(--dim);margin-top:6px}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--gold);color:#111;padding:9px 16px;border-radius:999px;font-weight:700;display:none;z-index:9}
+</style></head>
+<body>
+<div id="gate" class="gate">
+  <h1 style="color:var(--gold)">KITH Sales CRM</h1>
+  <p class="meta">For Logan, Joe and Elvis — call, convert, record the result.</p>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn gold" style="width:100%;padding:11px" onclick="login()">Open</button>
+  <p id="gerr" class="meta" style="color:var(--red)"></p>
+</div>
+<div id="app" style="display:none">
+<header>
+  <h1>KITH Sales CRM</h1>
+  <div class="tabs" id="tabs"></div>
+  <input id="q" placeholder="Search name / reg / phone" oninput="render()" style="min-width:180px">
+  <span class="who" id="me"></span>
+</header>
+<main id="list"></main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+// 5 Dec 2026 (Logan, voice): "a CRM for myself so I can convert more … as soon as Sarah sends the range over, we put it
+// into the sales CRM so we can call … purely understanding what the customer wants and having the sales scripts there
+// so I or Joe or Elvis can have a look before we call." The pipeline (index.html / sales-crm.html) is where the work
+// moves; THIS page is only for calling and converting. A card appears when Sarah has sent a price range or the job is
+// at a calling stage; the result of each call is saved on the chat record (lead.agent.crm) and, when won, the job.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const CALL_STAGES = ['signoff', 'contact', 'contacted', 'waiting', 'waiting2', 'ready', 'later'];
+const STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', financial: 'Final estimate', signoff: 'Your sign-off',
+  disapproved: 'Sent back', contact: 'Service adviser', contacted: 'Contacted', waiting: 'Awaiting deposit', waiting2: 'Awaiting deposit 2', ready: 'Deposit & booking', later: 'Still interested' };
+const OFFERS = { bodywork: '20% off bodywork for Christmas', starlight: '15% off starlights', mechanical: '', service: '20% off a full service for Christmas', accident: 'nothing to pay if it wasn\'t your fault — we claim from the other driver\'s insurer, and you\'re in a courtesy car within 24 hours (if not, we pay you)' };
+let ME = null, LEADS = [], JOBS = [], TAB = 'call', JOBNOS = {};
+
+// ── login ──
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => (list || KithCore.now()).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)) && (KithCore.hasRole(p, 'director') || KithCore.hasRole(p, 'adviser') || KithCore.hasRole(p, 'estimator')))
+    .forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }));
+  try { const saved = JSON.parse(localStorage.getItem('kith-crm-me') || 'null'); if (saved && saved.t > Date.now() - 12 * 3600e3) { ME = saved.name; start(); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, pin = document.getElementById('pin').value;
+  const p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, pin)) { document.getElementById('gerr').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-crm-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {}
+  start();
+}
+function myName() { return ME === KithCore.BOSS ? 'Logan' : ME; }
+
+// ── data ──
+async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+async function load() {
+  const [lr, jr, nr] = await Promise.all([
+    get('jobs?id=eq.__leads__&select=data'),
+    get('jobs?select=id,data,updated_at&data->>stage=in.(' + ['intake', 'range', 'labour', 'parts', 'financial'].concat(CALL_STAGES).join(',') + ')&limit=600'),
+    get('jobs?id=eq.__jobnos__&select=data').catch(() => [])]);
+  LEADS = ((lr[0] || {}).data || {}).leads || [];
+  JOBS = jr.map(r => Object.assign({}, r.data || {}, { id: r.id, _up: r.updated_at })).filter(j => !j.mergedInto && !j.deleted && !j.isInternal);
+  JOBNOS = (((nr || [])[0] || {}).data || {}).map || {};
+  render();
+}
+const intl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '44' + d.slice(1); return d; };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ago = t => { if (!t) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; };
+function line(j, l) {
+  const t = (String((j && (j.jobType || j.work)) || '') + ' ' + String((l && l.what) || '')).toLowerCase();
+  if (/accident|non.?fault|claim/.test(t)) return 'accident';
+  if (/starlight|star light|headliner/.test(t)) return 'starlight';
+  if (/body|dent|scratch|bumper|paint|panel|respray|scuff|alloy/.test(t)) return 'bodywork';
+  if (/service/.test(t)) return 'service';
+  return 'mechanical';
+}
+function cards() {
+  const byNum = {};
+  LEADS.forEach(l => { if (!l || l.deleted || l.state === 'junk') return; const n = intl(l.phone); if (n) (byNum[n] = byNum[n] || []).push(l); });
+  const out = [], seen = {};
+  // 1) jobs at a calling stage (or earlier, if Sarah already sent a range)
+  JOBS.forEach(j => {
+    const n = intl(j.phone || j.waNumber), ls = byNum[n] || [], l = ls.find(x => x.jobId === j.id) || ls[0] || null, a = (l && l.agent) || {};
+    const ranged = !!(a.rangeSent || (l && l.rangeSent));
+    if (CALL_STAGES.indexOf(j.stage) < 0 && !ranged) return;
+    seen[n] = 1; out.push(mk(j, l));
+  });
+  // 2) chats where Sarah sent a range but there's no job at a stage we read
+  LEADS.forEach(l => { const a = (l && l.agent) || {}, n = intl(l && l.phone);
+    if (!l || l.deleted || seen[n] || !(a.rangeSent || l.rangeSent)) return; seen[n] = 1; out.push(mk(null, l)); });
+  return out;
+}
+function mk(j, l) {
+  const a = (l && l.agent) || {}, crm = a.crm || {}, msgs = ((l && l.messages) || []).filter(m => m && m.text);
+  const lastIn = msgs.filter(m => m.dir === 'in').slice(-1)[0], last = msgs.slice(-1)[0];
+  const owesUs = last && last.dir === 'in';
+  const status = crm.status || (a.outcome === 'won' ? 'won' : a.outcome === 'lost' ? 'lost' : 'call');
+  return { j, l, crm, status, owesUs, lastIn, last, line: line(j, l), name: (j && j.name) || (l && l.name) || 'Customer',
+    phone: (j && (j.phone || j.waNumber)) || (l && l.phone) || '', reg: String((j && j.reg) || (l && l.reg) || '').toUpperCase(),
+    veh: [(j && j.make) || (l && l.make), (j && j.model) || (l && l.model)].filter(Boolean).join(' '),
+    want: (j && (j.work || j.fault)) || (l && l.what) || '', price: (j && parseFloat(j.quote)) ? '£' + parseFloat(j.quote).toFixed(2) + ' inc VAT' : (a.rangeSent || (l && l.rangeSent) || ''),
+    kc: j && JOBNOS[j.id] ? 'KC-' + JOBNOS[j.id] : '', due: crm.callbackAt ? Date.parse(crm.callbackAt) : 0 };
+}
+function bucket(c) {
+  if (c.status === 'won') return 'won'; if (c.status === 'lost') return 'lost';
+  if (c.status === 'callback' && c.due > Date.now()) return 'later';
+  return 'call';
+}
+
+// ── scripts ──
+function script(c) {
+  const fn = String(c.name).split(/\s+/)[0], car = c.veh || (c.reg ? 'your car' : 'your car'), off = OFFERS[c.line];
+  const want = c.want ? c.want.replace(/\s+/g, ' ').slice(0, 140) : 'the work on ' + car;
+  const S = {
+    open: `Hi ${fn}, it's ${myName()} from KITH Cars in Hackbridge — you were chatting with Sarah about ${want}. Have you got two minutes?`,
+    find: c.line === 'accident'
+      ? `• When and where did it happen? Was anyone hurt?\n• Was it the other driver's fault? Have you got their details / insurer?\n• Is the car drivable? Do you need a replacement car?`
+      : c.line === 'bodywork' || c.line === 'starlight'
+      ? `• What would you like it to look like when it's done?\n• Is it for you, or are you selling it / handing it back?\n• When do you need the car back by?`
+      : `• What's the car doing (noises, warning lights, when does it happen)?\n• How long has it been like that? Anything done about it already?\n• Do you use it every day — how long can you be without it?`,
+    value: c.line === 'accident'
+      ? `We handle the whole claim for you — you don't pay anything, we recover the cost from the other driver's insurer. You're in a courtesy car within 24 hours — if we don't manage that, we pay you. We fix it properly here and keep you updated the whole way.`
+      : `${c.price ? 'You were quoted ' + c.price + '. ' : ''}That's done properly by our own team, with genuine-quality parts, and we keep you updated by WhatsApp the whole way.` + (off ? `\nRight now: ${off}.` : ''),
+    obj: c.line === 'accident'
+      ? `"My insurer said to use theirs" → you can choose your own repairer; we deal with them for you.\n"I'm not sure it was their fault" → tell me what happened and I'll tell you straight.`
+      : `"Too expensive" → what were you comparing it with? Let me show you what's included${off ? ' — and with ' + off + ' it comes down' : ''}.\n"I'll think about it" → of course — what's the one thing you're unsure about?\n"I'm busy" → we can collect, or book you first thing so you're not waiting around.`,
+    close: c.line === 'accident' ? `Shall I start the claim now and get the car in? What day suits you?` : `Shall I get you booked in? I've got space on … — morning or afternoon?`,
+    after: `Won → press "Won – booked", pick the day. Not now → "Call back" with a time. No → "Lost" and why. Always mention their referral code: their friends get £20 off and they get £20 off.`
+  };
+  return `<h4>1 · Open</h4>${esc(S.open)}<h4>2 · Find out</h4>${esc(S.find)}<h4>3 · Value</h4>${esc(S.value)}<h4>4 · If they push back</h4>${esc(S.obj)}<h4>5 · Close</h4>${esc(S.close)}<h4>After the call</h4>${esc(S.after)}`;
+}
+
+// ── render ──
+function render() {
+  const all = cards(), q = document.getElementById('q').value.trim().toLowerCase();
+  const counts = { call: 0, later: 0, won: 0, lost: 0 }; all.forEach(c => counts[bucket(c)]++);
+  document.getElementById('tabs').innerHTML = [['call', '📞 To call'], ['later', '⏰ Call back'], ['won', '✅ Won'], ['lost', '✖ Lost']]
+    .map(([k, t]) => `<button class="tab${TAB === k ? ' on' : ''}" onclick="TAB='${k}';render()">${t}<b>${counts[k]}</b></button>`).join('');
+  let list = all.filter(c => bucket(c) === TAB);
+  if (q) list = all.filter(c => [c.name, c.reg, c.phone, c.kc, c.want].join(' ').toLowerCase().includes(q));
+  list.sort((a, b) => (b.owesUs - a.owesUs) || ((a.lastIn ? a.lastIn.t : 9e15) - (b.lastIn ? b.lastIn.t : 9e15)));
+  if (TAB === 'later' && !q) list.sort((a, b) => a.due - b.due);
+  document.getElementById('list').innerHTML = list.length ? list.map(card).join('') : `<div class="empty">Nothing here right now.</div>`;
+}
+function card(c, i) {
+  const id = c.j ? 'j:' + c.j.id : 'l:' + c.l.id, tel = c.phone ? '+' + intl(c.phone) : '';
+  const stage = c.j ? STAGE_NAME[c.j.stage] || c.j.stage : 'Chat only';
+  const hist = (c.crm.log || []).slice(-3).map(x => `• ${esc(x.at)} ${esc(x.by)}: ${esc(x.s)}`).join('<br>');
+  return `<div class="card${c.owesUs && bucket(c) === 'call' ? ' hot' : ''}">
+    <div class="row"><span class="name">${esc(c.name)}</span>${c.reg ? `<span class="pill gold">${esc(c.reg)}</span>` : ''}${c.kc ? `<span class="pill">${c.kc}</span>` : ''}
+      <span class="pill">${esc(stage)}</span><span class="pill">${esc(c.line)}</span>
+      ${c.owesUs ? `<span class="pill red">waiting on us ${ago(c.lastIn && c.lastIn.t)}</span>` : ''}${c.crm.tries ? `<span class="pill amber">${c.crm.tries} no answer</span>` : ''}
+      ${c.crm.callbackAt ? `<span class="pill amber">call back ${esc(c.crm.callbackAt.replace('T', ' '))}</span>` : ''}</div>
+    <div class="meta">${[esc(c.veh), esc(c.price)].filter(Boolean).join(' · ')}${c.crm.by ? ' · last call: ' + esc(c.crm.by) : ''}</div>
+    <div class="want"><b>Wants:</b> ${esc(c.want || '—')}</div>
+    ${c.lastIn ? `<div class="last"><b>They said</b> (${ago(c.lastIn.t)} ago): ${esc(String(c.lastIn.text).slice(0, 220))}</div>` : ''}
+    <div class="row">
+      ${tel ? `<a class="btn gold" href="tel:${tel}">📞 Call</a><a class="btn" target="_blank" href="https://wa.me/${intl(c.phone)}">WhatsApp</a>` : ''}
+      ${c.j ? `<a class="btn" target="_blank" href="index.html?view=sales&job=${encodeURIComponent(c.j.id)}">Open job</a>` : ''}
+    </div>
+    <details><summary>Sales script</summary><div class="script">${script(c)}</div></details>
+    <details${c.crm.note ? ' open' : ''}><summary>Call result</summary>
+      <textarea id="n${i}" placeholder="Notes from the call">${esc(c.crm.note || '')}</textarea>
+      <div class="row" style="margin-top:6px">
+        <input type="date" id="d${i}"><input type="time" id="t${i}" value="10:00">
+        <button class="btn green" onclick="act(${i},'won')">✅ Won – booked</button>
+        <button class="btn" onclick="act(${i},'callback')">⏰ Call back</button>
+        <button class="btn" onclick="act(${i},'noanswer')">📵 No answer</button>
+        <button class="btn red" onclick="act(${i},'lost')">✖ Lost</button>
+      </div></details>
+    ${hist ? `<div class="notes">${hist}</div>` : ''}</div>`;
+}
+
+// ── saving ──
+async function cas(id, build) {
+  for (let i = 0; i < 6; i++) {
+    const rows = await get('jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at'), row = rows[0];
+    if (!row) throw new Error('not found');
+    const data = build(JSON.parse(JSON.stringify(row.data)));
+    if (!data) return;
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + encodeURIComponent(id) + '&updated_at=eq.' + encodeURIComponent(row.updated_at),
+      { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) return;
+    await new Promise(z => setTimeout(z, 80 + Math.random() * 200));
+  }
+  throw new Error('busy — try again');
+}
+let LIST = [];
+async function act(i, kind) {
+  const all = cards(), q = document.getElementById('q').value.trim().toLowerCase();
+  let list = all.filter(c => bucket(c) === TAB); if (q) list = all.filter(c => [c.name, c.reg, c.phone, c.kc, c.want].join(' ').toLowerCase().includes(q));
+  list.sort((a, b) => (b.owesUs - a.owesUs) || ((a.lastIn ? a.lastIn.t : 9e15) - (b.lastIn ? b.lastIn.t : 9e15)));
+  if (TAB === 'later' && !q) list.sort((a, b) => a.due - b.due);
+  const c = list[i]; if (!c) return;
+  const note = document.getElementById('n' + i).value.trim(), d = document.getElementById('d' + i).value, t = document.getElementById('t' + i).value;
+  if ((kind === 'won' || kind === 'callback') && !d) { toast('Pick the date first'); return; }
+  let reason = '';
+  if (kind === 'lost') { reason = prompt('Why did we lose it? (price, went elsewhere, not needed, no reply…)') || ''; if (!reason) return; }
+  const at = new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const say = kind === 'won' ? 'Won — booked ' + d + ' ' + t : kind === 'callback' ? 'Call back ' + d + ' ' + t : kind === 'noanswer' ? 'No answer' : 'Lost — ' + reason;
+  try {
+    if (c.l) await cas('__leads__', data => { data.leads = (data.leads || []).map(x => {
+      if (!x || x.id !== c.l.id) return x; x.agent = x.agent || {}; const m = x.agent.crm || {};
+      m.status = kind === 'noanswer' ? (m.status || 'call') : kind; m.by = myName(); m.at = Date.now(); if (note) m.note = note;
+      if (kind === 'noanswer') m.tries = (m.tries || 0) + 1;
+      if (kind === 'callback') m.callbackAt = d + 'T' + t; if (kind === 'won') { m.bookedFor = d; m.bookedTime = t; x.agent.outcome = 'won'; x.agent.outcomeAt = Date.now(); }
+      if (kind === 'lost') { m.lostReason = reason; x.agent.outcome = 'lost'; x.agent.outcomeAt = Date.now(); }
+      m.log = (m.log || []).concat([{ at, by: myName(), s: say + (note ? ' · ' + note : '') }]).slice(-20); x.agent.crm = m; return x; }); return data; });
+    if (c.j) await cas(c.j.id, x => {
+      x.log = (x.log || []).concat([{ t: at, s: '📞 Sales CRM — ' + myName() + ': ' + say + (note ? ' · "' + note + '"' : '') }]);
+      if (kind === 'won') { x.stage = 'booked'; x.stageAt = Date.now(); x.bookedFor = d; x.bookedTime = t; x.bookedBy = myName() + ' (Sales CRM)'; }
+      if (kind === 'lost') { x.stage = 'lost'; x.stageAt = Date.now(); x.lostReason = reason; }
+      return x; });
+    toast(kind === 'won' ? 'Booked ✅' : 'Saved'); await load();
+  } catch (e) { toast('Not saved: ' + e.message); }
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2600); }
+function start() {
+  document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
+  document.getElementById('me').textContent = myName();
+  load().catch(e => document.getElementById('list').innerHTML = `<div class="empty">Couldn't load: ${esc(e.message)}</div>`);
+  setInterval(() => load().catch(() => {}), 60000);
+}
+</script>
+</body></html>
