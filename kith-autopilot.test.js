@@ -1020,6 +1020,7 @@ console.log('Missed-call text-back (Logan 5 Dec)');
   w.run();
   box = w.get('__outbox__').msgs;
   ok(box.filter(m => m.kind === 'missed_call' && m.to === '447700900123').length === 1, 'a second missed call within 2 hours gets no second text');
+  ok((w.get('__missed__').list || []).filter(m => m.num === '447700900123').length === 2 && w.get('__missed__').list.some(m => m.num === '442012345678' && !m.texted), 'every missed call is listed for the Sales CRM');
 }
 
 console.log('Supplier auto-greeting is not a job (live KC-3042, 5 Dec)');

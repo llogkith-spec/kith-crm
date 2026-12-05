@@ -70,7 +70,7 @@ const CALL_STAGES = ['signoff', 'contact', 'contacted', 'waiting', 'waiting2', '
 const STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', financial: 'Final estimate', signoff: 'Your sign-off',
   disapproved: 'Sent back', contact: 'Service adviser', contacted: 'Contacted', waiting: 'Awaiting deposit', waiting2: 'Awaiting deposit 2', ready: 'Deposit & booking', later: 'Still interested' };
 const OFFERS = { bodywork: '20% off bodywork for Christmas', starlight: '15% off starlights', mechanical: '', service: '20% off a full service for Christmas', accident: 'nothing to pay if it wasn\'t your fault — we claim from the other driver\'s insurer, and you\'re in a courtesy car within 24 hours (if not, we pay you £50)' };
-let ME = null, LEADS = [], JOBS = [], TAB = 'call', JOBNOS = {}, UPS = [];
+let ME = null, LEADS = [], JOBS = [], TAB = 'call', JOBNOS = {}, UPS = [], MISSED = [];
 
 // ── login ──
 (function () {
@@ -91,11 +91,13 @@ function myName() { return ME === KithCore.BOSS ? 'Logan' : ME; }
 // ── data ──
 async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 async function load() {
-  const [lr, jr, nr, ur] = await Promise.all([
+  const [lr, jr, nr, ur, mr] = await Promise.all([
     get('jobs?id=eq.__leads__&select=data'),
     get('jobs?select=id,data,updated_at&data->>stage=in.(' + ['intake', 'range', 'labour', 'parts', 'financial'].concat(CALL_STAGES).join(',') + ')&limit=600'),
     get('jobs?id=eq.__jobnos__&select=data').catch(() => []),
-    get('jobs?select=id,data,updated_at&data->upsells=not.is.null&limit=400').catch(() => [])]);
+    get('jobs?select=id,data,updated_at&data->upsells=not.is.null&limit=400').catch(() => []),
+    get('jobs?id=eq.__missed__&select=data').catch(() => [])]);
+  MISSED = ((((mr) || [])[0] || {}).data || {}).list || [];
   UPS = [];
   (ur || []).forEach(r => { const j = Object.assign({}, r.data || {}, { id: r.id }); if (j.deleted || j.mergedInto) return;
     (j.upsells || []).forEach((u, k) => { if (u && u.what) UPS.push({ j, u, k }); }); });
@@ -179,11 +181,12 @@ function render() {
   document.getElementById('tabs').innerHTML = [['call', '📞 To call'], ['later', '⏰ Call back'], ['ups', '💡 Upsells'], ['won', '✅ Won'], ['lost', '✖ Lost']]
     .map(([k, t]) => `<button class="tab${TAB === k ? ' on' : ''}" onclick="TAB='${k}';render()">${t}<b>${counts[k]}</b></button>`).join('');
   if (TAB === 'ups') { renderUps(q); return; }
+  const mcOpen = MISSED.filter(m => m && m.status === 'call' && Date.now() - m.t < 7 * 864e5);
   let list = all.filter(c => bucket(c) === TAB);
   if (q) list = all.filter(c => [c.name, c.reg, c.phone, c.kc, c.want].join(' ').toLowerCase().includes(q));
   list.sort((a, b) => (b.owesUs - a.owesUs) || ((a.lastIn ? a.lastIn.t : 9e15) - (b.lastIn ? b.lastIn.t : 9e15)));
   if (TAB === 'later' && !q) list.sort((a, b) => a.due - b.due);
-  document.getElementById('list').innerHTML = list.length ? list.map(card).join('') : `<div class="empty">Nothing here right now.</div>`;
+  document.getElementById('list').innerHTML = (TAB === 'call' && !q ? missedH(mcOpen) : '') + (list.length ? list.map(card).join('') : `<div class="empty">Nothing here right now.</div>`);
 }
 function card(c, i) {
   const id = c.j ? 'j:' + c.j.id : 'l:' + c.l.id, tel = c.phone ? '+' + intl(c.phone) : '';
@@ -212,6 +215,23 @@ function card(c, i) {
         <button class="btn red" onclick="act(${i},'lost')">✖ Lost</button>
       </div></details>
     ${hist ? `<div class="notes">${hist}</div>` : ''}</div>`;
+}
+
+// ── missed calls (5 Dec 2026, Logan): every call nobody answered — Sarah has already texted the caller (if it's a
+// mobile). Ring them back, then mark it. Newest first, last 7 days.
+function missedH(list) {
+  if (!list.length) return '';
+  const seen = {}; list = list.slice().sort((a, b) => b.t - a.t).filter(m => seen[m.num] ? false : (seen[m.num] = 1));
+  return '<div class="card hot"><div class="row"><span class="name">📞 Missed calls (' + list.length + ')</span><span class="pill red">ring back</span></div>' + list.map(m =>
+    `<div class="row" style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><b>${esc(m.name || '+' + m.num)}</b><span class="meta">${m.name ? '+' + esc(m.num) + ' · ' : ''}${ago(m.t)} ago${m.texted ? ' · Sarah texted them' : ' · not a mobile — no text'}</span>
+      <a class="btn gold" href="tel:+${esc(m.num)}">📞 Call</a><button class="btn green" onclick="mcAct('${esc(m.num)}','done')">✅ Spoke to them</button><button class="btn" onclick="mcAct('${esc(m.num)}','noanswer')">📵 No answer</button><button class="btn" onclick="mcAct('${esc(m.num)}','junk')">🚫 Spam</button></div>`).join('') + '</div>';
+}
+async function mcAct(num, what) {
+  const at = new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  try {
+    await cas('__missed__', d => { (d.list || []).forEach(m => { if (m.num === num && m.status === 'call') { if (what === 'noanswer') { m.tries = (m.tries || 0) + 1; m.lastTry = at; m.lastTryBy = myName(); } else { m.status = what; m.by = myName(); m.at = at; } } }); return d; });
+    toast(what === 'noanswer' ? 'Noted — try again later' : 'Done'); await load();
+  } catch (e) { toast('Not saved: ' + e.message); }
 }
 
 // ── upsells (5 Dec 2026, Logan's handbook): extra work the workshop spotted on a car that's in — Joseph saves it on the
