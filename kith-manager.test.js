@@ -2055,5 +2055,17 @@ console.log('95. Voice briefing, photo check-in, parts list, weekly business num
   ok(to(w, L).some(m => /weekly scorecard/.test(m.text) && /Business \(last 7 days\):/.test(m.text) && /New leads:/.test(m.text) && /Speed to lead/.test(m.text)), 'Monday scorecard has the business numbers');
 }
 
+console.log('96. Labour double-check before sign-off (Logan handbook, 5 Dec)');
+{
+  const c = world({ jobs: [] }).ctx;
+  const w1 = c.mgLabourCheck({ srtLines: [{ op: 'Timing belt replace', book: 3, charged: 3 }, { op: 'Water pump replace', book: 1.5, charged: 1.5 }, { op: 'Front brake pads', book: 1, charged: 0.5 }, { op: 'Front brake pads', book: 1, charged: 1 }],
+    parts: [{ name: 'Timing belt kit' }, { name: 'Front shock absorber' }, { name: 'Engine oil 5L' }] });
+  ok(w1.some(x => /water pump with the timing belt/.test(x)), 'water pump + timing belt overlap flagged');
+  ok(w1.some(x => /charged 0\.5 h, book time 1 h/.test(x)), 'under book time flagged');
+  ok(w1.some(x => /on twice/.test(x)), 'same line twice flagged');
+  ok(w1.some(x => /Front shock absorber is on the parts but no labour/.test(x)) && !w1.some(x => /oil/i.test(x)), 'part with no labour flagged (not oil)');
+  ok(c.mgLabourCheck({ srtLines: [{ op: 'Front brake pads', book: 1, charged: 1 }], parts: [{ name: 'Front brake pads' }] }).length === 0, 'a clean job has no warnings');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

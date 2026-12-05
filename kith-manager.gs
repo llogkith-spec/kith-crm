@@ -613,6 +613,7 @@ function mgSignoffPack(R, j, st, n, ask) {
   if (ask) L.push('⚡ ' + (ask.by || 'Someone') + ' is waiting on this sign-off' + (ask.why ? ' — ' + apOneLine(ask.why, 120) : '') + '.');
   L.push(n === 1 ? '🧭 Sign-off: ' + mgVehLine(j) : '🧭 Still waiting for your sign-off (' + mgAge(R.now - mgStageSince(j)) + '): ' + mgVehLine(j));
   if (n === 1 || ask) L = L.concat(mgJobLines(j, true));
+  if (n === 1) apSafe(function () { mgLabourCheckTell(R, j); });   // 5 Dec: estimator told what looks off, same time
   L.push('', 'Reply YES to approve — Sarah sends the quote. Or NO and what to change — it goes back to the estimator.');
   if (n > 1 && !ask) L[0] = L[0] + (n > 2 ? ' — reminder ' + (n - 1) : '');
   var sent = R.logan.wa ? R.say(R.logan, L.join('\n'), j) : false;
@@ -622,6 +623,45 @@ function mgSignoffPack(R, j, st, n, ask) {
     .concat([{ type: 'signoff', jobId: j.id, reg: reg, to: R.logan.name, wa: R.logan.wa, t: R.now, at: apTs(new Date(R.now)), unsent: !sent }]);
   mgAct(R, n === 1 ? 'signoff' : 'chase2', j, R.logan.name, mgT(R) + (sent ? (ask ? 'Sent Logan the sign-off now — ' + (ask.by || 'someone') + ' is waiting on it' : n === 1 ? 'Sent Logan the job to sign off' : 'Reminded Logan about the sign-off') : 'Wanted to send Logan the sign-off — no WhatsApp number for Logan'));
 }
+// 5 Dec 2026 (Logan's handbook: "double-check labour estimates before they reach Logan's sign-off: hours right, nothing
+// missing, nothing charged twice"). Plain checks on the job's labour lines and parts — shown on the sign-off and sent
+// to whoever priced it, so they can fix it before Logan says yes.
+var MG_OVERLAPS = [[/timing|cam ?belt/, /water ?pump/, 'water pump with the timing belt'], [/clutch/, /flywheel|dmf/, 'flywheel with the clutch'],
+  [/head ?gasket/, /timing|cam ?belt/, 'timing belt with the head gasket'], [/front.*disc|disc.*front/, /front.*pad|pad.*front/, 'front pads with front discs'],
+  [/rear.*disc|disc.*rear/, /rear.*pad|pad.*rear/, 'rear pads with rear discs'], [/gearbox|transmission/, /clutch/, 'clutch with the gearbox out']];
+var MG_PART_WORDS = ['pad', 'disc', 'clutch', 'belt', 'pump', 'spring', 'shock', 'arm', 'link', 'bearing', 'filter', 'plug', 'coil', 'injector', 'sensor', 'thermostat', 'radiator', 'alternator', 'starter', 'battery', 'exhaust', 'catalytic', 'dpf', 'egr', 'turbo', 'tyre', 'wiper', 'bulb', 'mirror', 'cv', 'driveshaft', 'boot', 'hose', 'gasket'];
+function mgLabourCheck(j) {
+  var W = [], lines = (j.srtLines || []).filter(function (l) { return l && l.op; }), seen = {};
+  var hrs = function (l) { return parseFloat(l.charged != null ? l.charged : l.book) || 0; };
+  lines.forEach(function (l) {
+    var k = String(l.op).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), book = parseFloat(l.book) || 0, ch = parseFloat(l.charged);
+    if (seen[k]) W.push('"' + l.op + '" is on twice'); seen[k] = 1;
+    if (!l.fixed && !hrs(l)) W.push('"' + l.op + '" has no hours');
+    if (!l.fixed && book && !isNaN(ch) && ch < book - 0.05) W.push('"' + l.op + '" charged ' + ch + ' h, book time ' + book + ' h');
+    if (!l.fixed && book && !isNaN(ch) && ch > book * 1.5 + 0.25) W.push('"' + l.op + '" charged ' + ch + ' h vs book ' + book + ' h');
+  });
+  var ops = lines.map(function (l) { return String(l.op).toLowerCase(); });
+  MG_OVERLAPS.forEach(function (o) {
+    var a = lines.filter(function (l) { return o[0].test(String(l.op).toLowerCase()); }), b = lines.filter(function (l) { return o[1].test(String(l.op).toLowerCase()) && !o[0].test(String(l.op).toLowerCase()); });
+    if (a.length && b.length && b.some(function (l) { return hrs(l) >= 0.5; })) W.push(o[2] + ': both charged in full — check the overlap');
+  });
+  if (lines.length) {
+    (j.parts || []).filter(function (p) { return p && p.name && !p.maybe; }).forEach(function (p) {
+      var n = String(p.name).toLowerCase(), w = MG_PART_WORDS.filter(function (x) { return n.indexOf(x) >= 0; })[0];
+      if (w && !ops.some(function (o) { return o.indexOf(w) >= 0; }) && !/oil|fluid|screen ?wash|consumable|sundr/i.test(n)) W.push(p.name + ' is on the parts but no labour to fit it');
+    });
+  } else if ((j.parts || []).some(function (p) { return p && p.name && !p.maybe; }) && !parseFloat(j.labourCost)) W.push('parts but no labour at all');
+  return W.filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 6);
+}
+function mgLabourCheckTell(R, j) {
+  var W = mgLabourCheck(j); if (!W.length || R.items['lchk:' + j.id]) return;
+  var est = j.assignedEstimator ? R.staff.filter(function (p) { return p.name === j.assignedEstimator; })[0] : null;
+  if (!est) est = mgPickRole(R, 'estimator');
+  R.items['lchk:' + j.id] = { t: R.now, to: est && est.name };
+  if (est && est.wa) R.sayNow(est, '🔍 ' + est.name + ', before Logan signs off ' + mgVehLine(j) + ' — please check:\n• ' + W.join('\n• ') + '\nFix it on the job if it\'s wrong; if it\'s right, ignore this.', j, 'Joseph');
+  mgAct(R, 'note', j, est ? est.name : 'Logan', mgT(R) + 'Labour check: ' + W.join('; '));
+}
+
 // The job in a few lines: work, labour, parts at cost, total, range, who priced it
 function mgJobLines(j, pricing) {
   var L = [];
@@ -648,6 +688,7 @@ function mgJobLines(j, pricing) {
     var out = amt && (amt < parseFloat(j.rangeLow) || amt > parseFloat(j.rangeHigh));
     L.push('Range we gave: £' + j.rangeLow + '–£' + j.rangeHigh + (out ? ' ⚠️ total is outside the range' : ''));
   }
+  if (pricing) { var lc = mgLabourCheck(j); if (lc.length) L.push('🔍 Joseph\'s labour check: ' + lc.join(' · ')); }
   if (pricing && j.assignedEstimator) L.push('Priced by: ' + j.assignedEstimator);
   if (pricing && mgSafetyWords(j)) L.push('⚠️ Safety: ' + mgSafetyWords(j));
   var links = mgPhotoLinks(j);
