@@ -365,6 +365,8 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgLifecycle(R); });
   apSafe(function () { mgXmas(R); });                    // 2i5b. Christmas "we miss you" to past customers, in daily batches (5 Dec)
   apSafe(function () { mgBookedNews(R); });
+  apSafe(function () { mgArrivalAsk(R); });              // 2i7b. car checked in → workshop asked for mileage + arrival photos (5 Dec)
+  apSafe(function () { mgVoiceBrief(R); });              // 2i7c. morning voice briefing to Logan (5 Dec)
   apSafe(function () { mgUpsellYes(R); });               // 2i8. customer said yes to an upsell in the Sales CRM → workshop + estimator told (5 Dec)              // 2i7. booked → Sudha + parts told what's coming in (5 Dec)               // 2i6. MOT / service reminders + 6-month win-back, once a day (5 Dec)         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
@@ -523,6 +525,7 @@ function mgMechFromReply(R, j, text, by) {
 }
 function mgOnReply0(R, j, rule, chase, rep) {
   var who = R.staff.filter(function (p) { return p.name === chase.name; })[0];
+  if (who && R.items['arr:' + j.id] && /storage\/v1\/object\/public\/|\b\d{1,3}(,\d{3})+\s*miles|\b\d{4,6}\s*miles/i.test(rep.text || '') && mgArrivalPhotos(R, who, String(rep.text) + ' [job ' + j.id + ']')) return null;   // 5 Dec: arrival photos / mileage
   var reg = mgReg(j), text = String(rep.text || '').replace(new RegExp(reg.split('').join('\\s*'), 'i'), '').replace(/^[\s,.:-]+/, '');   // "BK1 in" → "in"
   var trusted = mgHas(who, 'workshop') || mgHas(who, 'director');          // Sudha's (or Logan's) word is enough
   if (MG_DONE_RE.test(text) && ['inprog', 'checkin', 'authwait'].indexOf(j.stage) >= 0) {
@@ -1274,7 +1277,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       batch.forEach(function (m) { R.handled[hk] = Math.max(R.handled[hk] || 0, m.t); R.handled[fk] = Math.max(R.handled[fk], m.t); });
       // 5 Dec: an answer to Aisha's bank question ("no idea", "fuel") — before the yes/no filter below
-      batch = batch.filter(function (m) { if (aiBankAnswer(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgArrivalPhotos(R, p, m.text) || aiBankAnswer(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       batch = batch.filter(function (m) { return !/^(yes|y|yep|yeah|ok|approve|approved|done|no|n|nope|not yet)\b/i.test(m.text) || m.text.split(/\s+/).length > 6; });
       if (!batch.length) return;
@@ -2845,12 +2848,108 @@ function mgBookedNews(R) {
     var work = lines.length ? lines.slice(0, 8).join(', ') + (lines.length > 8 ? ' +' + (lines.length - 8) + ' more' : '') : (j.work || j.jobType || 'see the job');
     var when = j.bookedFor ? apLondon(new Date(apLondonMs(j.bookedFor, '12:00')), 'EEE d MMM') + (j.bookedTime ? ' ' + j.bookedTime : '') : 'date not set';
     var text = '📅 Booked in: ' + mgVehLine(j) + (j.make || j.model ? ' · ' + [j.make, j.model].filter(Boolean).join(' ') : '') + '\nWhen: ' + when + '\nWork: ' + work;
-    var who = [], seen = {};
-    ['workshop', 'parts'].forEach(function (role) { var p = mgPickRole(R, role); if (p && p.wa && !seen[p.wa]) { seen[p.wa] = 1; who.push(p); } });
-    who.forEach(function (p) { R.sayNow(p, text + (mgHas(p, 'parts') ? '\nParts: please make sure everything is ordered for the day.' : ''), j, 'Joseph'); });
-    R.items['bkn:' + j.id] = { t: R.now }; sent++;
+    var who = [], seen = {}, st = R.items['bkn:' + j.id + ':to'] || {};
+    ['workshop', 'parts'].forEach(function (role) { if (st[role]) return; var p = mgPickRole(R, role); if (p && p.wa && !seen[p.wa]) { seen[p.wa] = 1; who.push(p); st[role] = p.name; } });
+    if (!who.length) return;                                                          // nobody on shift yet — next run
+    who.forEach(function (p) { R.sayNow(p, text + (mgHas(p, 'parts') ? mgPartsDraft(R, j) : ''), j, 'Joseph'); });
+    R.items['bkn:' + j.id + ':to'] = st; sent++;
+    var hasParts = R.staff.some(function (p) { return mgHas(p, 'parts') && p.wa; });
+    if (st.workshop && (st.parts || !hasParts)) R.items['bkn:' + j.id] = { t: R.now };
     if (R.live) apCasJob(j.id, function (x) { if (x.bookedNewsAt) return null; x.bookedNewsAt = apTs(new Date(R.now)); x.log = (x.log || []).concat([{ t: apTs(new Date(R.now)), s: '📅 Joseph told ' + who.map(function (p) { return p.name; }).join(' + ') + ' what\'s coming in' }]); return x; });
   });
+}
+// 5 Dec 2026 (Logan: "daily voice briefing … listen on the way in"). Mon–Sat at R.S.voiceBrief (default 07:45) Joseph
+// sends Logan a ~1-minute voice note (OpenAI text-to-speech, OPENAI_API_KEY) plus the same words as text: today's
+// bookings, cars in, sign-offs waiting, money owed, what's stuck. No key / TTS fails → the text alone.
+function mgBriefScript(R) {
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), J = R.jobs.map(function (j) { return R.jobsById[j.id] || j; });
+  var todays = J.filter(function (j) { return j.stage === 'booked' && j.bookedFor === today; });
+  var inShop = J.filter(function (j) { return ['checkin', 'inprog', 'authwait'].indexOf(j.stage) >= 0; });
+  var ready = J.filter(function (j) { return j.stage === 'done' && !j.collectedAt; });
+  var sign = J.filter(function (j) { return j.stage === 'signoff'; });
+  var owed = J.filter(function (j) { return j.stage === 'receivable' && !j.paid; });
+  var owedAmt = owed.reduce(function (a, j) { return a + (aiPaidSoFar(j) ? aiBalance(j) : aiTotal(j)); }, 0);
+  var car = function (j) { return [j.make, j.model].filter(Boolean).join(' ') || mgReg(j); };
+  var S = ['Morning Logan, it\'s Joseph with today\'s briefing.'];
+  S.push(todays.length ? todays.length + ' car' + (todays.length === 1 ? '' : 's') + ' booked in today' + ': ' + todays.slice(0, 5).map(function (j) { return car(j) + (j.bookedTime ? ' at ' + apNiceTime(j.bookedTime) : ''); }).join(', ') + (todays.length > 5 ? ', and ' + (todays.length - 5) + ' more' : '') + '.' : 'Nothing booked in for today yet.');
+  S.push(inShop.length + ' in the workshop' + (ready.length ? ', and ' + ready.length + ' ready to collect' : '') + '.');
+  if (sign.length) S.push(sign.length + ' quote' + (sign.length === 1 ? ' is' : 's are') + ' waiting for your sign-off.');
+  if (owed.length) S.push('We\'re owed about ' + Math.round(owedAmt).toLocaleString('en-GB') + ' pounds across ' + owed.length + ' invoice' + (owed.length === 1 ? '' : 's') + '.');
+  var esc = R.escal.length + ((MG_R && MG_R.escCount) || 0); if (esc) S.push(esc + ' chase' + (esc === 1 ? ' has' : 's have') + ' had no reply.');
+  S.push('That\'s it. Have a good day.');
+  return S.join(' ');
+}
+function mgVoiceBrief(R) {
+  if (R.S.voiceBrief === 'off' || R.now < MG_FEAT_5DEC || !R.logan || !R.logan.wa || apLondon(new Date(R.now), 'u') === '7') return;
+  var at = mgMins(R.S.voiceBrief || '07:45'), m = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  if (m < at || m >= at + 90 || R.items['brief:' + today]) return;
+  R.items['brief:' + today] = { t: R.now };
+  var script = mgBriefScript(R), link = '';
+  if (R.live) link = apSafe(function () { return mgSpeak(script, 'briefings/' + today + '-' + R.now + '.ogg'); }, '') || '';
+  if (link) R.msgs.push(apMsg({ kind: 'manager', phone: R.logan.wa, route: ['whatsapp'], idSuffix: '-brief', text: '🎧 Morning briefing', doc: { link: link, audio: true, filename: 'briefing.ogg' } }));
+  R.sayNow(R.logan, '🎧 Morning briefing' + (link ? ' (voice note above)' : '') + '\n' + script, null, 'Joseph');
+  mgAct(R, 'report', null, 'Logan', mgT(R) + 'Morning briefing' + (link ? ' (voice note)' : ' (text — no voice)'), null, script);
+}
+function mgSpeak(text, path) {
+  var key = apProp('OPENAI_API_KEY'), base = String(apProp('SB_URL') || '').replace(/\/$/, ''); if (!key || !base) return '';
+  var tts = UrlFetchApp.fetch('https://api.openai.com/v1/audio/speech', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + key }, payload: JSON.stringify({ model: apProp('TTS_MODEL', 'gpt-4o-mini-tts'), voice: apProp('TTS_VOICE', 'onyx'), input: String(text).slice(0, 3500), response_format: 'opus' }) });
+  if (tts.getResponseCode() >= 300) throw new Error('TTS ' + tts.getResponseCode());
+  var bucket = apProp('MEDIA_BUCKET', 'job-sheets');
+  var up = UrlFetchApp.fetch(base + '/storage/v1/object/' + bucket + '/' + path, { method: 'post', contentType: 'audio/ogg', muteHttpExceptions: true, payload: tts.getBlob().getBytes(),
+    headers: { apikey: apProp('SB_KEY'), Authorization: 'Bearer ' + apProp('SB_KEY'), 'x-upsert': 'true' } });
+  if (up.getResponseCode() >= 300) throw new Error('Storage ' + up.getResponseCode());
+  return base + '/storage/v1/object/public/' + bucket + '/' + path;
+}
+// 5 Dec 2026 (Logan: "parts auto-ordering"): when a job is booked, parts get a ready-to-order list — every part on the
+// job with qty and part number, grouped by the supplier we last bought that part from (from past orders), and the
+// day it's needed. They order it and raise the PO as normal; the PO chase picks it up if they don't.
+function mgPartsDraft(R, j) {
+  var parts = (j.parts || []).filter(function (x) { return x && x.name && !x.maybe; });
+  if (!parts.length) return '\nParts: no parts on the job yet — check with the estimator what\'s needed.';
+  var last = {};
+  (R.pos || []).slice().sort(function (a, b) { return String(a.createdAt || '').localeCompare(String(b.createdAt || '')); }).forEach(function (po) {
+    (po.items || []).forEach(function (i) { if (i && i.name && po.supplier) last[String(i.name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()] = po.supplier; }); });
+  var groups = {};
+  parts.forEach(function (x) {
+    var key = String(x.name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), sup = x.supplier || x.supplier1 || last[key] || 'usual supplier';
+    (groups[sup] = groups[sup] || []).push('  – ' + (parseFloat(x.qty) || 1) + ' × ' + x.name + (x.num || x.partNo ? ' (' + (x.num || x.partNo) + ')' : ''));
+  });
+  return '\n\n🛒 Parts to order:\n' + Object.keys(groups).map(function (g) { return g + ':\n' + groups[g].join('\n'); }).join('\n') + '\nReply "ordered" (with the supplier if different) once it\'s raised.';
+}
+// 5 Dec 2026 (Logan: "photo check-in"): when a car arrives (Checked in), the workshop is asked once for the mileage and
+// photos (dashboard + four corners). Photos / mileage they send back — swiped onto that message, or within 2 hours with
+// the reg / KC — are saved on the job (arrivalPhotos, mileageIn) and the AI notes any damage it can see (arrivalDamage).
+var MG_FEAT_5DEC = Date.parse('2026-12-06T00:00:00Z');   // photo check-in + voice briefing start from here (no backlog)
+function mgArrivalAsk(R) {
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id]; if (!j || j.stage !== 'checkin' || j.arrivalPhotos || R.items['arr:' + j.id]) return;
+    var since = mgStageSince(j); if (!since || since < MG_FEAT_5DEC || R.now - since > 864e5) return;
+    var p = mgPickRole(R, 'workshop'); if (!p || !p.wa) return;
+    R.items['arr:' + j.id] = { t: R.now, wa: p.wa };
+    R.sayNow(p, '📸 ' + mgVehLine(j) + ' is in. Swipe-reply to this with the mileage and photos — dashboard + all four corners — so any damage is on record before we start.', j, 'Joseph');
+  });
+}
+function mgArrivalPhotos(R, p, text) {
+  var t = String(text || ''), urls = t.match(/https:\/\/[^\s"']+\/storage\/v1\/object\/public\/[^\s"']+\.(?:jpe?g|png|webp|heic)\b/gi) || [];
+  var tag = (t.match(/\[job ([^\]]+)\]/) || [])[1], j = tag ? R.jobsById[tag] : null;
+  if (!j) { var hits = mgKcJobs(R, t); if (hits.length === 1) j = hits[0]; }
+  if (!j) { var f = ' ' + t.toUpperCase().replace(/[^A-Z0-9]+/g, ' ') + ' '; var h2 = R.jobs.filter(function (x) { var r = mgReg(x); return r && r.length >= 5 && f.indexOf(' ' + r + ' ') >= 0 && ['checkin', 'inprog'].indexOf(x.stage) >= 0; }); if (h2.length === 1) j = h2[0]; }
+  if (!j || ['checkin', 'inprog', 'authwait'].indexOf(j.stage) < 0) return false;
+  var ask = R.items['arr:' + j.id]; if (!ask || R.now - ask.t > 2 * 864e5) return false;
+  var words = t.replace(/https:\/\/\S+/g, ' ').replace(/\[job [^\]]*\]/g, ' ');
+  var mil = (words.match(/\b(\d{1,3}(?:,\d{3})+|\d{4,6})\s*(?:k\b|miles?|mi\b)?/i) || [])[1], mileage = mil ? parseInt(mil.replace(/,/g, ''), 10) : 0;
+  if (!urls.length && !mileage) return false;
+  var dmg = '';
+  if (urls.length) dmg = apSafe(function () { return apOneLine(mgLLM('You check arrival photos of a customer\'s car at a UK garage. In ONE short line, list visible damage (scratches, dents, cracks, kerbed wheels, warning lights on the dashboard, mileage on the dash if readable). If nothing, say "No damage seen".', 'Arrival photos for ' + mgVehLine(j) + '. ' + urls.join(' ')) || '', 200); }, '') || '';
+  if (!mileage) { var dm = dmg.match(/(\d{1,3}(?:,\d{3})+|\d{4,6})\s*miles/i); if (dm) mileage = parseInt(dm[1].replace(/,/g, ''), 10); }
+  if (R.live) apCasJob(j.id, function (x) {
+    x.arrivalPhotos = (x.arrivalPhotos || []).concat(urls.map(function (u) { return { url: u, by: p.name, at: apTs(new Date(R.now)) }; }));
+    if (mileage && !x.mileageIn) x.mileageIn = mileage; if (dmg) x.arrivalDamage = dmg;
+    x.log = (x.log || []).concat([{ t: apTs(new Date(R.now)), s: '📸 Arrival: ' + urls.length + ' photo' + (urls.length === 1 ? '' : 's') + (mileage ? ', ' + mileage + ' miles' : '') + (dmg ? ' — ' + dmg : '') + ' (' + p.name + ')' }]); return x; });
+  j.arrivalPhotos = (j.arrivalPhotos || []).concat(urls); 
+  R.sayNow(p, '📸 Saved on ' + mgVehLine(j) + ': ' + urls.length + ' photo' + (urls.length === 1 ? '' : 's') + (mileage ? ', ' + mileage.toLocaleString('en-GB') + ' miles' : ', no mileage yet — send it when you can') + (dmg ? '\n' + dmg : '') + '.', j, 'Joseph');
+  return true;
 }
 // 5 Dec 2026 (Logan's handbook): "anything the mechanic says the car needs gets upsold — it goes to the CRM for Logan /
 // Joe / Elvis to call". A workshop message about a car that's in ("KC-2041 also needs rear pads", "GX66OFU front tyres
@@ -2991,7 +3090,7 @@ function mgXmas(R) {
 function mgScorecard(R, cfg) {
   var d = new Date(R.now), dow = parseInt(apLondon(d, 'u'), 10) % 7, at = mgMins(R.S.scorecard || '09:00'), m = mgLondonMins(R.now);
   var wk = apLondon(d, 'yyyy-MM-dd');
-  if (!R.S.scorecard || dow !== 1 || m < at || m >= at + 120 || R.items['score:' + wk] || !R.logan) return;
+  if (R.S.scorecard === 'off' || (!R.S.scorecard && R.now < Date.parse('2026-12-06T00:00:00Z')) || dow !== 1 || m < at || m >= at + 120 || R.items['score:' + wk] || !R.logan) return;   // on by default (Logan 5 Dec)
   var since = R.now - 7 * 864e5, acts = (cfg.activity || []).concat(R.acts).filter(function (a) { return a.t >= since; });
   var L = ['📊 Joseph · weekly scorecard (last 7 days)', '', 'People (asked · replied · ignored):'];
   R.staff.filter(function (p) { return !mgHas(p, 'director'); }).forEach(function (p) {
@@ -3013,9 +3112,37 @@ function mgScorecard(R, cfg) {
     L.push('', 'Estimators (priced · average time · sent back by you):');
     Object.keys(est).forEach(function (k) { var e = est[k]; L.push('• ' + k + ': ' + e.n + ' · ' + (e.n ? mgAge(e.mins / e.n * 60e3) : '—') + ' · ' + e.back); });
   }
+  apSafe(function () { L = L.concat(mgBizWeek(R, since)); });
   R.items['score:' + wk] = { t: R.now };
   var ok = R.logan.wa ? R.say(R.logan, L.join('\n'), null) : false;
   mgAct(R, 'report', null, 'Logan', (ok ? '' : '(not sent) ') + 'Weekly scorecard', null, L.join('\n'));
+}
+
+// 5 Dec 2026 (Logan: weekly scorecard — "leads, conversion rate, average job value and who was fastest"). The business
+// half of Monday's scorecard: last 7 days against the 7 before.
+function mgBizWeek(R, since) {
+  var D = 7 * 864e5, prev = since - D, gbp = function (n) { return '£' + Math.round(n).toLocaleString('en-GB'); };
+  var leads = Object.keys(R.leadsByPhone || {}).map(function (n) { return R.leadsByPhone[n]; }).filter(function (l) { return l && !apIsStaff(apIntl(l.phone)); });
+  var firstIn = function (l) { var m = (l.messages || []).filter(function (x) { return x && x.dir === 'in' && x.t; })[0]; return m ? m.t : 0; };
+  var cnt = function (a, b) { return leads.filter(function (l) { var t = firstIn(l); return t >= a && t < b; }).length; };
+  var nNow = cnt(since, R.now), nPrev = cnt(prev, since);
+  // speed to lead: first reply from us after their first message
+  var speeds = leads.filter(function (l) { return firstIn(l) >= since; }).map(function (l) {
+    var t0 = firstIn(l), r = (l.messages || []).filter(function (x) { return x && x.dir === 'out' && x.t > t0; })[0]; return r ? r.t - t0 : null; }).filter(function (x) { return x != null; }).sort(function (a, b) { return a - b; });
+  var med = speeds.length ? speeds[Math.floor(speeds.length / 2)] : null;
+  var stamp = function (j, f) { var v = j[f]; return typeof v === 'number' ? v : (Date.parse(String(v || '').replace(',', '')) || 0); };
+  var booked = R.jobs.filter(function (j) { var t = stamp(j, 'bookedAt') || ((j.stageHistory || []).filter(function (h) { return h && h.stage === 'booked'; })[0] || {}).at || 0; return t >= since; });
+  var paid = R.jobs.filter(function (j) { return (j.paid || /^paid/i.test(String(j.payStatus || ''))) && stamp(j, 'paidAt') >= since; });
+  var take = paid.reduce(function (a, j) { return a + (parseFloat(j.quote) || parseFloat(j.finalEst) || 0); }, 0);
+  var arrow = function (a, b) { return b ? (a > b ? ' ▲' : a < b ? ' ▼' : ' =') + ' (was ' + b + ')' : ''; };
+  var L = ['', 'Business (last 7 days):',
+    '• New leads: ' + nNow + arrow(nNow, nPrev),
+    '• Booked in: ' + booked.length + (nNow ? ' — ' + Math.round(booked.length / nNow * 100) + '% of new leads' : ''),
+    '• Paid: ' + paid.length + ' jobs, ' + gbp(take) + (paid.length ? ' — average ' + gbp(take / paid.length) : ''),
+    '• Speed to lead (median first reply): ' + (med == null ? '—' : mgAge(med))];
+  var plans = R.jobs.filter(function (j) { return j.stage === 'receivable'; });
+  if (plans.length) L.push('• Still owed: ' + plans.length + ' invoices');
+  return L;
 }
 
 /* ---------------------------------------------------------------- helpers */

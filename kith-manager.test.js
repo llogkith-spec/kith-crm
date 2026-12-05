@@ -1930,7 +1930,7 @@ console.log('91. Booked → team told what\'s coming in; "also needs …" → up
   const w = world({ jobs: [{ id: 'B1', reg: 'BK19ABC', name: 'Tom', phone: '07700955501', make: 'Ford', model: 'Focus', stage: 'booked', stageAt: T('2026-11-30T09:00:00Z'), bookedFor: '2026-12-02', bookedTime: '09:00', srtLines: [{ op: 'Front brake pads' }, { op: 'Front discs' }] },
     { id: 'B2', reg: 'IN19ABC', name: 'Jo', phone: '07700955502', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z') }] });
   w.run('2026-11-30T09:05:00Z');
-  ok(to(w, SU).some(m => /Booked in: .*BK19ABC/.test(m.text) && /Front brake pads, Front discs/.test(m.text)) && to(w, P).some(m => /Booked in: .*BK19ABC/.test(m.text) && /Parts: please/.test(m.text)), 'Sudha and parts told the car, day and work');
+  ok(to(w, SU).some(m => /Booked in: .*BK19ABC/.test(m.text) && /Front brake pads, Front discs/.test(m.text)) && to(w, P).some(m => /Booked in: .*BK19ABC/.test(m.text) && /Parts to order|no parts on the job/.test(m.text)), 'Sudha and parts told the car, day and work');
   w.run('2026-11-30T09:10:00Z');
   ok(to(w, SU).filter(m => /Booked in: .*BK19ABC/.test(m.text)).length === 1, 'once per job');
   w.staffSays(SU, '2026-11-30T09:20:00Z', 'IN19ABC also needs rear tyres, both worn to the limit');
@@ -2031,6 +2031,28 @@ console.log('94. Bank check: money out with no reason → Aisha asks Sudha why (
   w.staffSays(SU, '2026-11-30T09:55:00Z', 'no idea');
   w.run('2026-11-30T09:55:30Z');
   ok(/NOT KNOWN/.test(w.bank.TX2.why) && to(w, L).some(m => /doesn't know what this was: £40\.00/.test(m.text)), '"no idea" → Logan told');
+}
+
+console.log('95. Voice briefing, photo check-in, parts list, weekly business numbers (Logan 5 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'V1', reg: 'VB19AAA', name: 'Tom', phone: '07700955601', make: 'Ford', model: 'Focus', stage: 'booked', stageAt: T('2026-12-06T09:00:00Z'), bookedFor: '2026-12-07', bookedTime: '09:00',
+      parts: [{ name: 'Front brake pads', qty: 1, num: 'FBP123' }, { name: 'Oil filter', qty: 1 }] },
+    { id: 'V2', reg: 'VB19BBB', name: 'Ann', phone: '07700955602', stage: 'checkin', stageAt: T('2026-12-07T07:30:00Z') },
+    { id: 'V3', reg: 'VB19CCC', name: 'Bo', phone: '07700955603', stage: 'receivable', stageAt: T('2026-12-05T10:00:00Z'), quote: 200 }] });
+  w.rows.__pos__ = { data: { pos: [{ id: 'PO1', supplier: 'GSF', createdAt: '2026-11-01', items: [{ name: 'Front brake pads' }] }] }, updated_at: 'x' };
+  w.run('2026-12-07T07:50:00Z');
+  ok(to(w, L).some(m => /Morning briefing/.test(m.text) && /1 car booked in today: Ford Focus/.test(m.text) && /owed about 200 pounds/.test(m.text)), 'Logan gets the morning briefing (text when there is no voice)');
+  w.run('2026-12-07T08:05:00Z');
+  ok(to(w, SU).some(m => /VB19BBB is in\. Swipe-reply to this with the mileage and photos/.test(m.text)), 'car checked in → Sudha asked for mileage + photos');
+  ok(to(w, P).some(m => /Parts to order:/.test(m.text) && /GSF:\n  – 1 × Front brake pads \(FBP123\)/.test(m.text) && /usual supplier:\n  – 1 × Oil filter/.test(m.text)), 'parts get the list, by the supplier we last used');
+  w.staffSays(SU, '2026-12-07T08:10:00Z', 'VB19BBB https://sb.test/storage/v1/object/public/job-sheets/whatsapp/1/a.jpg https://sb.test/storage/v1/object/public/job-sheets/whatsapp/1/b.jpg 45,210 miles');
+  w.run('2026-12-07T08:10:30Z');
+  const v2 = w.job('V2');
+  ok(v2.arrivalPhotos && v2.arrivalPhotos.length === 2 && v2.mileageIn === 45210, 'photos + mileage saved on the job');
+  ok(to(w, SU).some(m => /Saved on VB19BBB: 2 photos, 45,210 miles/.test(m.text)), 'and confirmed');
+  w.run('2026-12-07T09:05:00Z');
+  ok(to(w, L).some(m => /weekly scorecard/.test(m.text) && /Business \(last 7 days\):/.test(m.text) && /New leads:/.test(m.text) && /Speed to lead/.test(m.text)), 'Monday scorecard has the business numbers');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
