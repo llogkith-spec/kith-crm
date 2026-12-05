@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- **Diagnostic scan reports** are emailed by the scan machine to **kithcarsinfo@gmail.com** (Logan, 5 Dec). To attach them to jobs automatically, forward Claude one example scan email (so the sender / reg / PDF format is known); the Gmail reader in `kith-feeds.gs` (runs as kithcarsinfo@gmail.com) is the place to do it. Fairfield's missed-call emails can go to the same inbox.
 - **Bank statements:** upload the Metro and Revolut statements to the accounts app → Bank tab (weekly is enough) so Aisha can ask Sudha about each payment out.
 - **Christmas campaign:** create the Meta template `kith_christmas_miss_you` (Marketing): "Hi {{1}}, Merry Christmas from all of us at KITH Cars! 🎄 We haven't seen your {{2}} for a while — if it needs anything before the new year, just reply here. As a thank-you for coming back: £20 off your next job if you book before 31 January. Reply STOP to opt out." Once approved, text Joseph "start the christmas campaign".
 - **Missed calls:** Fairfield Telecom (0333 222 6664) can email missed-call alerts to us. Ask them to send each alert to one inbox, then forward Claude one example email (with the caller's number in it) and say which inbox it lands in — Claude wires Sarah's text-back to it. (A webhook `<relay URL>?missed={caller}&key=<MISSED_CALL_KEY>` also works if they offer one.)
