@@ -271,6 +271,8 @@
   const LANGS = [['en', 'English'], ['ta', 'தமிழ்'], ['si', 'සිංහල']];
   let lang = 'en';
   try { lang = localStorage.getItem('kith_ws_lang') || 'en'; } catch (e) {}
+  // 5 Dec 2026 (Logan): a link can set the language — kith-healthcheck.html?lang=si (Sinhala), ?lang=ta (Tamil), ?lang=en
+  try { const q = (location.search.match(/[?&]lang=(en|ta|si)\b/) || [])[1]; if (q) { lang = q; localStorage.setItem('kith_ws_lang', q); } } catch (e) {}
   if (!LANGS.some(l => l[0] === lang)) lang = 'en';
   function tr(s, vars) {
     let out = s;
