@@ -255,6 +255,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 5 Dec: CRM job screen (Intake · job card · workshop box) now shows the **walk-round video** and **diagnostic scan** (report links, or "emailed from the machine"), amber when missing.
 - 5 Dec (Logan): **workshop app language per mechanic** — on sign-in Abu → Tamil, Janaka → English (changed from Sinhala, Logan 14:08), Usman → English (`WS_LANG` in kith-healthcheck.html; the language button still overrides); and a link can set it: `kith-healthcheck.html?lang=si` / `?lang=ta` (works with `&demo=1`).
 - 5 Dec (Logan asked if Aisha picked up a customer's parts deposit): payment news now also catches "paid / sent / transferred the deposit (balance, money, payment)" — before, only "I've sent…", "deposit sent" and "sent £…" counted.
 - 5 Dec (Logan: missed calls "must be texted, and sent to us … or into the sales CRM"): every missed call is also listed in row `__missed__`; **crm.html shows "📞 Missed calls" at the top of To call** (last 7 days, one per number) with Call / Spoke to them / No answer / Spam. The caller text + WhatsApp to advisers + Logan stay as before. Still needs the Fairfield feed switched on to start.

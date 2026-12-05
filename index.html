@@ -17808,6 +17808,9 @@ function checkInH(j){
     (c.damage?'<br>Damage noted: '+escHtml(c.damage):'')+(c.valuables?'<br>Left in car: '+escHtml(c.valuables):'')+
     (c.concern?'<br>Customer says: '+escHtml(c.concern):'')+
     (j.mechNotes?'<br>📝 Mechanic: '+escHtml(String(j.mechNotes).slice(0,300)):'')+
+    // 5 Dec 2026: walk-round video + diagnostic scan from the Workshop app
+    ((c.video||[]).length?'<br>🎥 <a href="'+escHtml(c.video[c.video.length-1])+'" target="_blank" rel="noopener" style="color:var(--gold)">Walk-round video</a>':'<br><span style="color:var(--amber)">🎥 No walk-round video</span>')+
+    ((c.diag||[]).length?' · 🔌 '+c.diag.map((u,i)=>'<a href="'+escHtml(u)+'" target="_blank" rel="noopener" style="color:var(--gold)">Scan report'+(c.diag.length>1?' '+(i+1):'')+'</a>').join(' '):c.diagEmailed?' · 🔌 Scan emailed from the machine ('+escHtml(c.diagEmailed)+')':' · <span style="color:var(--amber)">🔌 No diagnostic scan</span>')+
     (pics.length?'<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">'+pics.slice(0,8).map(u=>'<a href="'+escHtml(u)+'" target="_blank" rel="noopener"><img src="'+escHtml(u)+'" style="width:54px;height:40px;object-fit:cover;border-radius:4px"></a>').join('')+'</div>':'')+
     '<a class="btn btn-ghost btn-xs" style="margin-top:5px" href="'+url+'" target="_blank" rel="noopener">Open intake / job card</a></div>');
 }
