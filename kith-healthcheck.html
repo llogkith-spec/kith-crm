@@ -230,7 +230,7 @@ label.lbl{display:block;font-size:.78rem;color:var(--ink-2);margin:.7rem 0 .3rem
 <script src="kith-ws-demo.js?v=20261205"></script>   <!-- ?demo=1 = practice mode with made-up cars (5 Dec) -->
 <script src="kith-core.js?v=20261129"></script>
 <script src="kith-hc.js"></script>
-<script src="kith-ws-lang.js?v=20261130b"></script>
+<script src="kith-ws-lang.js?v=20261205"></script>
 <script>
 'use strict';
 /* ===========================================================================
@@ -312,6 +312,11 @@ async function doLogin() {
     ME = PICKED.name; MY_ROLE = PICKED.role || '';
   }
   store.set('kith_hc_me', JSON.stringify({ name: ME, role: MY_ROLE }));
+  // 5 Dec 2026 (Logan): each mechanic's own language on sign-in — Abu Tamil, Janaka Sinhala, Usman English
+  // (the EN / தமிழ் / සිංහල button still changes it). A staff row's "lang" wins over this list.
+  const WS_LANG = { abu: 'ta', janak: 'si', janaka: 'si', usman: 'en' };
+  const myLang = (PICKED && PICKED.lang) || WS_LANG[String(ME).toLowerCase().replace(/\s*uncle$/, '').split(/\s+/)[0]];
+  if (myLang && window.KITHLANG && KITHLANG.lang !== myLang) { KITHLANG.setLang(myLang); location.reload(); return; }
   showList();
 }
 $('btnLogin').onclick = doLogin;
