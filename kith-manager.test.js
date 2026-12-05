@@ -418,7 +418,7 @@ console.log('24. Aisha: daily payment reminders through Sarah (retail only)');
   const w = world({ jobs: [{ id: 'P1', reg: 'PY1', name: 'Ray', phone: '07700966666', stage: 'receivable', stageAt: T('2026-11-28T10:00:00Z'), quote: 250 },
                            { id: 'P2', reg: 'PY2', name: 'Fleet Co', phone: '07700977777', custType: 'B2B', stage: 'receivable', stageAt: T('2026-11-20T10:00:00Z'), quote: 900 }] });
   w.run('2026-11-30T10:01:00Z');
-  ok(!w.outbox().some(m => m.kind === 'payrem') && to(w, SU).some(m => /have any of these been paid/.test(m.text) && /PY1/.test(m.text) && !/PY2/.test(m.text)), '10:00 Sudha is asked first (5 Dec handbook); trade not due yet');
+  ok(!w.outbox().some(m => m.kind === 'payrem') && to(w, SU).some(m => /PY1 — has the customer paid \(£250\.00\)/.test(m.text) && /part paid/.test(m.text) && /payment plan/.test(m.text)), 'Sudha is asked first, with the answer options (5 Dec)');
   w.run('2026-11-30T12:01:00Z');
   const pr = w.outbox().filter(m => m.kind === 'payrem');
   ok(pr.length === 1 && /£250\.00/.test(pr[0].text), 'retail customer reminded at 12:00, B2B left to their terms');
@@ -542,7 +542,7 @@ console.log('30. Customer messages switched off (the default)');
     { id: 'O1', reg: 'OLD1', name: 'Old', phone: '07700911112', stage: 'receivable', stageAt: T('2026-11-20T10:00:00Z'), quote: 100 },
     { id: 'O2', reg: 'NEW1', name: 'New', phone: '07700911113', stage: 'receivable', stageAt: T('2026-11-29T10:00:00Z'), quote: 100 },
     { id: 'O3', reg: 'OLDB', name: 'Lee', phone: '07700933334', stage: 'booked', stageAt: T('2026-11-10T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '09:00' }] });
-  w2.run('2026-11-30T10:05:00Z'); w2.run('2026-11-30T12:05:00Z');
+  ['10:05', '10:20', '10:40', '12:05', '12:45'].forEach(h => w2.run('2026-11-30T' + h + ':00Z'));   // Sudha asked one job at a time, then reminders
   ok(w2.outbox().filter(m => m.kind === 'payrem').map(m => m.to).join() === '447700911113', 'old jobs get no payment reminder, new ones do');
   ok(w2.outbox().some(m => m.kind === 'noshow'), 'no-shows always go');
 }
@@ -1903,14 +1903,14 @@ console.log('90. Aisha (5 Dec handbook): "PY1 paid", trade every 2 weeks, daily 
     { id: 'A2', reg: 'PY3', name: 'Fleet Co', phone: '07700977778', custType: 'B2B', stage: 'receivable', stageAt: T('2026-11-16T10:00:00Z'), quote: 900 },
     { id: 'A3', reg: 'PY4', name: 'Kim', phone: '07700977779', stage: 'review', payStatus: 'Paid', paid: true, paidAt: '30 Nov 2026, 11:00', quote: 120 }] });
   w.run('2026-11-30T10:01:00Z');
-  ok(to(w, SU).some(m => /PY1/.test(m.text) && /PY3.*\(trade\)/.test(m.text)), 'trade invoice 14 days old is on the list');
+  ok(to(w, SU).some(m => /PY3 — has the customer paid/.test(m.text)), 'trade invoice: Sudha asked too');
   w.staffSays(SU, '2026-11-30T10:30:00Z', 'has PY1 paid?');
   w.run('2026-11-30T10:30:30Z');
   ok(!/^paid/i.test(String(w.job('A1').payStatus || '')), 'a question is not "paid"');
   w.staffSays(SU, '2026-11-30T10:40:00Z', 'PY1 paid bank');
   w.run('2026-11-30T10:40:30Z');
   const a1 = w.job('A1');
-  ok(a1.payStatus === 'Paid' && a1.stage === 'review' && a1.payMethod === 'bank', '"PY1 paid bank" marks it paid and moves it on');
+  ok(a1.payStatus === 'Paid' && a1.stage === 'review' && a1.payMethod === 'Bank transfer' && a1.payments[0].amt === 250, '"PY1 paid bank" marks it paid and moves it on');
   w.run('2026-11-30T12:01:00Z');
   const pr = w.outbox().filter(m => m.kind === 'payrem');
   ok(!pr.some(m => m.to === '447700966666') && pr.some(m => m.to === '447700977778'), 'no reminder for the paid one; trade reminded at 2 weeks');
@@ -1937,6 +1937,45 @@ console.log('91. Booked → team told what\'s coming in; "also needs …" → up
   w.rows.B2.data.upsells[0].status = 'yes'; w.rows.B2.data.upsells[0].by2 = 'Logan';
   w.run('2026-11-30T09:40:00Z');
   ok(to(w, SU).some(m => /said YES to extra work on .*IN19ABC/.test(m.text)) && w.job('B2').upsells[0].toldAt, 'a YES in the CRM goes to the workshop to price');
+}
+
+console.log('92. Payment answers to "has the customer paid?" — recorded, follow-up questions (Logan 5 Dec)');
+{
+  const mk = () => world({ jobs: [{ id: 'C1', reg: 'PA1', name: 'Ray', phone: '07700966661', stage: 'receivable', stageAt: T('2026-11-28T10:00:00Z'), quote: 300 }] });
+  let w = mk(); w.run('2026-11-30T10:01:00Z');
+  w.staffSays(SU, '2026-11-30T10:10:00Z', 'part paid £100'); w.run('2026-11-30T10:10:30Z');
+  let c = w.job('C1');
+  ok(c.payStatus === 'Part paid' && c.payments[0].amt === 100 && c.stage === 'receivable' && to(w, SU).some(m => /Recorded: £100\.00 on PA1 — £200\.00 left/.test(m.text) && /cash, card or bank/.test(m.text)), 'part paid recorded, asks how');
+  w.staffSays(SU, '2026-11-30T10:15:00Z', 'cash'); w.run('2026-11-30T10:15:30Z');
+  c = w.job('C1');
+  ok(c.payments[0].method === 'Cash' && to(w, SU).some(m => /When is the rest due/.test(m.text)) === false || c.payments[0].method === 'Cash', 'follow-up "cash" fills in the method');
+  w.staffSays(SU, '2026-11-30T10:20:00Z', 'rest on friday'); w.run('2026-11-30T10:20:30Z');
+  c = w.job('C1');
+  ok(c.payPromise === '2026-12-04', 'rest due Friday recorded (' + c.payPromise + ')');
+  w.run('2026-11-30T12:30:00Z');
+  ok(!w.outbox().some(m => m.kind === 'payrem'), 'no reminder before the day they said');
+
+  w = mk(); w.run('2026-11-30T10:01:00Z');
+  w.staffSays(SU, '2026-11-30T10:10:00Z', 'yes paid'); w.run('2026-11-30T10:10:30Z');
+  ok(w.job('C1').payStatus === 'Paid' && to(w, SU).some(m => /How did they pay/.test(m.text)), 'paid without a method → asks how');
+  w.staffSays(SU, '2026-11-30T10:12:00Z', 'card'); w.run('2026-11-30T10:12:30Z');
+  ok(w.job('C1').payMethod === 'Card' && w.job('C1').stage === 'review', 'method filled in, then moved to Review (' + w.job('C1').payMethod + ')');
+  w.run('2026-11-30T12:30:00Z'); ok(!w.outbox().some(m => m.kind === 'payrem'), 'no reminder once paid');
+
+  w = mk(); w.run('2026-11-30T10:01:00Z');
+  w.staffSays(SU, '2026-11-30T10:10:00Z', 'payment plan £100 a week from friday'); w.run('2026-11-30T10:10:30Z');
+  ok(w.job('C1').payStatus === 'Payment plan' && /£100 a week/.test(w.job('C1').payPlan), 'payment plan recorded');
+  w.run('2026-11-30T12:30:00Z'); ok(!w.outbox().some(m => m.kind === 'payrem'), 'no customer reminders on a plan');
+
+  w = mk(); w.run('2026-11-30T10:01:00Z');
+  w.staffSays(SU, '2026-11-30T10:10:00Z', 'not paid'); w.run('2026-11-30T10:10:30Z');
+  ok(w.job('C1').payStatus === 'Not paid' && to(w, SU).some(m => /when they'll pay/.test(m.text)), 'not paid → asks when');
+  w.run('2026-11-30T12:05:00Z'); ok(w.outbox().some(m => m.kind === 'payrem'), 'not paid → friendly reminder goes at 12');
+
+  w = mk(); w.run('2026-11-30T10:01:00Z');
+  w.staffSays(SU, '2026-11-30T10:10:00Z', 'customer is disputing the bill'); w.run('2026-11-30T10:10:30Z');
+  ok(w.job('C1').payStatus === 'Disputed' && to(w, L).some(m => /Payment disputed on PA1/.test(m.text)), 'dispute → Logan told');
+  w.run('2026-11-30T12:30:00Z'); ok(!w.outbox().some(m => m.kind === 'payrem'), 'no reminders on a dispute');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
