@@ -362,6 +362,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgSpinAsk(R); });
   apSafe(function () { mgReferralCredits(R); });
   apSafe(function () { mgLifecycle(R); });
+  apSafe(function () { mgXmas(R); });                    // 2i5b. Christmas "we miss you" to past customers, in daily batches (5 Dec)
   apSafe(function () { mgBookedNews(R); });
   apSafe(function () { mgUpsellYes(R); });               // 2i8. customer said yes to an upsell in the Sales CRM → workshop + estimator told (5 Dec)              // 2i7. booked → Sudha + parts told what's coming in (5 Dec)               // 2i6. MOT / service reminders + 6-month win-back, once a day (5 Dec)         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
@@ -1278,7 +1279,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -2672,7 +2673,7 @@ function mgReferralCredits(R) {
 // Never: an open job or a booking on the number, trade / own company / warranty, a complaint on the job, an opted-out
 // chat, staff, a car marked gone (noCustomerMsg). One message per number per day, at most MG_LIFE_CAP a day. If the
 // Campaigns screen (kith-sales) has that automation switched on, it does it instead and this skips it.
-var MG_LIFE_KINDS = ['mot_reminder', 'service_reminder', 'winback'];
+var MG_LIFE_KINDS = ['mot_reminder', 'service_reminder', 'winback', 'xmas_winback'];
 var MG_LIFE_CAP = 25;
 var MG_WINBACK_OFFER = '£20 off your next job if you book in before the end of next month';
 var MG_DONE_STAGES = ['done', 'accounts', 'receivable', 'review', 'followup', 'aftercare'];
@@ -2738,6 +2739,7 @@ function mgLifecycle(R) {
   var openNums = {}, optedOut = {};
   R.jobs.forEach(function (j) { if (MG_DONE_STAGES.indexOf(j.stage) < 0 && ['lost', 'later'].indexOf(j.stage) < 0) { var n = apJobNumber(j); if (n) openNums[n] = 1; } });
   Object.keys(R.leadsByPhone || {}).forEach(function (n) { var l = R.leadsByPhone[n], a = (l && l.agent) || {}; if (a.optedOut || (l.triage && l.triage.optedOut) || apIsStopReply(l)) optedOut[n] = 1; });
+  apSafe(function () { var xs = (apGetRow(MG_XMAS.row).data || {}).sent || {}; Object.keys(xs).forEach(function (n) { if (R.now - xs[n] < 30 * 864e5) optedOut[n] = 1; }); });   // just had the Christmas message
   var plan = mgLifePlan(done, openNums, R.now, auto, optedOut).slice(0, MG_LIFE_CAP), sent = { mot_reminder: 0, service_reminder: 0, winback: 0 };
   var field = { mot_reminder: 'motRemindedAt', service_reminder: 'serviceRemindedAt', winback: 'winbackAt' };
   var why = { mot_reminder: 'MOT due reminder', service_reminder: 'service due reminder', winback: '6-month win-back (' + MG_WINBACK_OFFER + ')' };
@@ -2801,6 +2803,108 @@ function mgUpsellYes(R) {
       if (R.live) apCasJob(j.id, function (x) { var y = (x.upsells || [])[k]; if (!y || y.toldAt) return null; y.toldAt = apTs(new Date(R.now)); return x; });
     });
   });
+}
+// 5 Dec 2026 (Logan: "all the customer details we have … a we miss you Christmas message on WhatsApp" — agreed: batches
+// of a few hundred a day, most recent customers first, "reply STOP to opt out", so the WhatsApp number isn't flagged).
+// Logan (or a director) starts / stops it on WhatsApp: "start the christmas campaign" [300 a day] · "stop the christmas
+// campaign" · "christmas campaign status". State lives in the __xmas__ row: queue (built once a day), sent{number: t}.
+// Sends 10:30–16:30 Mon–Sat, spread through the window, never more than perDay a day. Same exclusions as the win-back
+// (open job, trade / own company / warranty, complaint, opted out, car gone, staff) plus anyone Sarah messaged in the
+// last 14 days. Safety: if more than 3% of the people sent to reply STOP (after 100), it pauses itself and tells Logan.
+var MG_XMAS = { row: '__xmas__', perDay: 250, from: '10:30', to: '16:30', until: '2026-12-23', stopPause: 0.03,
+  offer: '£20 off your next job if you book before 31 January' };
+function mgXmasText(j) {
+  return 'Hi ' + apFirst(j.name) + ', Merry Christmas from all of us at KITH Cars! 🎄 We haven\'t seen your ' + String(apVeh(j) || 'car').replace(/^your\s+/i, '') +
+    ' for a while — if it needs anything before the new year (service, MOT, brakes, bodywork), just reply here. As a thank-you for coming back: ' + MG_XMAS.offer + '. Reply STOP to opt out.';
+}
+function mgXmasCommand(R, p, text) {
+  var t = String(text || '').trim().toLowerCase();
+  if (!/\b(christmas|xmas)\b/.test(t) || !/\b(campaign|messages?|blast|broadcast|we miss you)\b/.test(t)) return false;
+  if (!p || !(p === R.logan || mgHas(p, 'director'))) return false;
+  var act = /\b(stop|pause|cancel|hold)\b/.test(t) ? 'stop' : /\b(start|go|send|launch|begin|resume|switch on|turn on)\b/.test(t) ? 'start' : /\b(status|how|progress|update|report)\b/.test(t) ? 'status' : '';
+  if (!act) return false;
+  var per = (t.match(/\b(\d{2,4})\s*(a|per|each)\s*day\b/) || [])[1];
+  var st = apSafe(function () { return apGetRow(MG_XMAS.row).data || {}; }, {}) || {};
+  if (act === 'status') { R.sayNow(p, mgXmasStatus(R, st), null, 'Joseph'); return true; }
+  if (R.live) apCasRow(MG_XMAS.row, function (x) { x = x || {}; x.sent = x.sent || {};
+    if (act === 'start') { x.on = true; x.pausedWhy = ''; x.startedAt = x.startedAt || R.now; x.by = p.name; if (per) x.perDay = Math.min(1000, Math.max(20, +per)); x.queueDay = ''; }
+    else { x.on = false; x.stoppedAt = R.now; x.stoppedBy = p.name; }
+    return x; });
+  var n = Object.keys(st.sent || {}).length, perDay = per ? +per : (st.perDay || MG_XMAS.perDay);
+  R.sayNow(p, act === 'start'
+    ? '🎄 Christmas "we miss you" campaign is ON — about ' + perDay + ' a day, ' + MG_XMAS.from + '–' + MG_XMAS.to + ' Mon–Sat, most recent customers first' + (n ? ' (' + n + ' already sent)' : '') + '. It pauses itself if people start replying STOP. Say "christmas campaign status" any time, or "stop the christmas campaign".\nNote: it needs the WhatsApp template kith_christmas_miss_you approved in Meta, or most people won\'t get it.'
+    : '🎄 Christmas campaign stopped' + (n ? ' — ' + n + ' sent so far' : '') + '. Say "start the christmas campaign" to carry on.', null, 'Joseph');
+  return true;
+}
+function mgXmasStatus(R, st) {
+  var sent = Object.keys(st.sent || {}), stops = mgXmasStops(R, st), today = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  var replied = sent.filter(function (n) { var l = R.leadsByPhone[n]; return l && (l.messages || []).some(function (m) { return m && m.dir === 'in' && m.t > st.sent[n]; }); }).length;
+  return '🎄 Christmas campaign: ' + (st.on ? 'ON' : st.pausedWhy ? 'PAUSED — ' + st.pausedWhy : 'off') + '\n• Sent: ' + sent.length + ' (' + ((st.days || {})[today] || 0) + ' today)\n• Left in the queue: ' + ((st.queue || []).length) +
+    '\n• Replied: ' + replied + ' · STOP: ' + stops + (sent.length ? ' (' + Math.round(stops / sent.length * 1000) / 10 + '%)' : '') + '\n• ' + (st.perDay || MG_XMAS.perDay) + ' a day, ' + MG_XMAS.from + '–' + MG_XMAS.to + ' Mon–Sat, until ' + MG_XMAS.until;
+}
+function mgXmasStops(R, st) {
+  return Object.keys(st.sent || {}).filter(function (n) { var l = R.leadsByPhone[n]; if (!l) return false;
+    return (l.agent || {}).optedOut || (l.messages || []).some(function (m) { return m && m.dir === 'in' && m.t > st.sent[n] && /^\s*(stop|unsubscribe|opt ?out|remove me|take me off)\b/i.test(String(m.text || '')); }); }).length;
+}
+// Who gets it: one entry per mobile number, newest job first.
+function mgXmasQueue(done, openNums, optedOut, sent, recent) {
+  var byNum = {}, bad = {};
+  done.forEach(function (j) {
+    var n = apJobNumber(j); if (!n || !/^447\d{9}$/.test(n) || sent[n] || openNums[n] || optedOut[n] || recent[n] || apIsStaff(n)) return;
+    if (j.noCustomerMsg || !mgRetail(j) || mgOwnCompany(j) || aiWarrantyJob(j) || j.third) { bad[n] = 1; return; }   // a business / gone car on that number → leave the number out
+    var t = mgLifeT(j) || mgStageSince(j) || 0;
+    if (!byNum[n] || t > byNum[n].t) byNum[n] = { n: n, id: j.id, t: t, j: j };
+  });
+  return Object.keys(byNum).filter(function (n) { return !bad[n]; }).map(function (n) { return byNum[n]; })
+    .filter(function (x) { return !MG_COMPLAINT_RE.test([x.j.notes, x.j.signOffNote, (x.j.log || []).slice(-15).map(function (l) { return l && l.s; }).join(' ')].join(' ')); })
+    .sort(function (a, b) { return b.t - a.t; }).map(function (x) { return { n: x.n, id: x.id }; });
+}
+function mgXmas(R) {
+  if (!R.S.customerMsgs) return;
+  var mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  if (apLondon(new Date(R.now), 'u') === '7' || today > MG_XMAS.until || mins < mgMins(MG_XMAS.from) || mins >= mgMins(MG_XMAS.to)) return;
+  var row = apGetRow(MG_XMAS.row), st = (row && row.data) || {};
+  if (!st.on) return;
+  st.sent = st.sent || {}; st.days = st.days || {};
+  var nSent = Object.keys(st.sent).length, stops = mgXmasStops(R, st);
+  if (nSent >= 100 && stops / nSent > MG_XMAS.stopPause) {                                    // people don't want it — protect the number
+    if (R.live) apCasRow(MG_XMAS.row, function (x) { if (!x || !x.on) return null; x.on = false; x.pausedWhy = stops + ' of ' + nSent + ' replied STOP'; x.pausedAt = R.now; return x; });
+    if (R.logan) R.sayNow(R.logan, '🎄⚠️ Christmas campaign PAUSED: ' + stops + ' of ' + nSent + ' people replied STOP (over 3%). That can get the WhatsApp number restricted. Say "start the christmas campaign" if you want to carry on anyway.', null, 'Joseph');
+    return;
+  }
+  var perDay = st.perDay || MG_XMAS.perDay, doneToday = st.days[today] || 0;
+  var span = mgMins(MG_XMAS.to) - mgMins(MG_XMAS.from), allowed = Math.min(perDay, Math.ceil(perDay * (mins - mgMins(MG_XMAS.from) + 1) / span));
+  var room = Math.min(20, allowed - doneToday); if (room <= 0) return;
+  // the queue is rebuilt once a day (new jobs, new opt-outs, open jobs)
+  if (st.queueDay !== today || !st.queue) {
+    var rows = [], q = encodeURIComponent('(data->>payStatus.eq.Paid,data->>stage.in.(' + MG_DONE_STAGES.join(',') + '))');
+    for (var off = 0; off < 30000; off += MG_PAGE) {
+      var res = apSb('jobs?select=id,data&or=' + q + '&order=id&limit=' + MG_PAGE + '&offset=' + off);
+      if (res.code >= 300 || !Array.isArray(res.data)) return;
+      rows = rows.concat(res.data); if (res.data.length < MG_PAGE) break;
+    }
+    var done = rows.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; }).filter(function (j) { return j && !j.mergedInto && !j.deleted && !j.isInternal && String(j.id).indexOf('__') !== 0; });
+    var openNums = {}, optedOut = {}, recent = {};
+    R.jobs.forEach(function (j) { if (MG_DONE_STAGES.indexOf(j.stage) < 0 && ['lost', 'later'].indexOf(j.stage) < 0) { var n = apJobNumber(j); if (n) openNums[n] = 1; } });
+    Object.keys(R.leadsByPhone || {}).forEach(function (n) { var l = R.leadsByPhone[n], a = (l && l.agent) || {};
+      if (a.optedOut || apIsStopReply(l)) optedOut[n] = 1;
+      if ((l.messages || []).some(function (m) { return m && m.dir === 'out' && R.now - (m.t || 0) < 14 * 864e5; })) recent[n] = 1; });
+    st.queue = mgXmasQueue(done, openNums, optedOut, st.sent, recent); st.queueDay = today;
+    if (!st.queueToldAt && R.logan) { R.sayNow(R.logan, '🎄 Christmas campaign: ' + st.queue.length + ' past customers queued (most recent first). Sending about ' + perDay + ' a day.', null, 'Joseph'); st.queueToldAt = R.now; }
+  }
+  var sentNow = [], jobs = {};
+  while (room > 0 && st.queue.length) {
+    var x = st.queue.shift(); if (st.sent[x.n]) continue;
+    var r1 = apSb('jobs?select=id,data&id=eq.' + encodeURIComponent(x.id)); var j = r1 && r1.data && r1.data[0] && Object.assign({}, r1.data[0].data, { id: x.id });
+    if (!j || j.noCustomerMsg) continue;
+    R.jobsById[j.id] = R.jobsById[j.id] || j;
+    if (mgCustomer(R, j, 'xmas_winback', mgXmasText(j), 'Christmas we-miss-you (' + MG_XMAS.offer + ')')) { sentNow.push(x.n); room--; }
+    st.sent[x.n] = R.now;                                                                       // tried once, never again
+  }
+  if (!R.live) return;
+  apCasRow(MG_XMAS.row, function (y) { y = y || {}; y.sent = y.sent || {}; y.days = y.days || {};
+    Object.keys(st.sent).forEach(function (n) { y.sent[n] = y.sent[n] || st.sent[n]; });
+    y.days[today] = (y.days[today] || 0) + sentNow.length; y.queue = st.queue; y.queueDay = st.queueDay; if (st.queueToldAt) y.queueToldAt = st.queueToldAt; return y; });
 }
 // Monday 09:00: scorecards — each person, and each estimator
 function mgScorecard(R, cfg) {

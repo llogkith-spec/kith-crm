@@ -21,7 +21,8 @@ function world(opts) {
     if (method === 'get') {
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id]; return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
       const st = (q.get('data->>stage') || '').replace(/^in\.\(|\)$/g, '').split(',');
-      const all = Object.keys(rows).sort().filter(id => rows[id].data && st.includes(rows[id].data.stage)).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }));
+      const orq = q.get('or'), orSt = orq ? ((orq.match(/stage\.in\.\(([^)]*)\)/) || [])[1] || '').split(',') : null;   // (payStatus Paid, or stage in (...))
+      const all = Object.keys(rows).sort().filter(id => rows[id].data && (orSt ? (orSt.includes(rows[id].data.stage) || rows[id].data.payStatus === 'Paid') : st.includes(rows[id].data.stage))).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }));
       const lim = Math.min(+q.get('limit') || 1000, opts.cap || 1000), off = +q.get('offset') || 0;   // Supabase caps at 1000
       return resp(200, all.slice(off, off + lim));
     }
@@ -1976,6 +1977,31 @@ console.log('92. Payment answers to "has the customer paid?" — recorded, follo
   w.staffSays(SU, '2026-11-30T10:10:00Z', 'customer is disputing the bill'); w.run('2026-11-30T10:10:30Z');
   ok(w.job('C1').payStatus === 'Disputed' && to(w, L).some(m => /Payment disputed on PA1/.test(m.text)), 'dispute → Logan told');
   w.run('2026-11-30T12:30:00Z'); ok(!w.outbox().some(m => m.kind === 'payrem'), 'no reminders on a dispute');
+}
+
+console.log('93. Christmas "we miss you" in daily batches (Logan 5 Dec)');
+{
+  const old = (id, num, extra) => Object.assign({ id, name: 'Cus ' + id, phone: num, reg: 'X' + id, make: 'Ford', model: 'Ka', stage: 'followup', payStatus: 'Paid', paidAt: '01 Jun 2026, 10:00' }, extra || {});
+  const jobs = [];
+  for (let i = 0; i < 30; i++) jobs.push(old('X' + i, '077009' + String(10000 + i).slice(1) + '0', { paidAt: (10 + (i % 18)) + ' Jun 2026, 10:00' }));
+  jobs.push(old('T1', '07700988881', { custType: 'B2B' }), old('O1', '07700988882'), { id: 'O2', name: 'Open', phone: '07700988882', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z') });
+  const w = world({ jobs });
+  w.run('2026-11-30T10:31:00Z');
+  ok(!w.outbox().some(m => m.kind === 'xmas_winback'), 'nothing goes until Logan starts it');
+  w.staffSays(L, '2026-11-30T10:32:00Z', 'start the christmas campaign 60 a day');
+  w.run('2026-11-30T10:32:30Z');
+  ok(to(w, L).some(m => /Christmas "we miss you" campaign is ON — about 60 a day/.test(m.text)), 'Logan starts it on WhatsApp');
+  ['12:00', '14:00', '16:00', '16:20', '16:25'].forEach(h => w.run('2026-11-30T' + h + ':00Z'));
+  const x = w.outbox().filter(m => m.kind === 'xmas_winback');
+  ok(x.length === 30 && x.every(m => /Merry Christmas/.test(m.text) && /Reply STOP to opt out/.test(m.text)), 'all 30 retail customers sent over the day (' + x.length + ')');
+  ok(!x.some(m => m.to === '447700988881') && !x.some(m => m.to === '447700988882'), 'trade and a customer with an open job are left out');
+  ok(new Set(x.map(m => m.to)).size === x.length, 'one message per number');
+  ok(to(w, L).some(m => /queued/.test(m.text)), 'Logan told how many are queued');
+  w.run('2026-12-01T12:00:00Z'); ok(w.outbox().filter(m => m.kind === 'xmas_winback').length === 30, 'nobody twice');
+  w.staffSays(L, '2026-12-01T12:05:00Z', 'christmas campaign status'); w.run('2026-12-01T12:05:30Z');
+  ok(to(w, L).some(m => /Christmas campaign: ON/.test(m.text) && /Sent: 30/.test(m.text)), 'status on request');
+  w.staffSays(L, '2026-12-01T12:10:00Z', 'stop the christmas campaign'); w.run('2026-12-01T12:10:30Z');
+  ok(to(w, L).some(m => /Christmas campaign stopped/.test(m.text)), 'and stops on request');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
