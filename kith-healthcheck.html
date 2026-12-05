@@ -296,8 +296,13 @@ function renderWho() {
     if (PICKED === 'other') $('otherName').focus(); else if (PICKED.pin) $('pinIn').focus();
   });
 }
-function doLogin() {
+async function doLogin() {
   if (!PICKED) return;
+  // 5 Dec 2026 (Logan: new PIN set in Accounts "saying wrong"): the staff list was loaded when the page opened — on a
+  // wrong PIN, fetch it again once and re-check, so a PIN changed a minute ago works without closing the app.
+  if (PICKED !== 'other' && PICKED.pin && !KithCore.pinOk(PICKED, $('pinIn').value)) {
+    try { const fresh = await KithCore.staff(true); const me = (fresh || []).find(x => x.name === PICKED.name); if (me) PICKED = me; } catch (e) {}
+  }
   if (PICKED === 'other') {
     const n = $('otherName').value.trim();
     if (n.length < 2) { $('loginErr').innerHTML = '<div class="note stop"><b>Type your name</b>So the check shows who did it.</div>'; return; }
