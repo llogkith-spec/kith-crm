@@ -1873,5 +1873,27 @@ console.log('88. House rules: corrections are saved and both AIs follow them (Lo
   ok(list().length === 1, 'only Logan / Sudha can set rules');
 }
 
+console.log('89. MOT / service reminders + win-back (Logan 5 Dec: "just all three")');
+{
+  const w = world({ jobs: [] }), c = w.ctx, D = 864e5, now = Date.parse('2026-12-07T11:30:00Z');
+  const job = (id, num, daysAgo, work, extra) => Object.assign({ id, name: 'Sam Smith', phone: num, reg: 'AB12CDE', make: 'Ford', model: 'Focus', stage: 'followup', payStatus: 'Paid', paidAt: new Date(now - daysAgo * D).toISOString(), work }, extra || {});
+  let plan = c.mgLifePlan([job('m1', '07700900001', 340, 'MOT test')], {}, now, {}, {});
+  ok(plan.length === 1 && plan[0].kind === 'mot_reminder', 'MOT we did 340 days ago → MOT reminder');
+  ok(/MOT on your .*AB12CDE.* is due around/.test(c.mgLifeText(plan[0])), 'MOT text names the reg and the due date');
+  plan = c.mgLifePlan([job('s1', '07700900002', 340, 'Full service')], {}, now, {}, {});
+  ok(plan.length === 1 && plan[0].kind === 'service_reminder', 'service 340 days ago → service reminder');
+  ok(c.mgLifePlan([job('m2', '07700900003', 340, 'MOT', { motRemindedAt: 'x' })], {}, now, {}, {}).length === 0, 'once per job');
+  ok(c.mgLifePlan([job('m3', '07700900004', 340, 'MOT')], { '447700900004': 1 }, now, {}, {}).length === 0, 'not while a job is open on the number');
+  ok(c.mgLifePlan([job('m4', '07700900005', 340, 'MOT'), job('m5', '07700900005', 20, 'MOT')], {}, now, {}, {}).filter(p => p.kind === 'mot_reminder').length === 0, 'not if we did a newer MOT on that car');
+  ok(c.mgLifePlan([job('m6', '07700900006', 340, 'MOT')], {}, now, { motDue: { on: true } }, {}).length === 0, 'skipped when the Campaigns screen already does MOT reminders');
+  plan = c.mgLifePlan([job('w1', '07700900007', 200, 'Brake pads')], {}, now, {}, {});
+  ok(plan.length === 1 && plan[0].kind === 'winback' && /£20 off/.test(c.mgLifeText(plan[0])), '6+ months since the last visit → win-back with the offer');
+  ok(c.mgLifePlan([job('w2', '07700900008', 100, 'Brake pads')], {}, now, {}, {}).length === 0, 'not before 6 months');
+  ok(c.mgLifePlan([job('w3', '07700900009', 200, 'Brakes', { custType: 'trade' })], {}, now, {}, {}).length === 0, 'never trade');
+  ok(c.mgLifePlan([job('w4', '07700900010', 200, 'Brakes', { notes: 'customer complained, refund given' })], {}, now, {}, {}).length === 0, 'never after a complaint');
+  ok(c.mgLifePlan([job('w5', '07700900011', 200, 'Brakes')], {}, now, {}, { '447700900011': 1 }).length === 0, 'never an opted-out chat');
+  ok(c.mgLifePlan([job('w6', '07700900012', 200, 'Brakes', { noCustomerMsg: true })], {}, now, {}, {}).length === 0, 'never a car marked gone');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

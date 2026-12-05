@@ -998,5 +998,29 @@ console.log('Payment news: "sent £150 … extra £50 … reference RF63JUV" →
   ok(!box.some(m => m.kind === 'agent_reply'), 'Sarah\'s AI doesn\'t also answer the code');
 }
 
+console.log('Missed-call text-back (Logan 5 Dec)');
+{
+  const w = world({});
+  w.put('__leads__', { leads: [] }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', { live: { whatsapp: true } });
+  w.props.MISSED_CALL_KEY = 'k1';
+  const r = w.ctx.doGet({ parameter: { missed: '07700 900123', key: 'k1' } });
+  ok(/queued/.test(String(r)), 'the phone system can report a missed call with the key');
+  w.ctx.doGet({ parameter: { missed: '07700900999', key: 'wrong' } });
+  w.ctx.doGet({ parameter: { missed: '02012345678', key: 'k1' } });
+  w.ctx.doGet({ parameter: { missed: '+44 7514 422991', key: 'k1' } });   // staff (Sudha)
+  w.run();
+  let box = w.get('__outbox__').msgs;
+  const cust = box.filter(m => m.kind === 'missed_call');
+  ok(cust.length === 1 && cust[0].to === '447700900123' && /sorry we missed your call/i.test(cust[0].text), 'the caller gets one text');
+  ok(!box.some(m => m.to === '447700900999'), 'a wrong key is ignored');
+  ok(box.some(m => m.kind === 'staff_ping' && /02012345678|442012345678/.test(m.text) && /not a mobile/.test(m.text)) && !box.some(m => m.kind === 'missed_call' && m.to === '442012345678'), 'a landline: no text, the team is told to ring back');
+  ok(!box.some(m => m.to === '447514422991' || /447514422991/.test(m.text)), 'staff calling in are ignored');
+  ok(box.some(m => m.kind === 'staff_ping' && m.to === '447470114333' && /Sarah has texted them/.test(m.text)), 'Logan is told');
+  w.ctx.doGet({ parameter: { missed: '07700900123', key: 'k1' } });
+  w.run();
+  box = w.get('__outbox__').msgs;
+  ok(box.filter(m => m.kind === 'missed_call' && m.to === '447700900123').length === 1, 'a second missed call within 2 hours gets no second text');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

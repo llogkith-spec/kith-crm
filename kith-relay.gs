@@ -70,6 +70,7 @@ function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).set
 // Meta checks the webhook with a GET before it will send anything.
 function doGet(e) {
   var p = (e && e.parameter) || {};
+  var mc = missedCallFrom(p, null); if (mc) return mc;
   if (p['hub.mode'] === 'subscribe') {
     if (p['hub.verify_token'] === P('VERIFY_TOKEN')) return ContentService.createTextOutput(p['hub.challenge'] || '');
     return ContentService.createTextOutput('wrong verify token');
@@ -81,6 +82,7 @@ function doGet(e) {
 function doPost(e) {
   // Twilio: a customer texted the KITH number (form post, not JSON)
   var tp = (e && e.parameter) || {};
+  var mc = missedCallFrom(tp, null); if (mc) return mc;
   if (tp.MessageSid && tp.From && tp.AccountSid) {
     if (P('TWILIO_SID') && tp.AccountSid === P('TWILIO_SID')) {
       try {
@@ -108,6 +110,7 @@ function doPost(e) {
   // Everything else comes from the CRM and must carry the secret
   if (!P('SHARED_SECRET') || body.secret !== P('SHARED_SECRET')) return json({ ok: false, error: 'wrong secret' });
 
+  if (body.action === 'missed_call') return json(missedCallSave(body.from, 'crm'));
   if (body.action === 'ping') {
     return json({ ok: true, version: 9, voice: !!P('OPENAI_API_KEY'), echoes: true, tplLangs: true, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
       ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
@@ -118,6 +121,30 @@ function doPost(e) {
   if (body.action === 'sms') return json(sendSms(body));
   if (body.action === 'paylink') return json(makePayLink(body));
   return json({ ok: false, error: 'unknown action' });
+}
+
+/* ------------------------------------------------------- MISSED CALLS ----- */
+// 5 Dec 2026 (Logan): missed-call text-back. Whatever runs the phone line tells us about a missed call, and Sarah texts
+// the caller within a minute (kith-autopilot.gs apStepMissedCalls). Three ways in:
+//   1. any phone system / Zapier "call a URL":  <relay URL>?missed=<caller number>&key=<MISSED_CALL_KEY>   (GET or POST)
+//   2. a Twilio number's voice status callback  (CallStatus no-answer / busy / failed / canceled, our AccountSid)
+//   3. the CRM: { action: 'missed_call', from, secret }
+function missedCallFrom(p, _) {
+  if (p.missed && P('MISSED_CALL_KEY') && p.key === P('MISSED_CALL_KEY')) return json(missedCallSave(p.missed, 'phone system'));
+  if (p.CallSid && p.From && /^(no-answer|busy|failed|canceled)$/.test(String(p.CallStatus || '')) && P('TWILIO_SID') && p.AccountSid === P('TWILIO_SID')) {
+    missedCallSave(p.From, 'twilio'); return ContentService.createTextOutput('<Response></Response>').setMimeType(ContentService.MimeType.XML);
+  }
+  return null;
+}
+function missedCallSave(from, src) {
+  var num = String(from || '').replace(/\D/g, ''); if (num.indexOf('00') === 0) num = num.slice(2); if (num.indexOf('0') === 0) num = '44' + num.slice(1);
+  if (num.length < 10) return { ok: false, error: 'no caller number' };
+  var lock = LockService.getScriptLock(); try { lock.waitLock(5000); } catch (e) {}
+  try {
+    var q = []; try { q = JSON.parse(P('MISSED_CALLS') || '[]'); } catch (e) {}
+    q.push({ from: num, t: Date.now(), src: src }); PropertiesService.getScriptProperties().setProperty('MISSED_CALLS', JSON.stringify(q.slice(-50)));
+  } finally { try { lock.releaseLock(); } catch (e) {} }
+  return { ok: true, queued: num };
 }
 
 /* ------------------------------------------------------------ STRIPE ----- */

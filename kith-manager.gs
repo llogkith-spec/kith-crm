@@ -359,7 +359,8 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgSpinAsk(R); });
-  apSafe(function () { mgReferralCredits(R); });         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
+  apSafe(function () { mgReferralCredits(R); });
+  apSafe(function () { mgLifecycle(R); });               // 2i6. MOT / service reminders + 6-month win-back, once a day (5 Dec)         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
   aiReturns(R);                                         // 4. Aisha: return orders
@@ -555,7 +556,7 @@ function mgCustomerOk(R, j, kind) {
   if (!R.S.customerMsgs) return false;
   if (kind === 'payrem' && mgOwnCompany(j)) return false;
   if (j && j.noCustomerMsg && kind !== 'payrem') return false;   // check-in tidy: old cars Logan said had gone — no 'ready' / collection / review messages
-  if (kind === 'noshow' || kind === 'rebook') return true;
+  if (kind === 'noshow' || kind === 'rebook' || MG_LIFE_KINDS.indexOf(kind) >= 0) return true;   // reminders are about OLD jobs on purpose
   var from = Date.parse(R.S.customerMsgsFrom || '') || 0;
   return !from || mgStageSince(j) >= from;
 }
@@ -2445,6 +2446,92 @@ function mgReferralCredits(R) {
     mgCustomer(R, ref, 'referral', 'Hi ' + apFirst(ref.name) + ', ' + (apFirst(j.name) || 'your friend') + ' used your KITH Cars code — thank you! You\'ve got £20 off your next visit; just mention it when you book. — Sarah, KITH Cars', 'referral thank-you (£20 credit)');
     if (R.logan) R.say(R.logan, '🎁 Referral: ' + (j.name || '?') + ' (' + mgVehLine(j) + ') used ' + (ref.name || '?') + '\'s code and has paid — ' + (ref.name || 'they') + ' now has £20 off their next job.', ref, 'Joseph');
   });
+}
+// 5 Dec 2026 (Logan: "just all three" — MOT and service reminders, win-back). Once a day, 11:00–17:00 Mon–Sat, Sarah
+// messages past customers from the jobs we did:
+//   MOT      — 330–345 days after an MOT we did on that reg ("due around <date>")      once per job: motRemindedAt
+//   service  — 335–350 days after a service we did on that reg                          once per job: serviceRemindedAt
+//   win-back — last paid job on the number 180–240 days ago, nothing since              once per job: winbackAt
+// Never: an open job or a booking on the number, trade / own company / warranty, a complaint on the job, an opted-out
+// chat, staff, a car marked gone (noCustomerMsg). One message per number per day, at most MG_LIFE_CAP a day. If the
+// Campaigns screen (kith-sales) has that automation switched on, it does it instead and this skips it.
+var MG_LIFE_KINDS = ['mot_reminder', 'service_reminder', 'winback'];
+var MG_LIFE_CAP = 25;
+var MG_WINBACK_OFFER = '£20 off your next job if you book in before the end of next month';
+var MG_DONE_STAGES = ['done', 'accounts', 'receivable', 'review', 'followup', 'aftercare'];
+function mgLifeT(j) { return Date.parse(String(j.paidAt || '').replace(',', '')) || (typeof j.completedAt === 'number' ? j.completedAt : Date.parse(j.completedAt || '')) || mgStageSince(j) || 0; }
+function mgLifeKinds(j) {
+  var t = [j.jobType, j.work, j.description, ((j.lines || j.items || []).map(function (x) { return x && (x.name || x.desc); })).join(' ')].join(' ').toLowerCase();
+  return { mot: /\bm\.?o\.?t\b/.test(t) && !/mot (fail|retest) only/.test(t), service: /\b(full|interim|major|minor|annual|oil)?\s*servic(e|ing)\b/.test(t.replace(/service advis\w*/g, '')) };
+}
+function mgLifePlan(jobs, openNums, now, auto, optedOut) {
+  var D = 864e5, byNum = {}, out = [];
+  jobs.forEach(function (j) { var n = apJobNumber(j); if (n) (byNum[n] = byNum[n] || []).push(j); });
+  Object.keys(byNum).forEach(function (n) {
+    if (openNums[n] || optedOut[n] || apIsStaff(n)) return;
+    var list = byNum[n].filter(function (j) { return !j.noCustomerMsg && mgRetail(j) && !mgOwnCompany(j) && !aiWarrantyJob(j) && !j.third; })
+      .map(function (j) { return { j: j, t: mgLifeT(j), k: mgLifeKinds(j) }; }).filter(function (x) { return x.t; })
+      .sort(function (a, b) { return b.t - a.t; });
+    if (!list.length) return;
+    var said = function (j) { return MG_COMPLAINT_RE.test([j.notes, j.signOffNote, (j.log || []).slice(-15).map(function (l) { return l && l.s; }).join(' ')].join(' ')); };
+    if (said(list[0].j)) return;
+    var newest = list[0].t, pick = null;
+    ['mot', 'service'].forEach(function (k) {
+      if (pick) return;
+      if (k === 'mot' && auto.motDue && auto.motDue.on) return;
+      if (k === 'service' && auto.serviceDue && auto.serviceDue.on) return;
+      var seenReg = {};
+      list.forEach(function (x) {
+        if (pick || !x.k[k]) return; var reg = String(x.j.reg || '').toUpperCase().replace(/\s/g, ''); if (seenReg[reg]) return; seenReg[reg] = 1;   // the LAST one per car
+        var age = (now - x.t) / D, lo = k === 'mot' ? 330 : 335, hi = k === 'mot' ? 345 : 350;
+        if (age < lo || age > hi || x.j[k + 'RemindedAt']) return;
+        if (list.some(function (y) { return y.t > x.t && y.k[k] && String(y.j.reg || '').toUpperCase().replace(/\s/g, '') === reg; })) return;
+        pick = { kind: k === 'mot' ? 'mot_reminder' : 'service_reminder', j: x.j, due: x.t + 365 * D, num: n };
+      });
+    });
+    if (!pick && !(auto.winBack && auto.winBack.on) && !(auto.lapsed && auto.lapsed.on)) {
+      var age = (now - newest) / D;
+      if (age >= 180 && age <= 240 && !list[0].j.winbackAt && !list.some(function (x) { return x.j.winbackAt && now - mgLifeT(x.j) < 400 * D; }))
+        pick = { kind: 'winback', j: list[0].j, num: n };
+    }
+    if (pick) out.push(pick);
+  });
+  return out;
+}
+function mgLifeText(p) {
+  var j = p.j, first = apFirst(j.name), veh = apVeh(j), reg = j.reg ? ' (' + String(j.reg).toUpperCase() + ')' : '';
+  var due = p.due ? apLondon(new Date(p.due), 'd MMMM') : '';
+  if (p.kind === 'mot_reminder') return 'Hi ' + first + ', just a heads-up — the MOT on your ' + veh + reg + ' is due around ' + due + '. Want me to book it in with us? Reply with a day that suits and I\'ll sort it.';
+  if (p.kind === 'service_reminder') return 'Hi ' + first + ', it\'s nearly a year since we serviced your ' + veh + reg + ', so it\'s due again around ' + due + '. Want me to book it in? Reply with a day that suits.';
+  return 'Hi ' + first + ', it\'s been a while since we saw your ' + veh + ' at KITH Cars — hope it\'s running well! If it needs anything (service, MOT, brakes, bodywork), just reply here. As a thank-you for coming back: ' + MG_WINBACK_OFFER + '.';
+}
+function mgLifecycle(R) {
+  if (!R.S.customerMsgs || !mgOpen(R.now) || mgLondonMins(R.now) < 11 * 60 || mgLondonMins(R.now) >= 17 * 60) return;
+  var Pp = PropertiesService.getScriptProperties(), day = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  if (Pp.getProperty('MG_LIFE_DAY') === day) return;
+  if (R.live) Pp.setProperty('MG_LIFE_DAY', day);
+  var auto = apSafe(function () { return (apGetRow('__salescfg__').data || {}).automations || {}; }, {});
+  var rows = [], q = encodeURIComponent('(data->>payStatus.eq.Paid,data->>stage.in.(' + MG_DONE_STAGES.join(',') + '))');
+  for (var off = 0; off < 20000; off += MG_PAGE) {
+    var res = apSb('jobs?select=id,data&or=' + q + '&order=id&limit=' + MG_PAGE + '&offset=' + off);
+    if (res.code >= 300 || !Array.isArray(res.data)) { mgAct(R, 'note', null, 'Sarah', 'Reminders: could not read past jobs (' + res.code + ')'); return; }
+    rows = rows.concat(res.data); if (res.data.length < MG_PAGE) break;
+  }
+  var done = rows.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; }).filter(function (j) { return j && !j.mergedInto && !j.deleted && !j.isInternal && String(j.id).indexOf('__') !== 0; });
+  var openNums = {}, optedOut = {};
+  R.jobs.forEach(function (j) { if (MG_DONE_STAGES.indexOf(j.stage) < 0 && ['lost', 'later'].indexOf(j.stage) < 0) { var n = apJobNumber(j); if (n) openNums[n] = 1; } });
+  Object.keys(R.leadsByPhone || {}).forEach(function (n) { var l = R.leadsByPhone[n], a = (l && l.agent) || {}; if (a.optedOut || (l.triage && l.triage.optedOut) || apIsStopReply(l)) optedOut[n] = 1; });
+  var plan = mgLifePlan(done, openNums, R.now, auto, optedOut).slice(0, MG_LIFE_CAP), sent = { mot_reminder: 0, service_reminder: 0, winback: 0 };
+  var field = { mot_reminder: 'motRemindedAt', service_reminder: 'serviceRemindedAt', winback: 'winbackAt' };
+  var why = { mot_reminder: 'MOT due reminder', service_reminder: 'service due reminder', winback: '6-month win-back (' + MG_WINBACK_OFFER + ')' };
+  plan.forEach(function (p) {
+    R.jobsById[p.j.id] = R.jobsById[p.j.id] || p.j;
+    if (!mgCustomer(R, p.j, p.kind, mgLifeText(p), why[p.kind])) return;
+    sent[p.kind]++;
+    if (R.live) apCasJob(p.j.id, function (x) { if (x[field[p.kind]]) return null; x[field[p.kind]] = apTs(); return x; });
+  });
+  var n = sent.mot_reminder + sent.service_reminder + sent.winback;
+  if (n && R.logan) R.say(R.logan, '📅 Sarah sent today\'s reminders: ' + sent.mot_reminder + ' MOT, ' + sent.service_reminder + ' service, ' + sent.winback + ' win-back. Replies come into the chats as usual.', null, 'Joseph');
 }
 // Monday 09:00: scorecards — each person, and each estimator
 function mgScorecard(R, cfg) {
