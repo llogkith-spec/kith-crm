@@ -396,7 +396,7 @@ $('search').addEventListener('input', renderList);
 const draftKey = id => 'kith_hc_draft_' + id;
 async function openJob(id) {
   const j = JOBS.find(x => x.id === id); if (!j) return;
-  JOB = j; SHOW_WHY = false; OPEN = {}; DASH_STATE = '';
+  JOB = j; SHOW_WHY = false; OPEN = {}; DASH_STATE = ''; WALK_UP.err = '';
   const local = (() => { try { return JSON.parse(store.get(draftKey(id)) || 'null'); } catch (e) { return null; } })();
   HC = local ? H.mergeHC(j.healthCheck, local) : (j.healthCheck ? H.clone(j.healthCheck) : null);
   if (local) DIRTY = true;
@@ -570,6 +570,58 @@ async function ciPhoto(side, file) {
   } catch (e) { toast(e.message + ' — try again', 4000); }
   finally { CI_UP[side]--; if (JOB && JOB.id === jobId) render(); }
 }
+// 5 Dec 2026 (Logan: "walk-round check should just be a video showing the whole car. Also a diagnostic scan from the
+// machine must be done and sent via email"). Intake = one dash photo + one walk-round video + the diagnostic scan
+// (upload the report — PDF or photo — or tick that the machine emailed it). Video up to 50 MB (about 30–40 seconds).
+const WALK_MAX = 50 * 1024 * 1024; const WALK_UP = { on: false, pct: 0, err: '' }; let DIAG_UP = false;
+function walkVideoH(ci) {
+  const v = (ci.video || []), last = v[v.length - 1];
+  const msg = WALK_UP.on ? '<span class="spin"></span> Uploading ' + WALK_UP.pct + '%…' : WALK_UP.err ? esc(WALK_UP.err) : last ? '✓ Saved — tap to record it again' : 'Walk slowly round the whole car — front, both sides, rear, wheels. About 30 seconds.';
+  return '<label class="lbl">Walk-round video *</label><label class="side ' + (last ? 'ok' : '') + '" style="display:flex;gap:12px;align-items:center;padding:14px;border-radius:14px;cursor:pointer">' +
+    (last ? '<video src="' + esc(last) + '" muted playsinline style="width:84px;height:64px;object-fit:cover;border-radius:8px"></video>' : '<span style="font-size:2rem">🎥</span>') +
+    '<span style="flex:1;text-align:left"><b style="display:block">' + (last ? 'Walk-round video' : 'Record the walk-round video') + '</b><span class="hint" style="margin:0" id="walkMsg">' + msg + '</span></span>' +
+    '<input type="file" accept="video/*" capture="environment" id="walkVid" hidden></label>';
+}
+function diagScanH(ci) {
+  const d = ci.diag || [], ok = d.length || ci.diagEmailed;
+  return '<label class="lbl">Diagnostic scan (from the machine) *</label><div class="note ' + (ok ? 'go' : '') + '" style="margin-top:0">' +
+    (d.length ? '<b>✓ Scan report saved</b>' + d.map((u, i) => '<a href="' + esc(u) + '" target="_blank" style="color:var(--gold)">Report ' + (i + 1) + '</a>').join(' · ') :
+      ci.diagEmailed ? '<b>✓ Emailed from the machine</b>' + esc(ci.diagEmailed) : '<b>Plug the scanner in and run a full scan</b>Then upload the report, or tick that the machine emailed it.') +
+    '<div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">' +
+      '<label class="btn" style="cursor:pointer">' + (DIAG_UP ? '<span class="spin"></span> Uploading…' : '📄 Upload report (PDF / photo)') + '<input type="file" accept="application/pdf,image/*" id="diagFile" hidden></label>' +
+      '<button class="btn ' + (ci.diagEmailed ? 'gold' : '') + '" id="diagEmailed" type="button">' + (ci.diagEmailed ? '✓ Emailed from the machine' : '📧 Emailed from the machine') + '</button>' +
+    '</div></div>';
+}
+function putWithProgress(path, file, type, onPct) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest(); x.open('POST', CFG.url.replace(/\/$/, '') + '/storage/v1/object/' + CFG.bucket + '/' + path);
+    x.setRequestHeader('apikey', CFG.key); x.setRequestHeader('Authorization', 'Bearer ' + CFG.key); x.setRequestHeader('Content-Type', type); x.setRequestHeader('x-upsert', 'true');
+    x.upload.onprogress = e => { if (e.lengthComputable) onPct(Math.round(e.loaded / e.total * 100)); };
+    x.onload = () => x.status < 300 ? res(CFG.url.replace(/\/$/, '') + '/storage/v1/object/public/' + CFG.bucket + '/' + path) : rej(new Error('Upload failed (' + x.status + ')' + (x.status === 413 ? ' — too big' : '')));
+    x.onerror = () => rej(new Error('Upload failed — check the signal')); x.send(file);
+  });
+}
+async function walkUpload(file) {
+  ciLoad(); const jobId = JOB.id;
+  if (file.size > WALK_MAX) { WALK_UP.err = 'That video is ' + Math.round(file.size / 1048576) + ' MB — too big. Record a shorter one (about 30 seconds).'; render(); return; }
+  WALK_UP.on = true; WALK_UP.pct = 0; WALK_UP.err = ''; render();
+  try {
+    const ext = /quicktime|mov/i.test(file.type) ? 'mov' : /webm/i.test(file.type) ? 'webm' : 'mp4';
+    const url = window.KITH_DEMO ? URL.createObjectURL(file) : await putWithProgress(H.jobFolder(JOB) + '/in-walkround-' + Date.now() + '.' + ext, file, file.type || 'video/mp4', pct => { WALK_UP.pct = pct; const el = $('walkMsg'); if (el) el.innerHTML = '<span class="spin"></span> Uploading ' + pct + '%…'; });
+    if (CI && CI.jobId === jobId) { CI.video = (CI.video || []).concat(url); await ciSave(); }
+  } catch (e) { WALK_UP.err = e.message + ' — try again'; }
+  finally { WALK_UP.on = false; if (JOB && JOB.id === jobId) render(); }
+}
+async function diagUpload(file) {
+  ciLoad(); const jobId = JOB.id; DIAG_UP = true; render();
+  try {
+    let url;
+    if (/^image\//.test(file.type)) { const p = await prepImage(file, 2000); url = window.KITH_DEMO ? p.dataUrl : await putPhoto(H.jobFolder(JOB) + '/diag-' + Date.now() + '.jpg', p.blob, p.type); }
+    else url = window.KITH_DEMO ? URL.createObjectURL(file) : await putPhoto(H.jobFolder(JOB) + '/diag-' + Date.now() + '.pdf', file, file.type || 'application/pdf');
+    if (CI && CI.jobId === jobId) { CI.diag = (CI.diag || []).concat(url); await ciSave(); }
+  } catch (e) { toast(e.message + ' — try again', 4000); }
+  finally { DIAG_UP = false; if (JOB && JOB.id === jobId) render(); }
+}
 // 5 Dec 2026 (Logan: "just get one picture of the dash"). One photo of the instrument cluster, engine running: saved
 // as the dash photo, and the AI reads the mileage, fuel level and any warning lights into the boxes below — the
 // mechanic only checks them. Same AI photo reader the CRM uses for invoices (AI_PROXY). If it can't read something,
@@ -622,12 +674,7 @@ function renderIntake() {
     '<label class="lbl">Spare wheel / repair kit</label>' + seg('spare', [['spare', 'Spare'], ['kit', 'Repair kit'], ['none', 'Neither']], ci.spare) +
     // 5 Dec 2026 (Logan): locking wheel nut + service book are Sarah's questions to the customer before the slot — not the mechanics'
     (j.lwnNote || j.serviceBookNote ? '<div class="note"><b>From the customer</b>' + esc([j.lwnNote ? 'Locking wheel nut: ' + j.lwnNote : '', j.serviceBookNote ? 'Service book: ' + j.serviceBookNote : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
-    '<label class="lbl">Walk-round photos (front, rear, both sides *)</label><div class="sidegrid">' + SIDES.map(([k, l]) => {
-      const list = ph[k] || [], up = CI_UP[k] > 0;
-      return '<label class="side ' + (list.length ? 'ok' : '') + '">' + (list.length ? '<img src="' + esc(list[list.length - 1]) + '" alt="">' : '<span style="font-size:1.4rem">📷</span>') +
-        '<span>' + esc(l) + (MUST_SIDES.includes(k) ? ' *' : '') + (list.length > 1 ? ' · ' + list.length : '') + '</span>' + (up ? '<span class="spin"></span>' : '') +
-        '<input type="file" accept="image/*" capture="environment" data-side="' + k + '"></label>';
-    }).join('') + '</div>' +
+    walkVideoH(ci) + diagScanH(ci) +
     '<label class="lbl" for="ciDamage">Damage already on the car (scratches, dents, chips, kerbed wheels)</label><textarea class="field" id="ciDamage" rows="2" placeholder="e.g. Scuff on rear bumper n/s corner, chip in windscreen">' + esc(ci.damage || '') + '</textarea>' +
     '<label class="lbl" for="ciValuables">Valuables / items left in the car</label><input class="field" id="ciValuables" placeholder="e.g. Child seat, sat nav, nothing" value="' + esc(ci.valuables || '') + '">' +
     (j.work ? '<div class="note"><b>Booked in for</b>' + esc(String(j.work).slice(0, 400)) + '</div>' : '') +
@@ -647,6 +694,9 @@ function renderIntake() {
   });
   v.querySelectorAll('[data-side]').forEach(inp => inp.onchange = () => { Array.from(inp.files || []).forEach(f => ciPhoto(inp.dataset.side, f)); inp.value = ''; });
   const dsh = $('dashShot'); if (dsh) dsh.onchange = () => { const f = dsh.files && dsh.files[0]; dsh.value = ''; if (f) dashRead(f); };
+  const wv = $('walkVid'); if (wv) wv.onchange = () => { const f = wv.files && wv.files[0]; wv.value = ''; if (f) walkUpload(f); };
+  const df = $('diagFile'); if (df) df.onchange = () => { const f = df.files && df.files[0]; df.value = ''; if (f) diagUpload(f); };
+  const de = $('diagEmailed'); if (de) de.onclick = () => ciSet('diagEmailed', CI.diagEmailed ? '' : H.ts());
   $('dockIn').innerHTML = '<button class="btn gold wide" id="btnCiDone">' + (ci.done ? '✓ Save intake' : '✓ Intake done — car checked in') + '</button>';
   $('btnCiDone').onclick = ciDone;
 }
@@ -657,8 +707,9 @@ async function ciDone() {
   if (!CI.mileage) { toast('Put the mileage in first'); $('ciMiles').focus(); return; }
   if (!CI.fuel) { toast('Tap the fuel level'); return; }
   if (Object.values(CI_UP).some(n => n > 0)) { toast('Wait for the photos to finish uploading'); return; }
-  const missing = MUST_SIDES.filter(s => !((CI.photos || {})[s] || []).length);
-  if (missing.length && !CI.done && !confirm('No photo of: ' + missing.map(s => SIDES.find(x => x[0] === s)[1]).join(', ') + '.\n\nPhotos protect us if the customer says the damage happened here. Carry on without them?')) return;
+  if (WALK_UP.on) { toast('Wait for the walk-round video to finish uploading'); return; }
+  const noVid = !((CI.video || []).length), noDiag = !((CI.diag || []).length) && !CI.diagEmailed;
+  if ((noVid || noDiag) && !CI.done && !confirm([noVid ? '• No walk-round video of the car.' : '', noDiag ? '• No diagnostic scan (upload the report or tap "Emailed from the machine").' : ''].filter(Boolean).join('\n') + '\n\nThese protect us if the customer says something happened here. Carry on without them?')) return;
   const first = !CI.done;
   CI.done = true; CI.by = CI.by || ME; CI.at = CI.at || H.ts();
   const who = ME, at = H.ts();
@@ -770,28 +821,16 @@ function jobSheetH() {
   const chips = x.chipPos || [];
   const ofRow = (l, v, d) => '<div><span style="color:var(--ink-2)">' + l + ':</span> <b>' + esc(v || '—') + '</b>' + (d ? ' <span class="chip warn" style="font-size:.65rem">Due?</span>' : '') + '</div>';
   const hasOffice = of.oilSpec || of.torque || of.bfInterval || of.plugInterval || of.tbInterval;
-  return '<div class="jobhead"><div class="row"><b style="flex:1">📝 Job sheet</b>' + (j.tmJob ? '<span class="chip">' + esc(j.tmJob) + '</span>' : '') + '</div>' +
-    '<div class="hint" style="margin:.3rem 0 .5rem">Fill this in as you work — it replaces the paper job sheet.</div>' +
+  // 5 Dec 2026 (Logan): "the job sheet isn't needed for mechanics … no double entry". Mileage comes from the check-in,
+  // the technician is whoever's signed in, tyres / wipers / lights / screen are in the health check. Left here: the
+  // service facts only a tech can take, and consumables used.
+  if (!x.tech && ME) x.tech = ME;
+  return '<div class="jobhead"><div class="row"><b style="flex:1">🔧 Service facts</b>' + (j.tmJob ? '<span class="chip">' + esc(j.tmJob) + '</span>' : '') + '</div>' +
+    '<div class="hint" style="margin:.3rem 0 .5rem">Mileage ' + esc(ci.mileage ? Number(ci.mileage).toLocaleString('en-GB') : (j.mileage || '—')) + ' (from check-in) · ' + esc(ME || '') + '</div>' +
     '<div class="js-grid">' +
-      '<div><label>Mileage</label>' + inp('mileage', ci.mileage || j.mileage || '', 'numeric') + '</div>' +
-      '<div><label>Technician name</label>' + inp('tech', ME) + '</div>' +
-      '<div><label>Last service in book</label>' + inp('lastService', 'e.g. 72,000 / 03-2025') + due('lastServiceDue') + '</div>' +
-      '<div><label>Timing belt interval</label>' + inp('tbInterval', of.tbInterval || '') + due('tbDue') + '</div>' +
-      '<div><label>Locker location</label>' + inp('locker', '') + '</div>' +
-      '<div><label>Brake fluid moisture (%)</label>' + inp('bfMoisture', '%', 'decimal') + '</div>' +
-      '<div><label>Front tyre size</label>' + inp('tyreF', '205/60/16') + '</div>' +
-      '<div><label>Rear tyre size</label>' + inp('tyreR', '205/60/16') + '</div>' +
-      '<div class="full"><label>Tread depths (mm)</label><div class="tread">' +
-        [['tNSF', 'NSF', 'tyre_fl'], ['tOSF', 'OSF', 'tyre_fr'], ['tNSR', 'NSR', 'tyre_rl'], ['tOSR', 'OSR', 'tyre_rr'], ['tSpare', 'Spare', '']].map(([k, l, hc]) => '<div><label style="text-align:center">' + l + '</label>' + inp(k, hc ? String(tm(hc)) : '', 'decimal') + '</div>').join('') + '</div></div>' +
-      '<div><label>Tyre repair kit</label>' + yn('kit', [['yes', 'Yes'], ['no', 'No']]) + '</div>' +
-      '<div><label>Kit expiry</label>' + inp('kitExpiry', 'MM/YYYY') + '</div>' +
-      '<div><label>A/C temperature (°C)</label>' + inp('acTemp', '°C', 'decimal') + '</div>' +
-      '<div><label>&nbsp;</label>' + yn('acState', [['fault', 'Fault'], ['na', 'N/A']]) + '</div>' +
-      '<div class="full"><label>Wipers condition</label>' + inp('wipers', '') + '</div>' +
-      '<div class="full"><label>Headlight condition</label>' + yn('headlights', [['original', 'As original'], ['cloudy', 'Cloudy'], ['other', 'Other']]) + '</div>' +
-      '<div class="full"><label>Windscreen chips</label>' + yn('chips', [['yes', 'Yes'], ['no', 'No']]) +
-        (x.chips === 'yes' ? '<div class="hint" style="margin:.4rem 0 .25rem">Tap where the chip is</div><div class="screen">' + [0, 1, 2, 3, 4, 5].map(n => '<button data-chip="' + n + '" class="' + (chips.includes(n) ? 'on' : '') + '">' + (chips.includes(n) ? '●' : '') + '</button>').join('') + '</div>' : '') + '</div>' +
-      '<div class="full"><label>Additional parts / consumables used</label><textarea class="field" data-js="extraParts" rows="3">' + esc(x.extraParts || '') + '</textarea></div>' +
+      '<div><label>Last service (book / records)</label>' + inp('lastService', 'e.g. 72,000 / 03-2025') + due('lastServiceDue') + '</div>' +
+      '<div><label>Timing belt last done</label>' + inp('tbInterval', of.tbInterval || 'e.g. 60,000 / 2021') + due('tbDue') + '</div>' +
+      '<div class="full"><label>Extra parts / consumables used</label><textarea class="field" data-js="extraParts" rows="2">' + esc(x.extraParts || '') + '</textarea></div>' +
     '</div>' +
     '<div class="office"><b>From the office</b>' + (hasOffice ? ofRow('Oil capacity & spec', of.oilSpec) + ofRow('Torque settings', of.torque) + ofRow('Brake fluid interval', of.bfInterval, of.bfDue) + ofRow('Spark plug interval', of.plugInterval, of.plugDue) + ofRow('Timing belt interval', of.tbInterval, of.tbDue)
       : '<div class="hint" style="margin:0">Not filled in by the office yet — ask the service adviser.</div>') + '</div></div>';
@@ -845,15 +884,20 @@ if (KL && KL.lang !== 'en') {
 
 /* ---- start: choose 20 / 40 / 60 ---- */
 let PICK_LEVEL = 20;
+// 5 Dec 2026 (Logan): "the service adviser must tell them via the system what point of health check it is, so the
+// mechanic doesn't have to question it" — the level comes from the job (hcLevel, set on the CRM job screen); not set →
+// the 20-point quick check. Mileage comes from the check-in, not typed again.
+function jobLevel() { const l = +JOB.hcLevel; return H.LEVELS.includes(l) ? l : 20; }
+function jobMiles() { return String((JOB.checkIn || {}).mileage || JOB.mileage || (JOB.jobSheet || {}).mileage || ''); }
 function renderStart() {
+  const l = jobLevel(), set = H.LEVELS.includes(+JOB.hcLevel);
   $('jobView').innerHTML = jobHead() +
-    '<h2 class="sec">Which check?</h2><div class="levels">' + H.LEVELS.map(l => '<button class="lvl ' + (PICK_LEVEL === l ? 'on' : '') + '" data-l="' + l + '"><span class="big">' + l + '</span><span><div class="t">' + LEVEL_TEXT[l][0] + '</div><div class="d">' + LEVEL_TEXT[l][1] + '</div></span></button>').join('') + '</div>' +
-    '<label class="lbl" for="mileIn">Mileage on the clock</label><input class="field mono" id="mileIn" inputmode="numeric" placeholder="e.g. 84210" value="' + esc(JOB.mileage || (JOB.checkIn || {}).mileage || (JOB.jobSheet || {}).mileage || '') + '">';
-  $('jobView').querySelectorAll('[data-l]').forEach(b => b.onclick = () => { PICK_LEVEL = +b.dataset.l; renderStart(); });
-  $('dockIn').innerHTML = '<button class="btn gold wide" id="btnStart">Start ' + PICK_LEVEL + '-point check</button>';
+    '<div class="levels"><div class="lvl on" style="cursor:default"><span class="big">' + l + '</span><span><div class="t">' + LEVEL_TEXT[l][0] + '</div><div class="d">' + LEVEL_TEXT[l][1] + '</div></span></div></div>' +
+    '<p class="hint">' + (set ? 'Booked by the service adviser.' : 'The service adviser hasn\'t set a level — do the 20-point quick check.') + ' Mileage ' + esc(jobMiles() ? Number(jobMiles()).toLocaleString('en-GB') : '—') + ' (from check-in).</p>';
+  $('dockIn').innerHTML = '<button class="btn gold wide" id="btnStart">Start ' + l + '-point check</button>';
   $('btnStart').onclick = () => {
-    HC = { v: H.VERSION, level: PICK_LEVEL, status: 'draft', mileage: $('mileIn').value.trim(), startedBy: ME, startedAt: H.ts(), items: {} };
-    OPEN = { [H.sectionsFor(PICK_LEVEL)[0].id]: true };
+    HC = { v: H.VERSION, level: l, status: 'draft', mileage: jobMiles(), startedBy: ME, startedAt: H.ts(), items: {} };
+    OPEN = { [H.sectionsFor(l)[0].id]: true };
     changed(); render();
   };
 }
@@ -864,8 +908,9 @@ function renderCheck() {
   const probs = H.problems(HC), probIds = new Set(probs.map(p => p.id));
   const sections = H.sectionsFor(HC.level);
   if (!Object.keys(OPEN).length) { const first = sections.find(s => s.items.some(i => !H.effectiveRag(i, (HC.items || {})[i.id]))); if (first) OPEN[first.id] = true; }
-  let html = jobHead('<div style="margin-top:.6rem;display:flex;gap:.5rem;align-items:end"><div style="flex:1"><label class="lbl" for="mileIn" style="margin-top:0">Mileage</label><input class="field mono" id="mileIn" inputmode="numeric" value="' + esc(HC.mileage || '') + '"></div>' +
-    (HC.level < 60 ? '<button class="btn ghost" id="btnUp">Upgrade to ' + (HC.level + 20) + '</button>' : '') + '</div>' + barH(H.summary(HC)));
+  if (!HC.mileage && jobMiles()) HC.mileage = jobMiles();       // 5 Dec: from the check-in, not typed again
+  let html = jobHead('<div style="margin-top:.6rem;display:flex;gap:.5rem;align-items:center"><div style="flex:1" class="hint">' + HC.level + '-point check · mileage ' + esc(HC.mileage ? Number(HC.mileage).toLocaleString('en-GB') : '— (do the check-in first)') + '</div>' +
+    (HC.level < 60 && canDecide() ? '<button class="btn ghost" id="btnUp">Upgrade to ' + (HC.level + 20) + '</button>' : '') + '</div>' + barH(H.summary(HC)));
   sections.forEach(s => {
     const done = s.items.filter(i => H.effectiveRag(i, (HC.items || {})[i.id])).length;
     const reds = s.items.filter(i => H.effectiveRag(i, (HC.items || {})[i.id]) === 'red').length;
@@ -925,7 +970,7 @@ function photosH(id, e, editable) {
 }
 function wireCheck() {
   const v = $('jobView');
-  $('mileIn').onchange = e => { HC.mileage = e.target.value.trim(); changed(); };
+  if ($('mileIn')) $('mileIn').onchange = e => { HC.mileage = e.target.value.trim(); changed(); };
   if ($('btnUp')) $('btnUp').onclick = () => {
     if (!confirm('Upgrade to a ' + (HC.level + 20) + '-point check? Everything already done is kept.')) return;
     HC.level += 20; logLater('Health check upgraded to ' + HC.level + '-point'); changed(); render();
@@ -1080,7 +1125,7 @@ function finish() {
     render();
     const first = probs.find(p => p.id);
     if (first) setTimeout(() => { const el = document.querySelector('[data-it="' + first.id + '"]'); if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 60);
-    else $('mileIn').focus();
+    else if ($('mileIn')) $('mileIn').focus(); else toast('Put the mileage in on 1 · Intake first', 3500);
     toast(probs.length + ' thing' + (probs.length === 1 ? '' : 's') + ' to sort before sending', 3500);
     return;
   }
