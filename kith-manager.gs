@@ -358,7 +358,8 @@ function mgrStep(out, now, fast) {
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
-  apSafe(function () { mgSpinAsk(R); });                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
+  apSafe(function () { mgSpinAsk(R); });
+  apSafe(function () { mgReferralCredits(R); });         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
   aiWarranty(R);                                        // 2j. Aisha: warranty claims → paid → customer refunded
   mgSubs(R);                                            // 3. subcontractor bookings
   aiReturns(R);                                         // 4. Aisha: return orders
@@ -2402,7 +2403,7 @@ function mgReviewAsk(R) {
     if (mgOwnCompany(j) || aiWarrantyJob(j)) return;
     var said = [j.notes, j.signOffNote, (j.log || []).slice(-15).map(function (l) { return l && l.s; }).join(' ')].join(' ');
     if (MG_COMPLAINT_RE.test(said)) { R.items['rev:' + j.id] = { t: R.now, skipped: 'complaint' }; mgAct(R, 'note', j, 'Sarah', 'No review request — the job mentions a complaint or comeback'); return; }
-    var ref = j.referralCode && mgRetail(j) ? '\n\nKnow someone who needs a garage or bodyshop? Give them your code ' + j.referralCode + ' — they get money off their first job, and we\'ll say thank you on your next one.' : '';
+    var ref = j.referralCode && mgRetail(j) ? '\n\nKnow someone who needs a garage or bodyshop? Give them your code ' + j.referralCode + ' — they get £20 off their first job, and you get £20 off your next one.' : '';
     if (mgCustomer(R, j, 'review', 'Hi ' + apFirst(j.name) + ', thank you for choosing KITH Cars for your ' + apVeh(j) + '. If you\'re happy with the work, a quick Google review would really help us:\n' + MG_REVIEW_URL + ref, 'review request' + (ref ? ' + referral code' : ''))) {
       R.items['rev:' + j.id] = { t: R.now };
       if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (auto)'; return x; });
@@ -2426,6 +2427,23 @@ function mgSpinAsk(R) {
       R.items['spin:' + j.id] = { t: R.now };
       if (R.live) apCasJob(j.id, function (x) { x.spinSentAt = apTs(); x.spinWin = mgSpinResult(x.id).win; return x; });
     }
+  });
+}
+// 5 Dec 2026 (Logan): "they get £20 and the friend also gets £20". When a friend's job that used a referral code is paid,
+// the referrer gets £20 credit on their record (refCredit on their job), a thank-you message, and Logan is told. Once per job.
+function mgReferralCredits(R) {
+  if (!mgOpen(R.now) || mgLondonMins(R.now) < 10 * 60 || mgLondonMins(R.now) >= 19 * 60) return;
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id]; if (!j || !j.discount || !j.discount.referrer || j.refCredited) return;
+    var paid = j.paid || /^paid/i.test(String(j.payStatus || '')) || ['review', 'followup'].indexOf(j.stage) >= 0; if (!paid) return;
+    var ref = R.jobsById[j.discount.referrer] || apSafe(function () { var d = apGetRow(j.discount.referrer).data; if (d) d.id = d.id || j.discount.referrer; return d; }, null);
+    if (R.live) apCasJob(j.id, function (x) { if (x.refCredited) return null; x.refCredited = apTs(); return x; });
+    j.refCredited = apTs();
+    if (!ref) return;
+    if (R.live) apCasJob(ref.id, function (x) { x.refCredit = (parseFloat(x.refCredit) || 0) + 20; x.refCredits = (x.refCredits || []).concat([{ at: apTs(), from: j.name || '', job: j.id, amount: 20 }]);
+      x.log = (x.log || []).concat([{ t: apTs(), s: '🎁 £20 referral credit — ' + (j.name || 'a friend') + ' used their code and paid. Take £20 off their next job.' }]); return x; });
+    mgCustomer(R, ref, 'referral', 'Hi ' + apFirst(ref.name) + ', ' + (apFirst(j.name) || 'your friend') + ' used your KITH Cars code — thank you! You\'ve got £20 off your next visit; just mention it when you book. — Sarah, KITH Cars', 'referral thank-you (£20 credit)');
+    if (R.logan) R.say(R.logan, '🎁 Referral: ' + (j.name || '?') + ' (' + mgVehLine(j) + ') used ' + (ref.name || '?') + '\'s code and has paid — ' + (ref.name || 'they') + ' now has £20 off their next job.', ref, 'Joseph');
   });
 }
 // Monday 09:00: scorecards — each person, and each estimator

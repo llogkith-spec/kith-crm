@@ -8687,7 +8687,8 @@ function discountKnown(j,code){
     return {type:'amount',value:svc?20:50,label:'Online booking discount'};
   }
   try{const r=jobs.find(x=>x&&x.id!==j.id&&String(x.referralCode||'').toUpperCase()===c);
-    if(r)return {type:'amount',value:null,label:'Referral from '+(r.name||'a customer'),referrer:r.id};}catch(e){}
+    // 5 Dec 2026 (Logan): referrals are £20 off for the friend, and £20 off the referrer's next job (Joseph credits it once the friend has paid)
+    if(r)return {type:'amount',value:20,label:'Referral from '+(r.name||'a customer')+' — £20 off',referrer:r.id};}catch(e){}
   return null;
 }
 // ex-VAT amount the discount takes off, given the lines before it
