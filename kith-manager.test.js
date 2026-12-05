@@ -418,8 +418,10 @@ console.log('24. Aisha: daily payment reminders through Sarah (retail only)');
   const w = world({ jobs: [{ id: 'P1', reg: 'PY1', name: 'Ray', phone: '07700966666', stage: 'receivable', stageAt: T('2026-11-28T10:00:00Z'), quote: 250 },
                            { id: 'P2', reg: 'PY2', name: 'Fleet Co', phone: '07700977777', custType: 'B2B', stage: 'receivable', stageAt: T('2026-11-20T10:00:00Z'), quote: 900 }] });
   w.run('2026-11-30T10:01:00Z');
+  ok(!w.outbox().some(m => m.kind === 'payrem') && to(w, SU).some(m => /have any of these been paid/.test(m.text) && /PY1/.test(m.text) && !/PY2/.test(m.text)), '10:00 Sudha is asked first (5 Dec handbook); trade not due yet');
+  w.run('2026-11-30T12:01:00Z');
   const pr = w.outbox().filter(m => m.kind === 'payrem');
-  ok(pr.length === 1 && /£250\.00/.test(pr[0].text), 'retail customer reminded, B2B left to their terms');
+  ok(pr.length === 1 && /£250\.00/.test(pr[0].text), 'retail customer reminded at 12:00, B2B left to their terms');
   w.run('2026-11-30T16:00:00Z'); ok(w.outbox().filter(m => m.kind === 'payrem').length === 1, 'once a day');
 }
 
@@ -540,7 +542,7 @@ console.log('30. Customer messages switched off (the default)');
     { id: 'O1', reg: 'OLD1', name: 'Old', phone: '07700911112', stage: 'receivable', stageAt: T('2026-11-20T10:00:00Z'), quote: 100 },
     { id: 'O2', reg: 'NEW1', name: 'New', phone: '07700911113', stage: 'receivable', stageAt: T('2026-11-29T10:00:00Z'), quote: 100 },
     { id: 'O3', reg: 'OLDB', name: 'Lee', phone: '07700933334', stage: 'booked', stageAt: T('2026-11-10T08:00:00Z'), bookedFor: '2026-11-30', bookedTime: '09:00' }] });
-  w2.run('2026-11-30T10:05:00Z');
+  w2.run('2026-11-30T10:05:00Z'); w2.run('2026-11-30T12:05:00Z');
   ok(w2.outbox().filter(m => m.kind === 'payrem').map(m => m.to).join() === '447700911113', 'old jobs get no payment reminder, new ones do');
   ok(w2.outbox().some(m => m.kind === 'noshow'), 'no-shows always go');
 }
@@ -1893,6 +1895,27 @@ console.log('89. MOT / service reminders + win-back (Logan 5 Dec: "just all thre
   ok(c.mgLifePlan([job('w4', '07700900010', 200, 'Brakes', { notes: 'customer complained, refund given' })], {}, now, {}, {}).length === 0, 'never after a complaint');
   ok(c.mgLifePlan([job('w5', '07700900011', 200, 'Brakes')], {}, now, {}, { '447700900011': 1 }).length === 0, 'never an opted-out chat');
   ok(c.mgLifePlan([job('w6', '07700900012', 200, 'Brakes', { noCustomerMsg: true })], {}, now, {}, {}).length === 0, 'never a car marked gone');
+}
+
+console.log('90. Aisha (5 Dec handbook): "PY1 paid", trade every 2 weeks, daily money summary');
+{
+  const w = world({ jobs: [{ id: 'A1', reg: 'PY1', name: 'Ray', phone: '07700966666', stage: 'receivable', stageAt: T('2026-11-28T10:00:00Z'), quote: 250 },
+    { id: 'A2', reg: 'PY3', name: 'Fleet Co', phone: '07700977778', custType: 'B2B', stage: 'receivable', stageAt: T('2026-11-16T10:00:00Z'), quote: 900 },
+    { id: 'A3', reg: 'PY4', name: 'Kim', phone: '07700977779', stage: 'review', payStatus: 'Paid', paid: true, paidAt: '30 Nov 2026, 11:00', quote: 120 }] });
+  w.run('2026-11-30T10:01:00Z');
+  ok(to(w, SU).some(m => /PY1/.test(m.text) && /PY3.*\(trade\)/.test(m.text)), 'trade invoice 14 days old is on the list');
+  w.staffSays(SU, '2026-11-30T10:30:00Z', 'has PY1 paid?');
+  w.run('2026-11-30T10:30:30Z');
+  ok(!/^paid/i.test(String(w.job('A1').payStatus || '')), 'a question is not "paid"');
+  w.staffSays(SU, '2026-11-30T10:40:00Z', 'PY1 paid bank');
+  w.run('2026-11-30T10:40:30Z');
+  const a1 = w.job('A1');
+  ok(a1.payStatus === 'Paid' && a1.stage === 'review' && a1.payMethod === 'bank', '"PY1 paid bank" marks it paid and moves it on');
+  w.run('2026-11-30T12:01:00Z');
+  const pr = w.outbox().filter(m => m.kind === 'payrem');
+  ok(!pr.some(m => m.to === '447700966666') && pr.some(m => m.to === '447700977778'), 'no reminder for the paid one; trade reminded at 2 weeks');
+  w.run('2026-11-30T18:05:00Z');
+  ok(to(w, L).some(m => /Money today/.test(m.text) && /In: £370\.00 from 2 jobs/.test(m.text) && /Still owed: £900\.00 on 1/.test(m.text)), 'Logan gets the daily money summary');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

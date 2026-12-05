@@ -29,7 +29,7 @@ From Logan's voice interview, 5 Dec 2026. These are fed to the AIs (`MG_HANDBOOK
 ## Still to build (from the interview)
 - Logan's sales CRM (for Logan, Joe, Elvis): each customer, what they want, a sales script, won/lost — the calling stages (Service Adviser, Contacted, Awaiting deposit, Deposit & booking) move off the pipeline into it.
 - Joseph phones staff who ignore him (automatic voice call — needs a calling service, e.g. Twilio).
-- Aisha: marks jobs paid after asking Sudha + checking the bank (Metro / Revolut CSV upload, later a Revolut feed); same-day / two-weekly payment reminders; supplier payment reminders + return credits; daily money summary.
+- Aisha: bank check (Metro / Revolut CSV upload, later a Revolut feed). (Built 5 Dec: asks Sudha before reminders, "<job> paid", retail daily / trade two-weekly reminders, daily money summary. Supplier pay list + return credits were already running.)
 - Joseph: labour-estimate double-check before sign-off; tells the team what's coming in once booked; upsells from mechanic findings into the CRM.
 # Sales CRM + landing pages — Logan's answers (5 Dec 2026, voice)
 Sales CRM: build FIRST. For Logan (+ Joe, Elvis). A customer goes into the sales CRM AS SOON AS Sarah sends the price range, so they can be called. Each card: what the customer wants + a sales script. Won/lost tracked.
