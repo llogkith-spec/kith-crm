@@ -9,7 +9,7 @@ const T = (s) => Date.parse(s);            // ISO with Z — November, so London
 
 function world(opts) {
   opts = opts || {};
-  const rows = {}; let clock = 0;
+  const rows = {}, bank = JSON.parse(JSON.stringify(opts.bank || {})); let clock = 0;
   const stamp = () => new Date(Date.UTC(2026, 10, 30, 0, 0, 0) + (++clock)).toISOString();
   const put = (id, data) => { rows[id] = { data: JSON.parse(JSON.stringify(data)), updated_at: stamp() }; };
   const props = Object.assign({ SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123', AUTOPILOT: 'on', MANAGER: 'on' }, opts.props || {});
@@ -17,6 +17,12 @@ function world(opts) {
   const UrlFetchApp = { fetch(url, o) {
     o = o || {}; const method = (o.method || 'get').toLowerCase(); const body = o.payload ? JSON.parse(o.payload) : null;
     const u = new URL(url); const q = u.searchParams;
+    if (u.pathname.endsWith('/rest/v1/kith_bank_tx')) {                      // the accounts app's bank statement lines
+      const id = (q.get('id') || '').replace(/^eq\./, '');
+      if (method === 'get') return resp(200, Object.keys(bank).filter(k => !id || k === id).map(k => ({ id: k, data: bank[k] })));
+      if (method === 'patch') { bank[id] = body.data; return resp(200, [{ id, data: body.data }]); }
+      return resp(405, null);
+    }
     if (!u.pathname.endsWith('/rest/v1/jobs')) return resp(404, null);
     if (method === 'get') {
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id]; return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
@@ -67,7 +73,7 @@ function world(opts) {
   put('__outbox__', { msgs: [] });
   (opts.jobs || []).forEach(j => put(j.id, j));
   return {
-    rows, ctx, put,
+    rows, bank, ctx, put,
     run(at) { const out = { notes: [] }; ctx.mgrStep(out, T(at)); return out; },
     outbox() { return rows.__outbox__.data.msgs; },
     all() { return rows.__outbox__.data.msgs; },
@@ -2002,6 +2008,29 @@ console.log('93. Christmas "we miss you" in daily batches (Logan 5 Dec)');
   ok(to(w, L).some(m => /Christmas campaign: ON/.test(m.text) && /Sent: 30/.test(m.text)), 'status on request');
   w.staffSays(L, '2026-12-01T12:10:00Z', 'stop the christmas campaign'); w.run('2026-12-01T12:10:30Z');
   ok(to(w, L).some(m => /Christmas campaign stopped/.test(m.text)), 'and stops on request');
+}
+
+console.log('94. Bank check: money out with no reason → Aisha asks Sudha why (Logan 5 Dec)');
+{
+  const w = world({ jobs: [], bank: {
+    TX1: { id: 'TX1', date: '2026-11-28', dir: 'out', amount: 250, payee: 'EURO CAR PARTS', acct: 'Metro' },
+    TX2: { id: 'TX2', date: '2026-11-27', dir: 'out', amount: 40, payee: 'SHELL', acct: 'Revolut' },
+    TX3: { id: 'TX3', date: '2026-11-27', dir: 'out', amount: 99, payee: 'GSF', billId: 'INV1', status: 'matched' },
+    TX4: { id: 'TX4', date: '2026-11-27', dir: 'in', amount: 300, payee: 'CUSTOMER' } } });
+  w.run('2026-11-30T09:40:00Z');
+  ok(to(w, SU).some(m => /Bank check, Sudha: £250\.00 went out on .*28 Nov.* to EURO CAR PARTS/.test(m.text) && /What was it for/.test(m.text) && /1 more/.test(m.text)), 'Sudha asked about the newest unexplained payment out');
+  ok(!to(w, SU).some(m => /GSF|CUSTOMER/.test(m.text)), 'matched bills and money in are left alone');
+  w.run('2026-11-30T09:45:00Z');
+  ok(to(w, SU).filter(m => /Bank check/.test(m.text)).length === 1, 'one question at a time');
+  w.staffSays(SU, '2026-11-30T09:50:00Z', 'brake parts for KC-2041');
+  w.run('2026-11-30T09:50:30Z');
+  ok(w.bank.TX1.why === 'brake parts for KC-2041' && w.bank.TX1.whyBy === 'Sudha' && w.bank.TX1.kc === 'KC-2041', 'her answer is saved on the bank line');
+  ok(to(w, SU).some(m => /Noted: £250\.00/.test(m.text)), 'and she gets a thank-you');
+  w.run('2026-11-30T09:52:00Z');
+  ok(to(w, SU).some(m => /£40\.00 went out .* to SHELL/.test(m.text)), 'then the next one');
+  w.staffSays(SU, '2026-11-30T09:55:00Z', 'no idea');
+  w.run('2026-11-30T09:55:30Z');
+  ok(/NOT KNOWN/.test(w.bank.TX2.why) && to(w, L).some(m => /doesn't know what this was: £40\.00/.test(m.text)), '"no idea" → Logan told');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

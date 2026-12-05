@@ -6052,7 +6052,7 @@ async function rBank(skipLoad, keepFocus) {
     else action = '<span style="color:#2e7d32;font-size:11px">✓</span>';
     return '<tr style="'+(_isTransfer(t)?'opacity:.5':'')+'">'+
       td('<span style="font-size:12px;color:#888;white-space:nowrap">'+escapeHtml(t.date)+'</span><div style="font-size:9px;color:#bbb">'+escapeHtml(t.type||'')+'</div>')+
-      td('<div style="font-weight:600">'+escapeHtml(t.payee||'')+'</div>'+(t.ref?'<div style="font-size:11px;color:#888">'+escapeHtml(t.ref)+'</div>':'')+
+      td('<div style="font-weight:600">'+escapeHtml(t.payee||'')+'</div>'+(t.ref?'<div style="font-size:11px;color:#888">'+escapeHtml(t.ref)+'</div>':'')+(t.why?'<div style="font-size:11px;color:#1b5e20">💬 '+escapeHtml(t.why)+' — '+escapeHtml(t.whyBy||'')+'</div>':(t.dir==='out'&&!t.billId&&!t.confirmed?'<div style="font-size:11px;color:#e65100">❓ No reason yet — Aisha will ask Sudha</div>':''))+
          ((t.regs||[]).length?'<div style="margin-top:2px">'+t.regs.map(function(r){return '<span style="font-family:monospace;background:#fff8e1;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:700;margin-right:3px">'+escapeHtml(r)+'</span>';}).join('')+'</div>':''))+
       td('<strong style="color:'+(t.dir==='in'?'#2e7d32':'#c62828')+';white-space:nowrap">'+(t.dir==='in'?'+':'−')+_gbp(t.amount).replace('£','£')+'</strong>'+(t.fee?'<div style="font-size:9px;color:#aaa">inc £'+t.fee.toFixed(2)+' fee</div>':''))+
       td(catOpts(t))+
