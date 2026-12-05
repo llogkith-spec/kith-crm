@@ -6750,6 +6750,8 @@ function jobH(j){
         (j.assignedEstimator?'<div class="fi"><div class="fl">Estimated By</div><div class="fv" style="color:var(--blue)">'+j.assignedEstimator+'</div></div>':'')+
         '<div class="fi"><div class="fl">Booked For</div><div class="fv"><input type="date" class="fi2" value="'+(j.bookedFor||'')+'" onchange="setBookedFor(\''+j.id+'\',this.value)" style="font-size:12px;padding:2px 6px"/>'+(j.bookedTime?' <span style="color:var(--gold);font-weight:700">'+fmt12(j.bookedTime)+'</span>':'')+' <button class="btn btn-ghost btn-xs" onclick="openBookingModal(\''+j.id+'\')">📅 Booking</button></div></div>'+
         '<div class="fi"><div class="fl">Mechanic</div><div class="fv"><select class="fi2" onchange="setMechanic(\''+j.id+'\',this.value)" style="font-size:12px;padding:2px 6px"><option value="">Unassigned</option>'+MECHANICS.map(m=>'<option value="'+m+'"'+(j.mechanic===m?' selected':'')+'>'+m+'</option>').join('')+'</select></div></div>'+
+        // 5 Dec 2026 (Logan): the service adviser picks the health check — the mechanic's app just shows it
+        '<div class="fi"><div class="fl">Health check</div><div class="fv"><select class="fi2" onchange="setHcLevel(\''+j.id+'\',this.value)" style="font-size:12px;padding:2px 6px'+(j.hcLevel?'':';border-color:var(--amber)')+'"><option value="">Not set (20-point)</option>'+[[20,'20-point quick'],[40,'40-point standard'],[60,'60-point full']].map(([v,l])=>'<option value="'+v+'"'+(+j.hcLevel===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div></div>'+
         (j.partsBy?'<div class="fi"><div class="fl">Parts By</div><div class="fv" style="color:var(--amber)">'+j.partsBy+'</div></div>':'')+
     '<div class="fi"><div class="fl">Job ID</div><div class="fv" style="color:var(--faint)">'+j.id+'</div></div>'+
   '</div></div>';
@@ -11177,6 +11179,13 @@ function setBookedFor(id,val){
   j.log.push({t:ts(),s:(val?('Booked for '+val+(prev&&prev!==val?' (was '+prev+')':'')):'Booking date cleared')+who});
   try{checkOrderNeeded(j);}catch(e){}
   save(j);renderWeek();renderAll();
+}
+function setHcLevel(id,val){
+  const j=jobs.find(x=>x.id===id);if(!j)return;
+  j.hcLevel=val?+val:'';
+  j.log=j.log||[];
+  j.log.push({t:ts(),s:(val?('Health check set to '+val+'-point'):'Health check level cleared')+(currentUser?' ['+currentUser.name+']':'')});
+  save(j);renderAll();
 }
 function setMechanic(id,val){
   const j=jobs.find(x=>x.id===id);if(!j)return;

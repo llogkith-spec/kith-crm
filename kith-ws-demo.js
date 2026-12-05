@@ -10,20 +10,20 @@
   var today = new Date(), ymd = function (d) { return d.toISOString().slice(0, 10); };
   var t = ymd(today), now = new Date().toISOString(), at = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   var ROWS = {
-    'DEMO-1': { reg: 'KD17 DEM', make: 'Ford', model: 'Focus 1.0 EcoBoost', year: '2017', fuel: 'Petrol', mileage: '', name: 'Demo customer — Sam Taylor', phone: '07700900000',
+    'DEMO-1': { reg: 'KD17 DEM', make: 'Ford', model: 'Focus 1.0 EcoBoost', year: '2017', fuel: 'Petrol', mileage: '', hcLevel: 40, name: 'Demo customer — Sam Taylor', phone: '07700900000',
       stage: 'booked', bookedFor: t, bookedTime: '09:00', work: 'Full service + front brake pads (customer says squeal when braking)',
       srtLines: [{ op: 'Full service', book: 1.5, charged: 1.5 }, { op: 'Front brake pads — replace', book: 0.8, charged: 0.8 }],
       parts: [{ name: 'Oil filter', qty: 1 }, { name: 'Engine oil 5W-20 4.5L', qty: 1 }, { name: 'Air filter', qty: 1 }, { name: 'Front brake pads', qty: 1 }] },
     'DEMO-2': { reg: 'KD15 VHC', make: 'Volkswagen', model: 'Golf 2.0 TDI', year: '2015', fuel: 'Diesel', mileage: 98450, name: 'Demo customer — Priya Shah', phone: '07700900001',
-      stage: 'checkin', bookedFor: t, bookedTime: '08:30', work: 'Engine management light on, loss of power. Diagnose and report.',
+      stage: 'checkin', hcLevel: 40, bookedFor: t, bookedTime: '08:30', work: 'Engine management light on, loss of power. Diagnose and report.',
       srtLines: [{ op: 'Diagnostic — fault codes and live data', book: 1, charged: 1 }], parts: [] },
     'DEMO-3': { reg: 'KD19 JOB', make: 'BMW', model: '320d M Sport', year: '2019', fuel: 'Diesel', mileage: 61200, name: 'Demo customer — Tom Hughes', phone: '07700900002',
-      stage: 'inprog', bookedFor: t, bookedTime: '08:00', mechanic: '', workStartedAt: at, work: 'Front discs and pads, rear pads, wiper blades',
+      stage: 'inprog', hcLevel: 20, bookedFor: t, bookedTime: '08:00', mechanic: '', workStartedAt: at, work: 'Front discs and pads, rear pads, wiper blades',
       checkIn: { done: true, mileage: 61200, fuel: '1/2', by: 'Demo', at: at, photos: {}, damage: '' },
       srtLines: [{ op: 'Front discs and pads — replace', book: 1.4, charged: 1.4 }, { op: 'Rear brake pads — replace', book: 0.8, charged: 0.8 }, { op: 'Wiper blades — front pair', book: 0.1, charged: 0.1 }],
       parts: [{ name: 'Front brake discs (pair)', qty: 1 }, { name: 'Front brake pads', qty: 1 }, { name: 'Rear brake pads', qty: 1 }, { name: 'Wiper blade set', qty: 1 }] },
     'DEMO-4': { reg: 'KD68 MOT', make: 'Vauxhall', model: 'Corsa 1.4', year: '2018', fuel: 'Petrol', mileage: 44010, name: 'Demo customer — Grace Bello', phone: '07700900003',
-      stage: 'authwait', bookedFor: t, bookedTime: '10:00', work: 'MOT prep — check over before MOT',
+      stage: 'authwait', hcLevel: 60, bookedFor: t, bookedTime: '10:00', work: 'MOT prep — check over before MOT',
       checkIn: { done: true, mileage: 44010, fuel: '1/4', by: 'Demo', at: at, photos: {}, damage: '' },
       srtLines: [{ op: 'Pre-MOT check', book: 0.5, charged: 0.5 }], parts: [],
       extraWork: [{ what: 'Nearside rear tyre 1.8 mm — needs replacing before MOT', price: null, by: 'Demo', at: at, status: 'Found by mechanic — office to price and ask the customer' }] }
