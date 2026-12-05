@@ -316,9 +316,9 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
   <div class="brand">
     <svg width="20" height="20" viewBox="0 0 20 20"><rect x="2" y="8" width="16" height="8" rx="2" fill="#c9a84c"/><rect x="5" y="5" width="10" height="5" rx="1.5" fill="#8a6d2a"/><circle cx="5.5" cy="16.5" r="1.5" fill="#0f0f0f"/><circle cx="14.5" cy="16.5" r="1.5" fill="#0f0f0f"/></svg>
     KITH Cars <span class="brand-sub" id="crm-name">CRM</span><span class="brand-sub" id="build-tag" style="opacity:.6"></span>
-    <a id="crm-switch" href="index.html?view=sales" class="btn btn-ghost btn-xs" style="margin-left:8px;text-decoration:none">Sales CRM ⇄</a>
+    <a id="crm-switch" href="index.html?view=sales" class="btn btn-ghost btn-xs" style="margin-left:8px;text-decoration:none">Sales pipeline ⇄</a>
   </div>
-  <script>document.addEventListener('DOMContentLoaded',function(){try{if(CRM_VIEW==='sales'){document.getElementById('crm-name').textContent='Sales CRM';document.title='KITH Cars Sales CRM';}var _cs=document.getElementById('crm-switch');_cs.href=otherViewUrl();_cs.textContent=CRM_VIEW==='sales'?'Workshop CRM ⇄':'Sales CRM ⇄';}catch(e){}});</script>
+  <script>document.addEventListener('DOMContentLoaded',function(){try{document.getElementById('crm-name').textContent=CRM_VIEW==='sales'?'Sales pipeline':'Workshop pipeline';document.title='KITH Cars '+(CRM_VIEW==='sales'?'Sales':'Workshop')+' pipeline';var _cs=document.getElementById('crm-switch');_cs.href=otherViewUrl();_cs.textContent=CRM_VIEW==='sales'?'Workshop pipeline ⇄':'Sales pipeline ⇄';}catch(e){}});</script>
   <div class="topbar-right">
     <button class="btn btn-ghost btn-sm" id="q-btn" onclick="openQueue()" title="Your queue" style="position:relative">🔔<span id="q-count" style="display:none;position:absolute;top:-5px;right:-5px;background:var(--red);color:#fff;border-radius:10px;font-size:10px;font-weight:800;padding:1px 5px;min-width:16px;text-align:center"></span></button>
     <div class="user-chip" id="user-chip" onclick="showLogin()" title="Switch user">
@@ -2664,7 +2664,7 @@ function renderBoard(){
     if(_wrap&&_sl&&_wrap.scrollLeft!==_sl)_wrap.scrollLeft=_sl;}catch(e){}
   try{const ov=document.getElementById('other-view-hint');if(ov)ov.remove();
     const qv=(document.getElementById('search-bar')||{}).value||'';
-    if(qv.trim()){const n=otherViewHits(_F);if(n){const w=document.querySelector('#v-board .board-wrap');if(w)w.insertAdjacentHTML('beforebegin','<div id="other-view-hint" style="margin:6px 0;padding:8px 12px;border:1px solid var(--gold-dim,#8a6d2a);border-radius:8px;font-size:12px">'+n+' matching job'+(n>1?'s are':' is')+' in the '+(CRM_VIEW==='sales'?'CRM (booked onwards)':'Sales CRM')+' — <a href="'+otherViewUrl()+'" style="color:var(--gold)">open it</a></div>');}}}catch(e){}
+    if(qv.trim()){const n=otherViewHits(_F);if(n){const w=document.querySelector('#v-board .board-wrap');if(w)w.insertAdjacentHTML('beforebegin','<div id="other-view-hint" style="margin:6px 0;padding:8px 12px;border:1px solid var(--gold-dim,#8a6d2a);border-radius:8px;font-size:12px">'+n+' matching job'+(n>1?'s are':' is')+' in the '+(CRM_VIEW==='sales'?'Workshop pipeline (booked onwards)':'Sales pipeline')+' — <a href="'+otherViewUrl()+'" style="color:var(--gold)">open it</a></div>');}}}catch(e){}
   try{const old=document.getElementById('old-done-banner');if(old)old.remove();const h=oldDoneBannerH();if(h){const w=document.querySelector('#v-board .board-wrap');if(w)w.insertAdjacentHTML('beforebegin',h);}}catch(e){}
   setBoardTop();
   // if the page was left scrolled past the end (old tall board), bring it back
