@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- Merge kithcars-v2 PR #15 (landing pages); confirm the courtesy-car-late payout and the prize-draw dates (draft: closes 24 Dec, drawn 28 Dec).
 - [ ] **Voice notes for Joseph (3 Dec):** Apps Script → KITH whatsapp → Project Settings → Script properties → add `OPENAI_API_KEY` (an OpenAI API key, platform.openai.com → API keys; costs pennies a month). Until then voice notes are saved but not read — iPhone keyboard dictation works now.
 - [ ] **Open/refresh the CRM once (Logan or Sudha)** so the oil sweep runs on paid + receivable jobs — a toast says how many changed. Paid jobs whose total went up: the customer may owe the difference (or a credit note if down).
 - [ ] **Re-make + resend 10 invoices after the oil change (3 Dec):** KC-1997, KC-1983, KC-3033, KC-2025, KC-1745, KC-1872, KC-1989, KC-1879, KC-1981, KC-1988 — open each, Make PDF, send again (Sudha can do it).
@@ -246,6 +247,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 5 Dec: four Christmas landing pages built in kithcars-v2 (PR #15, not merged yet): /christmas-service (20% off service voucher + free prize draw), /christmas-bodywork (20%), /starlight-offer (15%), /accident-management-offer (courtesy car in 24h).
 - 4 Dec 23:xx: house rules / learning from corrections (Joseph live; Sarah after the adviser.ts paste). Test 88.
 - 4 Dec 13:5x: live fixes — KC-3033 "oil 10L" was blocked by the self-check (renamed oil line looked like a removal); payment news fired on a customer weighing up a price — now only "I've paid / sent £… / all sent / payment made". Test 87.
 - 4 Dec 13:3x: Joseph makes new jobs from WhatsApp (mgNewJob). Test 86.
