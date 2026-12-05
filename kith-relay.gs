@@ -273,6 +273,8 @@ function sendMessage(b) {
       if (!(te.code === 132001 || /does not exist in the translation/i.test(te.message || ''))) return { ok: false, error: te.message || ('Meta said ' + tr.getResponseCode()) };
     }
     return { ok: false, error: 'Template ' + b.template + ' not found in English (UK), English or English (US) — check it is approved in Meta' };
+  } else if (b.document && b.document.link && b.document.audio) {        // 5 Dec 2026: Joseph's morning voice briefing
+    payload = { messaging_product: 'whatsapp', to: to, type: 'audio', audio: { link: b.document.link } };
   } else if (b.document && b.document.link) {
     payload = { messaging_product: 'whatsapp', to: to, type: 'document',
       document: { link: b.document.link, filename: b.document.filename || 'estimate.pdf', caption: String(b.text || '').slice(0, 1000) } };
