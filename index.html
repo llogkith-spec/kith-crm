@@ -32,6 +32,13 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 .brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:15px;letter-spacing:.05em;color:var(--gold);text-transform:uppercase}
 .brand-sub{color:var(--dim);font-weight:400;font-size:12px;letter-spacing:0;text-transform:none}
 .topbar-right{display:flex;gap:8px;align-items:center}
+.more-only{display:none!important}
+#more-pop{position:fixed;z-index:900;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:10px;width:min(560px,94vw);max-height:75vh;overflow:auto;display:none}
+#more-pop.open{display:block}
+#more-pop .mp-g{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--gold);margin:8px 4px 4px;font-weight:800}
+#more-pop .mp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px}
+#more-pop button{background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:8px 10px;text-align:left;font-size:12.5px;cursor:pointer}
+#more-pop button:hover{border-color:var(--gold)}
 .tabs{background:var(--surface);border-bottom:1px solid var(--border);display:flex;padding:0 16px;overflow-x:auto}
 .tab{padding:10px 14px;font-size:12px;font-weight:600;color:var(--dim);background:none;border:none;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;transition:color .15s;margin-bottom:-1px}
 .tab.on{color:var(--gold);border-bottom-color:var(--gold)}
@@ -450,6 +457,8 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
       </div>
       <div class="mob-group">Related apps</div>
       <div class="mob-grid">
+        <button onclick="window.location.href='customers.html'">👥 Customers</button>
+        <button onclick="window.location.href='amc.html'">🚨 Accident Mgmt</button>
         <button onclick="window.location.href='kith-master.html'">🎯 Master Pipeline</button>
         <button onclick="window.location.href='kith-manager.html'">🧭 Joseph &amp; Aisha</button>
         <button onclick="window.location.href='kith-inbox.html'">📨 Unified Inbox</button>
@@ -6403,7 +6412,10 @@ function sbarH(j,s){
     '</div>'+
     '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'+
       waB(j)+
-      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+      // 6 Dec (Logan: fewer buttons) — WhatsApp + Mark Lost stay out; the rarely used fixes fold into "⋯ More actions"
+      '<button class="btn btn-ghost btn-sm" onclick="markLost()">\u2715 Mark Lost</button>'+
+      '<details style="display:inline-block"><summary class="btn btn-ghost btn-sm" style="list-style:none;cursor:pointer">\u22ef More actions</summary>'+
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">'+
         '<button class="btn btn-ghost btn-sm" style="color:var(--red);border-color:var(--red)" onclick="flagWrongReg()">\u26a0 Flag Wrong Reg</button>'+
         '<button class="btn btn-ghost btn-sm" style="color:var(--gold);border-color:var(--gold)" onclick="correctReg()">\u270f Correct Reg / VIN</button>'+
         (!['labour','parts','intake'].includes(j.stage)?'<button class="btn btn-ghost btn-sm" style="color:var(--blue);border-color:var(--blue)" onclick="backToEstimator()">\u21a9 Back to Estimator</button>':'')+
@@ -6411,10 +6423,9 @@ function sbarH(j,s){
         (j.wrongReg?'<button class="btn btn-ghost btn-xs" onclick="clearWrongReg()">Clear Flag</button>':'')+
         '<button class="btn btn-ghost btn-sm" style="color:var(--blue);border-color:var(--blue)" onclick="flagPrivatePlate()">\ud83c\udff7 Private Plate</button>'+
         (j.privatePlate?'<button class="btn btn-ghost btn-xs" onclick="clearPrivatePlate()">Clear</button>':'')+
-        '<button class="btn btn-ghost btn-sm" onclick="markLost()">\u2715 Mark Lost</button>'+
         autoHoldBtnH(j)+
         (currentUser&&currentUser.name==='Logkith'?'<button class="btn btn-red btn-sm" onclick="deleteJob()">\ud83d\uddd1 Delete</button>':'')+
-      '</div>'+
+      '</div></details>'+
     '</div>'+
   '</div>';
 }
@@ -23466,6 +23477,44 @@ if(document.readyState==='complete'||document.readyState==='interactive'){
   setTimeout(()=>{if(!document.getElementById('login-grid').innerHTML)buildLoginGrid();},100);
 }
 
+</script>
+<script>
+// 6 Dec 2026 (Logan): "simplify the CRM — can't be too many buttons, users get confused" → he picked "5 + a More menu".
+// Desktop top bar now shows 5 tabs (Today, All Jobs, Inbox, Needs Action, Check-In) + ⋯ More. Every other tab / link /
+// tool is still there — hidden with .more-only and listed in the More menu, which clicks the real button (so other chats'
+// code, counts and role rules keep working). Tabs a role hides (inline display:none) stay out of the menu too.
+(function(){
+  const MAIN=[/📆\s*Today/,/All Jobs/,/📨\s*Inbox/,/Needs Action/,/Check-In/];
+  const GROUP=t=>/Today|Cal\b|Timings/.test(t)?'Calendar':/Lost|Awaiting|Chase|B2B Leads|Hand Out|Unapproved|Duplicates/.test(t)?'Jobs to chase':/Parts|Estimator|Adviser|Purchase|Subcontract|Returns/.test(t)?'Parts & work':/Accounts|Statements|Money owed|Bulk|Settings|Activity|Dashboard/.test(t)?'Office':'Other';
+  function setup(){
+    const bar=document.querySelector('.tabs');if(!bar||document.getElementById('tab-more'))return;
+    bar.querySelectorAll('.tab').forEach(t=>{if(!MAIN.some(r=>r.test(t.textContent))){t.classList.add('more-only');t.dataset.mg=GROUP(t.textContent);}});
+    // top-bar extras → More as well
+    [['crm-switch','Other pages'],['vtog','Tools']].forEach(([id,g])=>{const e=document.getElementById(id);if(e){e.classList.add('more-only');e.dataset.mg=g;}});
+    document.querySelectorAll('.brand a[href="crm.html"],.brand a[href="referrals.html"]').forEach(e=>{e.classList.add('more-only');e.dataset.mg='Other pages';});
+    document.querySelectorAll('.topbar-right button').forEach(b=>{if(/Sync/.test(b.textContent)){b.classList.add('more-only');b.dataset.mg='Tools';}});
+    const m=document.createElement('button');m.className='tab';m.id='tab-more';m.textContent='⋯ More';m.style.fontWeight='800';
+    m.onclick=e=>{e.stopPropagation();openMorePop(m);};bar.appendChild(m);
+    const pop=document.createElement('div');pop.id='more-pop';pop.onclick=e=>e.stopPropagation();document.body.appendChild(pop);
+    document.addEventListener('click',()=>pop.classList.remove('open'));
+    document.addEventListener('keydown',e=>{if(e.key==='Escape')pop.classList.remove('open');});
+  }
+  const EXTRA=[['👥 Customers','customers.html'],['🚨 Accident Management','amc.html'],['🧭 Joseph & Aisha','kith-manager.html'],['📦 Stock','kith-stock.html']];
+  window.openMorePop=function(btn){
+    const pop=document.getElementById('more-pop');if(pop.classList.contains('open')){pop.classList.remove('open');return;}
+    const items=[...document.querySelectorAll('.more-only')].filter(e=>e.style.display!=='none'&&e.id!=='tab-more');
+    const order=['Jobs to chase','Calendar','Parts & work','Office','Other pages','Tools','Other'],groups={};
+    items.forEach((e,i)=>{(groups[e.dataset.mg||'Other']=groups[e.dataset.mg||'Other']||[]).push(i);});
+    let h='';order.forEach(g=>{const ix=groups[g]||[];const ex=g==='Other pages'?EXTRA:[];if(!ix.length&&!ex.length)return;
+      h+='<div class="mp-g">'+g+'</div><div class="mp-grid">'+ix.map(i=>'<button data-i="'+i+'">'+escHtml(items[i].textContent.replace(/\s+/g,' ').trim())+'</button>').join('')+
+        ex.map(([l,u])=>'<button data-u="'+u+'">'+l+'</button>').join('')+'</div>';});
+    pop.innerHTML=h;
+    pop.querySelectorAll('button').forEach(b=>b.onclick=()=>{pop.classList.remove('open');if(b.dataset.u)location.href=b.dataset.u;else items[+b.dataset.i].click();});
+    const r=btn.getBoundingClientRect();pop.style.top=(r.bottom+4)+'px';pop.style.left=Math.max(8,Math.min(r.left,innerWidth-Math.min(560,innerWidth*.94)-8))+'px';
+    pop.classList.add('open');
+  };
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup);else setup();
+})();
 </script>
 </body>
 </html>
