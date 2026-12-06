@@ -1073,5 +1073,19 @@ console.log('Courtesy car: offer → customer asks → agreement link → signed
   ok(w.get('__outbox__').msgs.some(m => /agreement SIGNED — Dan Smith/.test(m.text)), 'team told it\'s signed');
 }
 
+console.log('Logan gets a 30-minute digest of what Sarah\'s customers want (Logan 6 Dec)');
+{
+  const w = world({}), c = w.ctx;
+  w.put('__outbox__', { msgs: [] });
+  c.apFeed({ id: 'L1', name: 'Amy', reg: 'AB12CDE', want: 'front brake pads', intent: 'price', said: 'Hi Amy — £120–£160 + VAT', t: Date.now() - 20 * 60e3 });
+  c.apFeed({ id: 'L1', name: 'Amy', reg: 'AB12CDE', want: 'front brake pads', intent: 'booking', said: 'Booked for Tuesday', t: Date.now() - 10 * 60e3 });
+  c.apFeed({ id: 'L2', name: 'Bob', want: 'MOT', said: 'We can do Thursday', t: Date.now() - 5 * 60e3 });
+  const noon = Date.parse(new Date().toISOString().slice(0, 10) + 'T12:00:00Z');
+  c.apStepLoganFeed({}, noon);
+  const m = w.get('__outbox__').msgs.filter(x => /Sarah's chats/.test(x.text));
+  ok(m.length >= 1 && /Amy · AB12CDE — wants: front brake pads \[booking\]/.test(m[0].text) && /Booked for Tuesday/.test(m[0].text) && !/£120/.test(m[0].text) && /Bob — wants: MOT/.test(m[0].text), 'one line per chat, latest reply');
+  c.apStepLoganFeed({}, noon + 60e3); ok(w.get('__outbox__').msgs.filter(x => /Sarah's chats/.test(x.text)).length === m.length, 'not again within 30 min');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
