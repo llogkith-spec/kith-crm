@@ -188,7 +188,8 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
     apSafe(function () { apStepMissedCalls(out, now); });
-    apSafe(function () { apStepCourtesy(out, now); });      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
+    apSafe(function () { apStepCourtesy(out, now); });
+    apSafe(function () { apStepLoganFeed(out, now); });     // 6 Dec: every 30 min, Logan gets what Sarah's customers want      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
     apSafe(function () { apStepSupplierJobs(out, now); });  // 5 Dec: a job Sarah made from a supplier's auto-greeting → Lost (not a job)   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
     apSafe(function () { apStepSpinWins(out, now); });   // 5 Dec: "WIN K3F9QX" from the spin-the-wheel → Logan sends the voucher   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
@@ -735,7 +736,7 @@ function apStepPhoneBookings(out, now) {
     var time = ('0' + d.time).slice(-5), when = apLondon(new Date(d.date + 'T12:00:00Z'), 'EEE d MMM') + ' at ' + apNiceTime(time);
     var free = apSafe(function () { return apFreeDays('mechanical', 14, now, l.jobId); }, []);
     var full = free.length && !free.some(function (f) { return f.date === d.date && !f.full; });
-    var staff = (AP_STAFF_BY_ROLE.adviser || []).concat(AP_STAFF_BY_ROLE.workshop || []), seen = {}, msgs = [];
+    var staff = (AP_STAFF_BY_ROLE.adviser || []).concat(AP_STAFF_BY_ROLE.workshop || [], AP_STAFF_BY_ROLE.director || []), seen = {}, msgs = [];   // 6 Dec: Logan told bookings too
     var tell = function (text) { staff.filter(function (s) { if (!s || !s.wa || seen[s.wa]) return false; seen[s.wa] = 1; return true; }).forEach(function (s, i) {
       msgs.push(apMsg({ kind: 'staff_ping', leadId: l.id, jobId: l.jobId || '', phone: s.wa, route: ['whatsapp'], idSuffix: '-pb' + i + hash.slice(-6), text: text })); }); };
     var who = (l.name || 'Customer') + (l.reg ? ' · ' + l.reg : '') + ' · ' + apIntl(l.phone);
@@ -816,6 +817,31 @@ function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
   var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
   return (hb + _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n')).slice(0, 3500);
+}
+// 6 Dec 2026 (Logan: "if Sarah's replied back to a customer, it should inform me what the customer wants"). Each Sarah
+// reply is noted (apFeed); every 30 min, 08:00–21:00, Logan gets ONE message: one line per chat — who, reg, what they
+// want, what Sarah said. Bookings already go to him straight away (staff_ping "📅 Sarah booked …").
+function apFeed(ev) {
+  apSafe(function () { var P = PropertiesService.getScriptProperties(), L = []; try { L = JSON.parse(P.getProperty('LOGAN_FEED') || '[]'); } catch (e) {}
+    L.push(ev); P.setProperty('LOGAN_FEED', JSON.stringify(L.slice(-60))); });
+}
+function apStepLoganFeed(out, now) {
+  var mins = parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10);
+  if (mins < 8 * 60 || mins >= 21 * 60) return;
+  var P = PropertiesService.getScriptProperties(), last = +(P.getProperty('LOGAN_FEED_AT') || 0);
+  if (now - last < 30 * 60e3) return;
+  var L = []; try { L = JSON.parse(P.getProperty('LOGAN_FEED') || '[]'); } catch (e) {}
+  if (!L.length) return;
+  var by = {}; L.forEach(function (e) { by[e.id] = e; });                         // latest per chat
+  var rows = Object.keys(by).map(function (k) { return by[k]; }).sort(function (a, b) { return a.t - b.t; });
+  var text = '💬 Sarah\'s chats (last ' + Math.max(30, Math.round((now - (rows[0].t || now)) / 60e3)) + ' min) — ' + rows.length + '\n' + rows.slice(0, 15).map(function (e) {
+    return '• ' + (e.name || 'New customer') + (e.reg ? ' · ' + e.reg : '') + (e.want ? ' — wants: ' + e.want : '') + (e.intent ? ' [' + e.intent + ']' : '') + '\n   Sarah: "' + e.said + '"'; }).join('\n') +
+    (rows.length > 15 ? '\n…and ' + (rows.length - 15) + ' more in KITH Chats' : '');
+  var msgs = [], seen = {};
+  (AP_STAFF_BY_ROLE.director || []).filter(function (p) { if (!p || !p.wa || seen[p.wa]) return false; seen[p.wa] = 1; return true; })
+    .forEach(function (p, i) { msgs.push(apMsg({ kind: 'staff_ping', phone: p.wa, route: ['whatsapp'], idSuffix: '-feed' + i + now, text: text })); });
+  P.setProperty('LOGAN_FEED', '[]'); P.setProperty('LOGAN_FEED_AT', String(now));
+  if (msgs.length) apQueue(msgs);
 }
 // 6 Dec 2026 (Logan: "a flow for courtesy cars … must ask them if they want a courtesy car whilst it's getting done …
 // they must sign our terms and conditions, like for bodywork"). Courtesy car £40 + VAT a day (adviser.ts), free on a
@@ -1065,7 +1091,7 @@ function apStepAgent(out, now) {
         if (reply) {
           var m = apMsg({ kind: 'agent_reply', leadId: l.id, phone: l.phone, text: reply, route: l.channel === 'sms' ? ['sms'] : ['whatsapp', 'sms'], idSuffix: '-ai' + (a.replies || 0) });
           var tm = apThreadMsg(m); tm.by = 'ai';
-          if (test) { tm.status = 'draft'; } else plan.msgs.push(m);
+          if (test) { tm.status = 'draft'; } else { plan.msgs.push(m); apFeed({ id: l.id, name: l.name || (plan.fields && plan.fields.name) || '', reg: l.reg || (plan.fields && plan.fields.reg) || '', want: apOneLine(d.job_for_range || (plan.fields && plan.fields.what) || l.what || '', 110), intent: d.intent || '', said: apOneLine(reply, 150), t: Date.now() }); }
           plan.thread.push(tm);
           plan.agent.replies = (a.replies || 0) + 1;
         }
@@ -1149,7 +1175,9 @@ function apStepAgent(out, now) {
       });
       var when = apLondon(new Date(bk.date + 'T12:00:00Z'), 'EEE d MMM') + (bk.time ? ' at ' + apNiceTime(bk.time) : '');
       var extra = [];
-      (AP_STAFF_BY_ROLE.adviser || []).filter(function (s) { return s.wa; }).forEach(function (s, i) {
+      // 6 Dec 2026 (Logan: "once it's booked in, send it to me saying booked in") — directors too, not just advisers
+      var seenBk = {};
+      (AP_STAFF_BY_ROLE.adviser || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (s) { if (!s.wa || seenBk[s.wa]) return false; seenBk[s.wa] = 1; return true; }).forEach(function (s, i) {
         extra.push(apMsg({ kind: 'staff_ping', leadId: id, jobId: job.id, phone: s.wa, route: ['whatsapp'], idSuffix: '-bk' + i,
           text: '📅 Sarah booked ' + (job.name || 'a customer') + ' · ' + (job.reg || '') + ' · ' + when + '\n' + apOneLine(bk.job || job.work, 120) +
             (bk.fixed_price ? '' : '\nExact price still to confirm') + '\nDeposit, if due, still to take.' }));
