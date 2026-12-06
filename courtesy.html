@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>KITH Cars — courtesy car agreement</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2c2c2c;--ink:#f3ead2;--dim:#a79f88;--red:#e0645a;--green:#5fb878}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:620px;margin:0 auto;padding:22px 16px 60px}
+  h1{color:var(--gold);font-size:22px;margin:0 0 4px}
+  .sub{color:var(--dim);margin:0 0 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+  ol{padding-left:20px;margin:6px 0}
+  li{margin:6px 0}
+  label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
+  input[type=text],input[type=date]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#111;color:var(--ink);font:inherit}
+  .tick{display:flex;gap:10px;align-items:flex-start;margin-top:14px;color:var(--ink);font-size:15px}
+  .tick input{width:22px;height:22px;margin-top:2px;flex:none}
+  button{width:100%;margin-top:18px;padding:15px;border:0;border-radius:12px;background:var(--gold);color:#111;font-weight:800;font-size:17px;cursor:pointer}
+  button:disabled{opacity:.5}
+  .ok{border-color:var(--green)} .err{color:var(--red);margin-top:10px}
+  .file{display:flex;align-items:center;gap:10px;padding:12px;border:1px dashed var(--line);border-radius:10px;cursor:pointer}
+  .file img{width:70px;height:48px;object-fit:cover;border-radius:6px}
+  small{color:var(--dim)}
+</style></head>
+<body><main id="m">
+  <h1>KITH Cars — courtesy car</h1>
+  <p class="sub" id="who">Please read and sign before you collect the courtesy car.</p>
+  <div class="card">
+    <b>The agreement</b>
+    <ol>
+      <li><b>Price:</b> £40 + VAT per day, added to your final invoice. (No charge where KITH is handling a non-fault accident claim for you.)</li>
+      <li><b>Driver:</b> only the person named below may drive. You must be 25 or over and have held a full UK driving licence for at least 2 years.</li>
+      <li><b>Insurance:</b> the car is insured by KITH while you have it. You pay the first <b id="xs">£500</b> of any damage, theft or loss while it's with you.</li>
+      <li><b>Fuel:</b> bring it back with the same fuel as when you collected it, or we charge the fuel at cost + £10.</li>
+      <li><b>Fines:</b> parking tickets, speeding fines, congestion / ULEZ charges and tolls while you have the car are yours. We pass them on with a £15 admin fee.</li>
+      <li><b>Use:</b> no smoking, no pets, no towing, no track or off-road use, UK only.</li>
+      <li><b>Return:</b> bring it back within 24 hours of us telling you your car is ready. Extra days are charged at the daily rate.</li>
+      <li><b>Accidents and damage:</b> tell us straight away on 020 4629 9469 or WhatsApp. We photograph the car when you collect it and when you return it.</li>
+      <li>KITH Cars Ltd, Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN.</li>
+    </ol>
+  </div>
+  <div class="card" id="form">
+    <label for="nm">Full name (as on your licence)</label><input type="text" id="nm" autocomplete="name">
+    <label for="dob">Date of birth</label><input type="date" id="dob">
+    <label>Photo of your driving licence (front)</label>
+    <label class="file" for="lic" id="licBox"><span style="font-size:26px">🪪</span><span id="licTxt">Tap to take or choose a photo</span></label>
+    <input type="file" id="lic" accept="image/*" capture="environment" hidden>
+    <label class="tick"><input type="checkbox" id="agree"><span>I've read the agreement above and I agree to it. I'm 25+ and have held a full UK licence for 2+ years.</span></label>
+    <button id="go">Sign the agreement</button>
+    <div class="err" id="err"></div>
+  </div>
+  <small>Your licence photo is only used to check you can drive the courtesy car.</small>
+</main>
+<script>
+'use strict';
+// 5–6 Dec 2026 (Logan: "they must sign our terms and conditions for courtesy cars"). Sarah sends this link with the
+// job id (j) and a check code (t). The signature goes into the __courtesy__ row; Sarah (kith-autopilot.gs
+// apStepCourtesySigned) checks the code, puts it on the job, tells the team and thanks the customer.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const q = new URLSearchParams(location.search), JOB = (q.get('j') || '').slice(0, 80), TOK = (q.get('t') || '').slice(0, 40), NAME = (q.get('n') || '').replace(/[^\w' -]/g, '').slice(0, 40), REG = (q.get('r') || '').replace(/[^\w ]/g, '').slice(0, 10);
+if (NAME || REG) document.getElementById('who').textContent = (NAME ? 'Hi ' + NAME + ' — ' : '') + 'please read and sign before you collect the courtesy car' + (REG ? ' (while we have ' + REG.toUpperCase() + ')' : '') + '.';
+let licUrl = '', busy = false;
+const err = t => { document.getElementById('err').textContent = t || ''; };
+if (!JOB || !TOK) { document.getElementById('form').innerHTML = '<p>This link is missing its details. Please use the link Sarah sent you on WhatsApp, or message us.</p>'; }
+async function shrink(file) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+  const s = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+}
+document.getElementById('lic').onchange = async e => {
+  const f = e.target.files && e.target.files[0]; if (!f) return; err('');
+  document.getElementById('licTxt').textContent = 'Uploading…';
+  try {
+    const blob = await shrink(f), path = 'courtesy/' + encodeURIComponent(JOB) + '/licence-' + Date.now() + '.jpg';
+    const r = await fetch(SB + '/storage/v1/object/job-sheets/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: blob });
+    if (!r.ok) throw new Error('upload ' + r.status);
+    licUrl = SB + '/storage/v1/object/public/job-sheets/' + path;
+    document.getElementById('licBox').innerHTML = '<img src="' + URL.createObjectURL(blob) + '" alt=""><span>✓ Licence photo added — tap to change</span>';
+  } catch (x) { document.getElementById('licTxt').textContent = 'Tap to take or choose a photo'; err('Couldn\'t upload the photo — please try again.'); }
+};
+document.getElementById('go').onclick = async () => {
+  if (busy) return; err('');
+  const nm = document.getElementById('nm').value.trim(), dob = document.getElementById('dob').value;
+  if (nm.split(/\s+/).length < 2) return err('Please put your full name.');
+  if (!dob) return err('Please put your date of birth.');
+  const age = (Date.now() - Date.parse(dob)) / (365.25 * 864e5); if (age < 25) return err('Sorry — the courtesy car driver must be 25 or over. Please message us and we\'ll help.');
+  if (!licUrl) return err('Please add a photo of your driving licence.');
+  if (!document.getElementById('agree').checked) return err('Please tick to agree.');
+  busy = true; const b = document.getElementById('go'); b.disabled = true; b.textContent = 'Signing…';
+  const entry = { j: JOB, t: TOK, name: nm, dob, licence: licUrl, at: new Date().toISOString(), ua: navigator.userAgent.slice(0, 120) };
+  try {
+    for (let i = 0; i < 6; i++) {
+      const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__courtesy__&select=data,updated_at', { headers: H })).json();
+      const row = rows[0];
+      if (!row) { const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify({ id: '__courtesy__', data: { list: [entry] }, updated_at: new Date().toISOString() }) }); if (r.ok) break; continue; }
+      const data = row.data || {}; data.list = (data.list || []).concat([entry]).slice(-400);
+      const r = await fetch(SB + '/rest/v1/jobs?id=eq.__courtesy__&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) });
+      if (r.ok && (await r.json()).length) { i = 99; break; }
+      await new Promise(z => setTimeout(z, 150 + Math.random() * 300));
+    }
+    document.getElementById('form').classList.add('ok');
+    document.getElementById('form').innerHTML = '<b style="color:var(--green)">✓ Signed — thank you, ' + nm.split(/\s+/)[0].replace(/[<>&"]/g, '') + '.</b><p>We\'ll have the courtesy car ready when you drop your car off. Bring your driving licence with you.</p>';
+  } catch (x) { busy = false; b.disabled = false; b.textContent = 'Sign the agreement'; err('Something went wrong — please try again, or message us on WhatsApp.'); }
+};
+</script>
+</body></html>

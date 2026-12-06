@@ -366,6 +366,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgLifecycle(R); });
   apSafe(function () { mgXmas(R); });                    // 2i5b. Christmas "we miss you" to past customers, in daily batches (5 Dec)
   apSafe(function () { mgBookedNews(R); });
+  apSafe(function () { mgCourtesyDay(R); });             // 6 Dec: courtesy car — day before: unsigned → link again; on the day: workshop told
   apSafe(function () { mgArrivalAsk(R); });              // 2i7b. car checked in → workshop asked for mileage + arrival photos (5 Dec)
   apSafe(function () { mgVoiceBrief(R); });              // 2i7c. morning voice briefing to Logan (5 Dec)
   apSafe(function () { mgUpsellYes(R); });               // 2i8. customer said yes to an upsell in the Sales CRM → workshop + estimator told (5 Dec)              // 2i7. booked → Sudha + parts told what's coming in (5 Dec)               // 2i6. MOT / service reminders + 6-month win-back, once a day (5 Dec)         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
@@ -2835,7 +2836,7 @@ function mgSeedDirectory() {
 // Never: an open job or a booking on the number, trade / own company / warranty, a complaint on the job, an opted-out
 // chat, staff, a car marked gone (noCustomerMsg). One message per number per day, at most MG_LIFE_CAP a day. If the
 // Campaigns screen (kith-sales) has that automation switched on, it does it instead and this skips it.
-var MG_LIFE_KINDS = ['mot_reminder', 'service_reminder', 'winback', 'xmas_winback'];
+var MG_LIFE_KINDS = ['mot_reminder', 'service_reminder', 'winback', 'xmas_winback', 'courtesy_terms'];
 var MG_LIFE_CAP = 25;
 var MG_WINBACK_OFFER = '£20 off your next job if you book in before the end of next month';
 var MG_DONE_STAGES = ['done', 'accounts', 'receivable', 'review', 'followup', 'aftercare'];
@@ -2978,6 +2979,25 @@ function mgSpeak(text, path) {
     headers: { apikey: apProp('SB_KEY'), Authorization: 'Bearer ' + apProp('SB_KEY'), 'x-upsert': 'true' } });
   if (up.getResponseCode() >= 300) throw new Error('Storage ' + up.getResponseCode());
   return base + '/storage/v1/object/public/' + bucket + '/' + path;
+}
+// 6 Dec 2026 (Logan: courtesy cars). Day before the booking, 17:00+: agreement not signed → Sarah sends the link again
+// (once). On the day, 08:00+: the workshop is told a courtesy car is needed and whether it's signed — no keys until it is.
+function mgCourtesyDay(R) {
+  if (apLondon(new Date(R.now), 'u') === '7') return;
+  var mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd'), tomorrow = apLondon(new Date(R.now + 864e5), 'yyyy-MM-dd');
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id], c = j && j.courtesy; if (!c || !c.requested || c.declined || j.stage !== 'booked') return;
+    if (j.bookedFor === tomorrow && !c.signedAt && mins >= 17 * 60 && !R.items['ccr:' + j.id]) {
+      R.items['ccr:' + j.id] = { t: R.now };
+      mgCustomer(R, j, 'courtesy_terms', 'Hi ' + apFirst(j.name) + ', just a reminder to sign the courtesy car agreement before tomorrow — it only takes a minute: ' + apCourtesyLink(j) + ' — Sarah, KITH Cars', 'courtesy car agreement reminder');
+    }
+    if (j.bookedFor === today && mins >= 8 * 60 && !R.items['ccd:' + j.id]) {
+      var p = mgPickRole(R, 'workshop'); if (!p || !p.wa) return;
+      R.items['ccd:' + j.id] = { t: R.now };
+      R.sayNow(p, '🚗 Courtesy car needed today — ' + mgVehLine(j) + ' · ' + (j.name || '') + (j.bookedTime ? ' at ' + j.bookedTime : '') + '\n' +
+        (c.signedAt ? '✅ Agreement signed by ' + (c.signedName || 'the customer') + '. Check their licence matches, photo the courtesy car at handover.' : '❌ Agreement NOT signed yet — don\'t hand the keys over until it is. Link for them: ' + apCourtesyLink(j)), j, 'Joseph');
+    }
+  });
 }
 // 5 Dec 2026 (Logan: "parts auto-ordering"): when a job is booked, parts get a ready-to-order list — every part on the
 // job with qty and part number, grouped by the supplier we last bought that part from (from past orders), and the

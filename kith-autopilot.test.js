@@ -1048,5 +1048,30 @@ console.log('Deposit wording counts as a payment (Logan 5 Dec, Rico)');
 { const c = world({}).ctx; ['paid the deposit', 'transferred the deposit now', 'I have sent the deposit for the parts'].forEach(t => ok(c.AP_PAID_RX.test(t), '"' + t + '" is a payment'));
   ok(!c.AP_PAID_RX.test('how much is the deposit?'), 'asking about the deposit is not'); }
 
+console.log('Courtesy car: offer → customer asks → agreement link → signed (Logan 6 Dec)');
+{
+  const w = world({}), c = w.ctx;
+  ok(/courtesy car/.test(c.apCourtesyOffer({ work: 'Respray rear bumper', bookSide: 'bodywork' })) && /£40 \+ VAT/.test(c.apCourtesyOffer({ work: 'Respray rear bumper', bookSide: 'bodywork' })), 'bodywork reminder offers a courtesy car at £40 + VAT a day');
+  ok(c.apCourtesyOffer({ work: 'Oil change', srtLines: [{ op: 'Oil change', book: 0.5 }] }) === '', 'a quick service doesn\'t');
+  ok(/no charge/.test(c.apCourtesyOffer({ work: 'Non-fault accident claim repair', bookSide: 'bodywork' })), 'free on a non-fault claim');
+  ok(c.AP_COURTESY_WANT_RX.test('Yes please, I need a courtesy car') && c.AP_COURTESY_WANT_RX.test('courtesy car') && !c.AP_COURTESY_WANT_RX.test('my car is making a noise'), 'spots a customer asking for one');
+  const t0 = Date.now() - 5 * 60e3;
+  w.put('__leads__', { leads: [{ id: 'LCC', phone: '447700900777', name: 'Dan Smith', jobId: 'JCC', messages: [{ dir: 'in', t: t0, at: 'x', text: 'Yes please I need a courtesy car' }] }] });
+  w.put('__outbox__', { msgs: [] });
+  w.put('JCC', { stage: 'booked', name: 'Dan Smith', reg: 'CC19ABC', phone: '07700900777', bookedFor: '2026-12-08', bookedTime: '09:00', work: 'Bumper respray' });
+  c.apStepCourtesy({}, Date.now());
+  const box = w.get('__outbox__').msgs, link = box.find(m => m.kind === 'courtesy_terms');
+  ok(link && /courtesy\.html\?j=JCC&t=/.test(link.text) && link.to === '447700900777', 'customer gets the agreement link');
+  ok(box.some(m => m.kind === 'staff_ping' && /Courtesy car wanted — Dan Smith · CC19ABC · booked 2026-12-08/.test(m.text)), 'team told to have a car ready');
+  ok(w.get('JCC').courtesy && w.get('JCC').courtesy.requested, 'marked on the job');
+  const tok = c.apCourtesyToken('JCC');
+  w.put('__courtesy__', { list: [{ j: 'JCC', t: tok, name: 'Dan Smith', dob: '1980-01-01', licence: 'https://x/l.jpg', at: '2026-12-06T20:00:00Z' }, { j: 'JCC', t: 'wrong', name: 'Hacker', at: 'x' }] });
+  c.apStepCourtesy({}, Date.now());
+  const j = w.get('JCC');
+  ok(j.courtesy.signedName === 'Dan Smith' && j.courtesy.licence === 'https://x/l.jpg', 'signature with the right code goes on the job');
+  ok(w.get('__courtesy__').list[1].done === 'bad code' && j.courtesy.signedName !== 'Hacker', 'a wrong code is ignored');
+  ok(w.get('__outbox__').msgs.some(m => /agreement SIGNED — Dan Smith/.test(m.text)), 'team told it\'s signed');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
