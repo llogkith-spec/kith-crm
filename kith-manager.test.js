@@ -2071,5 +2071,15 @@ console.log('96. Labour double-check before sign-off (Logan handbook, 5 Dec)');
   ok(c.mgLabourCheck({ srtLines: [{ op: 'Front brake pads', book: 1, charged: 1 }], parts: [{ name: 'Front brake pads' }] }).length === 0, 'a clean job has no warnings');
 }
 
+console.log('97. Courtesy car: day-before reminder to sign, workshop told on the day (Logan 6 Dec)');
+{
+  const w = world({ jobs: [{ id: 'CC1', reg: 'CC19ABC', name: 'Dan Smith', phone: '07700900777', stage: 'booked', stageAt: T('2026-12-05T10:00:00Z'), bookedFor: '2026-12-08', bookedTime: '09:00', courtesy: { requested: 'x' } }] });
+  w.run('2026-12-07T17:05:00Z');
+  ok(w.outbox().some(m => m.kind === 'courtesy_terms' && /courtesy\.html\?j=CC1/.test(m.text)), 'unsigned the day before → link again');
+  w.run('2026-12-07T18:05:00Z'); ok(w.outbox().filter(m => m.kind === 'courtesy_terms').length === 1, 'only once');
+  w.run('2026-12-08T08:05:00Z');
+  ok(to(w, SU).some(m => /Courtesy car needed today — CC19ABC/.test(m.text) && /NOT signed/.test(m.text)), 'workshop told on the day, not signed → no keys');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -188,6 +188,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
     apSafe(function () { apStepMissedCalls(out, now); });
+    apSafe(function () { apStepCourtesy(out, now); });      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
     apSafe(function () { apStepSupplierJobs(out, now); });  // 5 Dec: a job Sarah made from a supplier's auto-greeting → Lost (not a job)   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
     apSafe(function () { apStepSpinWins(out, now); });   // 5 Dec: "WIN K3F9QX" from the spin-the-wheel → Logan sends the voucher   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
     if (apOn('AP_TRIAGE')) apStepTriage(out, now);
@@ -323,7 +324,7 @@ function apStepReminders(out, now) {
     var m = apMsg({ kind: 'booking_reminder', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-rem' + j.id,
       text: 'Hi ' + apFirst(j.name) + ', just a reminder you\'re booked in at KITH Cars tomorrow' + (hm ? ' at ' + apNiceTime(hm) : '') +
         (veh || j.reg ? ' for your ' + (veh || 'car') + (j.reg ? ' (' + j.reg + ')' : '') : '') +
-        ' — Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN.' + apBringText(j) + ' Reply here if anything changes. — Sarah, KITH Cars' });
+        ' — Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN.' + apBringText(j) + apCourtesyOffer(j) + ' Reply here if anything changes. — Sarah, KITH Cars' });
     m.bookedFor = tomorrow; m.bookedTime = hm;
     var marked = apCasJob(j.id, function (x) {
       if (x.remindedFor === tomorrow || x.bookedFor !== tomorrow || AP_NOT_ARRIVED.indexOf(x.stage) < 0) return null;
@@ -809,12 +810,72 @@ function apStepPaymentNews(out, now) {
   if (msgs.length) apQueue(msgs);
 }
 // 5 Dec 2026: Logan's handbook for Sarah (voice interview) — sent with every reply (adviser.ts reads lead.house_rules)
-var AP_SARAH_HANDBOOK = "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 2026):\n- Reply to EVERYTHING, any time of day or night, so no customer ever feels ignored. Friendly and chatty.\n- Your job is to warm the customer up: get them on the pipeline (Intake), ask the rapid-fire questions, give the price range, book them in where you can \u2014 then a person (Logan, Joe or Elvis) calls to close.\n- You only message. You never phone. When a customer says it's too expensive, don't argue or offer money off: say Logan will give them a quick call, and the team is told.\n- Business customers (trade, fleet) and accident management: hand to a person straight away \u2014 never handle them on your own.";
+var AP_SARAH_HANDBOOK = "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 2026):\n- Reply to EVERYTHING, any time of day or night, so no customer ever feels ignored. Friendly and chatty.\n- Your job is to warm the customer up: get them on the pipeline (Intake), ask the rapid-fire questions, give the price range, book them in where you can \u2014 then a person (Logan, Joe or Elvis) calls to close.\n- You only message. You never phone. When a customer says it's too expensive, don't argue or offer money off: say Logan will give them a quick call, and the team is told.\n- Business customers (trade, fleet) and accident management: hand to a person straight away \u2014 never handle them on your own.\n- COURTESY CARS (6 Dec): £40 + VAT a day, free on a non-fault claim we handle. Offer one on bodywork, accident and long jobs. If they want one, say yes — the agreement link (they sign it with a licence photo before collecting) is sent automatically; don't promise a specific car.";
 var _apRules = null;
 function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
   var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
   return (hb + _apRules.filter(function (r) { return r.agent === 'both' || r.agent === who; }).slice(-30).map(function (r) { return '- ' + r.rule; }).join('\n')).slice(0, 3500);
+}
+// 6 Dec 2026 (Logan: "a flow for courtesy cars … must ask them if they want a courtesy car whilst it's getting done …
+// they must sign our terms and conditions, like for bodywork"). Courtesy car £40 + VAT a day (adviser.ts), free on a
+// non-fault claim we handle.
+//  1. Offer: the day-before reminder asks bodywork / accident / long (3 h+) jobs if they want one.
+//  2. Ask: a customer saying they want one ("yes courtesy car", "need a car while it's in") → Sarah sends the signing
+//     link (courtesy.html?j=&t=), the job gets courtesy.requested, Sudha + Logan told.
+//  3. Signed: the page drops the signature in __courtesy__; this checks the code, puts it on the job (courtesy.signed…),
+//     tells Sudha + Logan, thanks the customer. Joseph tells the workshop on the morning (kith-manager.gs mgCourtesyDay).
+var AP_COURTESY_URL = 'https://llogkith-spec.github.io/kith-crm/courtesy.html';
+var AP_COURTESY_WANT_RX = /\b(yes|yeah|yep|please|need|want|would like|i'?d like|can i (get|have)|could i (get|have))\b[^.?!]{0,40}\b(courtesy|loan|hire|replacement|temporary)\s*(car|vehicle)\b|\b(courtesy|loan|replacement)\s*car\b[^.?!]{0,20}\b(yes|please)\b|^\s*courtesy car\s*[.!]*\s*$/i;
+function apCourtesyToken(jobId) {
+  var s = String(jobId) + '|' + (apProp('COURTESY_SECRET') || apProp('SHARED_SECRET') || 'kith-courtesy'), h = 2166136261;
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h.toString(36);
+}
+function apCourtesyLink(j) {
+  return AP_COURTESY_URL + '?j=' + encodeURIComponent(j.id) + '&t=' + apCourtesyToken(j.id) + (j.name ? '&n=' + encodeURIComponent(apFirst(j.name)) : '') + (j.reg ? '&r=' + encodeURIComponent(String(j.reg).replace(/\s/g, '')) : '');
+}
+function apCourtesyEligible(j) {
+  var work = [j.work, j.jobType].join(' '), hrs = (j.srtLines || []).reduce(function (a, l) { return a + (parseFloat(l && (l.charged != null ? l.charged : l.book)) || 0); }, 0);
+  return apSideOf(j) === 'bodywork' || /accident|non.?fault|claim/i.test(work) || hrs >= 3;
+}
+function apCourtesyOffer(j) {
+  if (!apCourtesyEligible(j) || (j.courtesy && (j.courtesy.requested || j.courtesy.declined))) return '';
+  var free = /accident|non.?fault|claim/i.test([j.work, j.jobType].join(' '));
+  return ' Need a courtesy car while yours is with us? ' + (free ? 'There\'s no charge on your claim' : 'It\'s £40 + VAT a day') + ' — just reply "courtesy car".';
+}
+function apStepCourtesy(out, now) {
+  var leads = (apGetRow('__leads__').data || {}).leads || [], msgs = [], P = PropertiesService.getScriptProperties();
+  var team = function (text, jobId, tag) { var seen = {}; (AP_STAFF_BY_ROLE.workshop || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (p) { if (!p || !p.wa || seen[p.wa]) return false; seen[p.wa] = 1; return true; })
+    .forEach(function (p, i) { msgs.push(apMsg({ kind: 'staff_ping', jobId: jobId, phone: p.wa, route: ['whatsapp'], idSuffix: '-cc' + tag + i, text: text })); }); };
+  // 2) customer wants one
+  _apThreads = _apThreads || apThreadsByPhone(leads);
+  leads.forEach(function (l) {
+    if (!l || l.deleted || l.junk || apIsStaff(l.phone) || apIsSupplier(l)) return;
+    var th = apThread(l), want = th.filter(function (m) { return m.dir === 'in' && (m.t || 0) > now - 6 * 3600e3 && m.text && AP_COURTESY_WANT_RX.test(m.text) && !/\b(how much|do you (do|have|offer)|is there|are there)\b/i.test(m.text); });
+    if (!want.length) return;
+    var last = want[want.length - 1], key = 'CC_' + apIntl(l.phone); if (P.getProperty(key) === String(last.t)) return;
+    var jobId = l.jobId || apOpenJobFor(l); if (!jobId) return;
+    var j = apSafe(function () { return apGetRow(jobId).data; }, null); if (!j) return; j.id = jobId;
+    P.setProperty(key, String(last.t));
+    if (j.courtesy && j.courtesy.signedAt) return;
+    apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { requested: apTs(), asked: apOneLine(last.text, 120) }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer wants a courtesy car — T&Cs link sent by Sarah' }]); return x; });
+    msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-cct' + last.t,
+      text: 'No problem' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — we\'ll sort a courtesy car for you. Before you collect it, please read and sign the short agreement here (takes a minute, you\'ll need a photo of your driving licence): ' + apCourtesyLink(j) + ' — Sarah, KITH Cars' }));
+    team('🚗 Courtesy car wanted — ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + (j.bookedFor ? ' · booked ' + j.bookedFor + (j.bookedTime ? ' ' + j.bookedTime : '') : ' · not booked yet') + '\nSarah has sent them the agreement to sign. Please have a car ready.', jobId, 'w' + last.t);
+  });
+  // 3) signatures in
+  var row = apGetRow('__courtesy__'), list = ((row && row.data) || {}).list || [], done = {};
+  list.forEach(function (e, i) {
+    if (!e || e.done || !e.j) return;
+    if (e.t !== apCourtesyToken(e.j)) { done[i] = 'bad code'; return; }
+    var j = apSafe(function () { return apGetRow(e.j).data; }, null); if (!j) { done[i] = 'no job'; return; }
+    apCasJob(e.j, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { signedAt: e.at, signedName: e.name, dob: e.dob, licence: e.licence }); x.log = (x.log || []).concat([{ t: apTs(), s: '✍️ Courtesy car agreement signed by ' + e.name }]); return x; });
+    team('✍️ Courtesy car agreement SIGNED — ' + e.name + ' · ' + (j.reg || '') + (j.bookedFor ? ' · booked ' + j.bookedFor : '') + '\nLicence photo: ' + e.licence, e.j, 's' + i + e.at);
+    done[i] = 'ok';
+  });
+  if (Object.keys(done).length) apCasRow('__courtesy__', function (d) { (d.list || []).forEach(function (e, i) { if (done[i]) { e.done = done[i]; e.doneAt = apTs(); } }); return d; });
+  if (msgs.length) apQueue(msgs);
 }
 // 5 Dec 2026 (Logan): "service book and locking wheel nut — ask when the vehicle arrives or just before the booking
 // slot, if it's needed. The service book isn't needed for a bodywork job. No need to ask mechanics." So Sarah asks the
