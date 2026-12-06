@@ -230,7 +230,22 @@
     } catch (e) {}
   }
 
+  // 6 Dec 2026 (Logan: "all the suppliers must be on the CRM equal … every portal"). ONE supplier list for every
+  // page: the CRM's shared directory (__directory__ row, Directory screen). Active suppliers only, A–Z.
+  function suppliers() {
+    return rest('jobs?id=eq.__directory__&select=data').then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (rows) { var d = rows && rows[0] && rows[0].data && rows[0].data.DIRECTORY;
+        return (Array.isArray(d) ? d : []).filter(function (x) { return x && x.name && x.active !== false && (x.type === 'supplier' || x.type === 'both'); })
+          .sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); }); })
+      .catch(function () { return []; });
+  }
+  // Fill a <datalist> with the shared suppliers (keeps what's there if the list can't load).
+  function fillSupplierList(id) {
+    return suppliers().then(function (list) { var el = document.getElementById(id); if (!el || !list.length) return list;
+      el.innerHTML = list.map(function (x) { var o = document.createElement('option'); o.value = x.name; return o.outerHTML; }).join(''); return list; });
+  }
   w.KithCore = {
+    suppliers: suppliers, fillSupplierList: fillSupplierList,
     URL: URL, KEY: KEY, BOSS: BOSS,
     dashBar: dashBar, dashesFor: dashesFor,
     hdr: hdr, rest: rest,

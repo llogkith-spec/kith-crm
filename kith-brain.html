@@ -259,7 +259,8 @@ td.n,th.n{text-align:right;font-family:"IBM Plex Mono",monospace}
   </div>
 </div>
 
-<script src="kith-core.js?v=20261129"></script>
+<script src="kith-core.js?v=20261206"></script>
+<script>KithCore.fillSupplierList('brainSupList');   // 6 Dec: same suppliers as the CRM Directory</script>
 <script src="learning.js"></script>
 <script src="engine.js"></script>
 <script src="kith-rules.js"></script>
@@ -332,7 +333,7 @@ const FIELDS={
       <div><label class="f">Why you sent it back</label><input id="t-reason" placeholder="no allowance for dropping the subframe"></div>
     </div>`,
   parts:()=>`<div class="row r2">
-      <div><label class="f">Supplier</label><input id="t-supplier" placeholder="GSF, NAPA, Euro, TPS..."></div>
+      <div><label class="f">Supplier</label><input id="t-supplier" list="brainSupList" placeholder="GSF, NAPA, Euro, TPS..."><datalist id="brainSupList"></datalist></div>
       <div><label class="f">Which part</label><input id="t-part" placeholder="Cambelt kit"></div>
     </div>
     <div class="row r2">
