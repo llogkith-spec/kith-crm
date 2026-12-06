@@ -2081,5 +2081,19 @@ console.log('97. Courtesy car: day-before reminder to sign, workshop told on the
   ok(to(w, SU).some(m => /Courtesy car needed today — CC19ABC/.test(m.text) && /NOT signed/.test(m.text)), 'workshop told on the day, not signed → no keys');
 }
 
+console.log('98. Deposit: card link when booked, reminder, then team rings (Logan 6 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'DP1', reg: 'DP19ABC', name: 'Eve Long', phone: '07700900888', stage: 'booked', stageAt: T('2026-12-07T10:00:00Z'), bookedFor: '2026-12-11', bookedTime: '09:00', quote: 400, work: 'clutch replacement' },
+    { id: 'DP2', reg: 'DP19ABD', name: 'Fay Low', phone: '07700900889', stage: 'booked', stageAt: T('2026-12-07T10:00:00Z'), bookedFor: '2026-12-11', quote: 120, work: 'brake pads' },
+    { id: 'DP3', reg: 'DP19ABE', name: 'Gus Ray', phone: '07700900890', stage: 'booked', stageAt: T('2026-12-07T10:00:00Z'), bookedFor: '2026-12-11', quote: 900, work: 'rear bumper respray', parts: [] }] });
+  w.ctx.makePayLink = b => ({ ok: true, url: 'https://buy.stripe.com/test_' + b.jobId, amount: b.amount });
+  w.run('2026-12-07T11:00:00Z');
+  const dep = w.outbox().filter(m => m.kind === 'deposit_request');
+  ok(dep.length === 1 && /£200\.00/.test(dep[0].text) && /test_DP1/.test(dep[0].text), '£400 mechanical → 50% link; under £200 and bodywork with no parts → none');
+  w.run('2026-12-08T12:00:00Z'); ok(w.outbox().filter(m => m.kind === 'deposit_request').length === 2, 'reminder after 24h');
+  w.run('2026-12-09T12:00:00Z'); ok(to(w, L).some(m => /Deposit NOT paid: .*DP19ABC/.test(m.text)), 'after 48h Logan + advisers told to ring');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
