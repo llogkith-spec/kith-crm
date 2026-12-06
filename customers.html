@@ -4,6 +4,7 @@
 <title>KITH Cars — Customers (bodywork &amp; mechanical CRM)</title>
 <script src="kith-core.js"></script>
 <script src="kith-lines.js"></script>
+<script src="kith-hc.js"></script>
 <style>
   :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c;--blue:#6aa6e0}
   *{box-sizing:border-box}
@@ -44,6 +45,17 @@
   .sec h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--gold)}
   textarea,input.t{width:100%;padding:7px 8px;background:#0e0e0e;color:var(--ink);border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px}
   textarea{min-height:70px}
+  .car{border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow:hidden}
+  .car>.hd{background:#141414;padding:8px 10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .car .rg{font-family:ui-monospace,Menlo,monospace;font-weight:800;color:var(--gold);font-size:15px}
+  .visit{border-top:1px solid var(--line);padding:8px 10px 8px 22px;position:relative}
+  .visit:before{content:'';position:absolute;left:9px;top:13px;width:7px;height:7px;border-radius:50%;background:var(--gold)}
+  .visit.lost:before{background:var(--red)} .visit.open:before{background:var(--blue)}
+  .visit details summary{cursor:pointer;list-style:none} .visit details summary::-webkit-details-marker{display:none}
+  .visit .det{margin-top:6px;font-size:12.5px}
+  .visit .det table{font-size:12px} .visit .det td,.visit .det th{padding:4px 6px}
+  .adv{margin-top:4px;padding:5px 8px;border-radius:7px;background:#1f1a10;border-left:3px solid var(--amber);font-size:12px}
+  .adv.r{background:#1f1212;border-left-color:var(--red)}
 </style></head>
 <body>
 <div id="gate" class="gate">
@@ -57,7 +69,7 @@
 <div id="app" style="display:none">
 <header>
   <h1>👥 Customers</h1>
-  <input class="search" id="q" placeholder="Search name, phone, reg, email…" oninput="render()">
+  <input class="search" id="q" placeholder="Search name, phone or reg for the full history…" oninput="render()">
   <a href="index.html" style="font-size:12.5px">Pipeline</a> · <a href="amc.html" style="font-size:12.5px">Accident Management</a> · <a href="crm.html" style="font-size:12.5px">Sales calls</a>
   <span class="who" id="me"></span>
 </header>
@@ -201,6 +213,46 @@ function render() {
     : '<div class="empty">No customers match.</div>';
   document.getElementById('out').innerHTML = h;
 }
+
+// ---- vehicle & repair history (6 Dec, Logan: "a customer's history section where you can see the history of vehicle repairs") ----
+const miles = j => { const m = j.mileageOut || j.mileage || (j.checkIn && j.checkIn.mileage) || (j.healthCheck && j.healthCheck.mileage) || ''; const n = String(m).replace(/[^0-9]/g, ''); return n ? Number(n) : 0; };
+const regOf = j => String(j.reg || '').replace(/\s/g, '').toUpperCase();
+function visitH(j) {
+  const L = Array.isArray(j.srtLines) ? j.srtLines : [], P = (j.parts || []).filter(p => p && (p.name || p.part) && !p.maybe);
+  const cls = j.stage === 'lost' ? 'lost' : (won(j) ? '' : 'open'), m = miles(j);
+  const st = j.stage === 'lost' ? '<span class="pill red">lost</span>' : won(j) ? '<span class="pill green">done</span>' : '<span class="pill" style="border-color:var(--blue);color:var(--blue)">' + esc(j.stage || 'open') + '</span>';
+  let det = '';
+  if (L.length) det += '<b>Labour</b><table><tr><th>Job</th><th class="n">Hours</th></tr>' + L.map(l => `<tr><td>${esc(String(l.op || '').replace(/\s*\(fixed.*\)$/, ''))}${l.warranty ? ' <span class="pill">warranty</span>' : ''}</td><td class="n">${l.fixed ? 'fixed' : esc(l.charged != null ? l.charged : (l.hrs != null ? l.hrs : (l.book || '')))}</td></tr>`).join('') + '</table>';
+  else if (j.labourHours || j.labourCost) det += `<div><b>Labour</b> ${esc(j.labourHours ? j.labourHours + ' h' : '')}${j.labourDesc ? ' · ' + esc(j.labourDesc) : ''}</div>`;
+  if (P.length) det += '<b>Parts fitted</b><table><tr><th>Part</th><th class="n">Qty</th></tr>' + P.map(p => `<tr><td>${esc(p.name || p.part)}${p.brand ? ' <span class="sub">' + esc(p.brand) + '</span>' : ''}</td><td class="n">${esc(p.qty || 1)}</td></tr>`).join('') + '</table>';
+  if (j.motResult) det += `<div class="adv${/fail/i.test(j.motResult.result) ? ' r' : ''}"><b>MOT ${esc(j.motResult.result || '')}</b>${j.motResult.items ? ' — ' + esc(j.motResult.items) : ''}${j.motResult.advisories ? '<br>Advisories: ' + esc(j.motResult.advisories) : ''}</div>`;
+  try {
+    const f = (window.KITHHC && j.healthCheck && j.healthCheck.level) ? KITHHC.findings(j.healthCheck) : [];
+    if (f.length) det += '<div style="margin-top:4px"><b>Health check found</b></div>' + f.map(x => `<div class="adv${x.rag === 'red' ? ' r' : ''}">${x.rag === 'red' ? '🔴 Urgent' : '🟠 Advisory'}: ${esc(x.item.name)}${x.entry.note ? ' — ' + esc(x.entry.note) : ''}</div>`).join('');
+  } catch (e) {}
+  if (j.stage === 'lost' && j.lostReason) det += `<div class="sub">Lost: ${esc(j.lostReason)}</div>`;
+  if (j.notes) det += `<div class="sub" style="margin-top:4px">Notes: ${esc(String(j.notes).slice(0, 400))}</div>`;
+  det += `<div style="margin-top:6px"><a href="index.html?job=${encodeURIComponent(j.id)}" target="_blank">Open the job ↗</a></div>`;
+  return `<div class="visit ${cls}"><details><summary>
+    <div style="display:flex;justify-content:space-between;gap:8px"><b>${dmy(jobTime(j))}</b><span>${j.quote ? gbp(j.quote) : ''}</span></div>
+    <div>${division(j) === 'body' ? '<span class="pill body">Bodywork</span>' : '<span class="pill mech">Mechanical</span>'}${st}${kc(j) ? ' <span class="sub">' + esc(kc(j)) + '</span>' : ''}${j.invoiceNo ? ' <span class="sub">' + esc(j.invoiceNo) + '</span>' : ''}${m ? ' <span class="sub">· ' + m.toLocaleString('en-GB') + ' miles</span>' : ''}</div>
+    <div class="sub" style="color:var(--ink)">${esc(String(j.work || '').slice(0, 160)) || '—'}</div></summary>
+    <div class="det">${det}</div></details></div>`;
+}
+function historyH(c) {
+  const by = {};
+  c.jobs.forEach(j => { const r = regOf(j) || 'NO REG'; (by[r] = by[r] || []).push(j); });
+  const regs = Object.keys(by).sort((a, b) => jobTime(by[b][0]) - jobTime(by[a][0]));
+  return regs.map(r => {
+    const js = by[r], spend = js.filter(won).reduce((a, j) => a + (parseFloat(j.quote) || 0), 0), ms = js.map(miles).filter(Boolean);
+    const mk = js.map(j => [j.make, j.model].filter(Boolean).join(' ')).find(Boolean) || '';
+    const open = js.filter(j => j.healthCheck && j.healthCheck.level).slice(0, 1).flatMap(j => { try { return KITHHC.findings(j.healthCheck).filter(x => x.rag === 'red' || x.rag === 'amber'); } catch (e) { return []; } });
+    return `<div class="car"><div class="hd"><div><span class="rg">${esc(r)}</span> <span class="sub">${esc(mk)}</span></div>
+      <div class="sub" style="text-align:right">${js.length} visit${js.length > 1 ? 's' : ''} · ${gbp(spend)}${ms.length ? '<br>last ' + Math.max(...ms).toLocaleString('en-GB') + ' miles' : ''}</div></div>
+      ${open.length ? `<div style="padding:6px 10px"><b style="font-size:12px;color:var(--amber)">Still to sell from the last check:</b> <span class="sub">${open.map(x => esc(x.item.name)).join(', ')}</span></div>` : ''}
+      ${js.map(visitH).join('')}</div>`;
+  }).join('') || '<div class="sub">No jobs yet.</div>';
+}
 function openCust(k) {
   const c = BYKEY[k]; if (!c) return; CURK = k; const n = NOTES[k] || {};
   const wa = phoneKey(c.phone);
@@ -211,8 +263,7 @@ function openCust(k) {
   <div class="sec"><h4>Summary</h4><div class="sub">Customer since ${dmy(c.first)} · last seen ${dmy(c.last)}</div>
     <div style="margin-top:4px"><b>${c.jobs.length}</b> jobs · <b>${c.won}</b> booked · <b>${c.lost}</b> lost · <b>${c.open}</b> open · spend <b>${gbp(c.spend)}</b></div>
     ${c.next.length ? '<div style="margin-top:6px">' + c.next.map(x => `<span class="pill green">${esc(x)}</span>`).join('') + '</div>' : ''}</div>
-  <div class="sec"><h4>Cars</h4>${Object.keys(c.regs).map(r => `<div><span style="font-family:ui-monospace,Menlo,monospace;color:var(--gold);font-weight:800">${esc(r)}</span> ${esc(c.regs[r])}</div>`).join('') || '<div class="sub">No reg on file.</div>'}</div>
-  <div class="sec"><h4>Jobs</h4><table><tr><th>When</th><th>Job</th><th>Car</th><th>Work</th><th>Stage</th><th class="n">£</th></tr>${c.jobs.map(j => `<tr class="c" onclick="window.open('index.html?job=${encodeURIComponent(j.id)}','_blank')"><td>${dmy(jobTime(j))}</td><td>${esc(kc(j) || '')}</td><td>${esc(j.reg || '')}</td><td>${division(j) === 'body' ? '<span class="pill body">B</span>' : '<span class="pill mech">M</span>'} ${esc(String(j.work || '').slice(0, 70))}${j.stage === 'lost' && j.lostReason ? '<div class="sub">Lost: ' + esc(String(j.lostReason).slice(0, 80)) + '</div>' : ''}</td><td>${esc(j.stage || '')}</td><td class="n">${j.quote ? gbp(j.quote) : ''}</td></tr>`).join('')}</table></div>
+  <div class="sec"><h4>📜 Vehicle &amp; repair history</h4>${historyH(c)}</div>
   <div class="sec"><h4>Notes &amp; tags</h4>
     <textarea id="cnotes" placeholder="Anything to remember about this customer…">${esc(n.notes || '')}</textarea>
     <div style="margin-top:6px"><input class="t" id="ctags" placeholder="Tags, comma separated (e.g. VIP, fleet, slow payer)" value="${esc((n.tags || []).join(', '))}"></div>
@@ -236,7 +287,9 @@ async function saveNotes() {
   toast('Busy — try again');
 }
 function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2600); }
-async function load() { const [jobs] = await Promise.all([loadJobs(), loadNotes(), loadJobNos()]); build(jobs); if (!CURK) render(); }
+async function load() { const [jobs] = await Promise.all([loadJobs(), loadNotes(), loadJobNos()]); build(jobs); if (!CURK) render();
+  if (!load.done) { load.done = 1; const u = new URLSearchParams(location.search), rg = (u.get('reg') || '').replace(/\s/g, '').toUpperCase(), ph = phoneKey(u.get('phone'));
+    const c = (ph && BYKEY[ph]) || (rg && CUSTS.find(x => x.regs[rg] !== undefined)); if (c) openCust(c.key); else if (rg) { document.getElementById('q').value = rg; render(); } } }
 function start() {
   document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
   document.getElementById('me').textContent = myName();

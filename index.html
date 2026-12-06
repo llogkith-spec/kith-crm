@@ -17844,7 +17844,9 @@ function jobSheetCrmH(j){
       '<div>Timing belt interval'+fi('tbInterval','e.g. 100k / 6 yrs')+dc('tbDue')+'</div>'+
     '</div></div>';
 }
-function healthCheckH(j){return checkInH(j)+'<div style="padding:0 0 4px">'+jobSheetCrmH(j)+'</div>'+healthCheckOnlyH(j);}
+// 6 Dec 2026 (Logan): the car's full repair history + the customer's history, one tap from the job
+function historyLinkH(j){const r=String(j.reg||'').replace(/\s/g,'');return '<div style="margin:8px 0 2px"><a href="customers.html?'+(r?'reg='+encodeURIComponent(r):'phone='+encodeURIComponent(j.phone||''))+'" target="_blank" style="font-size:12px;font-weight:700">📜 Car &amp; customer history ↗</a></div>';}
+function healthCheckH(j){return historyLinkH(j)+checkInH(j)+'<div style="padding:0 0 4px">'+jobSheetCrmH(j)+'</div>'+healthCheckOnlyH(j);}
 function healthCheckOnlyH(j){
   const h=j.healthCheck;
   const url='kith-healthcheck.html?job='+encodeURIComponent(j.id);
