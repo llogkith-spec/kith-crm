@@ -366,7 +366,8 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgLifecycle(R); });
   apSafe(function () { mgXmas(R); });                    // 2i5b. Christmas "we miss you" to past customers, in daily batches (5 Dec)
   apSafe(function () { mgBookedNews(R); });
-  apSafe(function () { mgCourtesyDay(R); });             // 6 Dec: courtesy car — day before: unsigned → link again; on the day: workshop told
+  apSafe(function () { mgCourtesyDay(R); });
+  apSafe(function () { mgDepositStep(R); });              // 6 Dec: booked + deposit due → Sarah sends a card link, chases, then tells the team             // 6 Dec: courtesy car — day before: unsigned → link again; on the day: workshop told
   apSafe(function () { mgArrivalAsk(R); });              // 2i7b. car checked in → workshop asked for mileage + arrival photos (5 Dec)
   apSafe(function () { mgVoiceBrief(R); });              // 2i7c. morning voice briefing to Logan (5 Dec)
   apSafe(function () { mgUpsellYes(R); });               // 2i8. customer said yes to an upsell in the Sales CRM → workshop + estimator told (5 Dec)              // 2i7. booked → Sudha + parts told what's coming in (5 Dec)               // 2i6. MOT / service reminders + 6-month win-back, once a day (5 Dec)         // 2i5. referral: friend paid → referrer gets £20 credit (5 Dec)                // 2i4. spin-the-wheel thank-you, separate from the review (5 Dec) Sarah: Google review + referral code the day after it's paid
@@ -2979,6 +2980,52 @@ function mgSpeak(text, path) {
     headers: { apikey: apProp('SB_KEY'), Authorization: 'Bearer ' + apProp('SB_KEY'), 'x-upsert': 'true' } });
   if (up.getResponseCode() >= 300) throw new Error('Storage ' + up.getResponseCode());
   return base + '/storage/v1/object/public/' + bucket + '/' + path;
+}
+// 6 Dec 2026 (Logan: "get them booked in straight away and have a system where it chases up bookings or takes a
+// deposit for the booking slot … deposit for parts"). Deposit rule (Service Adviser SOP / adviser.ts / index.html
+// depositNeeded): mechanical quote £200+ inc VAT → 50% up front; bodywork → 50% only when parts need ordering; never
+// fleet/account, comebacks, or when switched off on the job. For a job that's booked (from 6 Dec) with a deposit due
+// and not taken: Sarah sends a Stripe card link (relay makePayLink, same project) → reminder after 24 h → after 48 h
+// (or the day before the booking) the advisers + Logan are told to ring them. Stripe webhook marks it paid.
+var MG_DEP_FROM = Date.parse('2026-12-06T21:00:00Z');
+function mgDepositNeeded(j) {
+  if (j.fleetAccount || j.comebackNoCharge || j.depositMode === 'off') return false;
+  if (j.depositMode === 'on') return true;
+  if (apSideOf(j) === 'bodywork') return (j.parts || []).some(function (p) { return p && String(p.name || '').trim() && !p.fromStock && !p.stock; });
+  return aiTotal(j) >= 200;
+}
+function mgDepositStep(R) {
+  if (!R.S.customerMsgs || apLondon(new Date(R.now), 'u') === '7') return;
+  var mins = mgLondonMins(R.now); if (mins < 9 * 60 || mins >= 19 * 60) return;
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), tomorrow = apLondon(new Date(R.now + 864e5), 'yyyy-MM-dd');
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id];
+    if (!j || j.stage !== 'booked' || j.depositConfirmed || !j.bookedFor || j.bookedFor < today || !mgRetail(j) || mgOwnCompany(j)) return;
+    var since = mgStageSince(j); if (!since || since < MG_DEP_FROM || !mgDepositNeeded(j)) return;
+    var amt = Math.round(aiTotal(j) * 50) / 100; if (amt < 1) return;
+    var st = R.items['dep:' + j.id] || {}, when = apLondon(new Date(Date.parse(j.bookedFor + 'T12:00:00Z')), 'EEE d MMM') + (j.bookedTime ? ' at ' + j.bookedTime : '');
+    var tellTeam = function (text) { var seen = {}; R.staff.filter(function (p) { return p.wa && (mgHas(p, 'adviser') || p === R.logan) && !seen[p.wa] && (seen[p.wa] = 1); }).forEach(function (p) { R.sayNow(p, text, j, 'Aisha'); }); };
+    if (!st.sentAt) {
+      var link = apSafe(function () { return makePayLink({ amount: amt, jobId: j.id, kind: 'deposit', reg: j.reg, jobNo: mgKc(R, j) }); }, { ok: false, error: 'link failed' });
+      if (!link || !link.ok) {
+        if (!st.noLink) { st.noLink = R.now; R.items['dep:' + j.id] = st; tellTeam('💳 Deposit due: ' + mgVehLine(j) + ' · ' + (j.name || '') + ' booked ' + when + ' — £' + amt.toFixed(2) + ' (50%). I couldn\'t make a card link (' + ((link && link.error) || 'Stripe') + ') — please take it by phone or bank transfer and record it on the job.'); }
+        return;
+      }
+      if (mgCustomer(R, j, 'deposit_request', 'Hi ' + apFirst(j.name) + ', to hold your booking on ' + when + ' we take a 50% deposit of £' + amt.toFixed(2) + ' — it comes off your final bill, and moves with you if you need to change the day. You can pay securely by card here: ' + link.url + ' — Sarah, KITH Cars', 'deposit link £' + amt.toFixed(2))) {
+        st.sentAt = R.now; st.url = link.url; R.items['dep:' + j.id] = st;
+        if (R.live) apCasJob(j.id, function (x) { x.payLinks = (x.payLinks || []).concat([{ kind: 'deposit', url: link.url, amount: amt, at: apTs(new Date(R.now)), by: 'Aisha' }]); return x; });
+      }
+      return;
+    }
+    if (!st.remindAt && R.now - st.sentAt > 24 * 3600e3 && j.bookedFor > tomorrow) {
+      if (mgCustomer(R, j, 'deposit_request', 'Hi ' + apFirst(j.name) + ', just a reminder about the £' + amt.toFixed(2) + ' deposit to hold ' + when + ': ' + st.url + ' — any problem, just reply here. — Sarah, KITH Cars', 'deposit reminder')) { st.remindAt = R.now; R.items['dep:' + j.id] = st; }
+      return;
+    }
+    if (!st.teamAt && (R.now - st.sentAt > 48 * 3600e3 || j.bookedFor <= tomorrow)) {
+      st.teamAt = R.now; R.items['dep:' + j.id] = st;
+      tellTeam('💳 Deposit NOT paid: ' + mgVehLine(j) + ' · ' + (j.name || '') + ' booked ' + when + ' — £' + amt.toFixed(2) + '. Link sent ' + apLondon(new Date(st.sentAt), 'EEE HH:mm') + (st.remindAt ? ', reminded' : '') + '. Please ring them — keep the slot or free it?');
+    }
+  });
 }
 // 6 Dec 2026 (Logan: courtesy cars). Day before the booking, 17:00+: agreement not signed → Sarah sends the link again
 // (once). On the day, 08:00+: the workshop is told a courtesy car is needed and whether it's signed — no keys until it is.
