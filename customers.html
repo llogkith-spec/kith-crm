@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — Customers (bodywork &amp; mechanical CRM)</title>
+<script src="kith-core.js"></script>
+<script src="kith-lines.js"></script>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c;--blue:#6aa6e0}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#0b0b0b;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;color:var(--gold)}
+  header .who{margin-left:auto;color:var(--dim);font-size:12px}
+  a{color:var(--gold)}
+  main{padding:12px;max-width:1300px;margin:0 auto}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+  .tab{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  .tab.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:4px 0 12px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .kpi b{display:block;font-size:22px;color:var(--gold);line-height:1.1}
+  .kpi span{color:var(--dim);font-size:12px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;font-size:13px;vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12px;background:#141414;cursor:pointer;white-space:nowrap}
+  tr.c{cursor:pointer} tr.c:hover td{background:#1d1d1d}
+  .n{text-align:right;white-space:nowrap}
+  .pill{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap;margin:2px 3px 0 0}
+  .pill.body{border-color:#b07ad6;color:#c79be6} .pill.mech{border-color:var(--blue);color:var(--blue)} .pill.trade{border-color:var(--amber);color:var(--amber)}
+  .pill.red{border-color:var(--red);color:var(--red)} .pill.green{border-color:var(--green);color:var(--green)}
+  .btn{background:#222;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;text-decoration:none;display:inline-block}
+  .btn.gold{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .gate{max-width:340px;margin:80px auto;text-align:center}
+  .gate select,.gate input{width:100%;margin:6px 0;padding:10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+  .empty{color:var(--dim);padding:14px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--gold);color:#111;padding:9px 16px;border-radius:999px;font-weight:700;display:none;z-index:30}
+  .sub{color:var(--dim);font-size:12.5px}
+  .search{padding:7px 10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit;min-width:240px}
+  .ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:none;justify-content:flex-end}
+  .ov.open{display:flex}
+  .panel{width:min(720px,100%);height:100%;overflow-y:auto;background:#121212;border-left:1px solid var(--line);padding:14px 16px 60px}
+  .panel h2{margin:0;color:var(--gold);font-size:18px}
+  .sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+  .sec h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--gold)}
+  textarea,input.t{width:100%;padding:7px 8px;background:#0e0e0e;color:var(--ink);border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px}
+  textarea{min-height:70px}
+</style></head>
+<body>
+<div id="gate" class="gate">
+  <h1 style="color:var(--gold)">Customers</h1>
+  <p class="sub">The garage CRM — every bodywork and mechanical customer, their cars, jobs and spend.</p>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn gold" style="width:100%;padding:11px" onclick="login()">Open</button>
+  <p id="gerr" class="sub" style="color:var(--red)"></p>
+</div>
+<div id="app" style="display:none">
+<header>
+  <h1>👥 Customers</h1>
+  <input class="search" id="q" placeholder="Search name, phone, reg, email…" oninput="render()">
+  <a href="index.html" style="font-size:12.5px">Pipeline</a> · <a href="amc.html" style="font-size:12.5px">Accident Management</a> · <a href="crm.html" style="font-size:12.5px">Sales calls</a>
+  <span class="who" id="me"></span>
+</header>
+<main><div class="tabs" id="tabs"></div><div id="out"><div class="empty">Loading every job…</div></div></main>
+</div>
+<div class="ov" id="ov" onclick="if(event.target===this)closePanel()"><div class="panel" id="panel"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+// 6 Dec 2026 (Logan): "a CRM just separate for bodywork / mechanical" — the customer database that NOW.md (5 Dec) reserved the
+// word "CRM" for: every customer, their cars, every job, spend, won / lost, last seen, and what to sell them next.
+// Built from the jobs (nothing typed twice). A customer = one mobile number (or the name when there's no number).
+// Bodywork vs mechanical per job from kith-lines.js (bodywork line = Bodywork; mechanical, tyres, tuning, exhaust = Mechanical).
+// Accident-management claims have their own CRM (amc.html). Notes / tags / "don't contact" are kept in row __customers__.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const ROW = '__customers__', DAY = 864e5;
+const WON = ['done', 'accounts', 'receivable', 'review', 'followup'];
+let ME = null, CUSTS = [], BYKEY = {}, NOTES = {}, NOTESAT = null, FILTER = 'all', SORT = 'last', CURK = null;
+
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => (list || KithCore.now()).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)) && (KithCore.hasRole(p, 'director') || KithCore.hasRole(p, 'adviser') || KithCore.hasRole(p, 'accounts')))
+    .forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }));
+  try { const saved = JSON.parse(localStorage.getItem('kith-crm-me') || 'null'); if (saved && saved.t > Date.now() - 12 * 3600e3) { ME = saved.name; setTimeout(start, 0); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, pin = document.getElementById('pin').value;
+  const p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, pin)) { document.getElementById('gerr').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-crm-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {}
+  start();
+}
+const myName = () => ME === KithCore.BOSS ? 'Logan' : ME;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const gbp = n => '£' + Math.round(+n || 0).toLocaleString('en-GB');
+const stamp = () => new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dmy = t => t ? new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }) : '—';
+async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+function tms(v) { if (!v) return 0; if (typeof v === 'number') return v; const n = Date.parse(String(v).replace(' at ', ' ').replace(',', '')); return isNaN(n) ? 0 : n; }
+function jobTime(j) {
+  return tms(j.createdAt) || +j.createdMs || tms((j.log || [])[0] && j.log[0].t) || (((j.stageHistory || [])[0] || {}).at || 0) || +j.stageAt || 0;
+}
+const phoneKey = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '44' + d.slice(1); if (d.startsWith('4407')) d = '44' + d.slice(3); return d.length >= 10 ? d : ''; };
+const won = j => WON.includes(j.stage) || j.paid || /^paid/i.test(String(j.payStatus || ''));
+const division = j => { try { return KITHLines.classify(j).line === 'bodywork' ? 'body' : 'mech'; } catch (e) { return /body|panel|bumper|paint|dent|scratch|respray/i.test(j.work || '') ? 'body' : 'mech'; } };
+const isAccident = j => /accident|non.?fault|insurance claim/i.test([j.work, j.jobType].join(' '));
+const trade = j => /b2b|trade|fleet/i.test(String(j.custType || ''));
+
+async function loadJobs() {
+  const sel = 'select=id,data&order=id&limit=1000';
+  const first = await get('jobs?' + sel + '&offset=0');
+  let rows = first;
+  if (first.length === 1000) {   // the rest in parallel, 1000 at a time
+    const more = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(k => get('jobs?' + sel + '&offset=' + k * 1000).catch(() => [])));
+    more.forEach(m => rows = rows.concat(m));
+  }
+  return rows.filter(r => r.id && !r.id.startsWith('__')).map(r => Object.assign({}, r.data, { id: r.id }))
+    .filter(j => !j.deleted && !j.mergedInto && !j.isInternal && !/^stock$/i.test(String(j.reg || '').replace(/\s/g, '')) && !/consumables|shop stock/i.test(String(j.name || '')));
+}
+async function loadNotes() { const r = await get('jobs?id=eq.' + ROW + '&select=data,updated_at'); NOTES = (r[0] && r[0].data && r[0].data.map) || {}; NOTESAT = r[0] ? r[0].updated_at : null; }
+let JOBNOS = {};
+async function loadJobNos() { try { const r = await get('jobs?id=eq.__jobnos__&select=data'); JOBNOS = (r[0] && r[0].data && r[0].data.map) || {}; } catch (e) {} }
+const kc = j => JOBNOS[j.id] ? 'KC-' + JOBNOS[j.id] : '';
+
+function build(jobs) {
+  const by = {};
+  jobs.forEach(j => {
+    const k = phoneKey(j.phone) || (j.name ? 'n:' + String(j.name).trim().toLowerCase() : '');
+    if (!k) return;
+    const c = by[k] || (by[k] = { key: k, jobs: [], regs: {}, names: {}, emails: {}, phone: '', spend: 0, won: 0, lost: 0, open: 0, body: 0, mech: 0, trade: false, acc: 0, last: 0, first: 0 });
+    c.jobs.push(j); const t = jobTime(j);
+    if (j.name) c.names[j.name] = (c.names[j.name] || 0) + 1;
+    if (j.email) c.emails[String(j.email).toLowerCase()] = 1;
+    if (j.phone && !c.phone) c.phone = j.phone;
+    const reg = String(j.reg || '').replace(/\s/g, '').toUpperCase();
+    if (reg && /\d/.test(reg) && reg.length <= 8) c.regs[reg] = c.regs[reg] || [j.make, j.model].filter(Boolean).join(' ');
+    if (trade(j)) c.trade = true;
+    if (isAccident(j)) c.acc++;
+    division(j) === 'body' ? c.body++ : c.mech++;
+    if (j.stage === 'lost') c.lost++; else if (won(j)) { c.won++; c.spend += parseFloat(j.quote) || 0; } else if (j.stage !== 'later') c.open++;
+    if (t > c.last) { c.last = t; c.lastName = j.name; }
+    if (t && (!c.first || t < c.first)) c.first = t;
+  });
+  CUSTS = Object.values(by).map(c => {
+    c.name = c.lastName || Object.keys(c.names).sort((a, b) => c.names[b] - c.names[a])[0] || '(no name)';
+    c.jobs.sort((a, b) => jobTime(b) - jobTime(a));
+    c.next = nextSell(c);
+    return c;
+  });
+  BYKEY = {}; CUSTS.forEach(c => BYKEY[c.key] = c);
+}
+// what to offer them next, from their history
+function nextSell(c) {
+  const out = [], now = Date.now(), lastOf = re => { const j = c.jobs.find(x => won(x) && re.test(String(x.work || ''))); return j ? jobTime(j) : 0; };
+  const mot = lastOf(/\bmot\b/i), svc = lastOf(/service|oil change|oil and filter/i);
+  if (mot && now - mot > 320 * DAY) out.push('MOT due ' + dmy(mot + 365 * DAY));
+  if (svc && now - svc > 300 * DAY) out.push('Service due');
+  if (!svc && c.won && c.mech) out.push('Never had a service with us');
+  if (c.body && !c.mech) out.push('Bodywork only — offer a service / MOT');
+  if (c.mech && !c.body) out.push('Mechanical only — offer bodywork (20% off)');
+  if (!c.won && c.lost) out.push('Never booked — win back');
+  if (c.won && now - c.last > 180 * DAY) out.push('Not seen for ' + Math.round((now - c.last) / (30 * DAY)) + ' months');
+  return out;
+}
+const FILTERS = [['all', 'Everyone'], ['body', 'Bodywork'], ['mech', 'Mechanical'], ['both', 'Both'], ['trade', 'Trade / fleet'], ['retail', 'Retail'], ['open', 'Job open now'], ['lost', 'Never booked'], ['winback', 'Not seen 6 months+'], ['due', 'MOT / service due']];
+function pass(c) {
+  const n = NOTES[c.key] || {};
+  switch (FILTER) {
+    case 'body': return c.body > 0; case 'mech': return c.mech > 0; case 'both': return c.body > 0 && c.mech > 0;
+    case 'trade': return c.trade; case 'retail': return !c.trade; case 'open': return c.open > 0;
+    case 'lost': return !c.won && c.lost > 0; case 'winback': return c.won > 0 && Date.now() - c.last > 180 * DAY && !n.dnc;
+    case 'due': return c.next.some(x => /due/i.test(x)) && !n.dnc; default: return true;
+  }
+}
+function match(c, q) {
+  if (!q) return true; q = q.toLowerCase(); const qd = q.replace(/\D/g, ''), qr = q.replace(/\s/g, '').toUpperCase();
+  return c.name.toLowerCase().includes(q) || Object.keys(c.names).some(n => n.toLowerCase().includes(q)) || (qd.length >= 4 && c.key.includes(qd)) || Object.keys(c.regs).some(r => r.includes(qr)) || Object.keys(c.emails).some(e => e.includes(q));
+}
+function render() {
+  const q = document.getElementById('q').value.trim();
+  document.getElementById('tabs').innerHTML = FILTERS.map(([k, l]) => `<button class="tab${k === FILTER ? ' on' : ''}" onclick="FILTER='${k}';render()">${l} (${CUSTS.filter(c => { const f = FILTER; FILTER = k; const r = pass(c); FILTER = f; return r; }).length})</button>`).join('');
+  let list = CUSTS.filter(c => pass(c) && match(c, q));
+  const S = { last: (a, b) => b.last - a.last, spend: (a, b) => b.spend - a.spend, jobs: (a, b) => b.jobs.length - a.jobs.length, name: (a, b) => a.name.localeCompare(b.name) };
+  list.sort(S[SORT] || S.last);
+  const all = CUSTS, spend = all.reduce((a, c) => a + c.spend, 0), repeat = all.filter(c => c.won >= 2).length, wonC = all.filter(c => c.won).length;
+  let h = `<div class="kpis">
+    <div class="kpi"><b>${all.length.toLocaleString('en-GB')}</b><span>customers</span></div>
+    <div class="kpi"><b>${wonC.toLocaleString('en-GB')}</b><span>have booked with us</span></div>
+    <div class="kpi"><b>${wonC ? Math.round(repeat / wonC * 100) : 0}%</b><span>came back (2+ jobs)</span></div>
+    <div class="kpi"><b>${gbp(spend)}</b><span>spend on booked jobs</span></div>
+    <div class="kpi"><b>${all.filter(c => c.body).length}</b><span>bodywork customers</span></div>
+    <div class="kpi"><b>${all.filter(c => c.mech).length}</b><span>mechanical customers</span></div></div>`;
+  const shown = list.slice(0, 400);
+  h += list.length ? `<div style="overflow-x:auto"><table><tr>
+      <th onclick="SORT='name';render()">Customer</th><th>Cars</th><th>Type</th><th class="n" onclick="SORT='jobs';render()">Jobs</th><th class="n">Booked / lost / open</th><th class="n" onclick="SORT='spend';render()">Spend ▾</th><th onclick="SORT='last';render()">Last seen ▾</th><th>Next to offer</th></tr>` +
+    shown.map(c => { const n = NOTES[c.key] || {}; return `<tr class="c" onclick="openCust('${esc(c.key)}')"><td><b>${esc(c.name)}</b>${n.dnc ? ' <span class="pill red">don\'t contact</span>' : ''}${(n.tags || []).map(t => ` <span class="pill">${esc(t)}</span>`).join('')}<div class="sub">${esc(c.phone || '')}</div></td>
+      <td>${Object.keys(c.regs).slice(0, 3).map(r => `<span style="font-family:ui-monospace,Menlo,monospace">${esc(r)}</span>`).join('<br>')}${Object.keys(c.regs).length > 3 ? '<div class="sub">+' + (Object.keys(c.regs).length - 3) + ' more</div>' : ''}</td>
+      <td>${c.body ? '<span class="pill body">Bodywork</span>' : ''}${c.mech ? '<span class="pill mech">Mechanical</span>' : ''}${c.trade ? '<span class="pill trade">Trade</span>' : ''}${c.acc ? '<span class="pill red">Accident</span>' : ''}</td>
+      <td class="n">${c.jobs.length}</td><td class="n">${c.won} / ${c.lost} / ${c.open}</td><td class="n">${gbp(c.spend)}</td><td>${dmy(c.last)}</td><td class="sub">${esc(c.next.slice(0, 2).join(' · '))}</td></tr>`; }).join('') + '</table></div>' +
+    (list.length > shown.length ? `<p class="sub">Showing ${shown.length} of ${list.length} — search to narrow down.</p>` : '')
+    : '<div class="empty">No customers match.</div>';
+  document.getElementById('out').innerHTML = h;
+}
+function openCust(k) {
+  const c = BYKEY[k]; if (!c) return; CURK = k; const n = NOTES[k] || {};
+  const wa = phoneKey(c.phone);
+  document.getElementById('panel').innerHTML = `
+  <div style="display:flex;justify-content:space-between;gap:8px"><div><h2>${esc(c.name)}</h2><div class="sub">${esc(c.phone || 'no number')} ${Object.keys(c.emails).map(esc).join(', ')}</div>
+    <div>${c.body ? '<span class="pill body">Bodywork</span>' : ''}${c.mech ? '<span class="pill mech">Mechanical</span>' : ''}${c.trade ? '<span class="pill trade">Trade</span>' : ''}${c.acc ? '<span class="pill red">Accident</span>' : ''}</div></div>
+    <button class="btn" onclick="closePanel()">✕</button></div>
+  <div class="sec"><h4>Summary</h4><div class="sub">Customer since ${dmy(c.first)} · last seen ${dmy(c.last)}</div>
+    <div style="margin-top:4px"><b>${c.jobs.length}</b> jobs · <b>${c.won}</b> booked · <b>${c.lost}</b> lost · <b>${c.open}</b> open · spend <b>${gbp(c.spend)}</b></div>
+    ${c.next.length ? '<div style="margin-top:6px">' + c.next.map(x => `<span class="pill green">${esc(x)}</span>`).join('') + '</div>' : ''}</div>
+  <div class="sec"><h4>Cars</h4>${Object.keys(c.regs).map(r => `<div><span style="font-family:ui-monospace,Menlo,monospace;color:var(--gold);font-weight:800">${esc(r)}</span> ${esc(c.regs[r])}</div>`).join('') || '<div class="sub">No reg on file.</div>'}</div>
+  <div class="sec"><h4>Jobs</h4><table><tr><th>When</th><th>Job</th><th>Car</th><th>Work</th><th>Stage</th><th class="n">£</th></tr>${c.jobs.map(j => `<tr class="c" onclick="window.open('index.html?job=${encodeURIComponent(j.id)}','_blank')"><td>${dmy(jobTime(j))}</td><td>${esc(kc(j) || '')}</td><td>${esc(j.reg || '')}</td><td>${division(j) === 'body' ? '<span class="pill body">B</span>' : '<span class="pill mech">M</span>'} ${esc(String(j.work || '').slice(0, 70))}${j.stage === 'lost' && j.lostReason ? '<div class="sub">Lost: ' + esc(String(j.lostReason).slice(0, 80)) + '</div>' : ''}</td><td>${esc(j.stage || '')}</td><td class="n">${j.quote ? gbp(j.quote) : ''}</td></tr>`).join('')}</table></div>
+  <div class="sec"><h4>Notes &amp; tags</h4>
+    <textarea id="cnotes" placeholder="Anything to remember about this customer…">${esc(n.notes || '')}</textarea>
+    <div style="margin-top:6px"><input class="t" id="ctags" placeholder="Tags, comma separated (e.g. VIP, fleet, slow payer)" value="${esc((n.tags || []).join(', '))}"></div>
+    <label style="display:block;margin-top:6px;font-size:13px"><input type="checkbox" id="cdnc" ${n.dnc ? 'checked' : ''}> Don't contact (no marketing)</label>
+    ${n.at ? `<div class="sub" style="margin-top:4px">Last note ${esc(n.at)} by ${esc(n.by || '')}</div>` : ''}
+    <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn gold" onclick="saveNotes()">💾 Save</button>
+      ${wa ? `<a class="btn" href="https://wa.me/${wa}" target="_blank">WhatsApp</a><a class="btn" href="tel:+${wa}">Call</a>` : ''}</div></div>`;
+  document.getElementById('ov').classList.add('open');
+}
+function closePanel() { document.getElementById('ov').classList.remove('open'); CURK = null; }
+async function saveNotes() {
+  const k = CURK, val = { notes: document.getElementById('cnotes').value.trim(), tags: document.getElementById('ctags').value.split(',').map(s => s.trim()).filter(Boolean), dnc: document.getElementById('cdnc').checked, at: stamp(), by: myName() };
+  for (let i = 0; i < 6; i++) {
+    const rows = await get('jobs?id=eq.' + ROW + '&select=data,updated_at');
+    const data = rows.length ? rows[0].data || {} : {}; data.map = data.map || {}; data.map[k] = val;
+    const r = rows.length ? await fetch(SB + '/rest/v1/jobs?id=eq.' + ROW + '&updated_at=eq.' + encodeURIComponent(rows[0].updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) })
+      : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ id: ROW, data, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) { NOTES = data.map; toast('Saved'); render(); openCust(k); return; }
+    await new Promise(z => setTimeout(z, 100 + Math.random() * 250));
+  }
+  toast('Busy — try again');
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2600); }
+async function load() { const [jobs] = await Promise.all([loadJobs(), loadNotes(), loadJobNos()]); build(jobs); if (!CURK) render(); }
+function start() {
+  document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
+  document.getElementById('me').textContent = myName();
+  load().catch(e => document.getElementById('out').innerHTML = `<div class="empty">Couldn't load: ${esc(e.message)}</div>`);
+  setInterval(() => { if (!CURK) load().catch(() => {}); }, 300000);
+}
+</script>
+</body></html>
