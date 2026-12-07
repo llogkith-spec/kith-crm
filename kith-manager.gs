@@ -627,9 +627,17 @@ function mgCustomerOk(R, j, kind) {
 function mgCarReady(R, j) {
   if (!mgCustomerOk(R, j, 'car_ready')) return;
   var num = apJobNumber(j); if (!num || j.readyMsgSent) return;
+  // 7 Dec 2026 (Logan: "Sarah takes payment … so collection doesn't wait on someone"): retail customer with money still
+  // to pay → the ready message carries the balance and a card link (Stripe, same as deposits). Not for fleet/trade/claims.
+  var bal = aiBalance(j), link = null, pay = '';
+  if (bal >= 1 && mgRetail(j) && !mgOwnCompany(j) && !j.fleetAccount && !apIsClaimJob(j) && !/warranty/i.test([j.work, j.jobType].join(' '))) {
+    link = apSafe(function () { return makePayLink({ amount: bal, jobId: j.id, kind: 'balance', reg: j.reg, jobNo: mgKc(R, j) }); }, null);
+    pay = link && link.ok ? ' The balance is £' + bal.toFixed(2) + ' — you can pay by card now so you\'re in and out: ' + link.url + ' (or pay when you collect).' : ' The balance to pay on collection is £' + bal.toFixed(2) + '.';
+  }
   R.msgs.push(apMsg({ kind: 'car_ready', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-rdy' + j.id,
-    text: 'Hi ' + apFirst(j.name) + ', good news — your ' + apVeh(j) + ' is ready to collect. — Sarah, KITH Cars' }));
-  apCasJob(j.id, function (x) { x.readyMsgSent = apTs(); x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah told the customer the car is ready (Joseph asked her)' }]); return x; });
+    text: 'Hi ' + apFirst(j.name) + ', good news — your ' + apVeh(j) + ' is ready to collect.' + pay + ' — Sarah, KITH Cars' }));
+  apCasJob(j.id, function (x) { x.readyMsgSent = apTs(); if (link && link.ok) x.payLinks = (x.payLinks || []).concat([{ kind: 'balance', url: link.url, amount: bal, at: apTs(), by: 'Sarah' }]);
+    x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah told the customer the car is ready' + (link && link.ok ? ' and sent a card link for £' + bal.toFixed(2) : '') + ' (Joseph asked her)' }]); return x; });
 }
 function mgNoShow(R, j, who) {
   if (!mgCustomerOk(R, j, 'noshow')) { mgAct(R, 'note', j, who, who + ' says the car isn\'t here (customer messages are off, so Sarah didn\'t message them)'); return; }

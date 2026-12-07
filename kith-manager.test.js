@@ -2291,5 +2291,16 @@ console.log('110. Aisha month end: sales, bills, wages, profit, VAT (Logan 7 Dec
   ok(/Supplier credits still to come: 1 — ECP PO-77/.test(t), 'credits waiting');
 }
 
+console.log('111. Car ready message carries the balance + card link (Logan 7 Dec)');
+{
+  const w = world({});
+  w.ctx.makePayLink = b => ({ ok: true, url: 'https://buy.stripe.com/test_' + b.jobId + '_' + b.kind + '_' + b.amount });
+  const R = { now: T('2026-12-07T15:00:00Z'), S: { customerMsgs: true }, msgs: [], jobNos: {} };
+  w.ctx.mgCarReady(R, { id: 'CR1', name: 'Dan Ray', phone: '07700900321', reg: 'CR19AAA', quote: 300, payments: [{ amount: 100 }], work: 'clutch' });
+  w.ctx.mgCarReady(R, { id: 'acc-cr2', name: 'Eve', phone: '07700900322', reg: 'CR19BBB', quote: 900, work: 'bumper' });
+  ok(/ready to collect\. The balance is £200\.00 — you can pay by card now .*test_CR1_balance_200/.test(R.msgs[0].text), 'retail: balance + link');
+  ok(!/£|stripe/.test(R.msgs[1].text), 'insurance claim: no money asked');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
