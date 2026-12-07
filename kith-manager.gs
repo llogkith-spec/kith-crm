@@ -362,7 +362,8 @@ function mgrStep(out, now, fast) {
   apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
-  apSafe(function () { mgReviewPush(R); });            // 7 Dec: past happy customers who were never asked + one reminder
+  apSafe(function () { mgReviewPush(R); });
+  apSafe(function () { mgB2B(R); });                    // 7 Dec: fleet & dealer email sequences (b2b.html), replies → Logan            // 7 Dec: past happy customers who were never asked + one reminder
   apSafe(function () { mgSpinAsk(R); });
   apSafe(function () { mgReferralCredits(R); });
   if (R.live) apSafe(function () { mgSeedDirectory(); });   // 5 Dec: Logan — add subcontractor "Ahmed MOTs" (once)
@@ -3117,6 +3118,57 @@ function mgReviewAsk(R) {
       if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (auto)'; return x; });
     }
   });
+}
+// 7 Dec 2026 (Logan: "fleet outreach, dealer partnerships"). Prospects + emails live in __b2b__ (b2b.html). When it's
+// switched ON: Mon–Fri 10:00–16:00, at most once an hour, Joseph first checks the KITH inbox for a reply from each
+// prospect being emailed (GmailApp, the account that runs this project): a reply → Replied (or Stop if it says
+// stop/unsubscribe/remove), sequence ends, Logan gets it on WhatsApp. Then: Email 2 four days after Email 1, Email 3 six
+// days after Email 2, then "No reply"; and up to perDay New prospects get Email 1. Sent with the relay's sendEmail.
+var MG_B2B_STOP_RE = /\b(stop|unsubscribe|remove me|not interested|no thanks|take me off)\b/i;
+function mgB2BReply(email, since) {
+  if (typeof GmailApp === 'undefined') return null;
+  var th = GmailApp.search('from:' + email + ' after:' + Math.floor(since / 1000), 0, 3);
+  if (!th || !th.length) return null;
+  var ms = th[0].getMessages(), m = ms[ms.length - 1];
+  return { text: String(m.getPlainBody() || '').split(/\n>|\nOn .{5,80} wrote:/)[0].replace(/\s+/g, ' ').trim().slice(0, 400), at: m.getDate().getTime() };
+}
+function mgB2BFill(t, p) { var f = String(p.contact || '').trim().split(/\s+/)[0] || 'there'; return String(t || '').replace(/\{first\}/g, f).replace(/\{company\}/g, p.company || 'your business'); }
+function mgB2B(R) {
+  var dow = apLondon(new Date(R.now), 'u'), mins = mgLondonMins(R.now), hr = apLondon(new Date(R.now), 'yyyy-MM-dd HH');
+  if (dow === '6' || dow === '7' || mins < 10 * 60 || mins >= 16 * 60 || R.items['b2b:' + hr]) return;
+  var row = apGetRow('__b2b__'), D = row && row.data; if (!D || !D.on || !(D.prospects || []).length) return;
+  R.items['b2b:' + hr] = R.now;
+  var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), sentToday = (D.prospects || []).filter(function (p) { return (p.sent || []).some(function (x) { return x.n === 1 && apLondon(new Date(x.at), 'yyyy-MM-dd') === day; }); }).length;
+  var perDay = Math.max(1, Math.min(40, parseInt(D.perDay, 10) || 15)), T = D.templates || {}, todo = [], news = [];
+  (D.prospects || []).forEach(function (p) {
+    if (!p || !/@/.test(p.email || '')) return;
+    if (p.status === 'emailed') {
+      var first = (p.sent || [])[0], rep = first ? apSafe(function () { return mgB2BReply(p.email, first.at - 3600e3); }, null) : null;
+      if (rep) { todo.push({ id: p.id, set: { status: MG_B2B_STOP_RE.test(rep.text) ? 'stop' : 'replied', reply: rep.text, replyAt: rep.at } }); news.push({ p: p, r: rep }); return; }
+      var last = (p.sent || [])[p.sent.length - 1], n = (p.sent || []).length;
+      if (n >= 3) { if (R.now - last.at > 7 * 864e5) todo.push({ id: p.id, set: { status: 'done' } }); return; }
+      if (R.now - last.at >= (n === 1 ? 4 : 6) * 864e5) todo.push({ id: p.id, send: n + 1 });
+    } else if (p.status === 'new' && sentToday < perDay) { sentToday++; todo.push({ id: p.id, send: 1 }); }
+  });
+  if (!todo.length) return;
+  var results = {};
+  todo.forEach(function (t) {
+    if (!t.send) return; var p = D.prospects.filter(function (x) { return x.id === t.id; })[0], tpl = ((T[p.type === 'dealer' ? 'dealer' : 'fleet']) || [])[t.send - 1];
+    if (!tpl || !tpl.b) return;
+    var r = R.live ? apSafe(function () { return sendEmail({ to: p.email, subject: mgB2BFill(tpl.s, p), text: mgB2BFill(tpl.b, p), fromName: 'Logan — KITH Cars' }); }, { ok: false }) : { ok: true, dry: true };
+    if (!R.live) (R.items.b2bOut = R.items.b2bOut || []).push({ to: p.email, n: t.send, subject: mgB2BFill(tpl.s, p) });
+    results[t.id] = r && r.ok ? { n: t.send, at: R.now } : { fail: (r && r.error) || 'send failed' };
+  });
+  apCasRow('__b2b__', function (d) {
+    (d.prospects || []).forEach(function (p) {
+      todo.forEach(function (t) { if (t.id !== p.id) return;
+        if (t.set) Object.keys(t.set).forEach(function (k) { p[k] = t.set[k]; });
+        var r = results[t.id]; if (r && r.n) { p.sent = (p.sent || []).concat([{ n: r.n, at: r.at }]); p.status = 'emailed'; } else if (r && r.fail) p.lastError = r.fail; });
+    });
+    return d;
+  });
+  news.forEach(function (x) { if (R.logan) R.sayNow(R.logan, (MG_B2B_STOP_RE.test(x.r.text) ? '🛑 ' : '📨 ') + (x.p.type === 'dealer' ? 'Dealer' : 'Fleet') + ' prospect ' + x.p.company + (x.p.contact ? ' (' + x.p.contact + ')' : '') +
+    ' replied to our email: "' + apOneLine(x.r.text, 250) + '"' + (MG_B2B_STOP_RE.test(x.r.text) ? '\nMarked Stop — no more emails.' : '\nReply from the KITH inbox, and set them to Meeting / Won on the Fleet & dealers page.'), null, 'Joseph'); });
 }
 // 7 Dec 2026 (Logan: "review push"). Two things on top of the day-after ask (mgReviewAsk):
 //  1. Past customers never asked: retail jobs paid in the last 6 months, no complaint/comeback, no review asked — up to
