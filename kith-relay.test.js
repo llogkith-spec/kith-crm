@@ -109,5 +109,21 @@ R('falls back to English when en_GB is missing',r.ok&&tried.join()==='en_GB,en',
 tried.length=0;const r2=H.ctx.sendMessage({to:'447700900001',useTemplate:true,template:'kith_staff_alert',params:['hi']});
 R('remembers the language that worked',r2.ok&&tried.join()==='en',tried.join());}
 
+console.log('5. Sarah answers a call nobody picked up (Logan 7 Dec)');
+{const H=make({props:{TWILIO_SID:'AC1',TWILIO_TOKEN:'tk',OPENAI_API_KEY:'sk',RELAY_URL:'https://relay/exec'}});
+ H.ctx.ScriptApp={getService:()=>({getUrl:()=>'https://relay/exec'})};
+ const g=H.ctx.voiceCall({voice:'1',CallSid:'CA1',AccountSid:'AC1',From:'+447700900555'});
+ R('greets and records',/this is Sarah/.test(g)&&/<Record action="https:\/\/relay\/exec\?voice=rec"/.test(g),String(g).slice(0,200));
+ R('ignores other Twilio accounts',H.ctx.voiceCall({voice:'1',CallSid:'CA2',AccountSid:'ACX'})===null);
+ const f0=H.ctx.UrlFetchApp.fetch;let saved=null;
+ H.ctx.UrlFetchApp.fetch=(u,o={})=>{if(/\.mp3$/.test(u))return {getResponseCode:()=>200,getBlob:()=>({setName(){return this}})};
+   if(/audio\/transcriptions/.test(u))return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({text:'Hi it is Tom, my Golf needs an MOT next week'})};return f0(u,o);};
+ H.ctx.saveIncoming=(m,n,ch)=>{saved=m;}; H.ctx.Utilities.base64Encode=x=>Buffer.from(x).toString('base64');
+ const r=H.ctx.voiceCall({voice:'rec',CallSid:'CA3',AccountSid:'AC1',From:'+447700900555',RecordingUrl:'https://api.twilio.com/rec/RE1',RecordingDuration:'9'});
+ R('message turned into words and saved as the caller\'s chat message',saved&&/Voicemail .*Tom, my Golf needs an MOT/.test(saved.text.body)&&saved.from==='447700900555'&&/message you in a minute/.test(r));
+ R('team queue gets it',/Tom/.test(H.db.props.VOICEMAILS||''));
+ const r2=H.ctx.voiceCall({voice:'rec',CallSid:'CA4',AccountSid:'AC1',From:'+447700900556',RecordingDuration:'0'});
+ R('no words → normal missed-call text',/447700900556/.test(H.db.props.MISSED_CALLS||'')&&/send you a message now/.test(r2));}
+
 console.log('\n'+(FAILN?'✗ ':'✓ ')+PASSN+' passed, '+FAILN+' failed');
 if(FAILN)process.exitCode=1;

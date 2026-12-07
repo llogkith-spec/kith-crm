@@ -188,6 +188,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
     apSafe(function () { apStepMissedCalls(out, now); });
+    apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
     apSafe(function () { apStepLoganFeed(out, now); });     // 6 Dec: every 30 min, Logan gets what Sarah's customers want      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
     apSafe(function () { apStepSupplierJobs(out, now); });  // 5 Dec: a job Sarah made from a supplier's auto-greeting → Lost (not a job)   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
@@ -1034,6 +1035,27 @@ function apMissedPlan(calls, leads, now, recent) {
     out.push({ num: n, lead: l, text: text, t: c.t || now });
   });
   return out;
+}
+// 7 Dec 2026: Sarah answered a call nobody picked up (relay voiceCall) and took a message → the team is told what they
+// said, and it goes on the Missed calls list (texted: Sarah replies in the chat herself).
+function apStepVoicemails(out, now) {
+  var P = PropertiesService.getScriptProperties(), lock = LockService.getScriptLock(), vm = [];
+  try { lock.waitLock(5000); } catch (e) { return; }
+  try { vm = JSON.parse(P.getProperty('VOICEMAILS') || '[]'); if (vm.length) P.setProperty('VOICEMAILS', '[]'); } catch (e) { vm = []; } finally { lock.releaseLock(); }
+  if (!vm.length) return;
+  var leads = (apGetRow('__leads__').data || {}).leads || [], byNum = {}, msgs = [];
+  leads.forEach(function (l) { var n = l && apIntl(l.phone); if (n) byNum[n] = l; });
+  vm.forEach(function (v, i) {
+    var n = apIntl(v.from), l = byNum[n], who = (l && l.name ? l.name + ' · ' : '') + '+' + n;
+    var note = '📞 Sarah answered a call nobody picked up — ' + who + ' at ' + apLondon(new Date(v.t), 'HH:mm') + ':\n"' + apOneLine(v.words, 250) + '"\nShe\'s replying to them in the chat. Ring back if it needs a person.';
+    ['adviser', 'director'].forEach(function (role) { (AP_STAFF_BY_ROLE[role] || []).filter(function (s) { return s.wa && (role === 'adviser' || s.name === 'Logan'); }).forEach(function (s, k) {
+      msgs.push(apMsg({ kind: 'staff_ping', leadId: l ? l.id : '', phone: s.wa, route: ['whatsapp'], idSuffix: '-vm' + role + k + i + v.t, text: note })); }); });
+  });
+  if (msgs.length) apQueue(msgs);
+  apSafe(function () { apCasRow('__missed__', function (d) { d = d || {}; var L = d.list || [];
+    vm.forEach(function (v) { var n = apIntl(v.from), l = byNum[n]; L.push({ id: 'VM' + v.t + n, num: n, t: v.t, name: (l && l.name) || '', leadId: l ? l.id : '', texted: true, voicemail: v.words, status: 'call' }); });
+    d.list = L.slice(-300); return d; }); });
+  out.voicemails = vm.length;
 }
 function apStepMissedCalls(out, now) {
   var P = PropertiesService.getScriptProperties(), lock = LockService.getScriptLock(), calls = [];
