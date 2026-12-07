@@ -2150,5 +2150,19 @@ console.log('102. Team stepped in after Sarah → rules suggested, "learn 1" sav
   ok(to(w, L).some(m => /Saved — Sarah and Joseph follow these/.test(m.text)), 'Logan told it is saved');
 }
 
+console.log('103. Joseph spots problems across the board (Logan 7 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'PR1', reg: 'PR19AAA', name: 'A', stage: 'inprog', stageAt: T('2026-12-07T07:30:00Z'), mechanic: 'Usman', srtLines: [{ op: 'Pads', book: 1 }] },
+    { id: 'PR2', reg: 'PR19BBB', name: 'B', stage: 'done', stageAt: T('2026-12-05T10:00:00Z') }] });
+  w.run('2026-12-07T12:35:00Z');
+  const m = to(w, L).filter(x => /Problems I've spotted/.test(x.text));
+  ok(m.length === 1 && /Usman is behind — 1 car well over time: .*PR19AAA.*\(book 1h\)/.test(m[0].text) && /1 finished job not invoiced after a day: .*PR19BBB/.test(m[0].text), 'mechanic behind + not invoiced, to Logan');
+  ok(to(w, SU).some(x => /Problems I've spotted/.test(x.text)), 'Sudha too');
+  w.run('2026-12-07T12:50:00Z'); ok(to(w, L).filter(x => /Problems I've spotted/.test(x.text)).length === 1, 'once per slot');
+  w.run('2026-12-07T16:35:00Z'); const all = to(w, L).filter(x => /Problems I've spotted/.test(x.text));
+  ok(all.length === 2 && all.filter(x => /Usman is behind/.test(x.text)).length === 1 && all.some(x => /Tomorrow is only 0h/.test(x.text)), 'same problem not repeated; tomorrow\'s diary at 16:30');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
