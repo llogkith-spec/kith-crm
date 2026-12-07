@@ -2270,5 +2270,26 @@ console.log('109. Shared memory: a slow payer always gets a deposit link (Logan 
   ok(w.outbox().some(m => m.kind === 'deposit_request' && /test_SP1/.test(m.text)), '£120 job, but paid late before → deposit asked');
 }
 
+console.log('110. Aisha month end: sales, bills, wages, profit, VAT (Logan 7 Dec)');
+{
+  const w = world({});
+  const jobs = [{ id: 'ME1', reg: 'ME19AAA', stage: 'review', quote: 1200, invoicedAt: '10 Nov 2026, 10:00', paid: true },
+                { id: 'ME2', reg: 'ME19BBB', stage: 'review', quote: 600, invoicedAt: '20 Nov 2026, 10:00', paid: true }];
+  w.ctx.apSb = path => {
+    if (/^kith_invs/.test(path)) return { code: 200, data: [{ id: 'I1', data: { supplier: 'GSF', date: '2026-11-12', net: 300, vat: 60 } }, { id: 'I2', data: { supplier: 'Rent', date: '2026-11-01', net: 500, vat: 0 } }, { id: 'I3', data: { supplier: 'GSF', date: '2026-10-30', net: 999, vat: 199 } }] };
+    if (/^kith_staff/.test(path)) return { code: 200, data: [{ id: 's1', name: 'Usman' }, { id: 's2', name: 'New' }] };
+    if (/^kith_shifts/.test(path)) return { code: 200, data: [{ staff_id: 's1', clock_in: '2026-11-03T08:00:00Z', clock_out: '2026-11-03T16:00:00Z' }, { staff_id: 's2', clock_in: '2026-11-04T08:00:00Z', clock_out: '2026-11-04T12:00:00Z' }] };
+    if (/RATE-/.test(path)) return { code: 200, data: [{ id: 'RATE-s1', data: { rate: 15 } }] };
+    return { code: 200, data: [] };
+  };
+  const R = { now: T('2026-12-01T09:40:00Z'), jobs, jobsById: {}, pos: [{ id: 'RT1', num: 'PO-77', supplier: 'ECP', status: 'Returned' }], staff: [], items: {}, S: {} };
+  const t = w.ctx.aiMonthText(R, '2026-11').text;
+  ok(/November 2026/.test(t) && /2 jobs, £1,800 inc VAT = £1,500 net \+ £300 VAT/.test(t), 'sales with VAT split');
+  ok(/2 bills, £800 net \+ £60 VAT — biggest: Rent £500, GSF £360/.test(t), 'bills in the month only');
+  ok(/Wages .*£120 for 12 h — no rate set for New/.test(t), 'wages from clock-ins × rates; missing rate named');
+  ok(/Rough profit: £580/.test(t) && /£300 out − £60 in = £240/.test(t), 'profit and VAT due');
+  ok(/Supplier credits still to come: 1 — ECP PO-77/.test(t), 'credits waiting');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

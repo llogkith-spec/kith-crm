@@ -357,6 +357,7 @@ function mgrStep(out, now, fast) {
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
+  apSafe(function () { aiMonthEnd(R); });               // 7 Dec: 1st of the month 09:30 — last month's P&L, VAT, wages, supplier credits
   apSafe(function () { aiBankMatch(R); });              // 7 Dec: Aisha matches money in on the bank to the jobs it pays; 17:30 what doesn't add up
   apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
@@ -1372,7 +1373,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -2821,6 +2822,78 @@ var AI_SUMMARY_AT = '18:00';
 // payment gets linked), the bank line gets the KC number. 17:30 Mon–Sat Sudha + Logan get the bank check: what was
 // matched today, money in nobody can place, payments typed as bank transfer that aren't on the statement, customers who
 // say they paid with nothing on the bank, and "maybe" matches to confirm.
+// 7 Dec 2026 (Logan: "Aisha does month-end"). For a month: sales invoiced (gross / net / VAT out), costs from the
+// accounts app's bills (kith_invs: net + VAT in; overheads become bills there each month), wages from the clock-ins
+// (kith_shifts × the rates in Accounts → Wages), so a rough profit; VAT owed = out − in (month and quarter so far);
+// parts returns still waiting for a credit (the parts person is asked to chase them). 1st of the month 09:30 to Logan +
+// accounts, or any time: "month end" / "month end november".
+var AI_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+function aiMonthFigures(R, ym) {
+  var inM = function (d) { return String(d || '').slice(0, 7) === ym; }, gbpN = function (n) { return Math.round(n * 100) / 100; };
+  var day = function (ts) { return ts ? apLondon(new Date(ts), 'yyyy-MM-dd') : ''; };
+  var inv = aiPastJobs(R).filter(function (j) { return inM(day(mgParseTs(j.invoicedAt))); });
+  var f = { ym: ym, n: inv.length, gross: 0, vatOut: 0, costNet: 0, vatIn: 0, bills: 0, sup: {}, wages: null, wageHours: 0, noRate: [] };
+  inv.forEach(function (j) { var g = aiTotal(j); f.gross += g; f.vatOut += aiVatOf(j, g); });
+  f.net = f.gross - f.vatOut;
+  apSafe(function () {
+    for (var off = 0; off < 5000; off += 1000) {
+      var r = apSb('kith_invs?select=id,data&order=id&limit=1000&offset=' + off); if (!r || r.code >= 300 || !Array.isArray(r.data)) break;
+      r.data.forEach(function (x) { var b = x.data || {}; if (b.type === 'Credit Note' || b.deleted) return; var d = b.date || String(b.createdAt || '').slice(0, 10);
+        if (!/^\d{4}-\d\d/.test(d)) { var t = mgParseTs(b.createdAt); d = t ? day(t) : ''; } if (!inM(d)) return;
+        var n = parseFloat(b.net) || 0, v = parseFloat(b.vat) || 0; f.costNet += n; f.vatIn += v; f.bills++; var k = b.supplier || '?'; f.sup[k] = (f.sup[k] || 0) + n + v; });
+      if (r.data.length < 1000) break;
+    }
+  });
+  apSafe(function () {
+    var y = +ym.slice(0, 4), m = +ym.slice(5, 7), from = ym + '-01T00:00:00Z', to = (m === 12 ? (y + 1) + '-01' : y + '-' + ('0' + (m + 1)).slice(-2)) + '-01T00:00:00Z';
+    var st = apSb('kith_staff?select=*'), sh = apSb('kith_shifts?select=staff_id,clock_in,clock_out&clock_in=gte.' + from + '&clock_in=lt.' + to + '&limit=5000');
+    var rt = apSb('kith_bank_tx?select=id,data&id=like.RATE-*');
+    if (!st || st.code >= 300 || !sh || sh.code >= 300) return;
+    var rates = {}; ((rt && rt.data) || []).forEach(function (r) { rates[String(r.id).replace(/^RATE-/, '')] = r.data || {}; });
+    var by = {}; (st.data || []).forEach(function (p) { var r = rates[p.id] || {}; by[p.id] = { name: p.name, rate: +r.rate || +p.hourly_rate || 0, dayRate: +r.dayRate || +p.day_rate || 0, payBy: r.payBy || p.pay_by || 'hour', mins: 0, days: {} }; });
+    (sh.data || []).forEach(function (x) { var b = by[x.staff_id]; if (!b || !x.clock_out) return; b.mins += Math.max(0, (Date.parse(x.clock_out) - Date.parse(x.clock_in)) / 60e3); b.days[String(x.clock_in).slice(0, 10)] = 1; });
+    f.wages = 0; Object.keys(by).forEach(function (k) { var b = by[k]; if (!b.mins) return; f.wageHours += b.mins / 60;
+      var c = b.payBy === 'day' ? Object.keys(b.days).length * b.dayRate : b.mins / 60 * b.rate; f.wages += c; if (!c) f.noRate.push(b.name); });
+  });
+  f.profit = f.net - f.costNet - (f.wages || 0); f.vatDue = f.vatOut - f.vatIn;
+  ['gross', 'vatOut', 'net', 'costNet', 'vatIn', 'profit', 'vatDue'].forEach(function (k) { f[k] = gbpN(f[k]); });
+  return f;
+}
+function aiMonthText(R, ym) {
+  var g = function (n) { return '£' + Math.round(n).toLocaleString('en-GB'); }, f = aiMonthFigures(R, ym);
+  var name = AI_MONTHS[+ym.slice(5, 7) - 1]; name = name.charAt(0).toUpperCase() + name.slice(1) + ' ' + ym.slice(0, 4);
+  var q0 = Math.floor((+ym.slice(5, 7) - 1) / 3) * 3 + 1, qMonths = []; for (var m = q0; m <= +ym.slice(5, 7); m++) qMonths.push(ym.slice(0, 4) + '-' + ('0' + m).slice(-2));
+  var qv = qMonths.length > 1 ? qMonths.map(function (x) { return x === ym ? f : aiMonthFigures(R, x); }).reduce(function (a, x) { return a + x.vatDue; }, 0) : f.vatDue;
+  var top = Object.keys(f.sup).sort(function (a, b) { return f.sup[b] - f.sup[a]; }).slice(0, 5);
+  var L = ['📒 Month end — ' + name + ' (Aisha)',
+    '• Sales invoiced: ' + f.n + ' jobs, ' + g(f.gross) + ' inc VAT = ' + g(f.net) + ' net + ' + g(f.vatOut) + ' VAT',
+    '• Costs (bills in the accounts app): ' + f.bills + ' bills, ' + g(f.costNet) + ' net + ' + g(f.vatIn) + ' VAT' + (top.length ? ' — biggest: ' + top.map(function (k) { return k + ' ' + g(f.sup[k]); }).join(', ') : ''),
+    '• Wages (clock-ins × rates): ' + (f.wages == null ? 'couldn\'t read the clock-ins' : g(f.wages) + ' for ' + Math.round(f.wageHours) + ' h' + (f.noRate.length ? ' — no rate set for ' + f.noRate.join(', ') : '')),
+    '• Rough profit: ' + g(f.profit) + (f.net ? ' (' + Math.round(f.profit / f.net * 100) + '% of net sales)' : '') + ' — sales net − bills net − wages',
+    '• VAT: ' + g(f.vatOut) + ' out − ' + g(f.vatIn) + ' in = ' + g(f.vatDue) + ' for the month' + (qMonths.length > 1 ? '; quarter so far ' + g(qv) : '') + ' (estimate — check against the return)'];
+  var ro = (R.pos || []).filter(function (p) { return p && !p.creditReceived && (p.status === 'Return Requested' || p.status === 'Returned'); });
+  if (ro.length) L.push('• Supplier credits still to come: ' + ro.length + ' — ' + ro.slice(0, 8).map(function (p) { return (p.supplier || '?') + ' ' + (p.num || p.id); }).join(', '));
+  if (!f.bills) L.push('⚠ No bills for the month in the accounts app yet — costs and VAT in will be too low until they\'re added.');
+  return { text: L.join('\n'), ro: ro, f: f };
+}
+function aiMonthEnd(R) {
+  if (apLondon(new Date(R.now), 'd') !== '1') return;
+  var mins = mgLondonMins(R.now), ym = apLondon(new Date(R.now - 2 * 864e5), 'yyyy-MM');
+  if (mins < 9 * 60 + 30 || mins > 12 * 60 || R.items['monthend:' + ym]) return;
+  R.items['monthend:' + ym] = R.now;
+  var m = aiMonthText(R, ym);
+  [R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'accounts') && !mgHas(p, 'director'); })).filter(function (p, i, a) { return p && p.wa && a.indexOf(p) === i; }).forEach(function (p) { R.sayNow(p, m.text, null, 'Aisha'); });
+  if (m.ro.length) { var pp = mgPickRole(R, 'parts'); if (pp) R.sayNow(pp, '💷 Month end: ' + m.ro.length + ' parts return' + (m.ro.length > 1 ? 's are' : ' is') + ' still waiting for a credit — ' + m.ro.slice(0, 10).map(function (p) { return (p.supplier || '?') + ' ' + (p.num || p.id); }).join(', ') + '. Please chase each supplier and mark the credit received.', null, 'Aisha'); }
+}
+function aiMonthCommand(R, p, text) {
+  if (!p || !(p === R.logan || mgHas(p, 'director') || mgHas(p, 'accounts'))) return false;
+  var t = String(text || '').toLowerCase().trim(), m = t.match(/^(?:aisha[,:]?\s*)?(?:month[\s-]?end|p\s*&\s*l|profit and loss)(?:\s+(?:for\s+)?([a-z]+))?(?:\s+(\d{4}))?\W*$/);
+  if (!m) return false;
+  var ym = apLondon(new Date(R.now), 'yyyy-MM');
+  if (m[1]) { var i = AI_MONTHS.map(function (x) { return x.slice(0, 3); }).indexOf(m[1].slice(0, 3)); if (i >= 0) { var y = m[2] || (i + 1 > +ym.slice(5, 7) ? +ym.slice(0, 4) - 1 : ym.slice(0, 4)); ym = y + '-' + ('0' + (i + 1)).slice(-2); } else if (m[1] !== 'this') ym = apLondon(new Date(R.now - 28 * 864e5), 'yyyy-MM'); }
+  R.sayNow(p, aiMonthText(R, ym).text + (ym === apLondon(new Date(R.now), 'yyyy-MM') ? '\n(month so far)' : ''), null, 'Aisha');
+  return true;
+}
 function aiBankScore(R, t, j) {
   var ref = String([t.payee, t.desc, t.ref].join(' ')).toUpperCase(), flat = ref.replace(/[^A-Z0-9]/g, '');
   var amt = Math.round((parseFloat(t.amount) || 0) * 100) / 100, sc = 0, why = [], amtFit = '';
