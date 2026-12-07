@@ -1421,6 +1421,7 @@ function mgBrainSystem(R, agent) {
     ? 'You are Aisha, the accounts manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You look after invoices, payments in and out, supplier bills, returns/refunds and warranty claims. You chase Sudha (on-site accounts) for anything needed.'
     : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
   me += '\n\n' + (agent === 'Aisha' ? MG_HANDBOOK.aisha : MG_HANDBOOK.joseph);
+  if (agent === 'Aisha') me += '\n\nYOU KNOW THE ACCOUNTS (Logan 7 Dec: "she needs to know everything accounts"): the ACCOUNTS BOOK in the data is live. Answer any money question from it — takings, who owes what and for how long, VAT, deposits, suppliers, parts spend, bank in/out, unexplained payments — with the actual figures and a one-line working ("£4,320 in this week: £2,900 bank, £1,420 card"). Add up from the lines when the question is narrower (one customer, one supplier, one day). Never guess a number that is not in the book; say what is missing and who can give it.';
   return me + '\n\n' +
     'Staff text fast on phones and by voice: expect typos, missing words, no punctuation, poor grammar and English as a second language ("remoev brake grese", "car is reach", "gx66 in", "custmer say ok"). Work out what they MEAN from the words and the CRM, never correct their English, and only if it is truly unclear ask ONE short question. A reg with one character off (O/0, I/1, a letter missed) means the open car it is closest to — say which reg you used.\n' +
     'Every £ figure you write says whether it is inc VAT or ex VAT (e.g. "£95.60 inc VAT", "£15.00 ex VAT") — never a bare £ amount (Logan).\n' +
@@ -1531,7 +1532,7 @@ function mgBrainContext(R, cfg, p, agent, text) {
   L.push('TODAY: ' + R.jobs.filter(function (j) { return j.bookedFor === td; }).length + ' booked · ' + (Math.round((dh[td] || 0) * 10) / 10) + '/' + (parseFloat(R.S.capacityHours) || 24) + ' labour hours');
   var counts = {}; R.jobs.forEach(function (j) { var n = MG_STAGE_NAME[j.stage] || j.stage; counts[n] = (counts[n] || 0) + 1; });
   L.push('JOBS BY STAGE: ' + Object.keys(counts).map(function (k) { return k + ' ' + counts[k]; }).join(' · '));
-  if (agent === 'Aisha') L.push('\nACCOUNTS NOW:\n' + apOneLine(aiAnswer(R, 'what do we owe'), 1500) + '\n' + apOneLine(aiAnswer(R, 'who owes us'), 1500));
+  if (agent === 'Aisha') L.push('\n' + (apSafe(function () { return aiBook(R); }, null) || ('ACCOUNTS NOW:\n' + apOneLine(aiAnswer(R, 'what do we owe'), 1500) + '\n' + apOneLine(aiAnswer(R, 'who owes us'), 1500))));
   L.push('\nALL LIVE JOBS (reg · car · customer · stage · time in stage · mechanic · latest):');
   R.jobs.slice().sort(function (a, b) { return mgStageSince(b) - mgStageSince(a); }).slice(0, 160).forEach(function (j) {
     var c = ((j[R.key] || {}).chases || []).slice(-1)[0], lg = (j.log || []).slice(-1)[0];
@@ -1950,6 +1951,113 @@ function mgJobStatus(R, j) {
   L.push('Open it: ' + apProp('CRM_URL', 'https://llogkith-spec.github.io/kith-crm/') + 'index.html?job=' + encodeURIComponent(j.id));
   return L.join('\n');
 }
+// 7 Dec 2026 (Logan: "Aisha — I need her to know everything accounts tomorrow"). Her AI gets the whole book every
+// time Logan or Sudha messages her: money in (today / week / month / last month / year, by method), invoiced with VAT,
+// every customer who owes us with age and status, payment plans and promises, deposits held, supplier bills to pay and
+// parts spend, supplier credit terms, returns and credits, and the bank (in/out, biggest payees, every line with no
+// reason yet). She answers ANY accounts question from it and shows her working; if a figure isn't in the book she says so.
+var AI_BOOK_AT = { stages: ['done', 'accounts', 'receivable', 'review', 'followup', 'aftercare', 'paid'] };
+function aiPastJobs(R) {
+  if (R._pastJobs) return R._pastJobs;
+  var map = {}; R.jobs.forEach(function (j0) { var j = R.jobsById[j0.id] || j0; map[j.id] = j; });
+  apSafe(function () {
+    var q = encodeURIComponent('(data->>payStatus.eq.Paid,data->>stage.in.(' + AI_BOOK_AT.stages.join(',') + '))');
+    for (var off = 0; off < 6000; off += MG_PAGE) {
+      var res = apSb('jobs?select=id,data&or=' + q + '&order=id&limit=' + MG_PAGE + '&offset=' + off);
+      if (!res || res.code >= 300 || !Array.isArray(res.data)) break;
+      res.data.forEach(function (r) { var j = r.data || {}; j.id = j.id || r.id; if (!map[j.id]) map[j.id] = j; });
+      if (res.data.length < MG_PAGE) break;
+    }
+  });
+  R._pastJobs = Object.keys(map).map(function (k) { return map[k]; })
+    .filter(function (j) { return j && !j.mergedInto && !j.deleted && !j.isInternal && String(j.id).indexOf('__') !== 0 && !mgOwnCompany(j); });
+  return R._pastJobs;
+}
+function aiVatOf(j, gross) { return (j.vatExempt || j.noVat) ? 0 : Math.round(gross / 6 * 100) / 100; }
+function aiBook(R) {
+  var now = R.now, gbp = function (n) { return '£' + (Math.round(n * 100) / 100).toFixed(2); };
+  var day = function (ms) { return ms ? apLondon(new Date(ms), 'yyyy-MM-dd') : ''; };
+  var today = day(now), dow = parseInt(apLondon(new Date(now), 'u'), 10);
+  var wk = day(now - (dow - 1) * 864e5), lwk = day(now - (dow + 6) * 864e5), mon = today.slice(0, 7) + '-01', yr = today.slice(0, 4) + '-01-01';
+  var lm = (function () { var y = +today.slice(0, 4), m = +today.slice(5, 7) - 1; if (!m) { y--; m = 12; } return y + '-' + ('0' + m).slice(-2) + '-01'; })();
+  var P = [{ k: 'today', from: today, to: '9999' }, { k: 'this week (from Mon ' + wk.slice(5) + ')', from: wk, to: '9999' }, { k: 'last week', from: lwk, to: wk },
+    { k: 'this month', from: mon, to: '9999' }, { k: 'last month', from: lm, to: mon }, { k: 'this year', from: yr, to: '9999' }];
+  var jobs = aiPastJobs(R), L = ['ACCOUNTS BOOK (live from the CRM, the purchase orders and the bank tab — your source for every money answer):'];
+  // money in
+  var ins = [];
+  jobs.forEach(function (j) {
+    var ps = (j.payments || []).filter(function (p) { return aiPayAmt(p) && aiPayTime(p); });
+    if (ps.length) ps.forEach(function (p) { ins.push({ d: day(aiPayTime(p)), amt: aiPayAmt(p), m: String(p.method || j.payMethod || 'not said').toLowerCase(), j: j, dep: /deposit/i.test(p.ref || p.kind || '') }); });
+    else if ((j.paid || /^paid/i.test(String(j.payStatus || ''))) && mgParseTs(j.paidAt)) ins.push({ d: day(mgParseTs(j.paidAt)), amt: aiTotal(j), m: String(j.payMethod || 'not said').toLowerCase(), j: j });
+  });
+  L.push('\nMONEY IN (payments recorded on jobs; inc VAT):');
+  P.forEach(function (p) {
+    var x = ins.filter(function (i) { return i.d >= p.from && i.d < p.to; }), by = {};
+    x.forEach(function (i) { by[i.m] = (by[i.m] || 0) + i.amt; });
+    L.push('• ' + p.k + ': ' + gbp(x.reduce(function (a, i) { return a + i.amt; }, 0)) + ' from ' + x.length + ' payment' + (x.length === 1 ? '' : 's') +
+      (x.length ? ' (' + Object.keys(by).map(function (k) { return k + ' ' + gbp(by[k]); }).join(', ') + ')' : ''));
+  });
+  var recentIn = ins.filter(function (i) { return i.d >= lwk; }).sort(function (a, b) { return b.d.localeCompare(a.d); }).slice(0, 25);
+  if (recentIn.length) L.push('Payments since last Monday: ' + recentIn.map(function (i) { return i.d.slice(5) + ' ' + mgVehLine(i.j) + ' ' + gbp(i.amt) + ' ' + i.m + (i.dep ? ' (deposit)' : ''); }).join('; '));
+  // invoiced
+  L.push('\nINVOICED (jobs invoiced in the period; gross inc VAT · VAT at 20% unless the job is VAT-exempt):');
+  P.forEach(function (p) {
+    var x = jobs.filter(function (j) { var d = day(mgParseTs(j.invoicedAt)); return d && d >= p.from && d < p.to; });
+    var g = x.reduce(function (a, j) { return a + aiTotal(j); }, 0), v = x.reduce(function (a, j) { return a + aiVatOf(j, aiTotal(j)); }, 0);
+    L.push('• ' + p.k + ': ' + x.length + ' invoices, ' + gbp(g) + ' inc VAT = ' + gbp(g - v) + ' net + ' + gbp(v) + ' VAT');
+  });
+  // owed to us
+  var owed = jobs.filter(function (j) { return (j.stage === 'receivable' || j.stage === 'accounts' || j.invoicedAt) && !j.paid && !/^paid/i.test(String(j.payStatus || '')) && j.stage !== 'lost' && aiBalance(j) > 0.5; })
+    .map(function (j) { return { j: j, bal: aiPaidSoFar(j) ? aiBalance(j) : aiTotal(j), d: Math.floor((now - (mgParseTs(j.invoicedAt) || mgStageSince(j) || now)) / 864e5) }; })
+    .sort(function (a, b) { return b.d - a.d; });
+  var aged = { '0-7': 0, '8-30': 0, '31-60': 0, '60+': 0 };
+  owed.forEach(function (o) { aged[o.d <= 7 ? '0-7' : o.d <= 30 ? '8-30' : o.d <= 60 ? '31-60' : '60+'] += o.bal; });
+  L.push('\nCUSTOMERS WHO OWE US: ' + owed.length + ', ' + gbp(owed.reduce(function (a, o) { return a + o.bal; }, 0)) + ' inc VAT · by age (days since invoice): ' +
+    Object.keys(aged).map(function (k) { return k + ' ' + gbp(aged[k]); }).join(', '));
+  owed.slice(0, 40).forEach(function (o) { var j = o.j;
+    L.push('• ' + (mgKc(R, j) || j.id) + ' ' + mgVehLine(j) + ' · ' + (j.name || '-') + (mgRetail(j) ? '' : ' (trade)') + ' · owes ' + gbp(o.bal) + ' of ' + gbp(aiTotal(j)) + ' · ' + o.d + 'd' +
+      (j.payStatus ? ' · ' + j.payStatus : '') + (j.payPromise ? ' · promised ' + j.payPromise : '') + (j.payPlan ? ' · plan ' + apOneLine(typeof j.payPlan === 'string' ? j.payPlan : JSON.stringify(j.payPlan), 60) : '') +
+      (j.payNotes ? ' · ' + apOneLine(j.payNotes, 60) : '') + ((j.paymentClaims || []).length ? ' · customer says paid' : '') + (j.invoiceNo || j.invNo ? ' · inv ' + (j.invoiceNo || j.invNo) : '')); });
+  if (owed.length > 40) L.push('…and ' + (owed.length - 40) + ' more');
+  // deposits held
+  var held = jobs.concat(R.jobs).filter(function (j, i, a) { return a.indexOf(j) === i && j.depositConfirmed && MG_INV_STAGES.indexOf(j.stage) < 0 && j.stage !== 'lost' && !j.invoicedAt; });
+  if (held.length) L.push('\nDEPOSITS HELD on jobs not invoiced yet (they come off the final bill): ' + held.length + ', ' + gbp(held.reduce(function (a, j) { return a + aiPaidSoFar(j); }, 0)) + ' — ' +
+    held.slice(0, 15).map(function (j) { return mgVehLine(j) + ' ' + gbp(aiPaidSoFar(j)); }).join('; '));
+  // suppliers
+  var sup = apSafe(function () { return aiToPay(R); }, { list: [], total: 0 });
+  L.push('\nSUPPLIER BILLS MARKED TO PAY: ' + sup.list.length + ', ' + gbp(sup.total) + (sup.list.length ? ' — ' + sup.list.slice(0, 20).map(function (x) { return (x.urgent ? 'URGENT ' : '') + x.supplier + ' ' + gbp(x.amt) + ' (' + x.num + (x.reg ? ' ' + x.reg : '') + ')'; }).join('; ') : ''));
+  var poAmt = function (po) { return (po.invoices || []).reduce(function (a, i) { return a + (parseFloat(i.gross) || 0); }, 0) || (po.items || []).reduce(function (a, i) { return a + (parseFloat(i.price) || 0) * (parseInt(i.qty, 10) || 1); }, 0) * 1.2; };
+  var poDay = function (po) { return day(mgParseTs(po.createdAt) || mgParseTs(po.orderedAt) || 0); };
+  [P[3], P[4]].forEach(function (p) {
+    var x = (R.pos || []).filter(function (po) { var d = poDay(po); return po && po.status !== 'Cancelled' && d && d >= p.from && d < p.to; }), by = {};
+    x.forEach(function (po) { var k = po.supplier || '?'; by[k] = (by[k] || 0) + poAmt(po); });
+    L.push('Parts bought ' + p.k + ' (POs, inc VAT): ' + gbp(x.reduce(function (a, po) { return a + poAmt(po); }, 0)) + ' on ' + x.length + ' POs' +
+      (x.length ? ' — ' + Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 8).map(function (k) { return k + ' ' + gbp(by[k]); }).join(', ') : ''));
+  });
+  apSafe(function () {
+    var res = apSb('kith_bank_tx?select=id,data&id=like.SUPACCT-*'), acc = (res && Array.isArray(res.data) ? res.data : []).map(function (r) { return r.data; }).filter(function (d) { return d && d.name; });
+    if (acc.length) L.push('Supplier credit terms: ' + acc.map(function (a) { return a.name + (a.terms ? ' ' + a.terms : '') + (a.days ? ' ' + a.days + ' days' : '') + (a.limit ? ' limit £' + a.limit : ''); }).join('; '));
+  });
+  var ro = (R.pos || []).filter(function (p) { return p && !p.creditReceived && (p.status === 'Return Requested' || p.status === 'Returned'); });
+  if (ro.length) L.push('Returns waiting for a refund/credit: ' + ro.length + ' — ' + ro.slice(0, 10).map(function (p) { return (p.supplier || '?') + ' ' + (p.num || p.id) + ' ' + gbp(poAmt(p)); }).join('; '));
+  // bank
+  var tx = apSafe(function () { return aiBankTx(R); }, []) || [];
+  if (tx.length) {
+    var last = tx.map(function (t) { return String(t.date || ''); }).sort().slice(-1)[0];
+    L.push('\nBANK (statements uploaded to the accounts app; latest line ' + (last || '?') + '):');
+    [P[3], P[4]].forEach(function (p) {
+      var x = tx.filter(function (t) { var d = String(t.date || ''); return d >= p.from && d < p.to; }), inn = 0, out = 0, by = {};
+      x.forEach(function (t) { var a = parseFloat(t.amount) || 0; if (t.dir === 'in') inn += a; else { out += a; var k = t.payee || t.desc || '?'; by[k] = (by[k] || 0) + a; } });
+      L.push('• ' + p.k + ': in ' + gbp(inn) + ', out ' + gbp(out) + (out ? ' — biggest out: ' + Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 10).map(function (k) { return k + ' ' + gbp(by[k]); }).join(', ') : ''));
+    });
+    var un = apSafe(function () { return aiBankUnexplained(tx, now); }, []) || [];
+    L.push('Money out with no reason yet (' + un.length + ', ' + gbp(un.reduce(function (a, t) { return a + (parseFloat(t.amount) || 0); }, 0)) + '): ' + un.slice(0, 15).map(aiBankLine).join('; '));
+    L.push('Last 40 bank lines: ' + tx.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }).slice(0, 40).map(function (t) {
+      return String(t.date).slice(5) + ' ' + (t.dir === 'in' ? '+' : '-') + gbp(parseFloat(t.amount) || 0) + ' ' + apOneLine(t.payee || t.desc || '', 30) + (t.acct ? ' [' + t.acct + ']' : '') + (t.why ? ' — why: ' + apOneLine(t.why, 50) : ''); }).join('; '));
+  } else L.push('\nBANK: no statements uploaded yet (Logan/Sudha upload them in the accounts app → Bank tab) — so you can\'t see bank balances, wages, rent or other money out yet. Say so if asked.');
+  L.push('\nNot in the book: payroll/wages detail, the VAT return as filed, cash in the till. If asked, say what you can see and who to ask (Sudha).');
+  return L.join('\n');
+}
 function aiAnswer(R, q) {
   var t = String(q || '').toLowerCase();
   if (/\b(owe|pay|suppliers?|bills?)\b/.test(t) && !/owe us|owed|owes/.test(t)) {
@@ -1969,7 +2077,11 @@ function aiAnswer(R, q) {
     return ro.length ? '💷 ' + ro.length + ' return' + (ro.length > 1 ? 's' : '') + ' waiting for a refund or credit:\n' + ro.slice(0, 15).map(function (p) {
       var since = mgParseTs(p.returnAt) || mgParseTs(p.createdAt); return '• ' + (p.supplier || '?') + ' · ' + (p.num || p.id) + (since ? ' · ' + mgAge(R.now - since) + ' ago' : ''); }).join('\n') : '💷 No returns waiting for credit.';
   }
-  if (/vat|forecast|payroll|hours|wages/.test(t)) return '💷 I can\'t work that out yet — I don\'t have the bank, payroll or VAT figures. That\'s next on my list. For now I can tell you what we owe suppliers, who owes us, and returns waiting for credit.';
+  // 7 Dec: without the AI, still answer from the accounts book — the section the question is about
+  var bk = /vat|invoiced|sales|turnover/.test(t) ? 'INVOICED' : /took|taken|takings|came in|money in|received|cash|card|bank transfer/.test(t) ? 'MONEY IN' : /bank|statement|went out|money out/.test(t) ? 'BANK' : /deposit/.test(t) ? 'DEPOSITS' : /parts|spend|spent/.test(t) ? 'Parts bought' : '';
+  if (bk) { var book = apSafe(function () { return aiBook(R); }, ''), sec = String(book || '').split('\n\n').filter(function (x) { return x.indexOf(bk) >= 0; })[0];
+    if (sec) return '💷 ' + sec.replace(/ \(.*?your source for every money answer\):/, ':'); }
+  if (/forecast|payroll|hours|wages/.test(t)) return '💷 I can\'t work that out yet — I don\'t have the bank, payroll or VAT figures. That\'s next on my list. For now I can tell you what we owe suppliers, who owes us, and returns waiting for credit.';
   return '💷 Ask me "what do we owe?", "who owes us?" or "returns".';
 }
 
@@ -2374,7 +2486,11 @@ var AI_METHODS = [[/\bcash\b/i, 'Cash'], [/\b(card|sumup|terminal|debit|credit c
   [/\b(link|stripe|online|paypal)\b/i, 'Payment link'], [/\bfinance\b/i, 'Finance'], [/\bcheque\b/i, 'Cheque'], [/\b(insurer|insurance)\b/i, 'Insurer']];
 function aiMethod(t) { for (var i = 0; i < AI_METHODS.length; i++) if (AI_METHODS[i][0].test(t)) return AI_METHODS[i][1]; return ''; }
 function aiTotal(j) { return parseFloat(j.quote) || parseFloat(j.finalEst) || 0; }
-function aiPaidSoFar(j) { return (j.payments || []).reduce(function (a, p) { return a + (parseFloat(p && p.amt) || 0); }, 0); }
+// 7 Dec 2026: the CRM and the Stripe webhook save a payment as {amount}, Aisha saved {amt} — so the CRM showed her
+// payments as £0. Aisha now writes both and every total reads either.
+function aiPayAmt(p) { return p ? (parseFloat(p.amount != null ? p.amount : p.amt) || 0) : 0; }
+function aiPayTime(p) { return p ? (p.ts || mgParseTs(p.at)) : 0; }
+function aiPaidSoFar(j) { return (j.payments || []).reduce(function (a, p) { return a + aiPayAmt(p); }, 0); }
 function aiBalance(j) { var t = aiTotal(j); return t ? Math.max(0, Math.round((t - aiPaidSoFar(j)) * 100) / 100) : 0; }
 function aiPayQuestion(j) {
   if (j.payAsk === 'method' && /^paid/i.test(j.payStatus || '')) return 'paid — how did they pay: cash, card, bank transfer or link?';
@@ -2432,7 +2548,7 @@ function aiPayAnswer(R, j, text, by) {
   var P = { ask: '', receipt: '', set: {} }, pay = null, note = by + ': "' + apOneLine(t, 140) + '"';
   if (kind === 'paid' || kind === 'method') {
     var a = kind === 'method' ? 0 : (amt || bal || tot);
-    if (kind === 'paid' && a) pay = { amt: a, method: method, at: at, by: by };
+    if (kind === 'paid' && a) pay = { amt: a, amount: a, method: method, at: at, ts: R.now, by: by };
     if (kind === 'method') { P.set.payMethodFix = method; }
     if (kind === 'method' && /part paid/i.test(j.payStatus || '')) {
       P.receipt = '💷 Recorded: ' + method.toLowerCase() + '.'; if (!j.payPromise) { P.ask = 'When is the rest due?'; P.set.payAsk = 'when'; } else P.set.payAsk = '';
@@ -2662,8 +2778,8 @@ function aiMoneySummary(R) {
   // money in = payments recorded today (Aisha's answers) + jobs marked paid today with no payment lines
   var inToday = 0, inJobs = 0, meth = {};
   jobs.forEach(function (j) {
-    var ps = (j.payments || []).filter(function (p) { return p && isToday(p.at); });
-    if (ps.length) { inJobs++; ps.forEach(function (p) { inToday += parseFloat(p.amt) || 0; var k = p.method || j.payMethod || 'not said'; meth[k] = (meth[k] || 0) + (parseFloat(p.amt) || 0); }); }
+    var ps = (j.payments || []).filter(function (p) { return p && isToday(aiPayTime(p)); });
+    if (ps.length) { inJobs++; ps.forEach(function (p) { inToday += aiPayAmt(p); var k = p.method || j.payMethod || 'not said'; meth[k] = (meth[k] || 0) + aiPayAmt(p); }); }
     else if (paid.indexOf(j) >= 0) { inJobs++; inToday += amt(j); var k2 = j.payMethod || 'not said'; meth[k2] = (meth[k2] || 0) + amt(j); }
   });
   var byMethod = Object.keys(meth).map(function (k) { return k.toLowerCase() + ' £' + meth[k].toFixed(0); }).join(', ');

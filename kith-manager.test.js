@@ -2095,5 +2095,25 @@ console.log('98. Deposit: card link when booked, reminder, then team rings (Loga
   w.run('2026-12-09T12:00:00Z'); ok(to(w, L).some(m => /Deposit NOT paid: .*DP19ABC/.test(m.text)), 'after 48h Logan + advisers told to ring');
 }
 
+console.log('100. Aisha knows the accounts: the book (Logan 7 Dec)');
+{
+  const w = world({});
+  const R = { now: T('2026-12-07T15:00:00Z'), jobs: [], jobsById: {}, pos: [], staff: [], items: {}, S: {} };
+  w.ctx.apSb = () => ({ code: 200, data: [] });
+  const live = [
+    { id: 'AB1', reg: 'AB19AAA', name: 'Ann Paid', stage: 'review', quote: 240, invoicedAt: '07 Dec 2026, 09:00', paid: true, payStatus: 'Paid', payments: [{ amt: 240, method: 'Bank transfer', at: '07 Dec 2026, 10:00' }] },
+    { id: 'AB2', reg: 'AB19BBB', name: 'Bob Card', stage: 'review', quote: 120, invoicedAt: '02 Dec 2026, 09:00', paid: true, payStatus: 'Paid', payments: [{ amount: 120, method: 'Card (Stripe)', at: '02 Dec 2026, 11:00', ts: T('2026-12-02T11:00:00Z') }] },
+    { id: 'AB3', reg: 'AB19CCC', name: 'Cat Owes', stage: 'receivable', stageAt: T('2026-11-20T09:00:00Z'), quote: 600, invoicedAt: '20 Nov 2026, 09:00', payStatus: 'Part paid', payPromise: 'Fri', payments: [{ amt: 100, method: 'Cash', at: '20 Nov 2026, 12:00' }] }];
+  R.jobs = live; live.forEach(j => R.jobsById[j.id] = j);
+  const b = w.ctx.aiBook(R);
+  ok(/today: £240\.00 from 1 payment \(bank transfer £240\.00\)/.test(b), 'money in today by method');
+  ok(/last week: £120\.00 .*card \(stripe\) £120\.00/.test(b), 'Stripe {amount} payments counted');
+  ok(/this month: 2 invoices, £360\.00 inc VAT = £300\.00 net \+ £60\.00 VAT/.test(b), 'invoiced with VAT split');
+  ok(/CUSTOMERS WHO OWE US: 1, £500\.00/.test(b) && /AB19CCC.*owes £500\.00 of £600\.00 · 17d · Part paid · promised Fri/.test(b), 'debtor with balance, age, promise');
+  ok(/no statements uploaded yet/.test(b), 'says when the bank is missing');
+  ok(w.ctx.aiPaidSoFar({ payments: [{ amt: 50 }, { amount: 25 }] }) === 75, 'paid so far reads amt and amount');
+  ok(/£360\.00 inc VAT/.test(w.ctx.aiAnswer(R, 'how much vat this month')), 'no-AI fallback answers VAT from the book');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

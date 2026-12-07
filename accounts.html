@@ -292,14 +292,14 @@ function crmJobToSale(j) {
 
   var stageLabel = j.stage || '';
   var pays = (j.payments||[]);
-  var received = pays.reduce(function(a,p){return a+(parseFloat(p.amount)||0);},0);
+  var received = pays.reduce(function(a,p){return a+(parseFloat(p.amount!=null?p.amount:p.amt)||0);},0);
   var quote = parseFloat(j.quote) || 0;
   var balance = +(quote - received).toFixed(2);
   var byMethod = {};
   pays.forEach(function(p){
     var m = String(p.method||'Other').replace(/^REFUND.*$/i,'Refund');
     m = /cash/i.test(m) ? 'Cash' : (/card/i.test(m) ? 'Card' : (/bank|transfer/i.test(m) ? 'Bank transfer' : m));
-    byMethod[m] = +((byMethod[m]||0) + (parseFloat(p.amount)||0)).toFixed(2);
+    byMethod[m] = +((byMethod[m]||0) + (parseFloat(p.amount!=null?p.amount:p.amt)||0)).toFixed(2);
   });
   var termsM = String(j.payTerms||'').match(/(\d+)\s*days?/i);
   return {
@@ -375,7 +375,7 @@ async function addCRMPayment(jobId, payment) {
     await casUpdate(jobId, function(j){
       j.payments = j.payments || [];
       j.payments.push(payment);
-      var paid = j.payments.reduce(function(a,p){return a+(parseFloat(p.amount)||0);},0);
+      var paid = j.payments.reduce(function(a,p){return a+(parseFloat(p.amount!=null?p.amount:p.amt)||0);},0);
       var quote = parseFloat(j.quote)||0;
       j.payStatus = (quote && paid >= quote-0.005) ? 'Paid' : (paid > 0 ? 'Part paid' : 'Unpaid');
       if (j.payStatus === 'Paid' && !j.paidAt) { j.paidAt = payment.at; j.paidBy = payment.by; }
@@ -3133,7 +3133,7 @@ function _bkData(R) {
     (s.payments || []).forEach(function(p){
       var day = _bkDay(p.ts || p.at);
       if (!inMonth(day)) return;
-      var amt = parseFloat(p.amount) || 0;
+      var amt = parseFloat(p.amount != null ? p.amount : p.amt) || 0;
       if (p.writeOff || /write-?off/i.test(p.method||'')) { writeOffs += amt; return; }
       var m = String(p.method || 'Other');
       m = /refund/i.test(m) ? 'Refund'
@@ -5677,7 +5677,7 @@ function _jobCandidates(t) {
     if (bankTx.some(function(o){ return o.jobId === s.id && o.id !== t.id && Math.abs(o.amount - amt) < 0.011; })) return false;
     var owed = parseFloat(s.balance)||0, full = parseFloat(s.amount)||0;
     var amtOk = Math.abs(owed - amt) < 0.011 || Math.abs(full - amt) < 0.011 ||
-      (s.payments||[]).some(function(p){ return Math.abs((parseFloat(p.amount)||0) - amt) < 0.011 && /bank|transfer/i.test(p.method||''); });
+      (s.payments||[]).some(function(p){ return Math.abs((parseFloat(p.amount!=null?p.amount:p.amt)||0) - amt) < 0.011 && /bank|transfer/i.test(p.method||''); });
     if (!amtOk) return false;
     var jd = _bkDay(s.date);
     if (jd) { var dd = daysBetween(jd, t.date); if (dd < -30 || dd > 90) return false; }
@@ -5697,7 +5697,7 @@ async function confirmJobMatch(id) {
   if (!s) { t.suggestJob = null; persistBankTx(t); rBank(); return; }
   var already = (s.payments||[]).some(function(p){
     var pd = _bkDay(p.ts || p.at);
-    return Math.abs((parseFloat(p.amount)||0) - t.amount) < 0.011 && (!pd || Math.abs(daysBetween(pd, t.date)) <= 14);
+    return Math.abs((parseFloat(p.amount!=null?p.amount:p.amt)||0) - t.amount) < 0.011 && (!pd || Math.abs(daysBetween(pd, t.date)) <= 14);
   });
   if (!already) {
     var pay = {amount: +t.amount.toFixed(2), method: 'Bank transfer', ref: t.acct + ' ' + t.date + (t.ref ? ' · ' + t.ref : ''),
@@ -5707,7 +5707,7 @@ async function confirmJobMatch(id) {
         j.payments = j.payments || [];
         if (j.payments.some(function(p){ return p.bankTxId === t.id; })) return false;
         j.payments.push(pay);
-        var paid = j.payments.reduce(function(a,p){return a+(parseFloat(p.amount)||0);},0);
+        var paid = j.payments.reduce(function(a,p){return a+(parseFloat(p.amount!=null?p.amount:p.amt)||0);},0);
         var quote = parseFloat(j.quote)||0;
         j.payStatus = (quote && paid >= quote-0.005) ? 'Paid' : (paid > 0 ? 'Part paid' : 'Unpaid');
         if (j.payStatus === 'Paid' && !j.paidAt) { j.paidAt = pay.at; j.paidBy = pay.by; }
@@ -6624,7 +6624,7 @@ function _cashFromJobs() {
     if (!s._crm) return;
     (s.payments || []).forEach(function(p, i){
       if (p.writeOff || !/cash/i.test(p.method || '')) return;
-      var amt = parseFloat(p.amount) || 0;
+      var amt = parseFloat(p.amount != null ? p.amount : p.amt) || 0;
       if (!amt) return;
       var day = _bkDay(p.ts || p.at);
       if (!day) return;
@@ -7099,7 +7099,7 @@ function _moneyFor(R, ledger) {
     (s.payments || []).forEach(function(p){
       if (p.writeOff || /write-?off/i.test(p.method||'')) return;
       if (!inR(_bkDay(p.ts || p.at))) return;
-      var amt = parseFloat(p.amount) || 0, m = _payMethodName(p.method);
+      var amt = parseFloat(p.amount != null ? p.amount : p.amt) || 0, m = _payMethodName(p.method);
       var pd = _bkDay(p.ts || p.at);
       var who = (s.reg ? s.reg + ' · ' : '') + (s.customer || '');
       if (amt >= 0) line(pd, typeof p.ts === 'number' ? p.ts : 0, (s._crm ? jobLink(s.id, who || 'job') : escapeHtml(who||'Sale')) + (/deposit/i.test(p.ref||'') ? ' <span style="font-size:11px;color:#888">deposit</span>' : ''), m, amt, 0);
