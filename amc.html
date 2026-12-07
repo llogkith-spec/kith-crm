@@ -146,7 +146,7 @@ async function loadRow() {
 }
 async function loadJobs() {
   // pipeline jobs that look like accident claims — to link / import (last 120 days, not lost)
-  const sel = 'select=id,data&limit=1000&or=(data->>work.ilike.*accident*,data->>work.ilike.*non-fault*,data->>work.ilike.*non fault*,data->>work.ilike.*claim*,data->>jobType.ilike.*accident*,data->>custType.ilike.*insur*)';
+  const sel = 'select=id,data&limit=1000&or=(id.like.acc-*,data->>source.ilike.*accident*,data->>work.ilike.*accident*,data->>work.ilike.*non-fault*,data->>work.ilike.*non fault*,data->>work.ilike.*claim*,data->>jobType.ilike.*accident*,data->>custType.ilike.*insur*)';
   try { JOBS = (await get('jobs?' + sel)).filter(r => r.id && !r.id.startsWith('__')).map(r => Object.assign({}, r.data, { id: r.id })).filter(j => !j.deleted && !j.mergedInto); } catch (e) { JOBS = []; }
 }
 // change one claim (or add it) — re-read the row, apply, write if nobody wrote in between
@@ -228,15 +228,19 @@ function render() {
       : '<div class="empty">No money on any claim yet — add the repair, hire, storage and recovery figures on each claim.</div>';
   } else if (VIEW === 'import') {
     const im = importable();
-    h += '<p class="sub">Accident / non-fault / claim jobs on the pipeline that aren\'t a claim here yet. Press <b>Make a claim</b> to bring one in — the claimant, car and the repair job are filled in for you.</p>' +
+    h += '<p class="sub">Jobs that came in through the accident management claim form and aren\'t a claim here yet. Press <b>Make a claim</b> to bring one in — the claimant, car and the repair job are filled in for you.</p>' +
       (im.length ? `<table><tr><th>Job</th><th>Customer</th><th>Reg</th><th>Work</th><th>Stage</th><th></th></tr>` + im.map(j => `<tr><td>${esc(j.jobNo || j.kc || j.id)}</td><td>${esc(j.name || '')}<div class="sub">${esc(j.phone || '')}</div></td><td>${esc(j.reg || '')}</td><td>${esc(String(j.work || '').slice(0, 90))}</td><td>${esc(j.stage || '')}</td><td><button class="btn sm gold" onclick="importJob('${esc(j.id)}')">Make a claim</button> <button class="btn sm" onclick="notClaim('${esc(j.id)}')">Not a claim</button></td></tr>`).join('') + '</table>'
         : '<div class="empty">Nothing waiting — every accident job on the pipeline is already a claim here.</div>');
   }
   document.getElementById('out').innerHTML = h;
 }
+// 7 Dec (Logan): only jobs that came in through the accident management intake belong here — the claim form makes
+// acc-… jobs; the customer's "I've just submitted my accident claim" WhatsApp counts too. Other jobs that merely mention
+// an accident, a claim or an insurer (e.g. an AA breakdown report) stay off this list.
+const fromIntake = j => /^acc-/i.test(String(j.id || '')) || /accident.?(claim|management)|^amc$/i.test(String(j.source || '')) || /submitted (my|an|the) accident claim/i.test(String(j.work || ''));
 function importable() {
   const linked = new Set(DATA.claims.map(c => c.jobId).filter(Boolean)), skip = new Set(DATA.notClaims || []);
-  return JOBS.filter(j => !linked.has(j.id) && !skip.has(j.id) && j.stage !== 'lost' && /accident|non.?fault|claim|insurance/i.test([j.work, j.jobType, j.custType].join(' ')))
+  return JOBS.filter(j => !linked.has(j.id) && !skip.has(j.id) && j.stage !== 'lost' && fromIntake(j))
     .sort((a, b) => String(b.id).localeCompare(String(a.id))).slice(0, 80);
 }
 
