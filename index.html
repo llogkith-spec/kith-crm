@@ -459,6 +459,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
       <div class="mob-grid">
         <button onclick="window.location.href='customers.html'">👥 Customers</button>
         <button onclick="window.location.href='amc.html'">🚨 Accident Mgmt</button>
+        <button onclick="window.location.href='cars.html'">🚘 Buy &amp; Sell</button>
         <button onclick="window.location.href='kith-master.html'">🎯 Master Pipeline</button>
         <button onclick="window.location.href='kith-manager.html'">🧭 Joseph &amp; Aisha</button>
         <button onclick="window.location.href='kith-inbox.html'">📨 Unified Inbox</button>
@@ -1198,7 +1199,7 @@ const SB_HDR = {'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':
 // Range header is sent — there are 2000+ rows, so every load was missing
 // jobs. Fetch in 1000-row pages (in parallel) until the count is reached.
 // Big system rows nobody needs on the board are skipped.
-const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__,__waref__,__amc__,__customers__)';
+const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__,__waref__,__amc__,__customers__,__cars__)';
 async function sbPaged(q){
   const P=1000;
   const url=o=>SB_URL+'/rest/v1/jobs?select=id,data,updated_at&'+q+'&order=id.asc&limit='+P+'&offset='+o;
@@ -23499,7 +23500,7 @@ if(document.readyState==='complete'||document.readyState==='interactive'){
     document.addEventListener('click',()=>pop.classList.remove('open'));
     document.addEventListener('keydown',e=>{if(e.key==='Escape')pop.classList.remove('open');});
   }
-  const EXTRA=[['👥 Customers','customers.html'],['🚨 Accident Management','amc.html'],['🧭 Joseph & Aisha','kith-manager.html'],['📦 Stock','kith-stock.html']];
+  const EXTRA=[['👥 Customers','customers.html'],['🚨 Accident Management','amc.html'],['🚘 Buy & Sell','cars.html'],['🧭 Joseph & Aisha','kith-manager.html'],['📦 Stock','kith-stock.html']];
   window.openMorePop=function(btn){
     const pop=document.getElementById('more-pop');if(pop.classList.contains('open')){pop.classList.remove('open');return;}
     const items=[...document.querySelectorAll('.more-only')].filter(e=>e.style.display!=='none'&&e.id!=='tab-more');
