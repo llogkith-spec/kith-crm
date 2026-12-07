@@ -3270,6 +3270,7 @@ function mgPlanTomorrow(R) {
     var partsMsg = parts.length ? '⚠ parts not in (' + parts.map(function (po) { return (po.supplier || '?') + (po.eta ? ' ETA ' + String(po.eta).slice(5, 10) : ''); }).join(', ') + ')' : (j.stage === 'po' ? '⚠ POs not raised yet' : '');
     if (partsMsg) warn.push(mgVehLine(j) + ': ' + partsMsg.replace('⚠ ', ''));
     if (!m) warn.push(mgVehLine(j) + ': no mechanic free for it');
+    var cf = apCustFlags(mgCustJobs(R, j), R.now); if (cf.comeback) partsMsg = (partsMsg ? partsMsg + ' ' : '') + '⚠ came back before — check carefully';
     plan.push({ j: j, m: m || '—', why: why, h: hrs(j), parts: partsMsg });
   });
   Object.keys(load).forEach(function (m) { if (load[m] > cap) warn.push(m + ' has ' + Math.round(load[m] * 10) / 10 + 'h booked (day is ' + cap + 'h)'); });
@@ -3450,9 +3451,15 @@ function mgPriceCheck(R) {
 // and not taken: Sarah sends a Stripe card link (relay makePayLink, same project) → reminder after 24 h → after 48 h
 // (or the day before the booking) the advisers + Logan are told to ring them. Stripe webhook marks it paid.
 var MG_DEP_FROM = Date.parse('2026-12-06T21:00:00Z');
-function mgDepositNeeded(j) {
+// 7 Dec (shared memory): customer's other jobs (same phone/reg) — a slow payer always pays a deposit
+function mgCustJobs(R, j) {
+  var ph = String(j.phone || j.waNumber || '').replace(/\D/g, '').slice(-10), rg = mgReg(j);
+  return apSafe(function () { return aiPastJobs(R).filter(function (x) { return x.id !== j.id && ((ph.length >= 9 && String(x.phone || x.waNumber || '').replace(/\D/g, '').slice(-10) === ph) || (rg && mgReg(x) === rg)); }); }, []) || [];
+}
+function mgDepositNeeded(j, R) {
   if (j.fleetAccount || j.comebackNoCharge || j.depositMode === 'off') return false;
   if (j.depositMode === 'on') return true;
+  if (R && apCustFlags(mgCustJobs(R, j), R.now).slow) return true;
   if (apSideOf(j) === 'bodywork') return (j.parts || []).some(function (p) { return p && String(p.name || '').trim() && !p.fromStock && !p.stock; });
   return aiTotal(j) >= 200;
 }
@@ -3463,7 +3470,7 @@ function mgDepositStep(R) {
   R.jobs.forEach(function (j0) {
     var j = R.jobsById[j0.id];
     if (!j || j.stage !== 'booked' || j.depositConfirmed || !j.bookedFor || j.bookedFor < today || !mgRetail(j) || mgOwnCompany(j)) return;
-    var since = mgStageSince(j); if (!since || since < MG_DEP_FROM || !mgDepositNeeded(j)) return;
+    var since = mgStageSince(j); if (!since || since < MG_DEP_FROM || !mgDepositNeeded(j, R)) return;
     var amt = Math.round(aiTotal(j) * 50) / 100; if (amt < 1) return;
     var st = R.items['dep:' + j.id] || {}, when = apLondon(new Date(Date.parse(j.bookedFor + 'T12:00:00Z')), 'EEE d MMM') + (j.bookedTime ? ' at ' + j.bookedTime : '');
     var tellTeam = function (text) { var seen = {}; R.staff.filter(function (p) { return p.wa && (mgHas(p, 'adviser') || p === R.logan) && !seen[p.wa] && (seen[p.wa] = 1); }).forEach(function (p) { R.sayNow(p, text, j, 'Aisha'); }); };

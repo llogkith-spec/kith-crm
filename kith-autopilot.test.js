@@ -1145,5 +1145,16 @@ console.log('Courtesy smarter: asks claim-or-self-pay, acts on the answer, answe
   ok(w.get('__outbox__').msgs.some(m => m.to === '447700900613' && /ignore our courtesy car agreement — the hire car comes from our accident management rental team/.test(m.text)), 'claim + young → ignore the agreement, rental team will check');
 }
 
+console.log('Shared memory: slow payer / comeback / loyal flags in Sarah\'s customer file (Logan 7 Dec)');
+{
+  const w = world({}), c = w.ctx;
+  w.put('SF1', job({ id: 'SF1', phone: '07700900444', reg: 'SF19ABC', work: 'clutch', quote: 600, stage: 'review', paid: true, payStatus: 'Paid', invoicedAt: '01 Oct 2026, 10:00', paidAt: '15 Nov 2026, 10:00' }));
+  w.put('SF2', job({ id: 'SF2', phone: '07700900444', reg: 'SF19ABC', work: 'brakes', quote: 200, stage: 'review', paid: true, payStatus: 'Paid', notes: 'customer unhappy, came back with noise' }));
+  const h = c.apCustomerHistory({ phone: '447700900444' }, Date.now());
+  ok(/SLOW PAYER/.test(h) && /Came back with a problem/.test(h), 'slow payer + comeback flagged for Sarah');
+  const f = c.apCustFlags([{ paid: true }, { paid: true }, { paid: true }], Date.now());
+  ok(f.loyal && /Loyal customer \(3 jobs/.test(f.lines.join()), 'loyal customer');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

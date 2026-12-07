@@ -1086,6 +1086,29 @@ function apPriceAdjust(what, lo, hi) {
 // file from the CRM: every car and visit on their number (or the reg they gave) — date, car, work, total, paid or
 // owing, any complaint/comeback — plus the job that's open now and its stage. Cached 10 min per number.
 var AP_HIST_COMPLAINT_RE = /complain|unhappy|not happy|comeback|come back with|warranty|refund|dispute/i;
+// 7 Dec 2026 (Logan: "shared memory between the three"). One reading of a customer's past jobs that Sarah, Joseph and
+// Aisha all use: slow payer (paid 21+ days after the invoice, owing 30+ days, or chased by Aisha 3+ times), came back
+// with a problem (comeback / warranty / complaint), loyal (3+ jobs paid with no problems).
+function apCustFlags(jobs, now) {
+  var f = { slow: 0, comeback: 0, paidJobs: 0, owed: 0 };
+  (jobs || []).forEach(function (j) {
+    if (!j || j.stage === 'lost') return;
+    var inv = Date.parse(String(j.invoicedAt || '').replace(',', '')) || 0, paidAt = Date.parse(String(j.paidAt || '').replace(',', '')) || 0;
+    var tot = parseFloat(j.quote) || parseFloat(j.finalEst) || 0, paid = (j.payments || []).reduce(function (a, p) { return a + (parseFloat(p && (p.amount != null ? p.amount : p.amt)) || 0); }, 0);
+    var isPaid = j.paid || /^paid/i.test(String(j.payStatus || ''));
+    if (isPaid) f.paidJobs++;
+    if (inv && paidAt && paidAt - inv > 21 * 864e5) f.slow++;
+    if (inv && !isPaid && tot - paid > 0.5) { f.owed += tot - paid; if (now - inv > 30 * 864e5) f.slow++; }
+    if ((((j.mgr || {}).chases) || []).filter(function (c) { return c && c.agent === 'Aisha'; }).length >= 3) f.slow++;   // Aisha chased them 3+ times
+    if (j.comeback || j.comebackNoCharge || j.warrantyClaim || AP_HIST_COMPLAINT_RE.test([j.notes, j.payNotes].join(' '))) f.comeback++;
+  });
+  f.loyal = f.paidJobs >= 3 && !f.slow && !f.comeback;
+  f.lines = [];
+  if (f.slow) f.lines.push('⚠ SLOW PAYER on past jobs — always take the deposit before booking; never offer "pay on collection" or credit');
+  if (f.comeback) f.lines.push('⚠ Came back with a problem before — extra care: listen, don\'t argue, and hand to the team if they sound unhappy');
+  if (f.loyal) f.lines.push('⭐ Loyal customer (' + f.paidJobs + ' jobs paid) — thank them for coming back');
+  return f;
+}
 function apCustomerHistory(l, now) {
   var num = apIntl(l.phone || ''), last = num.slice(-10), reg = String(l.reg || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   if (last.length < 9 && reg.length < 4) return '';
@@ -1107,7 +1130,8 @@ function apCustomerHistory(l, now) {
     return '- ' + (when(j) || '?') + ' · ' + [j.year, j.make, j.model].filter(Boolean).join(' ') + (j.reg ? ' ' + String(j.reg).toUpperCase() : '') + ' · ' +
       apOneLine(j.work || j.what || j.desc || '', 70) + money + ' · ' + (lost ? 'did not go ahead' : done ? 'done' : 'OPEN NOW (' + j.stage + (j.bookedFor ? ', booked ' + j.bookedFor : '') + ')') + flag;
   });
-  var out = lines.length ? lines.length + ' job' + (lines.length > 1 ? 's' : '') + ' on their number/reg (newest first):\n' + lines.join('\n') : '';
+  var fl = apCustFlags(jobs, now);
+  var out = lines.length ? (fl.lines.length ? fl.lines.join('\n') + '\n' : '') + lines.length + ' job' + (lines.length > 1 ? 's' : '') + ' on their number/reg (newest first):\n' + lines.join('\n') : '';
   apSafe(function () { C.put(ck, out, 600); });
   return out;
 }
