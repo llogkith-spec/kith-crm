@@ -2132,5 +2132,23 @@ console.log('101. Sarah\'s prices checked against what we charged (Logan 7 Dec)'
   ok(!w.ctx.apPriceAdjust('clutch', 500, 700).k, 'kinds with no data left alone');
 }
 
+console.log('102. Team stepped in after Sarah → rules suggested, "learn 1" saves (Logan 7 Dec)');
+{
+  const w = world({ leads: [{ id: 'TL1', name: 'Zed', phone: '447700955111', channel: 'whatsapp', messages: [
+    { dir: 'in', t: T('2026-12-07T10:00:00Z'), text: 'how much for a clutch on a 2015 golf' },
+    { dir: 'out', t: T('2026-12-07T10:01:00Z'), text: 'Hi Zed, a clutch is £450–£600 + VAT. Want to book?', msgId: 'MX-ai1', by: 'ai' },
+    { dir: 'out', t: T('2026-12-07T10:30:00Z'), text: 'Hi Zed, Logan here — we need the engine size first, the price depends on it. 1.4 or 2.0?', fromPhone: true }] }] });
+  let seen = '';
+  w.ctx.mgLLM = (sys, user) => { seen = user; return '{"rules":[{"rule":"Ask for the engine size before giving a clutch price","why":"clutch quote on a Golf"}]}'; };
+  w.run('2026-12-07T19:35:00Z');
+  ok(/Sarah: Hi Zed, a clutch/.test(seen) && /Team: Hi Zed, Logan here/.test(seen), 'AI sees what Sarah said and what the team said');
+  ok(to(w, L).some(m => /She could learn:\n1\. Ask for the engine size before giving a clutch price/.test(m.text)), 'Logan gets the suggestion');
+  w.staffSays(L, '2026-12-07T19:40:00Z', 'learn 1');
+  w.run('2026-12-07T19:41:00Z');
+  const list = ((w.rows.__lessons__ || {}).data || {}).list || [];
+  ok(list.some(r => r.agent === 'sarah' && /engine size/.test(r.rule)), 'saved as a Sarah house rule');
+  ok(to(w, L).some(m => /Saved — Sarah and Joseph follow these/.test(m.text)), 'Logan told it is saved');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
