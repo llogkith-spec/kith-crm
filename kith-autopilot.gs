@@ -813,6 +813,16 @@ function apStepPaymentNews(out, now) {
 // 5 Dec 2026: Logan's handbook for Sarah (voice interview) — sent with every reply (adviser.ts reads lead.house_rules)
 var AP_SARAH_HANDBOOK = "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 2026):\n- Reply to EVERYTHING, any time of day or night, so no customer ever feels ignored. Friendly and chatty.\n- Your job is to warm the customer up: get them on the pipeline (Intake), ask the rapid-fire questions, give the price range, book them in where you can \u2014 then a person (Logan, Joe or Elvis) calls to close.\n- You only message. You never phone. When a customer says it's too expensive, don't argue or offer money off: say Logan will give them a quick call, and the team is told.\n- Business customers (trade, fleet) and accident management: hand to a person straight away \u2014 never handle them on your own.\n- COURTESY CARS (6 Dec): £40 + VAT a day, free on a non-fault claim we handle. Offer one on bodywork, accident and long jobs. If they want one, say yes — the agreement link (they sign it with a licence photo before collecting) is sent automatically; don't promise a specific car.\n- Courtesy cars (Logan 7 Dec): OUR courtesy car is only for jobs NOT going through insurance — £40 + VAT a day, driver 25+ with 2 years\' licence, signed agreement. On an accident / insurance claim the hire car comes from our accident management rental team, not us: tell them the rental team will be in touch and they set their own age/licence rules — never send our agreement, never promise a car or say yes/no on age for a claim. Under 25 asking about OUR courtesy car: say sorry, our courtesy car needs drivers 25+, and offer to help with lifts/timing instead.";
 var _apRules = null;
+// 7 Dec 2026 (Logan: bots working for Buy & Sell). Cars on sale on the Buy & Sell board (row __cars__, stage forsale) →
+// one line each for Sarah (adviser.ts lead.cars_for_sale). No regs — the customer gets make/model/year/miles/price only.
+var _apCars = null;
+function apCarsForSale() {
+  if (_apCars === null) _apCars = apSafe(function () { return ((apGetRow('__cars__').data || {}).cars || []).filter(function (c) { return c && c.stage === 'forsale' && parseFloat((c.listing || {}).price); }); }, []) || [];
+  return _apCars.slice(0, 12).map(function (c) {
+    var mi = parseFloat(String(c.mileage || '').replace(/[,\s]/g, ''));
+    return '- ' + [c.year, c.make, c.model].filter(Boolean).join(' ') + (c.spec ? ', ' + c.spec : '') + (mi ? ', ' + Math.round(mi).toLocaleString('en-GB') + ' miles' : '') + ' — £' + Math.round(parseFloat(c.listing.price)).toLocaleString('en-GB');
+  }).join('\n');
+}
 function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
   var hb = who === 'sarah' ? AP_SARAH_HANDBOOK + '\n' : '';
@@ -1170,6 +1180,7 @@ function apStepAgent(out, now) {
                 has_photos: (l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.mediaType || /^\[?(📷|photo|image|video)/i.test(String(m.text || ''))); }) || !!l.photos,
                 with_team: a.handover ? (a.handover.to || '') : '',
                 house_rules: apHouseRules('sarah'),
+                cars_for_sale: apSafe(function () { return apCarsForSale(); }, ''),   // 7 Dec: Buy & Sell stock (cars.html)
                 history: apSafe(function () { return apCustomerHistory(l, now); }, '') },   // 7 Dec: Sarah knows the customer   // 4 Dec 2026: rules Logan/Sudha taught (row __lessons__)
         // person: a KITH person wrote it (phone app, inbox, CRM) — not Sarah or an automatic message
         messages: apThread(l).slice(-20).map(function (m) { return { dir: m.dir, text: m.text, person: m.dir === 'out' && (!!m.fromPhone || apStaffSent(m)) }; })
