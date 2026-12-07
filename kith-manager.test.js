@@ -2260,5 +2260,15 @@ console.log('108. Monday boss report: money, profit, conversion, owed, 3 things 
   ok(m && /3 things this week:\n1\. Chase BR19BBB\.\n2\. Ring/.test(m.text), '3 things to fix');
 }
 
+console.log('109. Shared memory: a slow payer always gets a deposit link (Logan 7 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'SP1', reg: 'SP19AAA', name: 'Sid', phone: '07700900555', stage: 'booked', stageAt: T('2026-12-07T10:00:00Z'), bookedFor: '2026-12-11', quote: 120, work: 'brake pads' },
+    { id: 'SP0', reg: 'SP19AAA', name: 'Sid', phone: '07700900555', stage: 'review', stageAt: T('2026-10-01T10:00:00Z'), quote: 400, invoicedAt: '01 Oct 2026, 10:00', paidAt: '20 Nov 2026, 10:00', paid: true, payStatus: 'Paid' }] });
+  w.ctx.makePayLink = b => ({ ok: true, url: 'https://buy.stripe.com/test_' + b.jobId });
+  w.run('2026-12-07T11:00:00Z');
+  ok(w.outbox().some(m => m.kind === 'deposit_request' && /test_SP1/.test(m.text)), '£120 job, but paid late before → deposit asked');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
