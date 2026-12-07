@@ -70,6 +70,7 @@ function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).set
 // Meta checks the webhook with a GET before it will send anything.
 function doGet(e) {
   var p = (e && e.parameter) || {};
+  var vc = voiceCall(p); if (vc) return vc;
   var mc = missedCallFrom(p, null); if (mc) return mc;
   if (p['hub.mode'] === 'subscribe') {
     if (p['hub.verify_token'] === P('VERIFY_TOKEN')) return ContentService.createTextOutput(p['hub.challenge'] || '');
@@ -82,6 +83,7 @@ function doGet(e) {
 function doPost(e) {
   // Twilio: a customer texted the KITH number (form post, not JSON)
   var tp = (e && e.parameter) || {};
+  var vc = voiceCall(tp); if (vc) return vc;
   var mc = missedCallFrom(tp, null); if (mc) return mc;
   if (tp.MessageSid && tp.From && tp.AccountSid) {
     if (P('TWILIO_SID') && tp.AccountSid === P('TWILIO_SID')) {
@@ -121,6 +123,49 @@ function doPost(e) {
   if (body.action === 'sms') return json(sendSms(body));
   if (body.action === 'paylink') return json(makePayLink(body));
   return json({ ok: false, error: 'unknown action' });
+}
+
+/* --------------------------------------------------- SARAH ON THE PHONE ----- */
+// 7 Dec 2026 (Logan: "Sarah handles calls — answers the phone when nobody picks up"). A Twilio number (or the KITH line
+// forwarded to it on no answer) points its Voice webhook at <relay URL>?voice=1. Sarah answers: "Hi, you've reached KITH
+// Cars, this is Sarah …", records the caller (up to 2 min), the recording is turned into words (OpenAI, the same key as
+// WhatsApp voice notes) and lands in the chats as the caller's message: "📞 Voicemail: …". Sarah then replies on
+// WhatsApp/SMS like any chat, Joseph's 30-min digest shows it, and the call goes on the Missed calls list. No words
+// (silence / hang-up) → the normal missed-call text instead. Only answers Twilio requests from our account.
+var VOICE_GREETING = 'Hi, you\'ve reached KITH Cars in Hackbridge, this is Sarah. Sorry nobody could get to the phone. After the beep, tell me your name, your car and what you need, and I\'ll message you straight back on WhatsApp. Press hash when you\'re done.';
+function twiml(x) { return ContentService.createTextOutput('<?xml version="1.0" encoding="UTF-8"?><Response>' + x + '</Response>').setMimeType(ContentService.MimeType.XML); }
+function xmlEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function voiceCall(p) {
+  if (!p || !p.voice || !p.CallSid || !P('TWILIO_SID') || p.AccountSid !== P('TWILIO_SID')) return null;
+  var say = function (t) { return '<Say voice="' + (P('VOICE_TTS') || 'Polly.Amy-Neural') + '" language="en-GB">' + xmlEsc(t) + '</Say>'; };
+  var base = P('RELAY_URL') || ScriptApp.getService().getUrl();
+  if (p.voice === '1') return twiml(say(P('VOICE_GREETING') || VOICE_GREETING) +
+    '<Record action="' + xmlEsc(base + '?voice=rec') + '" method="POST" maxLength="120" timeout="6" finishOnKey="#" playBeep="true" trim="trim-silence"/>' + say('Sorry, I didn\'t catch that. I\'ll send you a message now. Bye!'));
+  if (p.voice === 'rec') {
+    var from = String(p.From || p.Caller || '').replace(/\D/g, ''), words = '';
+    try { words = voiceTranscribe(p.RecordingUrl, +p.RecordingDuration || 0); } catch (e) { console.error('voice ' + e); }
+    if (words && from.length >= 10) {
+      try { saveIncoming({ id: 'call-' + p.CallSid, from: from, timestamp: String(Math.floor(Date.now() / 1000)), type: 'text',
+        text: { body: '📞 Voicemail (called the KITH line): ' + words + (p.RecordingUrl ? ' [recording: ' + p.RecordingUrl + ']' : '') } }, '', smsReady() ? 'sms' : 'whatsapp'); } catch (e) { console.error(e); }
+      try { var q = []; try { q = JSON.parse(P('VOICEMAILS') || '[]'); } catch (e) {} q.push({ from: from, t: Date.now(), words: words.slice(0, 300), sid: p.CallSid });
+        PropertiesService.getScriptProperties().setProperty('VOICEMAILS', JSON.stringify(q.slice(-30))); } catch (e) {}
+      return twiml(say('Thanks, got it. I\'ll message you in a minute. Bye!') + '<Hangup/>');
+    }
+    missedCallSave(from, 'voice-no-message');
+    return twiml(say('No problem, I\'ll send you a message now. Bye!') + '<Hangup/>');
+  }
+  return null;
+}
+function voiceTranscribe(url, secs) {
+  if (!url || !P('OPENAI_API_KEY') || secs < 2) return '';
+  var rec = UrlFetchApp.fetch(url + '.mp3', { muteHttpExceptions: true, headers: { Authorization: 'Basic ' + Utilities.base64Encode(P('TWILIO_SID') + ':' + P('TWILIO_TOKEN')) } });
+  if (rec.getResponseCode() >= 300) return '';
+  var tr = UrlFetchApp.fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'post', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + P('OPENAI_API_KEY') },
+    payload: { model: P('VOICE_MODEL') || 'whisper-1', language: 'en', file: rec.getBlob().setName('call.mp3') } });
+  var tj = {}; try { tj = JSON.parse(tr.getContentText() || '{}'); } catch (e) {}
+  var t = tr.getResponseCode() < 300 && tj.text ? String(tj.text).trim() : '';
+  return t.replace(/\s+/g, ' ').length >= 4 ? t.slice(0, 1500) : '';
 }
 
 /* ------------------------------------------------------- MISSED CALLS ----- */
