@@ -2317,5 +2317,25 @@ console.log('112. Review push: past customers never asked + one reminder (Logan 
   w.run('2026-12-08T12:05:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === sent.length, 'once each');
 }
 
+console.log('113. Fleet & dealer outreach: email sequence, replies stop it (Logan 7 Dec)');
+{
+  const w = world({});
+  const tpl = n => ({ s: 'S' + n + ' {company}', b: 'Hi {first}, email ' + n });
+  w.put('__b2b__', { on: true, perDay: 1, templates: { fleet: [tpl(1), tpl(2), tpl(3)], dealer: [tpl(1), tpl(2), tpl(3)] }, prospects: [
+    { id: 'P1', type: 'fleet', company: 'Sutton Vans', contact: 'Dave Smith', email: 'dave@sv.co.uk', status: 'new', sent: [] },
+    { id: 'P2', type: 'dealer', company: 'Croydon Motors', contact: 'Amy', email: 'amy@cm.co.uk', status: 'new', sent: [] }] });
+  const mails = []; w.ctx.sendEmail = b => { mails.push(b); return { ok: true }; };
+  w.run('2026-12-07T10:05:00Z');
+  let P = w.rows.__b2b__.data.prospects;
+  ok(P[0].status === 'emailed' && P[0].sent.length === 1 && P[1].status === 'new', 'one new prospect a day (perDay 1)');
+  w.run('2026-12-08T10:05:00Z'); P = w.rows.__b2b__.data.prospects;
+  ok(P[1].status === 'emailed' && P[0].sent.length === 1, 'next day the second; no follow-up yet');
+  w.ctx.GmailApp = { search: q => /amy@cm/.test(q) ? [{ getMessages: () => [{ getPlainBody: () => 'Yes please, call me Thursday\n> old', getDate: () => new Date(T('2026-12-09T09:00:00Z')) }] }] : [] };
+  w.run('2026-12-11T10:05:00Z'); P = w.rows.__b2b__.data.prospects;
+  ok(P[0].sent.length === 2 && P[0].sent[1].n === 2, 'Email 2 four days after Email 1');
+  ok(P[1].status === 'replied' && /call me Thursday/.test(P[1].reply) && to(w, L).some(m => /Dealer prospect Croydon Motors \(Amy\) replied/.test(m.text)), 'reply stops it and Logan is told');
+  w.run('2026-12-12T10:05:00Z'); ok(w.rows.__b2b__.data.prospects[0].sent.length === 2, 'not at weekends');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
