@@ -228,7 +228,7 @@ function render() {
       : '<div class="empty">No money on any claim yet — add the repair, hire, storage and recovery figures on each claim.</div>';
   } else if (VIEW === 'import') {
     const im = importable();
-    h += '<p class="sub">Jobs that came in through the accident management claim form and aren\'t a claim here yet. Press <b>Make a claim</b> to bring one in — the claimant, car and the repair job are filled in for you.</p>' +
+    h += '<p class="sub">Claim-form jobs become claims on the Board by themselves. Anything listed here was marked <b>Not a claim</b> or is waiting a moment to be added. Press <b>Make a claim</b> to bring one in — the claimant, car and the repair job are filled in for you.</p>' +
       (im.length ? `<table><tr><th>Job</th><th>Customer</th><th>Reg</th><th>Work</th><th>Stage</th><th></th></tr>` + im.map(j => `<tr><td>${esc(j.jobNo || j.kc || j.id)}</td><td>${esc(j.name || '')}<div class="sub">${esc(j.phone || '')}</div></td><td>${esc(j.reg || '')}</td><td>${esc(String(j.work || '').slice(0, 90))}</td><td>${esc(j.stage || '')}</td><td><button class="btn sm gold" onclick="importJob('${esc(j.id)}')">Make a claim</button> <button class="btn sm" onclick="notClaim('${esc(j.id)}')">Not a claim</button></td></tr>`).join('') + '</table>'
         : '<div class="empty">Nothing waiting — every accident job on the pipeline is already a claim here.</div>');
   }
@@ -375,7 +375,29 @@ async function notClaim(jid) {
   toast('Busy — try again');
 }
 function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2600); }
-async function load() { await Promise.all([loadRow(), loadJobs()]); if (!CUR) render(); }
+// 7 Dec (Logan: "where's the two that came through"): claim-form jobs become claims on their own, at New claim — nobody
+// has to press Make a claim. One write for all of them; the check for "already a claim" runs on the freshly read row,
+// so two open screens can't make the same claim twice.
+async function autoClaims() {
+  const todo = importable(); if (!todo.length) return;
+  for (let i = 0; i < 6; i++) {
+    const rows = await get('jobs?id=eq.' + ROW + '&select=data,updated_at');
+    const data = rows.length ? JSON.parse(JSON.stringify(rows[0].data || {})) : { claims: [], next: 1 };
+    data.claims = data.claims || []; data.next = data.next || data.claims.length + 1;
+    const linked = new Set(data.claims.map(c => c.jobId).filter(Boolean)), skip = new Set(data.notClaims || []);
+    const add = todo.filter(j => !linked.has(j.id) && !skip.has(j.id));
+    if (!add.length) { DATA = data; return; }
+    add.forEach(j => data.claims.unshift({ id: 'AMC-' + String(data.next++).padStart(4, '0'), createdIso: new Date().toISOString(), created: stamp(), by: 'Claim form', stage: 'new',
+      jobId: j.id, claimant: { name: j.name || '', phone: j.phone || '', email: j.email || '' }, vehicle: { reg: j.reg || '', make: [j.make, j.model].filter(Boolean).join(' ') },
+      accident: { what: String(j.work || '').slice(0, 1000) }, money: { repair: j.quote || '' },
+      log: [{ t: stamp(), s: 'Claim made automatically from the claim form (pipeline job ' + (j.jobNo || j.kc || j.id) + ')' }] }));
+    const r = rows.length ? await fetch(SB + '/rest/v1/jobs?id=eq.' + ROW + '&updated_at=eq.' + encodeURIComponent(rows[0].updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) })
+      : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ id: ROW, data, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) { DATA = data; return; }
+    await new Promise(z => setTimeout(z, 150 + Math.random() * 300));
+  }
+}
+async function load() { await Promise.all([loadRow(), loadJobs()]); try { await autoClaims(); } catch (e) {} if (!CUR) render(); }
 function start() {
   document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
   document.getElementById('me').textContent = myName();
