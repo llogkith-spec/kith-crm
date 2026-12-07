@@ -2164,5 +2164,30 @@ console.log('103. Joseph spots problems across the board (Logan 7 Dec)');
   ok(all.length === 2 && all.filter(x => /Usman is behind/.test(x.text)).length === 1 && all.some(x => /Tomorrow is only 0h/.test(x.text)), 'same problem not repeated; tomorrow\'s diary at 16:30');
 }
 
+console.log('104. Aisha matches the bank to jobs; bank check at 17:30 (Logan 7 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'BM1', reg: 'BM19AAA', name: 'Ann Smith', stage: 'receivable', stageAt: T('2026-12-01T10:00:00Z'), quote: 480, invoicedAt: '01 Dec 2026, 10:00' },
+    { id: 'BM2', reg: 'BM19BBB', name: 'Bob Jones', stage: 'receivable', stageAt: T('2026-12-01T10:00:00Z'), quote: 200, invoicedAt: '01 Dec 2026, 10:00' },
+    { id: 'BM3', reg: 'BM19CCC', name: 'Cy Lane', stage: 'review', stageAt: T('2026-11-20T10:00:00Z'), quote: 90, invoicedAt: '20 Nov 2026, 10:00', paid: true, payStatus: 'Paid',
+      payments: [{ amt: 90, method: 'Bank transfer', at: '21 Nov 2026, 10:00' }] }],
+    bank: {
+      IN1: { id: 'IN1', date: '2026-12-03', dir: 'in', amount: 480, payee: 'A SMITH', ref: 'BM19 AAA' },
+      IN2: { id: 'IN2', date: '2026-12-02', dir: 'in', amount: 75, payee: 'J DOE', ref: 'thanks' },
+      IN3: { id: 'IN3', date: '2026-12-02', dir: 'in', amount: 200, payee: 'R BROWN', ref: 'car' },
+      OUT: { id: 'OUT', date: '2026-12-04', dir: 'out', amount: 10, payee: 'SHELL' } } });
+  w.run('2026-12-07T09:05:00Z');
+  ok(w.bank.IN1.matchJob === 'BM1' && /reg/.test(w.bank.IN1.matchWhy), 'reg + surname + amount → matched to the job');
+  ok(/^Paid$/.test(w.job('BM1').payStatus) && w.job('BM1').payments.some(p => p.bankTx === 'IN1' && p.amount === 480), 'payment recorded on the job, Paid');
+  ok(!w.bank.IN3.matchJob, 'amount alone is only a maybe, not recorded');
+  w.run('2026-12-07T17:35:00Z');
+  const m = to(w, L).filter(x => /Bank check \(statement up to/.test(x.text))[0];
+  ok(m && /Matched today \(1\): £480\.00/.test(m.text) && /Money IN I can't place \(\d+/.test(m.text) && /J DOE/.test(m.text), 'bank check lists matched and unplaced');
+  ok(m && /Typed as bank transfer but NOT on the statement: .*BM19CCC £90\.00/.test(m.text), 'typed bank transfer missing from the statement flagged');
+  { const said = [], lg = { name: 'Logan', wa: '447000000001' }, j2 = w.job('BM2'); j2.id = 'BM2';
+    const R = { now: T('2026-12-07T17:45:00Z'), live: false, logan: lg, staff: [lg], jobs: [j2], jobsById: { BM2: j2 }, jobNos: { BM2: 2222 }, items: {}, sayNow: (p, t) => said.push(t), _bankTx: [{ id: 'IN3', date: '2026-12-02', dir: 'in', amount: 200, payee: 'R BROWN' }] };
+    ok(w.ctx.aiBankCommand(R, lg, '£200 is KC-2222') && R._bankTx[0].matchJob === 'BM2' && /£200\.00 .* is on KC-2222/.test(said[0]), '"£200 is KC-2222" puts it on the job'); }
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
