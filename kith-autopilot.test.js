@@ -44,7 +44,7 @@ function world(opts) {
     if (method === 'get') {
       if (q.get('or') && /phone\.ilike/.test(q.get('or'))) { const last = (q.get('or').match(/ilike\.\*(\d+)\*/) || [])[1] || '';
         return resp(200, Object.keys(rows).filter(id => { const d = rows[id].data || {}; return String(d.phone || '').replace(/\D/g, '').endsWith(last) || String(d.waNumber || '').replace(/\D/g, '').endsWith(last); })
-          .map(id => { const d = rows[id].data; return { id, stage: d.stage, merged: d.mergedInto || null, del: d.deleted ? 'true' : null, up: d.updatedAt || '' }; })); }
+          .map(id => { const d = rows[id].data; return { id, data: d, stage: d.stage, merged: d.mergedInto || null, del: d.deleted ? 'true' : null, up: d.updatedAt || '' }; })); }
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id];
         return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
       if (/^eq\./.test(q.get('data->>bookedFor') || '')) { const d = q.get('data->>bookedFor').slice(3);
@@ -1085,6 +1085,17 @@ console.log('Logan gets a 30-minute digest of what Sarah\'s customers want (Loga
   const m = w.get('__outbox__').msgs.filter(x => /Sarah's chats/.test(x.text));
   ok(m.length >= 1 && /Amy · AB12CDE — wants: front brake pads \[booking\]/.test(m[0].text) && /Booked for Tuesday/.test(m[0].text) && !/£120/.test(m[0].text) && /Bob — wants: MOT/.test(m[0].text), 'one line per chat, latest reply');
   c.apStepLoganFeed({}, noon + 60e3); ok(w.get('__outbox__').msgs.filter(x => /Sarah's chats/.test(x.text)).length === m.length, 'not again within 30 min');
+}
+
+console.log('Sarah knows the customer: their file from the CRM (Logan 7 Dec)');
+{
+  const w = world({}), c = w.ctx;
+  w.put('JH1', job({ id: 'JH1', phone: '07700900321', reg: 'HI19ABC', make: 'VW', model: 'Golf', work: 'front brake pads', quote: 180, stage: 'review', paid: true, payStatus: 'Paid', invoicedAt: '12 Mar 2026, 10:00' }));
+  w.put('JH2', job({ id: 'JH2', phone: '07700900321', reg: 'HI19ABC', make: 'VW', model: 'Golf', work: 'clutch', quote: 650, stage: 'receivable', payments: [{ amount: 150 }], invoicedAt: '01 Dec 2026, 10:00' }));
+  w.put('JH3', job({ id: 'JH3', phone: '07700900321', reg: 'HI19ABC', work: 'MOT', stage: 'booked', bookedFor: '2026-12-09' }));
+  const h = c.apCustomerHistory({ phone: '447700900321', reg: '' }, Date.now());
+  ok(/3 jobs/.test(h) && /front brake pads · £180\.00 inc VAT, paid · done/.test(h) && /clutch · £650\.00 inc VAT, OWES £500\.00/.test(h) && /OPEN NOW \(booked, booked 2026-12-09\)/.test(h), 'past work, money and the open job');
+  ok(c.apCustomerHistory({ phone: '447700900999' }, Date.now()) === '', 'new customer → nothing');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');

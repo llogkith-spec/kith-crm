@@ -367,6 +367,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgXmas(R); });                    // 2i5b. Christmas "we miss you" to past customers, in daily batches (5 Dec)
   apSafe(function () { mgBookedNews(R); });
   apSafe(function () { mgCourtesyDay(R); });
+  apSafe(function () { mgPriceCheck(R); });              // 7 Dec: Sarah's ranges vs what we actually charged — table daily, report Mondays
   apSafe(function () { mgDepositStep(R); });              // 6 Dec: booked + deposit due → Sarah sends a card link, chases, then tells the team             // 6 Dec: courtesy car — day before: unsigned → link again; on the day: workshop told
   apSafe(function () { mgArrivalAsk(R); });              // 2i7b. car checked in → workshop asked for mileage + arrival photos (5 Dec)
   apSafe(function () { mgVoiceBrief(R); });              // 2i7c. morning voice briefing to Logan (5 Dec)
@@ -3096,6 +3097,45 @@ function mgSpeak(text, path) {
     headers: { apikey: apProp('SB_KEY'), Authorization: 'Bearer ' + apProp('SB_KEY'), 'x-upsert': 'true' } });
   if (up.getResponseCode() >= 300) throw new Error('Storage ' + up.getResponseCode());
   return base + '/storage/v1/object/public/' + bucket + '/' + path;
+}
+// 7 Dec 2026 (Logan: "Sarah's prices"). Every day after 07:00: match each finished job back to the range Sarah sent
+// in its chat (lead.agent.brain lo/hi, inc VAT) and the final invoice total. Table per kind of job → row __pricecheck__
+// (Sarah uses it to move her next range — apPriceAdjust). Monday 08:40 Logan gets the report: per kind, how many,
+// how far off on average, how many landed inside her range, and the worst misses.
+function mgPriceRows(R) {
+  var byId = {}; aiPastJobs(R).forEach(function (j) { byId[j.id] = j; });
+  var out = [];
+  Object.keys(R.leadsByPhone || {}).forEach(function (n) { var l = R.leadsByPhone[n], b = l && l.agent && l.agent.brain;
+    if (!b || !b.lo || !b.hi || !l.jobId) return; var j = byId[l.jobId];
+    if (!j || !(j.invoicedAt || j.paid) || j.stage === 'lost') return;
+    var tot = aiTotal(j); if (!tot) return;
+    var lo = b.adj ? b.lo / b.adj : b.lo, hi = b.adj ? b.hi / b.adj : b.hi, mid = (lo + hi) / 2;                 // compare with the Brain's own figure
+    out.push({ j: j, cat: b.cat || apPriceCat(j.work || l.what || ''), lo: lo, hi: hi, tot: tot, ratio: tot / mid, inside: tot >= b.lo * 0.97 && tot <= b.hi * 1.03 });
+  });
+  return out;
+}
+function mgPriceCheck(R) {
+  var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd'); if (mins < 7 * 60) return;
+  var Pp = PropertiesService.getScriptProperties();
+  var need = Pp.getProperty('MG_PRICE_DAY') !== day, report = apLondon(new Date(R.now), 'u') === '1' && mins >= 8 * 60 + 40 && Pp.getProperty('MG_PRICE_REP') !== day;
+  if (!need && !report) return;
+  var rows = mgPriceRows(R), cats = {};
+  rows.forEach(function (x) { var c = cats[x.cat] = cats[x.cat] || { n: 0, rs: [], inside: 0 }; c.n++; c.rs.push(x.ratio); if (x.inside) c.inside++; });
+  Object.keys(cats).forEach(function (k) { var c = cats[k], rs = c.rs.slice().sort(function (a, b) { return a - b; });
+    c.ratio = Math.round(rs[Math.floor(rs.length / 2)] * 100) / 100; delete c.rs; });
+  if (need) { if (R.live) { apCasRow('__pricecheck__', function () { return { cats: cats, at: apTs(new Date(R.now)), n: rows.length }; }); Pp.setProperty('MG_PRICE_DAY', day); } else R.items.priceTable = cats; }
+  if (report) {
+    if (R.live) Pp.setProperty('MG_PRICE_REP', day);
+    if (!rows.length) return;
+    var keys = Object.keys(cats).sort(function (a, b) { return cats[b].n - cats[a].n; });
+    var pct = function (r) { var p = Math.round((r - 1) * 100); return (p > 0 ? '+' : '') + p + '%'; };
+    var worst = rows.slice().sort(function (a, b) { return Math.abs(Math.log(b.ratio)) - Math.abs(Math.log(a.ratio)); }).slice(0, 5);
+    var text = '🎯 Sarah\'s prices vs what we charged (' + rows.length + ' finished jobs with a range):\n' + keys.map(function (k) { var c = cats[k];
+      return '• ' + k + ': ' + c.n + ' jobs, invoice ' + pct(c.ratio) + ' vs her range, ' + c.inside + '/' + c.n + ' inside' + (c.n >= 4 && Math.abs(c.ratio - 1) >= 0.15 && k !== 'other' ? ' → her ranges now moved ' + pct(Math.max(0.6, Math.min(1.4, c.ratio))) : ''); }).join('\n') +
+      '\nBiggest misses: ' + worst.map(function (x) { return mgVehLine(x.j) + ' ' + x.cat + ' range £' + Math.round(x.lo) + '–£' + Math.round(x.hi) + ', invoiced £' + Math.round(x.tot); }).join('; ') +
+      '\n(All inc VAT.)';
+    if (R.logan) R.sayNow(R.logan, text, null, 'Joseph');
+  }
 }
 // 6 Dec 2026 (Logan: "get them booked in straight away and have a system where it chases up bookings or takes a
 // deposit for the booking slot … deposit for parts"). Deposit rule (Service Adviser SOP / adviser.ts / index.html
