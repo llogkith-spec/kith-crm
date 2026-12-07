@@ -357,6 +357,7 @@ function mgrStep(out, now, fast) {
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
+  apSafe(function () { aiBankMatch(R); });              // 7 Dec: Aisha matches money in on the bank to the jobs it pays; 17:30 what doesn't add up
   apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
@@ -1333,7 +1334,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -2774,6 +2775,97 @@ function aiBankAnswer(R, p, text) {
 // 5 Dec 2026 (Logan's handbook: Aisha's summary "every day"): 18:00 Mon–Sat to Logan + Sudha — money in today,
 // invoiced today, still owed (and the oldest), suppliers to pay, customers who say they've paid but aren't marked.
 var AI_SUMMARY_AT = '18:00';
+// 7 Dec 2026 (Logan: "make Aisha smarter — reads the bank statements herself, matches payments to invoices, flags
+// anything that doesn't add up"). Hourly 08–20: every money-IN line on the bank (last 60 days, not matched yet) is scored
+// against jobs that still owe us or have an unlinked payment: reg / KC number / surname in the bank reference, and the
+// amount = what's owed, the full bill, a 50% deposit, or a payment already typed on the job. A clear winner (score ≥5,
+// 2 ahead of the next, and the amount fits) is recorded: the payment goes on the job as "Bank transfer" (or the typed
+// payment gets linked), the bank line gets the KC number. 17:30 Mon–Sat Sudha + Logan get the bank check: what was
+// matched today, money in nobody can place, payments typed as bank transfer that aren't on the statement, customers who
+// say they paid with nothing on the bank, and "maybe" matches to confirm.
+function aiBankScore(R, t, j) {
+  var ref = String([t.payee, t.desc, t.ref].join(' ')).toUpperCase(), flat = ref.replace(/[^A-Z0-9]/g, '');
+  var amt = Math.round((parseFloat(t.amount) || 0) * 100) / 100, sc = 0, why = [], amtFit = '';
+  var reg = String(j.reg || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (reg.length >= 5 && flat.indexOf(reg) >= 0) { sc += 3; why.push('reg'); }
+  var kc = String(mgKc(R, j) || '').replace(/\D/g, ''); if (kc.length >= 3 && new RegExp('(KC\\W*|INV\\W*|\\b)' + kc + '\\b').test(ref)) { sc += 3; why.push('job no'); }
+  var nm = String(j.name || '').toUpperCase().split(/\s+/).filter(function (w) { return w.length >= 3; });
+  if (nm.length > 1 && ref.indexOf(nm[nm.length - 1]) >= 0) { sc += 2; why.push('surname'); } else if (nm[0] && new RegExp('\\b' + nm[0] + '\\b').test(ref)) { sc += 1; why.push('name'); }
+  var tot = aiTotal(j), bal = aiBalance(j), near = function (x) { return x && Math.abs(x - amt) < 0.02; };
+  var typed = (j.payments || []).filter(function (p) { return p && !p.bankTx && Math.abs(aiPayAmt(p) - amt) < 0.5; })[0];
+  if (typed) { sc += 3; amtFit = 'typed'; } else if (near(bal) && bal) { sc += 3; amtFit = 'balance'; } else if (near(tot)) { sc += 2; amtFit = 'total'; } else if (near(Math.round(tot * 50) / 100)) { sc += 2; amtFit = 'deposit'; }
+  if (amtFit) why.push(amtFit === 'typed' ? 'amount = payment on the job' : 'amount = ' + amtFit);
+  return { sc: sc, why: why, amtFit: amtFit, typed: typed };
+}
+function aiBankRecord(R, t, j, why, by) {
+  var amt = Math.round((parseFloat(t.amount) || 0) * 100) / 100, kcNo = mgKc(R, j) || '';
+  t.matchJob = j.id; if (!R.live) return;
+  apCasJob(j.id, function (x) {
+    x.payments = x.payments || [];
+    var ty = x.payments.filter(function (p) { return p && !p.bankTx && Math.abs(aiPayAmt(p) - amt) < 0.5; })[0];
+    if (ty) { ty.bankTx = t.id; ty.bankDate = t.date; if (!ty.method) ty.method = 'Bank transfer'; }
+    else x.payments.push({ amt: amt, amount: amt, method: 'Bank transfer', at: apTs(new Date(Date.parse(t.date + 'T12:00:00Z') || R.now)), ts: Date.parse(t.date + 'T12:00:00Z') || R.now, by: by + ' (bank match)', bankTx: t.id });
+    var tot = aiTotal(x), paid = aiPaidSoFar(x);
+    if (tot && paid >= tot - 0.5) { x.payStatus = 'Paid'; x.payMethod = x.payMethod || 'Bank transfer'; x.payBalance = 0; if (!x.paidAt) x.paidAt = apTs(new Date(R.now)); }
+    else if (paid > 0) { x.payStatus = 'Part paid'; x.payBalance = Math.round((tot - paid) * 100) / 100; }
+    x.log = (x.log || []).concat([{ t: apTs(new Date(R.now)), s: '🏦 ' + by + ' matched £' + amt.toFixed(2) + ' on the bank (' + t.date + ', ' + apOneLine(t.payee || t.desc || '', 30) + ')' }]);
+    return x; });
+  var res = apSb('kith_bank_tx?select=id,data&id=eq.' + encodeURIComponent(t.id)), row = res && Array.isArray(res.data) && res.data[0];
+  if (row) { var d = JSON.parse(JSON.stringify(row.data)); d.matchJob = j.id; d.kc = d.kc || kcNo; d.matchBy = by; d.matchAt = apTs(new Date(R.now)); d.matchWhy = why;
+    apSb('kith_bank_tx?id=eq.' + encodeURIComponent(t.id), { method: 'patch', body: { data: d, updated_at: new Date().toISOString() } }); }
+}
+// "£120 is KC-1234" (Sudha / Logan) → that money-in line goes on that job.
+function aiBankCommand(R, p, text) {
+  if (!p || !(p === R.logan || mgHas(p, 'director') || mgHas(p, 'accounts'))) return false;
+  var m = String(text || '').match(/£\s*([\d,]+(?:\.\d{1,2})?)\s*(?:is|=|was|for|from|→|->)\s*(?:job\s*)?(KC\W*\d{2,6})/i); if (!m) return false;
+  var amt = parseFloat(m[1].replace(/,/g, '')), jobs = mgKcJobs(R, m[2]); if (!jobs.length) { R.sayNow(p, 'I can\'t find ' + m[2].toUpperCase() + '.', null, 'Aisha'); return true; }
+  var j = R.jobsById[jobs[0].id] || jobs[0];
+  var t = aiBankTx(R).filter(function (x) { return x.dir === 'in' && !x.matchJob && Math.abs((parseFloat(x.amount) || 0) - amt) < 0.02; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); })[0];
+  if (!t) { R.sayNow(p, 'I can\'t see an unmatched £' + amt.toFixed(2) + ' coming in on the bank — has that statement been uploaded?', null, 'Aisha'); return true; }
+  aiBankRecord(R, t, j, 'told by ' + p.name, p.name);
+  R.sayNow(p, '🏦 Done — £' + amt.toFixed(2) + ' (' + t.date + ', ' + apOneLine(t.payee || t.desc || '', 30) + ') is on ' + (mgKc(R, j) || j.id) + ' ' + mgVehLine(j) + '. ' + (aiBalance(j) - amt > 0.5 ? '£' + (aiBalance(j) - amt).toFixed(2) + ' still to pay.' : 'Paid in full.'), null, 'Aisha');
+  return true;
+}
+function aiBankMatch(R) {
+  var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd'), hr = apLondon(new Date(R.now), 'yyyy-MM-dd HH');
+  if (mins < 8 * 60 || mins > 20 * 60 || R.items['bankmatch:' + hr]) return;
+  R.items['bankmatch:' + hr] = R.now;
+  var tx = aiBankTx(R); if (!tx.length) return;
+  var cut = apLondon(new Date(R.now - 60 * 864e5), 'yyyy-MM-dd');
+  var jobs = aiPastJobs(R).filter(function (j) { return aiTotal(j) && (aiBalance(j) > 0.5 || (j.payments || []).some(function (p) { return p && !p.bankTx; })); });
+  var ins = tx.filter(function (t) { return t && t.dir === 'in' && String(t.date) >= cut && !t.matchJob && !t.matchNo && (parseFloat(t.amount) || 0) >= 1 && !AI_BANK_OWN_RE.test([t.payee, t.desc].join(' ')); });
+  var today = R.items['bankm:' + day] = R.items['bankm:' + day] || { done: [], maybe: [] }, used = {};
+  ins.forEach(function (t) {
+    var sc = jobs.map(function (j) { var s = aiBankScore(R, t, j); s.j = j; return s; }).filter(function (s) { return s.sc >= 3; }).sort(function (a, b) { return b.sc - a.sc; });
+    if (!sc.length) return;
+    var b = sc[0], second = sc[1] ? sc[1].sc : 0, amt = Math.round((parseFloat(t.amount) || 0) * 100) / 100;
+    var line = '£' + amt.toFixed(2) + ' ' + String(t.date).slice(5) + ' from ' + apOneLine(t.payee || t.desc || '?', 30) + ' → ' + (mgKc(R, b.j) || b.j.id) + ' ' + mgVehLine(b.j) + ' (' + b.why.join(', ') + ')';
+    if (b.sc >= 5 && b.sc - second >= 2 && b.amtFit && !used[b.j.id]) {
+      used[b.j.id] = 1; today.done.push(line);
+      aiBankRecord(R, t, b.j, b.why.join(', '), 'Aisha');
+    } else if (today.maybe.indexOf(line) < 0) today.maybe.push(line + (sc[1] ? ' — or ' + (mgKc(R, sc[1].j) || sc[1].j.id) : ''));
+  });
+  // 17:30 bank check
+  if (mins < 17 * 60 + 30 || R.items['bankcheck:' + day] || apLondon(new Date(R.now), 'u') === '7') return;
+  R.items['bankcheck:' + day] = R.now;
+  var lastDate = tx.map(function (t) { return String(t.date || ''); }).sort().slice(-1)[0] || '';
+  var unplaced = tx.filter(function (t) { return t.dir === 'in' && !t.matchJob && !t.why && !t.matchNo && String(t.date) >= cut && (parseFloat(t.amount) || 0) >= 20 && R.now - Date.parse(t.date + 'T12:00:00Z') > 3 * 864e5 && !AI_BANK_OWN_RE.test([t.payee, t.desc].join(' ')); });
+  var notOn = [];
+  aiPastJobs(R).forEach(function (j) { (j.payments || []).forEach(function (p) {
+    var d = apLondon(new Date(aiPayTime(p) || 0), 'yyyy-MM-dd');
+    if (!p || p.bankTx || !/bank|transfer|bacs/i.test(p.method || '') || d < cut || !lastDate || d > apLondon(new Date(Date.parse(lastDate + 'T12:00:00Z') - 3 * 864e5), 'yyyy-MM-dd')) return;
+    var a = aiPayAmt(p), hit = tx.some(function (t) { return t.dir === 'in' && Math.abs((parseFloat(t.amount) || 0) - a) < 0.5 && Math.abs(Date.parse(t.date + 'T12:00:00Z') - (aiPayTime(p) || 0)) < 6 * 864e5; });
+    if (!hit) notOn.push((mgKc(R, j) || j.id) + ' ' + mgVehLine(j) + ' £' + a.toFixed(2) + ' on ' + d.slice(5)); }); });
+  var says = aiPastJobs(R).filter(function (j) { var c = (j.paymentClaims || []).slice(-1)[0]; return c && aiBalance(j) > 0.5 && R.now - (mgParseTs(c.at) || c.t || R.now) > 3 * 864e5; });
+  var parts = [];
+  if (today.done.length) parts.push('✅ Matched today (' + today.done.length + '): ' + today.done.slice(0, 12).join('; '));
+  if (today.maybe.length) parts.push('🤔 Maybe — please check: ' + today.maybe.slice(0, 8).join('; '));
+  if (unplaced.length) parts.push('❓ Money IN I can\'t place (' + unplaced.length + ', £' + unplaced.reduce(function (a, t) { return a + (parseFloat(t.amount) || 0); }, 0).toFixed(2) + '): ' + unplaced.slice(0, 8).map(function (t) { return '£' + (+t.amount).toFixed(2) + ' ' + String(t.date).slice(5) + ' ' + apOneLine(t.payee || t.desc || '?', 30); }).join('; '));
+  if (notOn.length) parts.push('⚠️ Typed as bank transfer but NOT on the statement: ' + notOn.slice(0, 8).join('; '));
+  if (says.length) parts.push('⚠️ Customer says they paid, nothing on the bank after 3 days: ' + says.slice(0, 8).map(function (j) { return (mgKc(R, j) || j.id) + ' ' + mgVehLine(j) + ' owes £' + aiBalance(j).toFixed(2); }).join('; '));
+  if (!parts.length) return;
+  var text = '🏦 Bank check (statement up to ' + (lastDate ? lastDate.slice(5) : '?') + '):\n' + parts.join('\n') + '\nReply with a job number for any "can\'t place" line, e.g. "£120 is KC-1234".';
+  [aiBankPerson(R), R.logan].filter(function (p, i, a) { return p && p.wa && a.indexOf(p) === i; }).forEach(function (p) { R.sayNow(p, text, null, 'Aisha'); });
+}
 function aiMoneySummary(R) {
   if (apLondon(new Date(R.now), 'u') === '7') return;            // Mon–Sat (after closing time is fine)
   var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now), at = mgMins(AI_SUMMARY_AT);
