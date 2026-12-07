@@ -413,6 +413,38 @@ function mgrStep(out, now, fast) {
   out.manager = { mode: mode, messages: real.length, events: R.acts.length };
 }
 
+// 7 Dec 2026 (Logan: "Joseph's chasing smarter — fewer, sharper chases; learn who answers when; stop chasing things
+// that are already moving"). (1) mgMoving: before the first chase, if a person worked on the job since it got there
+// (a log line from the pipeline / workshop app / accounts — not an agent) or, while we wait on a customer, the customer
+// has messaged since, Joseph waits from that moment instead (at most twice per stage). (2) mgResp: every chase and
+// answer is counted per person (last 14 days) → owners who answer more get asked first, and someone who answers under
+// 30% of 10+ chases isn't asked twice — the second chase goes to the next person. Monday's 12:30 problem check shows it.
+var MG_AGENT_LOG_RE = /joseph|aisha|sarah|autopilot|\(ai\)|🧭|💷|🤖|ai brain|stripe|webhook/i;
+function mgMoving(R, j, since) {
+  var best = 0, who = '';
+  (j.log || []).slice(-15).forEach(function (l) { var t = l && mgParseTs(l.t); if (t && t > since && t <= R.now && !MG_AGENT_LOG_RE.test(String(l.s || '') + ' ' + (l.by || '')) && !/^→|moved to|stage/i.test(String(l.s || ''))) { if (t > best) { best = t; who = l.by || 'someone'; } } });
+  if (['waiting', 'waiting2', 'authwait', 'ready'].indexOf(j.stage) >= 0) {
+    var l = apSafe(function () { return (R.leadsByPhone || {})[apIntl(j.waNumber || j.phone || '')]; }, null);
+    ((l && l.messages) || []).forEach(function (m) { if (m && m.dir === 'in' && (m.t || 0) > since && m.t > best) { best = m.t; who = 'the customer (messaged)'; } });
+  }
+  if (!best) return 0;
+  var r = new Number(best); r.who = who; return r;
+}
+function mgResp(R, name, t, mins) {
+  if (!name) return; var all = R.items.resp = R.items.resp || {}, L = all[name] = all[name] || [], cut = R.now - 14 * 864e5;
+  if (mins == null) L.push([t, -1]); else { for (var i = L.length - 1; i >= 0; i--) if (L[i][0] === t || (L[i][1] < 0 && Math.abs(L[i][0] - t) < 120e3)) { L[i][1] = mins; break; } }
+  all[name] = L.filter(function (x) { return x[0] >= cut; }).slice(-200);
+}
+function mgRespRate(R, name) {
+  var L = ((R.items.resp || {})[name] || []).filter(function (x) { return R.now - x[0] > 3 * 3600e3 || x[1] >= 0; });
+  if (!L.length) return null; var ans = L.filter(function (x) { return x[1] >= 0; });
+  return { n: L.length, rate: ans.length / L.length, mins: ans.length ? Math.round(ans.reduce(function (a, x) { return a + x[1]; }, 0) / ans.length) : null };
+}
+function mgByReply(R, owners) {
+  return owners.map(function (p, i) { var r = mgRespRate(R, p.name); return { p: p, i: i, s: r && r.n >= 5 ? r.rate : 0.7 }; })
+    .sort(function (a, b) { return (b.s - a.s) || (a.i - b.i); }).map(function (x) { return x.p; });
+}
+
 /* ------------------------------------------------- the chase, for one job */
 function mgJob(R, j, rule, limit) {
   var now = R.now, agent = rule.agent || 'Joseph', st = j[R.key] || {}, logFrom = (R.jobLog[j.id] || []).length;
@@ -428,7 +460,7 @@ function mgJob(R, j, rule, limit) {
   if (last && !last.repliedAt && last.wa && !rule.signoff) {
     var rep = mgReplyAfter(R, agent, last.wa, last.t, mgReg(j));
     if (rep) {
-      last.repliedAt = rep.t; last.reply = apOneLine(rep.text, 300);
+      last.repliedAt = rep.t; last.reply = apOneLine(rep.text, 300); mgResp(R, last.name, last.t, Math.max(0, Math.round((rep.t - last.t) / 60e3)));
       st.round++; st.anchor = rep.t; changed = true;
       mgAct(R, 'reply', j, last.name, last.name + ' replied to ' + agent + ': "' + apOneLine(rep.text, 160) + '"', null, null, agent);
       patch = mgOnReply(R, j, rule, last, rep);
@@ -445,13 +477,17 @@ function mgJob(R, j, rule, limit) {
     }
   }
   if (!changed && !rule.signoff) {
-    if (!cur.length && now - anchor >= limit) {
-      var who = mgPick(mgOwners(j, rule, R.staff), now, rule.role);
+    var touch = !cur.length && now - anchor >= limit ? mgMoving(R, j, anchor) : 0;      // 7 Dec: someone's already on it → wait
+    if (touch && (st.waited || 0) < 2) { st.anchor = touch; st.waited = (st.waited || 0) + 1; changed = true; mgAct(R, 'note', j, 'Joseph', mgT(R) + 'Not chasing — ' + touch.who + ' worked on it ' + Math.round((now - touch) / 60e3) + ' min ago'); }
+    else if (!cur.length && now - anchor >= limit) {
+      var who = mgPick(mgByReply(R, mgOwners(j, rule, R.staff)), now, rule.role);
       if (who) changed = mgChase(R, j, st, who, 1, rule);
       else if (!st.noOneAt) { st.noOneAt = now; changed = true; }
     } else if (cur.length === 1 && now - last.t >= (rule.again || R.S.chaseAgainMin) * 60e3) {
       var same = R.staff.filter(function (p) { return p.name === last.name; })[0];
-      if (same && mgOnShift(same, now, rule.role)) changed = mgChase(R, j, st, same, 2, rule);
+      var slow = same && mgRespRate(R, same.name), alt = slow && slow.n >= 10 && slow.rate < 0.3 && mgPick(mgByReply(R, mgOwners(j, rule, R.staff).filter(function (p) { return p.name !== last.name; })), now, rule.role);
+      if (alt) changed = mgChase(R, j, st, alt, 2, rule);                                 // 7 Dec: they rarely answer → ask someone else
+      else if (same && mgOnShift(same, now, rule.role)) changed = mgChase(R, j, st, same, 2, rule);
       else {                                                         // their shift ended — whoever's on now (Sudha → Logan)
         var next = mgPick(mgOwners(j, rule, R.staff).filter(function (p) { return p.name !== last.name; }), now, rule.role);
         if (next) changed = mgChase(R, j, st, next, 2, rule);
@@ -510,6 +546,7 @@ function mgChase(R, j, st, who, n, rule) {
   if (!who.wa) { mgAct(R, 'no-number', j, who.name, 'Could not ask ' + who.name + ' — no WhatsApp number on the manager page', null, null, agent); return true; }
   R.chasing = true; var said = R.say(who, text, j, agent); R.chasing = false;
   if (!said) { st.chases.pop(); return false; }
+  mgResp(R, who.name, R.now, null);
   mgAct(R, n === 1 ? 'chase' : 'chase2', j, who.name, mgT(R) + (n === 1 ? 'Asked ' : 'Asked again ') + who.name + ' (' + (MG_STAGE_NAME[j.stage] || j.stage) + '): ' + apOneLine(ask, 90), null, null, agent);
   return true;
 }
@@ -3241,6 +3278,10 @@ function mgProblems(R) {
   if (tdow !== '7' && slot === '16:30') { var cap = parseFloat(R.S.capacityHours) || 24, h = (mgDayHours(R)[tm] || 0);
     if (h > cap) P.push({ k: 'over:' + tm, t: '📅 Tomorrow is overbooked — ' + Math.round(h) + 'h of mechanical work for ' + cap + 'h. Move something or get help in.' });
     else if (tdow !== '6' && h < cap * 0.4) P.push({ k: 'under:' + tm, t: '📅 Tomorrow is only ' + Math.round(h) + 'h of ' + cap + 'h booked — advisers should ring the quotes waiting and Still interested.' }); }
+  if (slot === '12:30' && apLondon(new Date(R.now), 'u') === '1') {
+    var rr = Object.keys(R.items.resp || {}).map(function (n) { var r = mgRespRate(R, n); return r && r.n >= 3 ? n + ' ' + Math.round(r.rate * 100) + '%' + (r.mins != null ? ' (~' + r.mins + ' min)' : '') + ' of ' + r.n : ''; }).filter(Boolean);
+    if (rr.length) P.push({ k: 'resp:' + day, t: '📊 Who answers my chases (last 2 weeks): ' + rr.join(', ') });
+  }
   var fresh = P.filter(function (x) { return !seen[x.k]; });
   if (!fresh.length) return;
   fresh.forEach(function (x) { seen[x.k] = R.now; });
