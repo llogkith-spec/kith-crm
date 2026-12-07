@@ -8308,8 +8308,8 @@ function invDocData(j){
     d.labour.push({code:'ADJ',desc:'Agreed price adjustment',qty:1,unit:ex,total:ex});   // 3 Dec 2026 (Logan): a gap below the lines was labelled "Discount" — it never was one
     d.lt=r2(d.lt+ex);d.sub=r2(d.sub+ex);d.vat=r2(want-d.sub);d.total=want;
   }
-  const pays=(j.payments||[]).filter(p=>!p.writeOff&&(parseFloat(p.amount)||0)!==0);
-  d.paid=r2(pays.reduce((a,p)=>a+(parseFloat(p.amount)||0),0));
+  const pays=(j.payments||[]).filter(p=>!p.writeOff&&(parseFloat(p.amount!=null?p.amount:p.amt)||0)!==0);
+  d.paid=r2(pays.reduce((a,p)=>a+(parseFloat(p.amount!=null?p.amount:p.amt)||0),0));
   d.pays=pays;d.due=r2(d.total-d.paid);
   return d;
 }
@@ -14914,7 +14914,7 @@ function cashTakings(days){
       const t=paymentTime(p);if(!t)return;
       const k=dstr(new Date(t));if(!rows[k])return;
       if(p.writeOff)return;
-      const amt=parseFloat(p.amount)||0;
+      const amt=parseFloat(p.amount!=null?p.amount:p.amt)||0;
       const m=String(p.method||'').toLowerCase();
       const r=rows[k];r.n++;
       if(p.refund||amt<0){r.refunds+=Math.abs(amt);if(/cash/.test(m))r.cash-=Math.abs(amt);return;}
@@ -16975,7 +16975,7 @@ async function uploadJobSheet(input){
 // Amount and method, so a part payment or a cash job is recorded on
 // the job rather than only living in someone's head.
 const PAY_METHODS=['Cash','Card','Bank transfer','Finance','Insurance','On account','Other'];
-function jobPaid(j){return (j.payments||[]).reduce((a,p)=>a+(parseFloat(p.amount)||0),0);}
+function jobPaid(j){return (j.payments||[]).reduce((a,p)=>a+(parseFloat(p.amount!=null?p.amount:p.amt)||0),0);}   // 7 Dec: Aisha's older lines used amt
 function jobBalance(j){return (parseFloat(j.quote)||0)-jobPaid(j);}
 
 // ── FLEET / ACCOUNT CUSTOMERS ──────────────────────────────────────
@@ -18189,13 +18189,13 @@ function addRefund(id){
   if(typeof toast==='function')toast('\u21a9 \u00a3'+Math.abs(amt).toFixed(2)+' refund recorded');
 }
 function refundsH(j){
-  const refs=(j.payments||[]).filter(p=>p.refund||((parseFloat(p.amount)||0)<0));
-  const total=refs.reduce((a,p)=>a+Math.abs(parseFloat(p.amount)||0),0);
+  const refs=(j.payments||[]).filter(p=>p.refund||((parseFloat(p.amount!=null?p.amount:p.amt)||0)<0));
+  const total=refs.reduce((a,p)=>a+Math.abs(parseFloat(p.amount!=null?p.amount:p.amt)||0),0);
   return '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">'+
     '<div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--faint);margin-bottom:6px">'+
       'Refunds'+(refs.length?' \u00b7 \u00a3'+total.toFixed(2)+' back':'')+'</div>'+
     (refs.length?refs.map(p=>'<div style="background:var(--surface2);border-left:3px solid var(--red);border-radius:var(--rs);padding:7px 9px;margin-bottom:5px;font-size:11px">'+
-      '<strong style="color:var(--red)">\u2212\u00a3'+Math.abs(parseFloat(p.amount)||0).toFixed(2)+'</strong> \u00b7 '+escHtml(p.ref||'')+
+      '<strong style="color:var(--red)">\u2212\u00a3'+Math.abs(parseFloat(p.amount!=null?p.amount:p.amt)||0).toFixed(2)+'</strong> \u00b7 '+escHtml(p.ref||'')+
       '<div style="font-size:10px;color:var(--faint)">'+escHtml(p.method||'')+' \u00b7 '+escHtml(p.at||'')+(p.by?' \u00b7 '+escHtml(p.by):'')+'</div></div>').join('')
       :'<div style="font-size:11px;color:var(--faint);margin-bottom:6px">None.</div>')+
     '<button class="btn btn-ghost btn-sm btn-full" style="color:var(--red);border-color:var(--red)" onclick="addRefund(\''+j.id+'\')">\u21a9 Record a refund</button>'+
@@ -18255,17 +18255,17 @@ async function addPayment(id){
 function removePayment(id,i){
   const j=jobs.find(x=>x.id===id);if(!j||!j.payments||!j.payments[i])return;
   const p=j.payments[i];
-  if(!confirm('Remove the \u00a3'+(parseFloat(p.amount)||0).toFixed(2)+' '+p.method+' payment?'))return;
+  if(!confirm('Remove the \u00a3'+(parseFloat(p.amount!=null?p.amount:p.amt)||0).toFixed(2)+' '+p.method+' payment?'))return;
   j.payments.splice(i,1);
   const paid=jobPaid(j),quote=parseFloat(j.quote)||0;
   j.payStatus=(quote&&paid>=quote-0.005)?'Paid':(paid>0?'Part paid':'Unpaid');
   j.log=j.log||[];
-  j.log.push({t:ts(),s:'\u00a3 Payment removed: \u00a3'+(parseFloat(p.amount)||0).toFixed(2)+' '+p.method+(currentUser?' ['+currentUser.name+']':'')});
+  j.log.push({t:ts(),s:'\u00a3 Payment removed: \u00a3'+(parseFloat(p.amount!=null?p.amount:p.amt)||0).toFixed(2)+' '+p.method+(currentUser?' ['+currentUser.name+']':'')});
   save(j);renderDetail();renderAll();
 }
 
 function jobRefunded(j){
-  return (j.payments||[]).filter(p=>p.refund).reduce((a,p)=>a+Math.abs(parseFloat(p.amount)||0),0);
+  return (j.payments||[]).filter(p=>p.refund).reduce((a,p)=>a+Math.abs(parseFloat(p.amount!=null?p.amount:p.amt)||0),0);
 }
 function paymentsH(j){
   const quote=parseFloat(j.quote)||0;
@@ -18283,7 +18283,7 @@ function paymentsH(j){
     (jobRefunded(j)?'<div style="font-size:11px;color:var(--red);font-weight:700;margin-bottom:8px">\u21a9 \u00a3'+jobRefunded(j).toFixed(2)+' refunded</div>':'')+
     ((j.payments||[]).length?(j.payments||[]).map((p,i)=>
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;padding:4px 0;border-bottom:1px solid var(--border)">'+
-        '<div><strong style="color:'+(p.refund?'var(--red)':'var(--green)')+'">'+(p.refund?'\u21a9 \u2212\u00a3':'\u00a3')+Math.abs(parseFloat(p.amount)||0).toFixed(2)+'</strong> '+escHtml(p.method||'')+
+        '<div><strong style="color:'+(p.refund?'var(--red)':'var(--green)')+'">'+(p.refund?'\u21a9 \u2212\u00a3':'\u00a3')+Math.abs(parseFloat(p.amount!=null?p.amount:p.amt)||0).toFixed(2)+'</strong> '+escHtml(p.method||'')+
           (p.ref?' <span style="color:var(--faint)">'+escHtml(p.ref)+'</span>':'')+
           (p.reason?'<div style="font-size:10px;color:var(--red)">'+escHtml(p.reason)+'</div>':'')+
           '<div style="font-size:10px;color:var(--faint)">'+escHtml(p.at||'')+(p.by?' \u00b7 '+escHtml(p.by):'')+'</div></div>'+
