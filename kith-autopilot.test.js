@@ -1112,5 +1112,38 @@ console.log('Courtesy car on an insurance claim → rental team, no agreement (l
   c.apStepCourtesy({}, Date.now()); ok(w.get('__outbox__').msgs.length === box.length, 'not twice');
 }
 
+console.log('Courtesy smarter: asks claim-or-self-pay, acts on the answer, answers age questions (Logan 7 Dec)');
+{
+  const w = world({}), c = w.ctx, t0 = Date.now() - 10 * 60e3;
+  ok(c.AP_CLAIM_NO_RX.test('I will pay myself') && !c.AP_CLAIM_NO_RX.test('it was not my fault') && c.AP_CLAIM_YES_RX.test('going through the other drivers insurance'), 'reads the answer');
+  // accident, unknown → asks
+  w.put('__leads__', { leads: [{ id: 'LQ', phone: '447700900611', name: 'Amy', jobId: 'JQ', messages: [{ dir: 'in', t: t0, at: 'x', text: 'can I get a courtesy car' }] }] });
+  w.put('__outbox__', { msgs: [] });
+  w.put('JQ', { stage: 'booked', name: 'Amy', reg: 'QQ19ABC', bookedFor: '2026-12-09', work: 'Front bumper — someone hit me in a car park', bookSide: 'bodywork' });
+  c._apThreads = null; c.apStepCourtesy({}, Date.now());
+  let box = w.get('__outbox__').msgs;
+  ok(box.some(m => m.to === '447700900611' && /going through insurance .* or are you paying for it yourself/.test(m.text)) && !box.some(m => /courtesy\.html/.test(m.text)), 'unclear accident → Sarah asks first, no link');
+  // answers: claim
+  w.get('__leads__').leads[0].messages.push({ dir: 'in', t: t0 + 60e3, at: 'x', text: 'its going through the other drivers insurance' });
+  c._apThreads = null; c.apStepCourtesy({}, Date.now());
+  box = w.get('__outbox__').msgs;
+  ok(box.some(m => m.to === '447700900611' && /accident management rental team/.test(m.text)) && w.get('JQ').courtesy.claim, 'claim → rental team');
+  // self pay, then young driver
+  w.put('__leads__', { leads: [{ id: 'LS', phone: '447700900612', name: 'Ben', jobId: 'JS', messages: [{ dir: 'in', t: t0, at: 'x', text: 'need a courtesy car please' }] }] });
+  w.put('JS', { stage: 'booked', name: 'Ben', reg: 'SS19ABC', work: 'Rear quarter accident damage', bookSide: 'bodywork' });
+  c._apThreads = null; c.apStepCourtesy({}, Date.now());
+  w.get('__leads__').leads[0].messages.push({ dir: 'in', t: t0 + 60e3, at: 'x', text: 'I will pay myself' });
+  c._apThreads = null; c.apStepCourtesy({}, Date.now());
+  ok(w.get('__outbox__').msgs.some(m => m.to === '447700900612' && /courtesy\.html\?j=JS/.test(m.text) && /25 or over/.test(m.text)), 'self-pay → our agreement with the 25+ rule');
+  w.get('__leads__').leads[0].messages.push({ dir: 'in', t: t0 + 120e3, at: 'x', text: "I am not 25 I'm only 20 can I still do this?" });
+  c._apThreads = null; c.apStepCourtesy({}, Date.now());
+  ok(w.get('__outbox__').msgs.some(m => m.to === '447700900612' && /only covers drivers 25 or over/.test(m.text)) && w.get('JS').courtesy.young === 20, 'age 20 → told kindly, team told');
+  // Karvin case: claim job, young
+  w.put('__leads__', { leads: [{ id: 'LK', phone: '447700900613', name: 'Karl', jobId: 'acc-k2', messages: [{ dir: 'in', t: t0, at: 'x', text: "I am not 25 + I'm only 20 can I still do this ?" }] }] });
+  w.put('acc-k2', { stage: 'booked', name: 'Karl', reg: 'KK19ABC', work: 'Bodywork', courtesy: { requested: 'x' } });
+  c._apThreads = null; c.apStepCourtesy({}, Date.now());
+  ok(w.get('__outbox__').msgs.some(m => m.to === '447700900613' && /ignore our courtesy car agreement — the hire car comes from our accident management rental team/.test(m.text)), 'claim + young → ignore the agreement, rental team will check');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

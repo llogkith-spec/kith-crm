@@ -865,9 +865,23 @@ function apCourtesyLink(j) {
 // that go through non-insurance courtesy car. If not, the accident management rental team will deal with that").
 // On an accident / insurance claim the hire car comes from the accident-management rental team, not our courtesy car:
 // no agreement link; Sarah tells the customer the rental team will contact them and the team is told to pass it on.
+var _apAmcJobs = null;
+function apAmcJobIds() {
+  if (_apAmcJobs) return _apAmcJobs; _apAmcJobs = {};
+  apSafe(function () { ((apGetRow('__amc__').data || {}).claims || []).forEach(function (c) { if (c && c.jobId && c.stage !== 'lost' && c.stage !== 'notclaim') _apAmcJobs[c.jobId] = c.id || 1; }); });
+  return _apAmcJobs;
+}
+// 7 Dec (Logan: "make it smarter"): an accident job where nobody has said if it's a claim → Sarah asks the customer.
+var AP_ACCIDENT_RX = /accident|crash|collision|hit (me|my|the back)|rear.?ended|someone (hit|drove into)|bumped/i;
+var AP_CLAIM_YES_RX = /\b(insurance|insurer|claim|claiming|other (driver|person|party)|not my fault|their fault|non.?fault|third party)\b/i;
+var AP_CLAIM_NO_RX = /\b(myself|my(self)? own pocket|pay (for it )?(myself|privately|cash)|private(ly)?|not (going )?through (the )?insurance|no insurance|(?<!not )(?<!wasn'?t )my fault|self.?pay|i'?ll pay)\b/i;
+function apClaimUnknown(j) {
+  return !apIsClaimJob(j) && !(j.courtesy && j.courtesy.selfPay) && AP_ACCIDENT_RX.test([j.work, j.jobType, j.what, j.notes].join(' '));
+}
 function apIsClaimJob(j) {
-  return /^acc-/i.test(String(j.id || '')) || !!(j.accident || j.nonFault || j.claimRef || j.insurer) ||
-    /accident|non.?fault|insurance|insurer|claim/i.test([j.work, j.jobType, j.source, j.fault, j.division].join(' '));
+  if (j.courtesy && j.courtesy.selfPay) return false;
+  return /^acc-/i.test(String(j.id || '')) || !!(j.courtesy && j.courtesy.claim) || !!apAmcJobIds()[j.id] || !!(j.accident || j.nonFault || j.claimRef || j.insurer) ||
+    /non.?fault|insurance|insurer|claim|accident management/i.test([j.work, j.jobType, j.source, j.fault, j.division].join(' '));   // bare "accident" → ask (apClaimUnknown)
 }
 function apCourtesyEligible(j) {
   var work = [j.work, j.jobType].join(' '), hrs = (j.srtLines || []).reduce(function (a, l) { return a + (parseFloat(l && (l.charged != null ? l.charged : l.book)) || 0); }, 0);
@@ -876,9 +890,11 @@ function apCourtesyEligible(j) {
 function apCourtesyOffer(j) {
   if (!apCourtesyEligible(j) || (j.courtesy && (j.courtesy.requested || j.courtesy.declined))) return '';
   if (apIsClaimJob(j)) return ' Need a car while yours is being repaired? On your claim the hire car is arranged by our accident management rental team — just reply "hire car" and they\'ll be in touch.';
+  if (apClaimUnknown(j)) return ' Need a car while yours is with us? Just reply "courtesy car" and I\'ll sort the right one (it depends if it\'s going through insurance).';
   return ' Need a courtesy car while yours is with us? It\'s £40 + VAT a day — just reply "courtesy car".';
 }
 function apStepCourtesy(out, now) {
+  _apAmcJobs = null;
   var leads = (apGetRow('__leads__').data || {}).leads || [], msgs = [], P = PropertiesService.getScriptProperties();
   var team = function (text, jobId, tag) { var seen = {}; (AP_STAFF_BY_ROLE.workshop || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (p) { if (!p || !p.wa || seen[p.wa]) return false; seen[p.wa] = 1; return true; })
     .forEach(function (p, i) { msgs.push(apMsg({ kind: 'staff_ping', jobId: jobId, phone: p.wa, route: ['whatsapp'], idSuffix: '-cc' + tag + i, text: text })); }); };
@@ -893,6 +909,12 @@ function apStepCourtesy(out, now) {
     var j = apSafe(function () { return apGetRow(jobId).data; }, null); if (!j) return; j.id = jobId;
     P.setProperty(key, String(last.t));
     if (j.courtesy && j.courtesy.signedAt) return;
+    if (apClaimUnknown(j) && !(j.courtesy && j.courtesy.claimAsked)) {
+      apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { claimAsked: apTs(), asked: apOneLine(last.text, 120) }); return x; });
+      msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-ccq' + last.t,
+        text: 'Happy to help with a car' + (apFirst(l.name) ? ', ' + apFirst(l.name) : '') + ' — quick question first: is the repair going through insurance (a claim with the other driver\'s insurer), or are you paying for it yourself? It changes who arranges the car. — Sarah, KITH Cars' }));
+      return;
+    }
     if (apIsClaimJob(j)) {
       if (j.courtesy && j.courtesy.rentalAt) return;
       apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { rental: true, rentalAt: apTs(), asked: apOneLine(last.text, 120) }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer wants a hire car on their claim — passed to the accident management rental team' }]); return x; });
@@ -905,6 +927,46 @@ function apStepCourtesy(out, now) {
     msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-cct' + last.t,
       text: 'No problem' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — we\'ll sort a courtesy car for you. Before you collect it, please read and sign the short agreement here (takes a minute, you\'ll need a photo of your driving licence): ' + apCourtesyLink(j) + ' — Sarah, KITH Cars' }));
     team('🚗 Courtesy car wanted — ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + (j.bookedFor ? ' · booked ' + j.bookedFor + (j.bookedTime ? ' ' + j.bookedTime : '') : ' · not booked yet') + '\nSarah has sent them the agreement to sign. Please have a car ready.', jobId, 'w' + last.t);
+  });
+  // 2b) 7 Dec (Logan: "make it smarter"): the customer answers "insurance or yourself?", or asks about age/licence
+  //     (live: Karvin, 20 — "I'm not 25, I'm only 20, can I still do this?" went unanswered).
+  leads.forEach(function (l) {
+    if (!l || l.deleted || l.junk || apIsStaff(l.phone) || apIsSupplier(l)) return;
+    var jobId = l.jobId || apOpenJobFor(l); if (!jobId) return;
+    var j = apSafe(function () { return apGetRow(jobId).data; }, null); if (!j || !j.courtesy || j.courtesy.signedAt) return; j.id = jobId;
+    var c = j.courtesy, th = apThread(l).filter(function (m) { return m.dir === 'in' && m.text && (m.t || 0) > now - 24 * 3600e3; });
+    if (!th.length) return;
+    var last = th[th.length - 1], key = 'CC2_' + apIntl(l.phone); if (P.getProperty(key) === String(last.t)) return;
+    var txt = th.slice(-3).map(function (m) { return m.text; }).join(' ');
+    if (c.claimAsked && !c.claim && !c.selfPay && (AP_CLAIM_YES_RX.test(txt) || AP_CLAIM_NO_RX.test(txt))) {
+      P.setProperty(key, String(last.t));
+      var claim = !AP_CLAIM_NO_RX.test(txt);
+      if (claim) {
+        apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { claim: true, rental: true, rentalAt: apTs() }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer says it\'s an insurance claim — hire car via the accident management rental team' }]); return x; });
+        msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-ccr' + last.t,
+          text: 'Thanks' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — as it\'s going through insurance, our accident management rental team will arrange the hire car. I\'ve passed your details on and they\'ll be in touch (they\'ll check your licence and age then). — Sarah, KITH Cars' }));
+        team('🚗 HIRE CAR on a claim — ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + ' · ' + apIntl(l.phone) + '\nCustomer confirmed it\'s an insurance claim. Please pass to the accident management rental team.', jobId, 'q' + last.t);
+      } else {
+        apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { selfPay: true, requested: apTs() }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer paying themselves — courtesy car agreement sent' }]); return x; });
+        msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-cct' + last.t,
+          text: 'Thanks — then it\'s our own courtesy car: £40 + VAT a day, driver 25 or over with 2 years\' licence. If that works, please sign the short agreement here (you\'ll need a photo of your licence): ' + apCourtesyLink(j) + ' — Sarah, KITH Cars' }));
+        team('🚗 Courtesy car wanted — ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + (j.bookedFor ? ' · booked ' + j.bookedFor : '') + '\nPaying themselves — Sarah has sent our agreement.', jobId, 'q' + last.t);
+      }
+      return;
+    }
+    var age = (txt.match(/\b(?:i'?m|i am|im|only|aged?)\s*(1[7-9]|2[0-4])\b/i) || [])[1];
+    var young = age || /\b(under|not|less than)\s*25\b|young driver|provisional|(passed|had my licen[cs]e).{0,25}(month|weeks|last year|1 year|a year)|less than (2|two) years/i.test(txt);
+    if (young && !c.youngAt) {
+      P.setProperty(key, String(last.t));
+      apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { youngAt: apTs(), young: age ? +age : true }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer under 25 / new licence asked about a car' + (age ? ' (age ' + age + ')' : '') }]); return x; });
+      var onClaim = apIsClaimJob(j);
+      msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-ccy' + last.t,
+        text: onClaim
+          ? 'Thanks for letting me know' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + '. As your repair is going through your claim, please ignore our courtesy car agreement — the hire car comes from our accident management rental team, and they\'ll check what they can offer at your age when they call you. I\'ve passed it on. — Sarah, KITH Cars'
+          : 'Sorry' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — our courtesy car\'s insurance only covers drivers 25 or over with 2 years\' licence, so I can\'t offer it this time. I\'ve let the team know — they\'ll see if we can help another way (drop-off/collection times that suit you). — Sarah, KITH Cars' }));
+      team('🚗 ' + (onClaim ? 'HIRE CAR on a claim — young driver' : 'Courtesy car — customer too young / new licence') + ': ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + (age ? ' · age ' + age : '') + '\nThey said: "' + apOneLine(last.text, 120) + '"\n' +
+        (onClaim ? 'Pass to the accident management rental team (they set their own age rules).' : 'Told them our car needs 25+ — call them if we can help another way.'), jobId, 'y' + last.t);
+    }
   });
   // 3) signatures in
   var row = apGetRow('__courtesy__'), list = ((row && row.data) || {}).list || [], done = {};
