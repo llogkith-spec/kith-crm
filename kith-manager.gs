@@ -368,7 +368,8 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgBookedNews(R); });
   apSafe(function () { mgCourtesyDay(R); });
   apSafe(function () { mgPriceCheck(R); });
-  apSafe(function () { mgTeamLessons(R); });             // 7 Dec: where the team stepped in after Sarah → rules for Logan to OK              // 7 Dec: Sarah's ranges vs what we actually charged — table daily, report Mondays
+  apSafe(function () { mgTeamLessons(R); });
+  apSafe(function () { mgProblems(R); });                // 7 Dec: Joseph spots patterns — mechanic behind, people ignoring chases, late suppliers, bottlenecks, tomorrow's diary             // 7 Dec: where the team stepped in after Sarah → rules for Logan to OK              // 7 Dec: Sarah's ranges vs what we actually charged — table daily, report Mondays
   apSafe(function () { mgDepositStep(R); });              // 6 Dec: booked + deposit due → Sarah sends a card link, chases, then tells the team             // 6 Dec: courtesy car — day before: unsigned → link again; on the day: workshop told
   apSafe(function () { mgArrivalAsk(R); });              // 2i7b. car checked in → workshop asked for mileage + arrival photos (5 Dec)
   apSafe(function () { mgVoiceBrief(R); });              // 2i7c. morning voice briefing to Logan (5 Dec)
@@ -3105,6 +3106,55 @@ function mgSpeak(text, path) {
     headers: { apikey: apProp('SB_KEY'), Authorization: 'Bearer ' + apProp('SB_KEY'), 'x-upsert': 'true' } });
   if (up.getResponseCode() >= 300) throw new Error('Storage ' + up.getResponseCode());
   return base + '/storage/v1/object/public/' + bucket + '/' + path;
+}
+// 7 Dec 2026 (Logan: "Joseph spots problems"). Joseph already chases each job when it overstays its stage. This looks
+// across the board for PATTERNS and tells Logan + Sudha at 12:30 and 16:30 (Mon–Sat), new problems only:
+//  • a mechanic behind — their in-progress cars well over book time;  • someone ignoring Joseph — 3+ chases today, no reply;
+//  • a supplier late on 2+ POs;  • a bottleneck — 4+ jobs over time in one stage;  • work finished but not invoiced for a day;
+//  • tomorrow's diary over capacity, or under 40% full (so the advisers fill it).
+var MG_PROB_AT = ['12:30', '16:30'];
+function mgProblems(R) {
+  if (apLondon(new Date(R.now), 'u') === '7') return;
+  var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  var slot = MG_PROB_AT.filter(function (t) { var m = mgMins(t); return mins >= m && mins < m + 120; })[0];
+  if (!slot || R.items['probrun:' + day + slot]) return;
+  R.items['probrun:' + day + slot] = R.now;
+  var seen = R.items['prob:' + day] = R.items['prob:' + day] || {}, P = [], hrs = function (ms) { return Math.round(ms / 36e5 * 10) / 10 + 'h'; };
+  var J = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) { return !mgOwnCompany(j); });
+  // mechanic behind
+  var mech = {};
+  J.forEach(function (j) { if (j.stage !== 'inprog' || !j.mechanic) return; var since = mgStageSince(j); if (!since) return;
+    var book = mgJobHours(j) * 36e5, over = (R.now - since) - Math.max(2 * 36e5, book * 1.5); if (over <= 0) return;
+    (mech[j.mechanic] = mech[j.mechanic] || []).push(mgVehLine(j) + ' ' + hrs(R.now - since) + ' in' + (book ? ' (book ' + hrs(book) + ')' : '')); });
+  Object.keys(mech).forEach(function (n) { P.push({ k: 'behind:' + n + ':' + mech[n].length, t: '🔧 ' + n + ' is behind — ' + mech[n].length + ' car' + (mech[n].length > 1 ? 's' : '') + ' well over time: ' + mech[n].join('; ') }); });
+  // ignoring chases
+  var ign = {};
+  J.forEach(function (j) { ((j[R.key] || {}).chases || []).forEach(function (c) { if (c && c.name && !c.reply && !c.noNumber && apLondon(new Date(c.t || 0), 'yyyy-MM-dd') === day && R.now - c.t > 3600e3) (ign[c.name] = ign[c.name] || []).push(mgVehLine(j)); }); });
+  Object.keys(ign).forEach(function (n) { var u = ign[n].filter(function (x, i, a) { return a.indexOf(x) === i; }); if (u.length >= 3 && n !== (R.logan || {}).name)
+    P.push({ k: 'ignore:' + n + ':' + u.length, t: '🙉 ' + n + ' hasn\'t answered ' + u.length + ' of my chases today (' + u.slice(0, 5).join(', ') + ')' }); });
+  // late suppliers
+  var late = {};
+  (R.pos || []).forEach(function (po) { if (!po || !po.eta || po.received || po.arrivedAt || po.status === 'Cancelled' || /received|arrived|returned/i.test(po.status || '')) return;
+    if (String(po.eta).slice(0, 10) < day) (late[po.supplier || '?'] = late[po.supplier || '?'] || []).push(po.num || po.id); });
+  Object.keys(late).forEach(function (sp) { if (late[sp].length >= 2) P.push({ k: 'late:' + sp + ':' + late[sp].length, t: '📦 ' + sp + ' is late on ' + late[sp].length + ' orders (' + late[sp].slice(0, 5).join(', ') + ') — worth a call' }); });
+  // bottleneck
+  var st = apSafe(function () { return mgStuck(R, (R.S && R.S.limits) || {}); }, []) || [], by = {};
+  st.forEach(function (j) { var k = MG_STAGE_NAME[j.stage] || j.stage; (by[k] = by[k] || []).push(mgReg(j)); });
+  Object.keys(by).forEach(function (k) { if (by[k].length >= 4) P.push({ k: 'neck:' + k + ':' + by[k].length, t: '🚧 ' + by[k].length + ' jobs over time in ' + k + ' (' + by[k].slice(0, 6).join(', ') + ')' }); });
+  // finished, not invoiced
+  var ni = J.filter(function (j) { return (j.stage === 'done' || j.stage === 'accounts') && !j.invoicedAt && mgStageSince(j) && R.now - mgStageSince(j) > 24 * 3600e3; });
+  if (ni.length) P.push({ k: 'noinv:' + ni.length, t: '🧾 ' + ni.length + ' finished job' + (ni.length > 1 ? 's' : '') + ' not invoiced after a day: ' + ni.slice(0, 6).map(mgVehLine).join(', ') });
+  // tomorrow's diary
+  var tm = apLondon(new Date(R.now + 864e5), 'yyyy-MM-dd'), tdow = apLondon(new Date(R.now + 864e5), 'u');
+  if (tdow !== '7' && slot === '16:30') { var cap = parseFloat(R.S.capacityHours) || 24, h = (mgDayHours(R)[tm] || 0);
+    if (h > cap) P.push({ k: 'over:' + tm, t: '📅 Tomorrow is overbooked — ' + Math.round(h) + 'h of mechanical work for ' + cap + 'h. Move something or get help in.' });
+    else if (tdow !== '6' && h < cap * 0.4) P.push({ k: 'under:' + tm, t: '📅 Tomorrow is only ' + Math.round(h) + 'h of ' + cap + 'h booked — advisers should ring the quotes waiting and Still interested.' }); }
+  var fresh = P.filter(function (x) { return !seen[x.k]; });
+  if (!fresh.length) return;
+  fresh.forEach(function (x) { seen[x.k] = R.now; });
+  var text = '🔎 Problems I\'ve spotted (' + slot + '):\n' + fresh.map(function (x) { return '• ' + x.t; }).join('\n');
+  [R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'workshop'); })).filter(function (p, i, a) { return p && p.wa && a.indexOf(p) === i; })
+    .forEach(function (p) { R.sayNow(p, text, null, 'Joseph'); });
 }
 // 7 Dec 2026 (Logan: "learn from your corrections"). Every evening (19:30, Mon–Sat) Joseph looks at today's chats where
 // a person stepped in after Sarah (a reply typed on the KITH phone / inbox within 3 h of hers). The AI reads each one —
