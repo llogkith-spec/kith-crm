@@ -2225,5 +2225,40 @@ console.log('106. Sarah\'s day: all chats reviewed, left-waiting listed (Logan 7
   ok(m && /Did not ask for the reg before booking \(Mo\)/.test(m.text) && /1\. Always get the reg/.test(m.text), 'slips + a rule to learn');
 }
 
+console.log('107. Joseph plans tomorrow at 17:00 (Logan 7 Dec)');
+{
+  const staff = [
+    { name: 'Logan', wa: '447700900001', roles: ['director', 'workshop'], days: [0, 1, 2, 3, 4, 5, 6], start: '08:00', end: '20:00', alwaysFor: ['director'] },
+    { name: 'Usman', wa: '447700900077', roles: ['mechanic'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' }];
+  const w = world({ staff, mechanics: ['Usman', 'Abu'], jobs: [
+    { id: 'PT1', reg: 'PT19AAA', name: 'A', stage: 'booked', stageAt: T('2026-12-06T10:00:00Z'), bookedFor: '2026-12-08', bookedTime: '09:00', work: 'clutch', srtLines: [{ op: 'Clutch', book: 5 }] },
+    { id: 'PT2', reg: 'PT19BBB', name: 'B', stage: 'raised', stageAt: T('2026-12-06T10:00:00Z'), bookedFor: '2026-12-08', work: 'front pads', srtLines: [{ op: 'Pads', book: 1 }] },
+    { id: 'PT3', reg: 'PT19CCC', name: 'C', stage: 'booked', stageAt: T('2026-12-06T10:00:00Z'), bookedFor: '2026-12-08', work: 'service', mechanic: 'Abu', srtLines: [{ op: 'Service', book: 2 }] }],
+    pos: [{ id: 'PO1', jobId: 'PT2', supplier: 'GSF', status: 'Ordered', eta: '2026-12-09' }] });
+  w.run('2026-12-07T17:05:00Z');
+  const m = to(w, L).filter(x => /Tomorrow's plan \(.*\) — 3 cars/.test(x.text))[0];
+  ok(m && /Abu \(\d/.test(m.text) && /Usman \(\d/.test(m.text), 'cars shared between the mechanics');
+  ok(m && /PT19BBB: parts not in \(GSF ETA 12-09\)/.test(m.text), 'parts not in flagged');
+  ok(w.job('PT1').mechanic && w.job('PT3').mechanic === 'Abu', 'mechanic set on the job; existing one kept');
+  ok(to(w, '447700900077').some(x => /Usman, your cars for/.test(x.text) && /PT19AAA/.test(x.text)), 'Usman gets his list');
+  w.run('2026-12-07T17:30:00Z'); ok(to(w, L).filter(x => /Tomorrow's plan/.test(x.text)).length === 1, 'once a day');
+}
+
+console.log('108. Monday boss report: money, profit, conversion, owed, 3 things (Logan 7 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'BR1', reg: 'BR19AAA', name: 'A', stage: 'review', stageAt: T('2026-12-04T10:00:00Z'), quote: 600, invoicedAt: '04 Dec 2026, 10:00', paid: true, payStatus: 'Paid', estimateSentAt: '01 Dec 2026, 10:00' },
+    { id: 'BR2', reg: 'BR19BBB', name: 'B', stage: 'receivable', stageAt: T('2026-12-03T10:00:00Z'), quote: 240, invoicedAt: '03 Dec 2026, 10:00', estimateSentAt: '01 Dec 2026, 11:00' },
+    { id: 'BR3', reg: 'BR19CCC', name: 'C', stage: 'lost', stageAt: T('2026-12-03T10:00:00Z'), estimateSentAt: '02 Dec 2026, 10:00' }],
+    pos: [{ id: 'PB1', jobId: 'BR1', supplier: 'GSF', status: 'Received', items: [{ price: 150, qty: 1 }] }] });
+  w.ctx.mgLLM = () => '1. Chase BR19BBB. 2. Ring the lost quotes. 3. Push MOTs.';
+  w.run('2026-12-07T09:05:00Z');
+  const m = to(w, L).filter(x => /weekly scorecard/.test(x.text))[0];
+  ok(m && /Invoiced: 2 jobs, £840 inc VAT \(£700 net\) — parts £150, so ~£550 \(79%\) left/.test(m.text), 'invoiced, net and parts → what is left');
+  ok(m && /Quotes sent \(last 2 weeks\): \d — won 2/.test(m.text), 'quote conversion');
+  ok(m && /Owed to us: £240 on 1 jobs/.test(m.text), 'owed');
+  ok(m && /3 things this week:\n1\. Chase BR19BBB\.\n2\. Ring/.test(m.text), '3 things to fix');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
