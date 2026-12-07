@@ -2189,5 +2189,22 @@ console.log('104. Aisha matches the bank to jobs; bank check at 17:30 (Logan 7 D
     ok(w.ctx.aiBankCommand(R, lg, '£200 is KC-2222') && R._bankTx[0].matchJob === 'BM2' && /£200\.00 .* is on KC-2222/.test(said[0]), '"£200 is KC-2222" puts it on the job'); }
 }
 
+console.log('105. Joseph chases smarter: waits when someone is on it; learns who answers (Logan 7 Dec)');
+{
+  const w = world({ jobs: [{ id: 'SM1', reg: 'SM19AAA', stage: 'po', stageAt: T('2026-11-30T08:00:00Z'), partsBy: 'Paul',
+    log: [{ t: '30 Nov 2026, 09:40', s: 'Part added: front pads (Euro Car Parts)', by: 'Paul' }] }] });
+  w.run('2026-11-30T10:05:00Z');
+  ok(!w.outbox().some(m => m.to === P && /SM19AAA/.test(m.text)) && w.job('SM1').log.some(l => /Not chasing — Paul worked on it/.test(l.s)), 'someone worked on it 25 min ago → no chase yet');
+  w.run('2026-11-30T11:45:00Z');
+  ok(w.outbox().some(m => m.to === P && /SM19AAA/.test(m.text)), 'chased once it has gone quiet again');
+  const R = { now: T('2026-12-07T12:00:00Z'), items: {} };
+  for (let i = 0; i < 10; i++) w.ctx.mgResp(R, 'Slow', R.now - (i + 1) * 864e5, null);
+  w.ctx.mgResp(R, 'Slow', R.now - 864e5, 30);
+  for (let i = 0; i < 6; i++) { w.ctx.mgResp(R, 'Quick', R.now - (i + 1) * 864e5, null); w.ctx.mgResp(R, 'Quick', R.now - (i + 1) * 864e5, 5); }
+  const r = w.ctx.mgRespRate(R, 'Slow');
+  ok(r.n === 10 && Math.abs(r.rate - 0.1) < 0.01, 'reply rate counted (1 of 10)');
+  ok(w.ctx.mgByReply(R, [{ name: 'Slow' }, { name: 'Quick' }])[0].name === 'Quick', 'the person who answers is asked first');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
