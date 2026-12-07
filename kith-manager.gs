@@ -362,6 +362,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
+  apSafe(function () { mgReviewPush(R); });            // 7 Dec: past happy customers who were never asked + one reminder
   apSafe(function () { mgSpinAsk(R); });
   apSafe(function () { mgReferralCredits(R); });
   if (R.live) apSafe(function () { mgSeedDirectory(); });   // 5 Dec: Logan — add subcontractor "Ahmed MOTs" (once)
@@ -3114,6 +3115,42 @@ function mgReviewAsk(R) {
     if (mgCustomer(R, j, 'review', 'Hi ' + apFirst(j.name) + ', thank you for choosing KITH Cars for your ' + apVeh(j) + '. If you\'re happy with the work, a quick Google review would really help us:\n' + MG_REVIEW_URL + ref, 'review request' + (ref ? ' + referral code' : ''))) {
       R.items['rev:' + j.id] = { t: R.now };
       if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (auto)'; return x; });
+    }
+  });
+}
+// 7 Dec 2026 (Logan: "review push"). Two things on top of the day-after ask (mgReviewAsk):
+//  1. Past customers never asked: retail jobs paid in the last 6 months, no complaint/comeback, no review asked — up to
+//     15 a day (11:00–17:00, Mon–Sat, oldest-safe first: most recent first), same message + their referral code.
+//  2. One gentle reminder 4 days after the ask if the referrals page hasn't ticked "★ They left one" (reviewLeftAt).
+// Outside the 24-hour window it needs the approved kith_review_request template.
+var MG_REVIEW_PUSH_FROM = Date.parse('2026-12-08T00:00:00Z');
+function mgReviewPush(R) {
+  if (R.now < MG_REVIEW_PUSH_FROM || !mgOpen(R.now)) return;
+  var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  if (mins < 11 * 60 || mins >= 17 * 60) return;
+  var st = R.items['revpush:' + day] = R.items['revpush:' + day] || { n: 0, rem: 0 };
+  var past = aiPastJobs(R), ok = function (j) {
+    var said = [j.notes, j.signOffNote, j.payNotes, (j.log || []).slice(-15).map(function (l) { return l && l.s; }).join(' ')].join(' ');
+    return mgRetail(j) && !mgOwnCompany(j) && !aiWarrantyJob(j) && !j.noCustomerMsg && !MG_COMPLAINT_RE.test(said) && !apSafe(function () { return apCustFlags(mgCustJobs(R, j).concat([j]), R.now).comeback; }, 0) && apJobNumber(j);
+  };
+  // reminders first (people we already asked)
+  past.forEach(function (j) {
+    if (st.rem >= 15 || !j.reviewSentAt || j.reviewLeftAt || j.reviewReminderAt || R.items['revrem:' + j.id]) return;
+    var t = Date.parse(String(j.reviewSentAt).replace(',', '')) || 0; if (!t || R.now - t < 4 * 864e5 || R.now - t > 30 * 864e5 || !ok(j)) return;
+    if (mgCustomer(R, j, 'review', 'Hi ' + apFirst(j.name) + ', sorry to bother you — if you have 30 seconds, a Google review about your ' + apVeh(j) + ' would mean a lot to a small local garage:\n' + MG_REVIEW_URL + '\nThank you! — Sarah, KITH Cars', 'review reminder')) {
+      st.rem++; R.items['revrem:' + j.id] = R.now; if (R.live) apCasJob(j.id, function (x) { x.reviewReminderAt = apTs(); return x; });
+    }
+  });
+  // never asked
+  var cand = past.filter(function (j) { var pt = mgParseTs(j.paidAt) || mgParseTs(j.invoicedAt); return !j.reviewSentAt && !R.items['rev:' + j.id] && (j.paid || /^paid/i.test(String(j.payStatus || ''))) && pt && R.now - pt > 2 * 864e5 && R.now - pt < 183 * 864e5 && ok(j); })
+    .sort(function (a, b) { return (mgParseTs(b.paidAt) || mgParseTs(b.invoicedAt)) - (mgParseTs(a.paidAt) || mgParseTs(a.invoicedAt)); });
+  var seenNum = {};
+  cand.forEach(function (j) {
+    if (st.n >= 15) return; var num = apJobNumber(j); if (seenNum[num]) return; seenNum[num] = 1;
+    var ref = j.referralCode ? '\n\nKnow someone who needs a garage or bodyshop? Give them your code ' + j.referralCode + ' — they get £20 off their first job, and you get £20 off your next one.' : '';
+    if (mgCustomer(R, j, 'review', 'Hi ' + apFirst(j.name) + ', thank you again for choosing KITH Cars for your ' + apVeh(j) + '. If you were happy with the work, a quick Google review would really help us:\n' + MG_REVIEW_URL + ref + '\n— Sarah, KITH Cars', 'review (catch-up for past customers)')) {
+      st.n++; R.items['rev:' + j.id] = { t: R.now, push: 1 };
+      if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (review push)'; return x; });
     }
   });
 }

@@ -2302,5 +2302,20 @@ console.log('111. Car ready message carries the balance + card link (Logan 7 Dec
   ok(!/£|stripe/.test(R.msgs[1].text), 'insurance claim: no money asked');
 }
 
+console.log('112. Review push: past customers never asked + one reminder (Logan 7 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'RV1', reg: 'RV19AAA', name: 'Ann Lee', phone: '07700900661', stage: 'review', stageAt: T('2026-11-01T10:00:00Z'), quote: 200, paid: true, payStatus: 'Paid', paidAt: '01 Nov 2026, 10:00', invoicedAt: '01 Nov 2026, 09:00' },
+    { id: 'RV2', reg: 'RV19BBB', name: 'Bo Ng', phone: '07700900662', stage: 'review', stageAt: T('2026-11-01T10:00:00Z'), quote: 200, paid: true, payStatus: 'Paid', paidAt: '01 Nov 2026, 10:00', notes: 'customer unhappy — comeback' },
+    { id: 'RV3', reg: 'RV19CCC', name: 'Cy Po', phone: '07700900663', stage: 'review', stageAt: T('2026-11-20T10:00:00Z'), quote: 200, paid: true, payStatus: 'Paid', paidAt: '20 Nov 2026, 10:00', reviewSentAt: '01 Dec 2026, 11:00' },
+    { id: 'RV4', reg: 'RV19DDD', name: 'Di Wu', phone: '07700900664', stage: 'review', stageAt: T('2026-11-20T10:00:00Z'), quote: 200, paid: true, payStatus: 'Paid', paidAt: '20 Nov 2026, 10:00', reviewSentAt: '01 Dec 2026, 11:00', reviewLeftAt: '02 Dec 2026, 09:00' }] });
+  w.run('2026-12-08T11:05:00Z');
+  const sent = w.outbox().filter(m => m.kind === 'review');
+  ok(sent.some(m => /Ann/.test(m.text)), 'past customer never asked → asked');
+  ok(!sent.some(m => /Hi Bo\b/.test(m.text)), 'complaint/comeback → not asked');
+  ok(sent.some(m => /Cy/.test(m.text) && /sorry to bother you/.test(m.text)) && !sent.some(m => /Di/.test(m.text)), 'reminder only if no review left');
+  w.run('2026-12-08T12:05:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === sent.length, 'once each');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
