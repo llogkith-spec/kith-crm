@@ -192,7 +192,15 @@ function card(c) {
     <div>${esc((c.claimant && c.claimant.name) || 'No name yet')}</div>
     <div class="sm">${esc((c.tp && c.tp.insurer) ? 'TP: ' + c.tp.insurer : 'TP insurer not known')} · ${age}d</div>
     <div class="sm">${m.total ? 'Claim ' + gbp(m.total) + (m.paid ? ' · paid ' + gbp(m.paid) : '') : ''}</div>
-    <div>${flags(c)}</div></div>`;
+    <div>${flags(c)}</div>
+    ${NEXT[c.stage] ? `<div style="display:flex;gap:6px;margin-top:7px"><button class="btn sm gold" style="flex:1" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${NEXT[c.stage]}')">Next → ${esc(SLABEL[NEXT[c.stage]])}</button>${c.stage !== 'new' ? `<button class="btn sm" title="Back a stage" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${PREV[c.stage]}')">←</button>` : ''}</div>` : ''}</div>`;
+}
+// 7 Dec (Logan: "how do I move this"): one tap on the card moves the claim to the next stage (← goes back one)
+const FLOW = ['new', 'liability', 'partner', 'insurer', 'approved', 'repair', 'repaired', 'submitted', 'paid', 'closed'];
+const NEXT = {}, PREV = {}; FLOW.forEach((k, i) => { if (FLOW[i + 1]) NEXT[k] = FLOW[i + 1]; if (i) PREV[k] = FLOW[i - 1]; }); NEXT.partpaid = 'paid'; PREV.partpaid = 'submitted';
+async function moveClaim(id, to) {
+  try { await saveClaim(id, c => { const from = c.stage; c.stage = to; c.log = (c.log || []).concat([{ t: stamp(), s: (SLABEL[from] || from) + ' → ' + (SLABEL[to] || to) + ' — ' + myName() }]); });
+    toast('Moved to ' + SLABEL[to]); render(); } catch (e) { toast('Not moved: ' + e.message); }
 }
 function kpis(list) {
   const open = list.filter(c => OPEN.includes(c.stage)), all = list.map(money);
@@ -378,6 +386,7 @@ function toast(t) { const el = document.getElementById('toast'); el.textContent 
 // 7 Dec (Logan: "where's the two that came through"): claim-form jobs become claims on their own, at New claim — nobody
 // has to press Make a claim. One write for all of them; the check for "already a claim" runs on the freshly read row,
 // so two open screens can't make the same claim twice.
+const jobIso = j => { const t = (j.createdAt && Date.parse(j.createdAt)) || +j.createdMs || 0; return t ? new Date(t).toISOString() : ''; };
 async function autoClaims() {
   const todo = importable(); if (!todo.length) return;
   for (let i = 0; i < 6; i++) {
@@ -387,7 +396,7 @@ async function autoClaims() {
     const linked = new Set(data.claims.map(c => c.jobId).filter(Boolean)), skip = new Set(data.notClaims || []);
     const add = todo.filter(j => !linked.has(j.id) && !skip.has(j.id));
     if (!add.length) { DATA = data; return; }
-    add.forEach(j => data.claims.unshift({ id: 'AMC-' + String(data.next++).padStart(4, '0'), createdIso: new Date().toISOString(), created: stamp(), by: 'Claim form', stage: 'new',
+    add.forEach(j => data.claims.unshift({ id: 'AMC-' + String(data.next++).padStart(4, '0'), createdIso: jobIso(j) || new Date().toISOString(), created: stamp(), by: 'Claim form', stage: 'new',
       jobId: j.id, claimant: { name: j.name || '', phone: j.phone || '', email: j.email || '' }, vehicle: { reg: j.reg || '', make: [j.make, j.model].filter(Boolean).join(' ') },
       accident: { what: String(j.work || '').slice(0, 1000) }, money: { repair: j.quote || '' },
       log: [{ t: stamp(), s: 'Claim made automatically from the claim form (pipeline job ' + (j.jobNo || j.kc || j.id) + ')' }] }));
