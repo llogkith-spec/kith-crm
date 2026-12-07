@@ -370,6 +370,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgCourtesyDay(R); });
   apSafe(function () { mgPriceCheck(R); });
   apSafe(function () { mgTeamLessons(R); });
+  apSafe(function () { mgCarsStep(R); });               // 7 Dec: Buy & Sell stock cars (cars.html) — stuck cars chased, aged stock / overspend → Logan
   apSafe(function () { mgProblems(R); });                // 7 Dec: Joseph spots patterns — mechanic behind, people ignoring chases, late suppliers, bottlenecks, tomorrow's diary             // 7 Dec: where the team stepped in after Sarah → rules for Logan to OK              // 7 Dec: Sarah's ranges vs what we actually charged — table daily, report Mondays
   apSafe(function () { mgDepositStep(R); });              // 6 Dec: booked + deposit due → Sarah sends a card link, chases, then tells the team             // 6 Dec: courtesy car — day before: unsigned → link again; on the day: workshop told
   apSafe(function () { mgArrivalAsk(R); });              // 2i7b. car checked in → workshop asked for mileage + arrival photos (5 Dec)
@@ -2193,6 +2194,7 @@ function mgReportText(R, cfg, jobs, limits, slot) {
     over.slice(0, 8).forEach(function (j) { L.push('• ' + mgReg(j) + ' · ' + (j.mechanic || 'no mechanic set') + ' · ' + mgAge(now - mgStageSince(j)) + ' in, ' + mgJobHours(j) + ' h quoted'); });
   }
   var dh = mgDayHours(R), td = apLondon(new Date(now), 'yyyy-MM-dd'), tm = apLondon(new Date(now + 864e5), 'yyyy-MM-dd'), cap = parseFloat(R.S.capacityHours) || 24;
+  var cs = apSafe(function () { return mgCarsSummary(R); }, ''); if (cs) L.push('', cs);
   L.push('', '📅 Booked labour: today ' + Math.round((dh[td] || 0) * 10) / 10 + '/' + cap + ' h · tomorrow ' + Math.round((dh[tm] || 0) * 10) / 10 + '/' + cap + ' h');
   var wty = jobs.filter(function (j) { var w = R.items['wty:' + j.id]; return aiWarrantyJob(j) && w && w.step !== 'closed'; });
   if (wty.length) L.push('💷 Warranty claims open: ' + wty.map(function (j) { var w = R.items['wty:' + j.id]; return mgReg(j) + ' (' + ({ claim: 'not sent', chase: 'waiting for payment', refund: 'refund the customer' })[w.step] + ')'; }).slice(0, 8).join(', '));
@@ -2933,6 +2935,7 @@ function aiMoneySummary(R) {
     '• Suppliers to pay: ' + gbp(sup.total) + ' (' + sup.list.length + ')' +
     (function () { var u = apSafe(function () { return aiBankUnexplained(aiBankTx(R), R.now); }, []) || []; return u.length ? '\n• Money out with no reason yet: ' + u.length + ' (£' + u.reduce(function (a, t) { return a + (parseFloat(t.amount) || 0); }, 0).toFixed(2) + ') — Aisha is asking' : ''; })() +
     (plans.length ? '\n• On payment plans: ' + plans.length + ' (' + plans.slice(0, 4).map(function (j) { return mgVehLine(j); }).join(', ') + ')' : '') +
+    (function () { var cs = apSafe(function () { return mgCarsSummary(R); }, ''); return cs ? '\n• ' + cs.replace(/^🚘 /, '') : ''; })() +
     (claims.length ? '\n• Say they\'ve paid, not marked yet: ' + claims.slice(0, 6).map(function (j) { return mgVehLine(j); }).join(', ') + ' — check the bank and reply "<job> paid"' : '');
   var sent = 0;
   [R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'accounts'); })).filter(function (p, i, a) { return p && p.wa && a.indexOf(p) === i; })
@@ -5036,4 +5039,108 @@ function mgGarageStep(R, jobs, cfg, live) {
     R.sayNow(R.logan, '✍️ Logan, ' + so.length + ' car' + (so.length > 1 ? 's are' : ' is') + ' already in the workshop waiting on your sign-off: ' +
       so.map(function (j) { return (mgKc(R, j) || '') + ' ' + mgReg(j); }).join(', ') + '. Reply YES <reg> to approve, or NO <reg> + what to change.', null, 'Joseph');
   mgAct(R, 'ask', null, who.name, mgT(R) + 'Sent ' + who.name + ' ' + todo.length + ' cars in the workshop stuck in estimating / sign-off', null, text, 'Joseph');
+}
+
+/* ------------------------------------------------- Buy & Sell: stock cars (cars.html, row __cars__) */
+// 7 Dec 2026 (Logan: "get the bots to work for this project" — the Buy & Sell board). Stock cars are NOT pipeline jobs;
+// they live in row __cars__ (cars.html). Joseph, 08:00–20:00 Mon–Sat:
+//  • a car sitting at a stage past its time → asks the owner (workshop / adviser / Logan) what's happening, grouped into ONE
+//    message per person per run; asks again after a day, and the 2nd time Logan is told too; stops after 3;
+//  • on sale 30 / 45 / 60 days → Logan: review the price / drop it / wholesale it out (once each);
+//  • prep cost £100+ over the estimate with no OK, or bought over the max bid → Logan, once.
+// Reports (10/13/17) get a stock line; Aisha's 18:00 money summary gets cash tied up + profit this month.
+var MG_CARS_ROW = '__cars__', MG_CARS_FLOOR = 500, MG_CARS_PREPMAX = 1000, MG_CARS_OVER = 100;
+var MG_CARS_RULES = {
+  bought: { h: 48, to: 'logan', ask: 'still to collect and book in' },
+  onsite: { h: 24, to: 'workshop', ask: 'on site — pre-check inspection not started' },
+  precheck: { h: 24, to: 'workshop', ask: 'pre-check not finished / faults not priced' },
+  decision: { h: 8, to: 'logan', ask: 'waiting for your go / no-go on the prep' },
+  prep: { h: 72, to: 'workshop', ask: 'prep still not finished' },
+  qc: { h: 24, to: 'workshop', ask: 'valet + QC not signed off' },
+  listing: { h: 24, to: 'adviser', ask: 'photos + listing not live yet' },
+  deposit: { h: 168, to: 'logan', ask: 'deposit taken a week ago — sale not finished' },
+  sold: { h: 24, to: 'logan', ask: 'sold — handover pack not ticked off' }
+};
+var MG_CARS_NAME = { shortlist: 'Shortlist', bought: 'Bought', onsite: 'On site', precheck: 'Pre-check', decision: 'Go / no-go', prep: 'Prep', qc: 'Valet + QC', listing: 'Photos + listing', forsale: 'For sale', deposit: 'Deposit taken', sold: 'Sold — handover', done: 'Handed over', wholesale: 'Wholesaled', passed: 'Not bought' };
+var MG_CARS_STOCK = ['bought', 'onsite', 'precheck', 'decision', 'prep', 'qc', 'listing', 'forsale', 'deposit', 'sold'];
+function mgCars(R) {
+  if (R._cars) return R._cars;
+  R._cars = apSafe(function () { return ((apGetRow(MG_CARS_ROW).data || {}).cars || []).filter(Boolean); }, []) || [];
+  return R._cars;
+}
+function mgCarNum(v) { var n = parseFloat(String(v == null ? '' : v).replace(/[£,\s]/g, '')); return isFinite(n) ? n : 0; }
+function mgCarMoney(c) {
+  var n = mgCarNum, b = c.buy || {}, v = c.value || {};
+  var est = n(c.fixedSpec) + (c.faults || []).filter(function (f) { return f && f.must; }).reduce(function (a, f) { return a + n(f.cost); }, 0);
+  var prep = n(c.prepActual) || est, cost = n(b.price) + n(b.fees) + n(b.transport) + prep + n(c.otherCost);
+  var lo = n(v.low), hi = n(v.high), conf = v.conf === '' || v.conf == null ? 50 : n(v.conf), sale = 0, bid = null;
+  if (lo || hi) { sale = lo + (Math.max(lo, hi) - lo) * Math.min(100, Math.max(0, conf)) / 100;
+    bid = Math.max(0, Math.floor((sale - n(v.fees) - n(v.transport) - (n(v.allowance) || MG_CARS_PREPMAX) - (n(v.floor) || MG_CARS_FLOOR)) / 50) * 50); }
+  var price = n((c.sale || {}).price) || n((c.listing || {}).price) || sale;
+  return { est: est, prep: prep, cost: cost, price: price, margin: price ? price - cost : null, bid: bid };
+}
+function mgCarLine(c) { return [c.reg || c.id, [c.year, c.make, c.model].filter(Boolean).join(' ')].filter(Boolean).join(' '); }
+function mgCarSince(c) { var t = Date.parse(((c.stageAt || {})[c.stage]) || c.createdIso || ''); return isNaN(t) ? 0 : t; }
+function mgCarListedAt(c) { var t = Date.parse((c.listing || {}).date || (c.stageAt || {}).forsale || ''); return isNaN(t) ? 0 : t; }
+function mgCarsOwner(R, who) {
+  var on = function (role) { return R.staff.filter(function (p) { return p.wa && mgHas(p, role) && p !== R.logan && !mgHas(p, 'director'); }); };
+  if (who === 'workshop') { var w = on('workshop').filter(function (p) { return mgOnShift(p, R.now, 'workshop'); }); return w.length ? mgByReply(R, w)[0] : R.logan; }
+  if (who === 'adviser') { var a = on('adviser').filter(function (p) { return mgOnShift(p, R.now, 'adviser'); }); return a.length ? mgByReply(R, a)[0] : R.logan; }
+  return R.logan;
+}
+function mgCarsStep(R) {
+  var dow = apLondon(new Date(R.now), 'u'), mins = mgLondonMins(R.now);
+  if (dow === '7' || mins < 8 * 60 || mins >= 20 * 60) return;
+  var cars = mgCars(R); if (!cars.length) return;
+  var asks = {}, boss = [], logs = {}, add = function (p, line, id) { if (!p || !p.wa) return; (asks[p.wa] = asks[p.wa] || { p: p, lines: [] }).lines.push(line); if (id) (logs[id] = logs[id] || []).push('Joseph asked ' + p.name + ': ' + line.replace(/^.*? — /, '')); };
+  cars.forEach(function (c) {
+    if (!c || !c.id) return;
+    var m = mgCarMoney(c), key = 'car:' + c.id + ':', rule = MG_CARS_RULES[c.stage], since = mgCarSince(c);
+    if (rule && since && R.now - since >= rule.h * 3600e3) {
+      var st = R.items[key + c.stage] = R.items[key + c.stage] || { n: 0, t: 0 };
+      if (st.n < 3 && (!st.t || R.now - st.t >= 24 * 3600e3)) {
+        var p = mgCarsOwner(R, rule.to), age = Math.round((R.now - since) / 36e5);
+        add(p, mgCarLine(c) + ' (' + c.id + ') — ' + rule.ask + ' · ' + (age >= 48 ? Math.round(age / 24) + ' days' : age + 'h') + ' at ' + MG_CARS_NAME[c.stage], c.id);
+        st.n++; st.t = R.now;
+        if (st.n >= 2 && p !== R.logan) boss.push(mgCarLine(c) + ' — ' + rule.ask + ' (asked ' + p.name + ' ' + st.n + ' times)');
+      }
+    }
+    var listed = mgCarListedAt(c);
+    if (listed && (c.stage === 'forsale' || c.stage === 'listing')) {
+      var d = Math.floor((R.now - listed) / 864e5);
+      [[60, 'wholesale it out — cash is stuck'], [45, 'drop the price'], [30, 'review the price']].some(function (x) {
+        if (d < x[0]) return false;
+        if (!R.items[key + 'age' + x[0]]) { R.items[key + 'age' + x[0]] = R.now; boss.push(mgCarLine(c) + ' on sale ' + d + ' days — ' + x[1] + (m.price ? ' (at £' + Math.round(m.price) + ', margin £' + Math.round(m.margin) + ')' : '')); }
+        return true;
+      });
+    }
+    if (mgCarNum(c.prepActual) > m.est + MG_CARS_OVER && !c.overspendOk && !R.items[key + 'over']) {
+      R.items[key + 'over'] = R.now; boss.push(mgCarLine(c) + ' — prep £' + Math.round(mgCarNum(c.prepActual)) + ' is £' + Math.round(mgCarNum(c.prepActual) - m.est) + ' over the £' + Math.round(m.est) + ' estimate. OK it on the Buy & Sell board or stop the work.');
+    }
+    if (m.bid != null && mgCarNum((c.buy || {}).price) > m.bid && c.stage !== 'shortlist' && c.stage !== 'passed' && !R.items[key + 'overbid']) {
+      R.items[key + 'overbid'] = R.now; boss.push(mgCarLine(c) + ' — bought at £' + Math.round(mgCarNum(c.buy.price)) + ', over the max bid of £' + m.bid + '.');
+    }
+  });
+  Object.keys(asks).forEach(function (wa) {
+    var a = asks[wa];
+    R.sayNow(a.p, '🚘 Buy & Sell — cars waiting on you:\n' + a.lines.map(function (l) { return '• ' + l; }).join('\n') + '\nUpdate the car on the Buy & Sell board (cars.html), or tell me what\'s holding it up.', null, 'Joseph');
+  });
+  // the chase shows in the car's log on the Buy & Sell board (live runs only)
+  if (R.live && Object.keys(logs).length) apSafe(function () { apCasRow(MG_CARS_ROW, function (d) {
+    if (!d || !d.cars) return null; var at = apLondon(new Date(R.now), 'dd MMM yyyy, HH:mm');
+    d.cars.forEach(function (c) { (logs[c.id] || []).forEach(function (t) { c.log = c.log || []; c.log.unshift({ at: at, by: 'Joseph', t: t }); }); }); return d; }); });
+  if (boss.length && R.logan) R.sayNow(R.logan, '🚘 Buy & Sell — for you:\n' + boss.map(function (l) { return '• ' + l; }).join('\n'), null, 'Joseph');
+}
+// one line for Joseph's reports / Aisha's money summary
+function mgCarsSummary(R) {
+  var cars = mgCars(R); if (!cars.length) return '';
+  var stock = cars.filter(function (c) { return MG_CARS_STOCK.indexOf(c.stage) >= 0; });
+  var cash = stock.reduce(function (a, c) { return a + mgCarMoney(c).cost; }, 0);
+  var aged = stock.filter(function (c) { var l = mgCarListedAt(c); return l && (c.stage === 'forsale' || c.stage === 'listing') && R.now - l >= 30 * 864e5; }).length;
+  var ym = apLondon(new Date(R.now), 'yyyy-MM');
+  var sold = cars.filter(function (c) { return (c.stage === 'sold' || c.stage === 'done') && String((c.sale || {}).date || '').slice(0, 7) === ym; });
+  var gp = sold.reduce(function (a, c) { return a + (mgCarMoney(c).margin || 0); }, 0);
+  var forSale = stock.filter(function (c) { return c.stage === 'forsale' || c.stage === 'deposit'; }).length;
+  return '🚘 Buy & Sell: ' + stock.length + ' car' + (stock.length === 1 ? '' : 's') + ' in stock (£' + Math.round(cash).toLocaleString('en-GB') + ' tied up), ' + forSale + ' for sale' +
+    (aged ? ', ' + aged + ' listed 30+ days' : '') + ' · sold this month ' + sold.length + (sold.length ? ' (profit £' + Math.round(gp).toLocaleString('en-GB') + ')' : '');
 }

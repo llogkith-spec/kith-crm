@@ -144,6 +144,7 @@ HAND OVER TO A PERSON (set "handover") when ANY of these is true — then your r
 - Haggling, asking for a discount beyond the offers above, or asking for a "cash price" / a price without VAT → reply exactly in this spirit: "I'll speak to the manager and get them to contact you." Never discuss cash or VAT-free prices. → to: "director", reason "cash price / discount request"
 - Invoices, payments, refunds → to: "accounts"
 - Parts-only enquiry (buying parts) → to: "parts"
+- Wants to BUY one of our used cars (see CARS FOR SALE), or sell us their car / part-exchange → to: "director", reason "car sale enquiry"
 - Recovery / broken down / stuck somewhere → to: "adviser", priority urgent
 - An EXISTING job or conversation: their car is already with us, they mention a quote/estimate they were sent, a part arriving, collection, paying a balance, a call they were promised, or a staff member by name (Logan, Elvis, Ali, Sudha, Joel, Paul…) → to: "adviser" (payments → "accounts"). Don't ask them anything — just say you'll get the team to come back to them.
 - They say it's cheaper elsewhere: don't drop the price — win it on value in one line (fitted properly, quality parts, 6-month warranty, written price, Payment Assist). If they still push → "I'll speak to the manager and get them to contact you." → to: "director"
@@ -256,6 +257,10 @@ Deno.serve(async (req) => {
     `FREE DAYS (mechanical, the only days you can book): ${lead.free_days.slice(0, 8).map((d: any) => `${cut(d && d.label, 30)} = ${cut(d && d.date, 10)}`).join("; ")}\n` +
     (lead.on_way ? `- They're booked in TODAY and KITH has just asked if they're on their way. They confirm → "Great, see you soon!" (no handover). Running late → "No problem, thanks for letting us know — see you soon." and handover to "adviser" (normal) with reason "running late". Can't make it / want another day → offer FREE DAYS and rebook with "booking" (no handover). Anything else → answer or hand over as usual. Don't treat this as an existing-job handover.\n` : "") +
     `- First message from KITH in this chat: ${msgs.some((m: any) => m.dir === "KITH") ? "no, we've replied before" : "yes"}\n` +
+    (lead.cars_for_sale ? `\nCARS FOR SALE (KITH buys and sells used cars — 7 Dec 2026):\n${cut(lead.cars_for_sale, 1500)}\n` +
+      `If they ask about buying a car: answer ONLY from this list (year, model, mileage, price, the prep done — full service, new brakes, four new tyres, MOT, HPI clear). ` +
+      `Offer a viewing (Mon–Fri 8am–8pm, Sat 8am–5pm, Unit 1 Soho Mills, Hackbridge SM6 7HN); a test drive needs their driving licence. Never agree a lower price, finance, a warranty, a part-exchange value or hold the car — say Logan will call them to sort that. ` +
+      `Then hand over to "director" (reason "car sale enquiry") with what car they want and when they can view. A car not on the list → ask what they're after (model, budget) and hand over the same way. Someone wanting to SELL us their car → ask the reg, mileage and a few photos, then hand over to "director".\n` : "") +
     (lead.history ? `\nTHIS CUSTOMER'S FILE (from the CRM — what they've had done with us before):\n${cut(lead.history, 2000)}\n` +
       `How to use it: if they've been before, greet them as a returning customer and don't ask for details we already have (car, reg, name). Mention past work only when it helps ("we did your front pads in March — is it the rears now?"). ` +
       `An OPEN job means they're probably asking about that car — answer about it. Never quote their old prices as today's price. Never mention money they owe or a complaint on file — if either is there and they ask to book or ask about money, hand over to the team ("I'll get the team to look at this for you").\n` : "") +

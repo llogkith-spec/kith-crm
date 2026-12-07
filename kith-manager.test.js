@@ -2225,5 +2225,43 @@ console.log('106. Sarah\'s day: all chats reviewed, left-waiting listed (Logan 7
   ok(m && /Did not ask for the reg before booking \(Mo\)/.test(m.text) && /1\. Always get the reg/.test(m.text), 'slips + a rule to learn');
 }
 
+console.log('107. Buy & Sell: Joseph chases stuck stock cars, aged stock + overspend → Logan, Sarah knows what\'s for sale (Logan 7 Dec)');
+{
+  const w = world();
+  const iso = (d, h) => new Date(T('2026-12-07T10:00:00Z') - (d * 24 + (h || 0)) * 3600e3).toISOString();
+  w.put('__cars__', { next: 5, cars: [
+    { id: 'KS-001', reg: 'AA15 AAA', year: 2015, make: 'Audi', model: 'A3', mileage: '120000', stage: 'precheck', stageAt: { precheck: iso(2) } },
+    { id: 'KS-002', reg: 'BB16 BBB', year: 2016, make: 'BMW', model: '118d', mileage: 95000, stage: 'forsale', stageAt: { forsale: iso(46) },
+      buy: { price: 3000, fees: 300, transport: 100 }, fixedSpec: 700, prepActual: 720, listing: { price: 5200, date: iso(46).slice(0, 10) } },
+    { id: 'KS-003', reg: 'CC17 CCC', year: 2017, make: 'VW', model: 'Golf', stage: 'prep', stageAt: { prep: iso(1) }, fixedSpec: 600, prepActual: 900 },
+    { id: 'KS-004', reg: 'DD18 DDD', make: 'Seat', model: 'Leon', stage: 'onsite', stageAt: { onsite: iso(0, 3) } }] });
+  w.run('2026-12-07T10:00:00Z');
+  const su = to(w, SU).filter(m => /Buy & Sell — cars waiting on you/.test(m.text));
+  ok(su.length === 1 && /AA15 AAA 2015 Audi A3 \(KS-001\) — pre-check not finished/.test(su[0].text), 'stuck pre-check → Sudha (workshop on shift)');
+  ok(su.length === 1 && !/DD18/.test(su[0].text), 'a car only 3h on site is not chased yet');
+  ok((w.rows.__cars__.data.cars[0].log || []).some(l => l.by === 'Joseph' && /asked Sudha: pre-check not finished/.test(l.t)), 'chase written to the car\'s log on the board');
+  const lo = to(w, L).filter(m => /Buy & Sell — for you/.test(m.text));
+  ok(lo.length === 1 && /BB16 BBB .* on sale 46 days — drop the price \(at £5200, margin £1080\)/.test(lo[0].text), 'day 45+ on sale → Logan: drop the price, with margin');
+  ok(lo.length === 1 && /CC17 CCC .*prep £900 is £300 over the £600 estimate/.test(lo[0].text), 'prep overspend → Logan');
+  w.run('2026-12-07T10:05:00Z');
+  ok(to(w, SU).filter(m => /Buy & Sell/.test(m.text)).length === 1 && to(w, L).filter(m => /Buy & Sell — for you/.test(m.text)).length === 1, 'not repeated 5 min later');
+  w.run('2026-12-08T10:01:00Z');
+  ok(to(w, SU).filter(m => /Buy & Sell/.test(m.text)).length === 2, 'asked again the next day');
+  ok(to(w, L).some(m => /AA15 AAA .*asked Sudha 2 times/.test(m.text)), 'second ask → Logan told too');
+  const R = { now: T('2026-12-07T10:00:00Z'), items: {} };
+  const sum = w.ctx.mgCarsSummary(R);
+  ok(/4 cars in stock \(£\d[\d,]* tied up\), 1 for sale, 1 listed 30\+ days/.test(sum), 'stock line for the reports: ' + sum);
+  const list = w.ctx.apCarsForSale();
+  ok(/2016 BMW 118d, 95,000 miles — £5,200/.test(list) && !/BB16/.test(list) && !/Audi/.test(list), 'Sarah gets cars for sale (no regs, only on sale)');
+}
+{
+  const w = world();
+  w.put('__cars__', { cars: [{ id: 'KS-009', make: 'Audi', model: 'A3', stage: 'precheck', stageAt: { precheck: '2026-12-01T09:00:00Z' } }] });
+  w.run('2026-12-06T10:00:00Z');   // Sunday
+  ok(!w.outbox().some(m => /Buy & Sell/.test(m.text)), 'no stock chases on Sunday');
+  w.run('2026-12-07T21:00:00Z');   // after 8pm
+  ok(!w.outbox().some(m => /Buy & Sell/.test(m.text)), 'no stock chases after 8pm');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
