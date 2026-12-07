@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — Fleet &amp; dealer outreach</title>
+<script src="kith-core.js"></script>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#0b0b0b;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;color:var(--gold)}
+  header .who{margin-left:auto;color:var(--dim);font-size:12px}
+  a{color:var(--gold)}
+  main{max-width:1000px;margin:0 auto;padding:12px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  .tab.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0 4px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .kpi b{display:block;font-size:26px;color:var(--gold);line-height:1.1}
+  .kpi span{color:var(--dim);font-size:12.5px}
+  h2{font-size:15px;color:var(--gold);margin:22px 0 6px;text-transform:uppercase;letter-spacing:.6px}
+  .sub{color:var(--dim);font-size:12.5px;margin:-2px 0 8px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:13px;vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12px;background:#141414}
+  tr:last-child td{border-bottom:0}
+  .pill{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .pill.green{border-color:var(--green);color:var(--green)} .pill.amber{border-color:var(--amber);color:var(--amber)} .pill.red{border-color:var(--red);color:var(--red)}
+  .btn{background:#222;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:5px 9px;font-size:12.5px;cursor:pointer}
+  .btn.green{border-color:var(--green);color:var(--green)}
+  .gate{max-width:340px;margin:80px auto;text-align:center}
+  .gate select,.gate input{width:100%;margin:6px 0;padding:10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+  .empty{color:var(--dim);padding:14px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .wrapt{overflow-x:auto}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--gold);color:#111;padding:9px 16px;border-radius:999px;font-weight:700;display:none;z-index:9}
+
+  .grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+  .f input,.f select,.f textarea{width:100%;padding:8px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+  .f label{font-size:12px;color:var(--dim);display:block;margin:6px 0 2px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
+  textarea{min-height:90px}
+</style></head>
+<body>
+<div id="gate" class="gate">
+  <h1 style="color:var(--gold)">Fleet &amp; dealer outreach</h1>
+  <p class="sub">Local fleets and car dealers — Joseph emails them in short sequences and tells you when they reply.</p>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn" style="width:100%;padding:11px;background:var(--gold);color:#111;font-weight:700" onclick="login()">Open</button>
+  <p id="gerr" class="sub" style="color:var(--red)"></p>
+</div>
+<div id="app" style="display:none">
+<header>
+  <h1>Fleet &amp; dealers</h1>
+  <div class="tabs" id="tabs"></div>
+  <a href="index.html" style="font-size:12.5px">Pipeline</a> · <a href="crm.html" style="font-size:12.5px">Sales CRM</a>
+  <span class="who" id="me"></span>
+</header>
+<main id="out"><div class="empty">Loading…</div></main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+// 7 Dec 2026 (Logan: "fleet outreach, dealer partnerships — yeah, feel free"). Prospects live in the __b2b__ row. When
+// Outreach is ON, Joseph (kith-manager.gs mgB2B) emails new prospects Mon–Fri 10:00–16:00, up to "per day", from the
+// KITH Gmail: email 1, a follow-up 4 days later, a last one 6 days after that. Before each send he checks the inbox — a
+// reply stops the sequence, marks them Replied and WhatsApps Logan; "stop" / "unsubscribe" marks them Stop for good.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+let ME = null, ROW = null, D = null, TAB = 'list', FILTER = 'all';
+const STATUSES = { new: 'New', emailed: 'Emailed', replied: 'Replied', meeting: 'Meeting', won: 'Won ✓', no: 'Not interested', stop: 'Stop — never email', done: 'No reply (sequence done)' };
+const DEF_T = {
+  fleet: [
+    { s: 'Servicing and repairs for {company}\'s vehicles', b: 'Hi {first},\n\nI\'m Logan, owner of KITH Cars in Hackbridge (SM6) — a garage and bodyshop under one roof. We look after cars and vans for local businesses: servicing, MOTs, diagnostics, repairs, and accident and bodywork.\n\nFor fleets we offer:\n• Priority booking, so vehicles are off the road for as little time as possible\n• Collection and return from your site\n• One invoice a month on account\n• Mechanical and bodywork in one place — 3 months\' guarantee on mechanical work, 12 months on bodywork\n• Courtesy cars available\n\nWould a quick call be worth it to see if we can look after a few of your vehicles?\n\nLogan\nKITH Cars · 020 4629 9469 · kithcars.com\nUnit 1, Soho Mills, London Road, Hackbridge SM6 7HN\n\n(Not for you? Just reply "stop" and I won\'t email again.)' },
+    { s: 'Re: Servicing and repairs for {company}\'s vehicles', b: 'Hi {first},\n\nJust following up on my note last week. If it helps, send me the reg of the next vehicle that\'s due a service, MOT or repair and I\'ll get you a price the same day so you can compare.\n\nIs there someone else who looks after the vehicles I should speak to?\n\nLogan\nKITH Cars · 020 4629 9469\n\n(Reply "stop" and I won\'t email again.)' },
+    { s: 'Last one from me — KITH Cars', b: 'Hi {first},\n\nI won\'t keep emailing — if you ever need a garage or bodyshop for {company}\'s vehicles, we\'re in Hackbridge, 8am–8pm weekdays and 8am–5pm Saturdays, and you can WhatsApp us on 07923 688259.\n\nAll the best,\nLogan\nKITH Cars · kithcars.com' }],
+  dealer: [
+    { s: 'Prep and repairs for {company}', b: 'Hi {first},\n\nI\'m Logan, owner of KITH Cars in Hackbridge (SM6) — garage and bodyshop under one roof. We do prep work for local dealers so cars are ready for the forecourt faster:\n\n• Bumper and panel resprays, dents and scratches\n• Alloy wheel refurbs (scuffed and kerbed)\n• Services, MOTs and diagnostics before sale\n• Collection and return, and invoices per car or monthly\n\nCould I quote your next few cars? Send me the regs and photos and you\'ll have prices the same day.\n\nLogan\nKITH Cars · 020 4629 9469 · kithcars.com\nUnit 1, Soho Mills, London Road, Hackbridge SM6 7HN\n\n(Not for you? Just reply "stop" and I won\'t email again.)' },
+    { s: 'Re: Prep and repairs for {company}', b: 'Hi {first},\n\nFollowing up on my email — happy to do one car first so you can see the finish and the turnaround before sending more.\n\nWho\'s the best person to talk to about prep?\n\nLogan\nKITH Cars · 020 4629 9469\n\n(Reply "stop" and I won\'t email again.)' },
+    { s: 'Last one from me — KITH Cars', b: 'Hi {first},\n\nI won\'t keep emailing — if you ever need prep, paint or mechanical work on stock, we\'re 10 minutes away in Hackbridge. WhatsApp 07923 688259 with a reg and photos for a price.\n\nAll the best,\nLogan\nKITH Cars · kithcars.com' }] };
+
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => (list || KithCore.now()).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)) && (KithCore.hasRole(p, 'director') || KithCore.hasRole(p, 'adviser')))
+    .forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }));
+  try { const saved = JSON.parse(localStorage.getItem('kith-crm-me') || 'null'); if (saved && saved.t > Date.now() - 12 * 3600e3) { ME = saved.name; setTimeout(start, 0); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, pin = document.getElementById('pin').value;
+  const p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, pin)) { document.getElementById('gerr').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-crm-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {}
+  start();
+}
+const myName = () => ME === KithCore.BOSS ? 'Logan' : ME;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const dshort = t => t ? new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '';
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 2600); }
+function start() { document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = ''; document.getElementById('me').textContent = myName(); load(); }
+async function load() {
+  const r = await fetch(SB + '/rest/v1/jobs?id=eq.__b2b__&select=id,data,updated_at', { headers: H });
+  const rows = r.ok ? await r.json() : [];
+  ROW = rows[0] || null; D = Object.assign({ prospects: [], on: false, perDay: 15, templates: DEF_T }, (ROW && ROW.data) || {});
+  if (!D.templates || !D.templates.fleet) D.templates = DEF_T;
+  render();
+}
+// save with a compare-and-swap on updated_at; on a clash, reload and redo the change
+async function save(change, msg) {
+  for (let i = 0; i < 3; i++) {
+    change(D);
+    const body = JSON.stringify({ id: '__b2b__', data: D, updated_at: new Date().toISOString() });
+    let r;
+    if (!ROW) r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body });
+    else r = await fetch(SB + '/rest/v1/jobs?id=eq.__b2b__&updated_at=eq.' + encodeURIComponent(ROW.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body });
+    const out = r.ok ? await r.json() : [];
+    if (out && out[0]) { ROW = out[0]; D = Object.assign(D, ROW.data); render(); if (msg) toast(msg); return true; }
+    await load();
+  }
+  toast('Couldn\'t save — refresh and try again'); return false;
+}
+function first(n) { return String(n || '').trim().split(/\s+/)[0] || 'there'; }
+function render() {
+  const P = D.prospects || [], cnt = k => P.filter(p => p.status === k).length;
+  document.getElementById('tabs').innerHTML = [['list', 'Prospects'], ['add', '+ Add'], ['emails', 'Emails'], ['set', 'Settings']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
+  let h = `<div class="kpis">
+    <div class="kpi"><b>${P.length}</b><span>prospects</span></div>
+    <div class="kpi"><b>${cnt('emailed')}</b><span>being emailed</span></div>
+    <div class="kpi"><b>${cnt('replied') + cnt('meeting')}</b><span>replied / meeting</span></div>
+    <div class="kpi"><b>${cnt('won')}</b><span>won</span></div>
+    <div class="kpi"><b style="color:${D.on ? 'var(--green)' : 'var(--red)'}">${D.on ? 'ON' : 'OFF'}</b><span>outreach (${D.perDay}/day)</span></div></div>`;
+  if (TAB === 'list') {
+    const shown = P.filter(p => FILTER === 'all' || p.status === FILTER || p.type === FILTER);
+    h += `<div class="tabs" style="margin:8px 0">${['all', 'fleet', 'dealer'].concat(Object.keys(STATUSES)).map(k => `<button class="tab${k === FILTER ? ' on' : ''}" onclick="FILTER='${k}';render()">${k === 'all' ? 'All' : k === 'fleet' ? 'Fleets' : k === 'dealer' ? 'Dealers' : STATUSES[k]}</button>`).join('')}</div>`;
+    h += shown.length ? `<div class="wrapt"><table><tr><th>Company</th><th>Contact</th><th>Type</th><th>Emails</th><th>Status</th><th>Notes</th></tr>` + shown.map(p => `<tr>
+      <td><b>${esc(p.company)}</b>${p.area ? '<br><span class="sub">' + esc(p.area) + '</span>' : ''}</td>
+      <td>${esc(p.contact || '')}<br><span class="sub">${esc(p.email || '')}${p.phone ? ' · ' + esc(p.phone) : ''}</span></td>
+      <td>${p.type === 'dealer' ? 'Dealer' : 'Fleet'}</td>
+      <td>${(p.sent || []).map(s => 'Email ' + s.n + ' ' + dshort(s.at)).join('<br>') || '—'}${p.replyAt ? '<br><span class="pill green">replied ' + dshort(p.replyAt) + '</span>' : ''}${p.reply ? '<br><span class="sub">"' + esc(p.reply.slice(0, 140)) + '"</span>' : ''}</td>
+      <td><select onchange="setStatus('${p.id}',this.value)">${Object.keys(STATUSES).map(k => `<option value="${k}"${p.status === k ? ' selected' : ''}>${STATUSES[k]}</option>`).join('')}</select></td>
+      <td><span class="sub">${esc(p.notes || '')}</span> <button class="btn" onclick="note('${p.id}')">✎</button></td></tr>`).join('') + '</table></div>'
+      : '<div class="empty">No prospects here yet — add some on "+ Add".</div>';
+  } else if (TAB === 'add') {
+    h += `<div class="card f"><h2 style="margin-top:0">Add one</h2><div class="grid2">
+      <div><label>Type</label><select id="a-type"><option value="fleet">Fleet (vans / company cars)</option><option value="dealer">Car dealer</option></select></div>
+      <div><label>Company</label><input id="a-company"></div><div><label>Contact name</label><input id="a-contact"></div>
+      <div><label>Email</label><input id="a-email" type="email"></div><div><label>Phone</label><input id="a-phone"></div><div><label>Area</label><input id="a-area" placeholder="e.g. Croydon"></div></div>
+      <label>Notes</label><input id="a-notes"><button class="btn green" style="margin-top:10px" onclick="addOne()">Add</button></div>
+      <div class="card f"><h2 style="margin-top:0">Paste a list</h2><p class="sub">One per line: <b>company, contact, email, phone, fleet or dealer, area</b> (commas or tabs — straight from a spreadsheet).</p>
+      <textarea id="a-bulk" placeholder="Sutton Plumbing Ltd, Dave Smith, dave@suttonplumbing.co.uk, 07700 900000, fleet, Sutton"></textarea>
+      <button class="btn green" style="margin-top:8px" onclick="addBulk()">Add all</button></div>`;
+  } else if (TAB === 'emails') {
+    h += `<p class="sub">Joseph sends Email 1, then Email 2 four days later, then Email 3 six days after that — unless they reply. {first} = contact's first name, {company} = company. Edit and press Save.</p>`;
+    ['fleet', 'dealer'].forEach(t => { (D.templates[t] || []).forEach((e, i) => { h += `<div class="card f"><b>${t === 'fleet' ? 'Fleet' : 'Dealer'} — Email ${i + 1}</b>
+      <label>Subject</label><input id="t-${t}-${i}-s" value="${esc(e.s)}"><label>Body</label><textarea id="t-${t}-${i}-b" style="min-height:220px">${esc(e.b)}</textarea></div>`; }); });
+    h += `<button class="btn green" onclick="saveT()">Save emails</button> <button class="btn" onclick="if(confirm('Put the original wording back?'))save(d=>{d.templates=DEF_T},'Original emails back')">Reset to original</button>`;
+  } else {
+    h += `<div class="card f"><label>Outreach</label><select id="s-on"><option value="0"${D.on ? '' : ' selected'}>OFF — nothing is sent</option><option value="1"${D.on ? ' selected' : ''}>ON — Joseph sends Mon–Fri 10:00–16:00</option></select>
+      <label>New prospects emailed per day (max 40)</label><input id="s-per" type="number" min="1" max="40" value="${D.perDay}">
+      <button class="btn green" style="margin-top:10px" onclick="saveS()">Save</button>
+      <p class="sub" style="margin-top:10px">Emails go from the KITH Gmail that runs Joseph. Business emails only (UK rules allow emailing companies, with a way to opt out — every email says reply "stop"). Check the wording on "Emails" before switching on.</p></div>`;
+  }
+  document.getElementById('out').innerHTML = h;
+}
+const v = id => (document.getElementById(id).value || '').trim();
+function mk(o) { return Object.assign({ id: 'B' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), status: 'new', addedBy: myName(), addedAt: Date.now(), sent: [] }, o); }
+function dupe(email) { return (D.prospects || []).some(p => p.email && email && p.email.toLowerCase() === email.toLowerCase()); }
+function addOne() {
+  const o = mk({ type: v('a-type'), company: v('a-company'), contact: v('a-contact'), email: v('a-email'), phone: v('a-phone'), area: v('a-area'), notes: v('a-notes') });
+  if (!o.company || !/@/.test(o.email)) { toast('Company and email needed'); return; }
+  if (dupe(o.email)) { toast('Already on the list'); return; }
+  save(d => { d.prospects = (d.prospects || []).filter(p => p.id !== o.id).concat([o]); }, 'Added ' + o.company).then(ok => { if (ok) TAB = 'list', render(); });
+}
+function addBulk() {
+  const lines = v('a-bulk').split(/\n+/).map(l => l.split(/\t|,/).map(x => x.trim())).filter(c => c.length >= 3);
+  const add = []; let skip = 0;
+  lines.forEach(c => { const email = c.find(x => /@/.test(x)) || ''; if (!email || dupe(email) || add.some(a => a.email.toLowerCase() === email.toLowerCase())) { skip++; return; }
+    const type = c.some(x => /^dealer/i.test(x)) ? 'dealer' : 'fleet';
+    add.push(mk({ type, company: c[0], contact: /@/.test(c[1]) ? '' : c[1], email, phone: c.find(x => /^[+0][\d\s]{9,}$/.test(x)) || '', area: c[5] || '' })); });
+  if (!add.length) { toast('Nothing to add' + (skip ? ' (' + skip + ' duplicates / no email)' : '')); return; }
+  save(d => { const ids = new Set((d.prospects || []).map(p => p.id)); d.prospects = (d.prospects || []).concat(add.filter(a => !ids.has(a.id))); }, 'Added ' + add.length + (skip ? ', skipped ' + skip : '')).then(ok => { if (ok) TAB = 'list', render(); });
+}
+function setStatus(id, s) { save(d => { const p = d.prospects.find(x => x.id === id); if (p) { p.status = s; p.statusBy = myName(); p.statusAt = Date.now(); } }, 'Saved'); }
+function note(id) { const p = D.prospects.find(x => x.id === id); const n = prompt('Notes for ' + (p && p.company), (p && p.notes) || ''); if (n == null) return; save(d => { const q = d.prospects.find(x => x.id === id); if (q) q.notes = n; }, 'Saved'); }
+function saveT() { const T = { fleet: [], dealer: [] }; ['fleet', 'dealer'].forEach(t => { for (let i = 0; i < 3; i++) T[t].push({ s: v(`t-${t}-${i}-s`), b: document.getElementById(`t-${t}-${i}-b`).value }); }); save(d => { d.templates = T; }, 'Emails saved'); }
+function saveS() { const on = v('s-on') === '1', per = Math.max(1, Math.min(40, parseInt(v('s-per'), 10) || 15)); save(d => { d.on = on; d.perDay = per; d.onBy = myName(); d.onAt = Date.now(); }, on ? 'Outreach ON' : 'Outreach OFF'); }
+</script>
+</body></html>
