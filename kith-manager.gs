@@ -3282,7 +3282,7 @@ function mgCourtesyDay(R) {
   if (apLondon(new Date(R.now), 'u') === '7') return;
   var mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd'), tomorrow = apLondon(new Date(R.now + 864e5), 'yyyy-MM-dd');
   R.jobs.forEach(function (j0) {
-    var j = R.jobsById[j0.id], c = j && j.courtesy; if (!c || !c.requested || c.declined || j.stage !== 'booked') return;
+    var j = R.jobsById[j0.id], c = j && j.courtesy; if (!c || !c.requested || c.declined || j.stage !== 'booked' || apIsClaimJob(j)) return;   // 7 Dec: claims → rental team, no agreement
     if (j.bookedFor === tomorrow && !c.signedAt && mins >= 17 * 60 && !R.items['ccr:' + j.id]) {
       R.items['ccr:' + j.id] = { t: R.now };
       mgCustomer(R, j, 'courtesy_terms', 'Hi ' + apFirst(j.name) + ', just a reminder to sign the courtesy car agreement before tomorrow — it only takes a minute: ' + apCourtesyLink(j) + ' — Sarah, KITH Cars', 'courtesy car agreement reminder');

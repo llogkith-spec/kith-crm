@@ -1053,7 +1053,7 @@ console.log('Courtesy car: offer → customer asks → agreement link → signed
   const w = world({}), c = w.ctx;
   ok(/courtesy car/.test(c.apCourtesyOffer({ work: 'Respray rear bumper', bookSide: 'bodywork' })) && /£40 \+ VAT/.test(c.apCourtesyOffer({ work: 'Respray rear bumper', bookSide: 'bodywork' })), 'bodywork reminder offers a courtesy car at £40 + VAT a day');
   ok(c.apCourtesyOffer({ work: 'Oil change', srtLines: [{ op: 'Oil change', book: 0.5 }] }) === '', 'a quick service doesn\'t');
-  ok(/no charge/.test(c.apCourtesyOffer({ work: 'Non-fault accident claim repair', bookSide: 'bodywork' })), 'free on a non-fault claim');
+  ok(/accident management rental team/.test(c.apCourtesyOffer({ work: 'Non-fault accident claim repair', bookSide: 'bodywork' })) && !/£40/.test(c.apCourtesyOffer({ id: 'acc-x1', work: 'Bumper', bookSide: 'bodywork' })), 'a claim offers the rental team, not our car (7 Dec)');
   ok(c.AP_COURTESY_WANT_RX.test('Yes please, I need a courtesy car') && c.AP_COURTESY_WANT_RX.test('courtesy car') && !c.AP_COURTESY_WANT_RX.test('my car is making a noise'), 'spots a customer asking for one');
   const t0 = Date.now() - 5 * 60e3;
   w.put('__leads__', { leads: [{ id: 'LCC', phone: '447700900777', name: 'Dan Smith', jobId: 'JCC', messages: [{ dir: 'in', t: t0, at: 'x', text: 'Yes please I need a courtesy car' }] }] });
@@ -1096,6 +1096,20 @@ console.log('Sarah knows the customer: their file from the CRM (Logan 7 Dec)');
   const h = c.apCustomerHistory({ phone: '447700900321', reg: '' }, Date.now());
   ok(/3 jobs/.test(h) && /front brake pads · £180\.00 inc VAT, paid · done/.test(h) && /clutch · £650\.00 inc VAT, OWES £500\.00/.test(h) && /OPEN NOW \(booked, booked 2026-12-09\)/.test(h), 'past work, money and the open job');
   ok(c.apCustomerHistory({ phone: '447700900999' }, Date.now()) === '', 'new customer → nothing');
+}
+
+console.log('Courtesy car on an insurance claim → rental team, no agreement (live Karvin, Logan 7 Dec)');
+{
+  const w = world({}), c = w.ctx, t0 = Date.now() - 5 * 60e3;
+  w.put('__leads__', { leads: [{ id: 'LKV', phone: '447700900666', name: 'Karl', jobId: 'acc-kv1', messages: [{ dir: 'in', t: t0, at: 'x', text: 'can I get a courtesy car please' }] }] });
+  w.put('__outbox__', { msgs: [] });
+  w.put('acc-kv1', { stage: 'booked', name: 'Karl', reg: 'KV19ABC', bookedFor: '2026-12-09', work: 'Rear bumper — accident' });
+  c.apStepCourtesy({}, Date.now());
+  const box = w.get('__outbox__').msgs, cust = box.find(m => m.to === '447700900666');
+  ok(cust && /accident management rental team/.test(cust.text) && !/courtesy\.html/.test(cust.text), 'customer told the rental team will sort it — no agreement link');
+  ok(box.some(m => m.kind === 'staff_ping' && /HIRE CAR on a claim — Karl · KV19ABC/.test(m.text)), 'team told to pass it to the rental team');
+  ok(w.get('acc-kv1').courtesy.rental && !w.get('acc-kv1').courtesy.requested, 'marked as rental, not our courtesy car');
+  c.apStepCourtesy({}, Date.now()); ok(w.get('__outbox__').msgs.length === box.length, 'not twice');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');

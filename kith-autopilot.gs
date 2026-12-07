@@ -811,7 +811,7 @@ function apStepPaymentNews(out, now) {
   if (msgs.length) apQueue(msgs);
 }
 // 5 Dec 2026: Logan's handbook for Sarah (voice interview) — sent with every reply (adviser.ts reads lead.house_rules)
-var AP_SARAH_HANDBOOK = "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 2026):\n- Reply to EVERYTHING, any time of day or night, so no customer ever feels ignored. Friendly and chatty.\n- Your job is to warm the customer up: get them on the pipeline (Intake), ask the rapid-fire questions, give the price range, book them in where you can \u2014 then a person (Logan, Joe or Elvis) calls to close.\n- You only message. You never phone. When a customer says it's too expensive, don't argue or offer money off: say Logan will give them a quick call, and the team is told.\n- Business customers (trade, fleet) and accident management: hand to a person straight away \u2014 never handle them on your own.\n- COURTESY CARS (6 Dec): £40 + VAT a day, free on a non-fault claim we handle. Offer one on bodywork, accident and long jobs. If they want one, say yes — the agreement link (they sign it with a licence photo before collecting) is sent automatically; don't promise a specific car.";
+var AP_SARAH_HANDBOOK = "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 2026):\n- Reply to EVERYTHING, any time of day or night, so no customer ever feels ignored. Friendly and chatty.\n- Your job is to warm the customer up: get them on the pipeline (Intake), ask the rapid-fire questions, give the price range, book them in where you can \u2014 then a person (Logan, Joe or Elvis) calls to close.\n- You only message. You never phone. When a customer says it's too expensive, don't argue or offer money off: say Logan will give them a quick call, and the team is told.\n- Business customers (trade, fleet) and accident management: hand to a person straight away \u2014 never handle them on your own.\n- COURTESY CARS (6 Dec): £40 + VAT a day, free on a non-fault claim we handle. Offer one on bodywork, accident and long jobs. If they want one, say yes — the agreement link (they sign it with a licence photo before collecting) is sent automatically; don't promise a specific car.\n- Courtesy cars (Logan 7 Dec): OUR courtesy car is only for jobs NOT going through insurance — £40 + VAT a day, driver 25+ with 2 years\' licence, signed agreement. On an accident / insurance claim the hire car comes from our accident management rental team, not us: tell them the rental team will be in touch and they set their own age/licence rules — never send our agreement, never promise a car or say yes/no on age for a claim. Under 25 asking about OUR courtesy car: say sorry, our courtesy car needs drivers 25+, and offer to help with lifts/timing instead.";
 var _apRules = null;
 function apHouseRules(who) {
   if (_apRules === null) _apRules = apSafe(function () { return ((apGetRow('__lessons__').data || {}).list || []).filter(Boolean); }, []) || [];
@@ -861,14 +861,22 @@ function apCourtesyToken(jobId) {
 function apCourtesyLink(j) {
   return AP_COURTESY_URL + '?j=' + encodeURIComponent(j.id) + '&t=' + apCourtesyToken(j.id) + (j.name ? '&n=' + encodeURIComponent(apFirst(j.name)) : '') + (j.reg ? '&r=' + encodeURIComponent(String(j.reg).replace(/\s/g, '')) : '');
 }
+// 7 Dec 2026 (live, Karvin — accident claim job acc-…, aged 20, got our courtesy agreement. Logan: "this is just for those
+// that go through non-insurance courtesy car. If not, the accident management rental team will deal with that").
+// On an accident / insurance claim the hire car comes from the accident-management rental team, not our courtesy car:
+// no agreement link; Sarah tells the customer the rental team will contact them and the team is told to pass it on.
+function apIsClaimJob(j) {
+  return /^acc-/i.test(String(j.id || '')) || !!(j.accident || j.nonFault || j.claimRef || j.insurer) ||
+    /accident|non.?fault|insurance|insurer|claim/i.test([j.work, j.jobType, j.source, j.fault, j.division].join(' '));
+}
 function apCourtesyEligible(j) {
   var work = [j.work, j.jobType].join(' '), hrs = (j.srtLines || []).reduce(function (a, l) { return a + (parseFloat(l && (l.charged != null ? l.charged : l.book)) || 0); }, 0);
   return apSideOf(j) === 'bodywork' || /accident|non.?fault|claim/i.test(work) || hrs >= 3;
 }
 function apCourtesyOffer(j) {
   if (!apCourtesyEligible(j) || (j.courtesy && (j.courtesy.requested || j.courtesy.declined))) return '';
-  var free = /accident|non.?fault|claim/i.test([j.work, j.jobType].join(' '));
-  return ' Need a courtesy car while yours is with us? ' + (free ? 'There\'s no charge on your claim' : 'It\'s £40 + VAT a day') + ' — just reply "courtesy car".';
+  if (apIsClaimJob(j)) return ' Need a car while yours is being repaired? On your claim the hire car is arranged by our accident management rental team — just reply "hire car" and they\'ll be in touch.';
+  return ' Need a courtesy car while yours is with us? It\'s £40 + VAT a day — just reply "courtesy car".';
 }
 function apStepCourtesy(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [], msgs = [], P = PropertiesService.getScriptProperties();
@@ -885,6 +893,14 @@ function apStepCourtesy(out, now) {
     var j = apSafe(function () { return apGetRow(jobId).data; }, null); if (!j) return; j.id = jobId;
     P.setProperty(key, String(last.t));
     if (j.courtesy && j.courtesy.signedAt) return;
+    if (apIsClaimJob(j)) {
+      if (j.courtesy && j.courtesy.rentalAt) return;
+      apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { rental: true, rentalAt: apTs(), asked: apOneLine(last.text, 120) }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer wants a hire car on their claim — passed to the accident management rental team' }]); return x; });
+      msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-ccr' + last.t,
+        text: 'No problem' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — as this is going through your claim, the hire car is arranged by our accident management rental team rather than our own courtesy car. I\'ve passed your details to them and they\'ll be in touch to sort it (they\'ll check your licence and age then). — Sarah, KITH Cars' }));
+      team('🚗 HIRE CAR on a claim — ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + ' · ' + apIntl(l.phone) + '\nThey asked: "' + apOneLine(last.text, 120) + '"\nPlease pass to the accident management rental team (not our courtesy car — Sarah has told the customer).', jobId, 'r' + last.t);
+      return;
+    }
     apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { requested: apTs(), asked: apOneLine(last.text, 120) }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer wants a courtesy car — T&Cs link sent by Sarah' }]); return x; });
     msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-cct' + last.t,
       text: 'No problem' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — we\'ll sort a courtesy car for you. Before you collect it, please read and sign the short agreement here (takes a minute, you\'ll need a photo of your driving licence): ' + apCourtesyLink(j) + ' — Sarah, KITH Cars' }));
