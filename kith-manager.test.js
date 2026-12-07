@@ -51,7 +51,7 @@ function world(opts) {
   };
   const ctx = {
     console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, String, Number, Array, Object, RegExp, parseFloat, parseInt, encodeURIComponent, isNaN,
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
     UrlFetchApp, CacheService: { getScriptCache: () => cache },
     Utilities: { sleep() {}, formatDate: fmt },
   };
@@ -2113,6 +2113,23 @@ console.log('100. Aisha knows the accounts: the book (Logan 7 Dec)');
   ok(/no statements uploaded yet/.test(b), 'says when the bank is missing');
   ok(w.ctx.aiPaidSoFar({ payments: [{ amt: 50 }, { amount: 25 }] }) === 75, 'paid so far reads amt and amount');
   ok(/£360\.00 inc VAT/.test(w.ctx.aiAnswer(R, 'how much vat this month')), 'no-AI fallback answers VAT from the book');
+}
+
+console.log('101. Sarah\'s prices checked against what we charged (Logan 7 Dec)');
+{
+  const leads = [], jobs = [];
+  [[200, 300, 330], [200, 300, 320], [100, 140, 160], [300, 400, 460]].forEach((x, i) => {   // brakes: always ~30% over her range
+    leads.push({ id: 'PL' + i, phone: '4477009100' + (10 + i), jobId: 'PJ' + i, what: 'brake pads', agent: { brain: { lo: x[0], hi: x[1], cat: 'brakes' } } });
+    jobs.push({ id: 'PJ' + i, reg: 'PB1' + i + 'XYZ', name: 'P' + i, stage: 'review', stageAt: T('2026-12-01T10:00:00Z'), quote: x[2], invoicedAt: '01 Dec 2026, 10:00', paid: true, payStatus: 'Paid', work: 'brake pads' });
+  });
+  const w = world({ leads, jobs });
+  w.run('2026-12-07T08:45:00Z');
+  const tab = ((w.rows.__pricecheck__ || {}).data || {}).cats || {};
+  ok(tab.brakes && tab.brakes.n === 4 && tab.brakes.ratio >= 1.25 && tab.brakes.inside === 0, 'brakes: 4 jobs, invoiced ~30% over, none inside');
+  ok(to(w, L).some(m => /Sarah's prices vs what we charged/.test(m.text) && /brakes: 4 jobs, invoice \+\d+% vs her range, 0\/4 inside → her ranges now moved/.test(m.text)), 'Monday report to Logan');
+  const adj = w.ctx.apPriceAdjust('front brake pads please', 150, 200);
+  ok(adj.k > 1.2 && adj.lo > 180 && adj.hi > 240, 'Sarah\'s next brakes range is moved up');
+  ok(!w.ctx.apPriceAdjust('clutch', 500, 700).k, 'kinds with no data left alone');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

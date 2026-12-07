@@ -987,6 +987,51 @@ function apStepMissedCalls(out, now) {
 // the customer thanked. Once per number + code (Script Property).
 function apSpinResult(jobId) { var s = String(jobId || '') + '|kith-spin-1', h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
   return { win: h % 10 === 0, code: 'K' + h.toString(36).toUpperCase().slice(0, 6) }; }
+// 7 Dec 2026 (Logan: "Sarah's prices" — check her ranges against what we actually charged). Joseph keeps a table
+// (row __pricecheck__): for each kind of job, how the final invoice compared with the middle of the range Sarah sent.
+// When a kind has 4+ finished jobs and we've ended up charging 15%+ more or less than her range on average, Sarah's
+// next range for that kind is moved by that much (capped ±40%), and the job notes that it was adjusted.
+var AP_PRICE_CATS = [['MOT', /\bmot\b/i], ['service', /servic|oil change/i], ['brakes', /brake|pads?\b|discs?\b|calipers?/i], ['clutch', /clutch|flywheel/i],
+  ['timing belt', /timing (belt|chain)|cam ?belt|water pump/i], ['suspension', /suspension|shock|spring|arm|bush|drop link|ball joint/i],
+  ['exhaust', /exhaust|dpf|catalytic|\bcat\b|silencer/i], ['tyres', /tyre|tire|puncture|alignment|tracking/i], ['diagnostic', /diagnos|warning light|eml|engine light|fault code/i],
+  ['aircon', /air ?con|a\/c|regas/i], ['battery/electrics', /battery|alternator|starter|electric/i], ['bumper', /bumper/i], ['scratch/dent', /scratch|dent|scuff|paint/i],
+  ['wheels', /alloy|wheel refurb|kerb/i], ['bodywork', /panel|door|wing|bonnet|respray|accident|body/i]];
+function apPriceCat(text) { var t = String(text || ''); for (var i = 0; i < AP_PRICE_CATS.length; i++) if (AP_PRICE_CATS[i][1].test(t)) return AP_PRICE_CATS[i][0]; return 'other'; }
+function apPriceAdjust(what, lo, hi) {
+  var cat = apPriceCat(what), tab = apSafe(function () { return (apGetRow('__pricecheck__').data || {}).cats || {}; }, {}) || {}, c = tab[cat];
+  if (!c || c.n < 4 || !c.ratio || cat === 'other' || Math.abs(c.ratio - 1) < 0.15) return { lo: lo, hi: hi, cat: cat };
+  var k = Math.max(0.6, Math.min(1.4, c.ratio));
+  return { lo: Math.round(lo * k), hi: Math.round(hi * k), cat: cat, k: Math.round(k * 100) / 100, n: c.n };
+}
+// 7 Dec 2026 (Logan: "make them smarter … Sarah knows the customer"). Before Sarah replies she gets this customer's
+// file from the CRM: every car and visit on their number (or the reg they gave) — date, car, work, total, paid or
+// owing, any complaint/comeback — plus the job that's open now and its stage. Cached 10 min per number.
+var AP_HIST_COMPLAINT_RE = /complain|unhappy|not happy|comeback|come back with|warranty|refund|dispute/i;
+function apCustomerHistory(l, now) {
+  var num = apIntl(l.phone || ''), last = num.slice(-10), reg = String(l.reg || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (last.length < 9 && reg.length < 4) return '';
+  var C = CacheService.getScriptCache(), ck = 'HIST_' + last + '_' + reg, hit = C.get(ck); if (hit != null) return hit;
+  var ors = []; if (last.length >= 9) ors.push('data->>phone.ilike.*' + last + '*', 'data->>waNumber.ilike.*' + last + '*'); if (reg.length >= 4) ors.push('data->>reg.ilike.' + reg);
+  var r = apSb('jobs?select=id,data&or=(' + ors.join(',') + ')&order=id.desc&limit=25');
+  var jobs = (r && r.code < 300 && Array.isArray(r.data) ? r.data : []).map(function (x) { var j = x.data || {}; j.id = j.id || x.id; return j; })
+    .filter(function (j) { return j && !j.mergedInto && !j.deleted && String(j.id).indexOf('__') !== 0; });
+  var gbp = function (n) { return '£' + (Math.round(n * 100) / 100).toFixed(2); };
+  var when = function (j) { var t = Date.parse(j.invoicedAt || '') || Date.parse(j.bookedFor || '') || Date.parse(j.createdAt || '') || 0;
+    if (!t) { var m = String(j.invoicedAt || j.createdAt || '').match(/^(\d{1,2} [A-Za-z]{3} \d{4})/); if (m) return m[1]; return ''; } return apLondon(new Date(t), 'd MMM yyyy'); };
+  var lines = jobs.slice(0, 12).map(function (j) {
+    var tot = parseFloat(j.quote) || parseFloat(j.finalEst) || 0;
+    var paid = (j.payments || []).reduce(function (a, p) { return a + (parseFloat(p && (p.amount != null ? p.amount : p.amt)) || 0); }, 0);
+    var done = /^(done|accounts|receivable|review|followup|aftercare|paid)$/.test(j.stage), lost = j.stage === 'lost';
+    var money = !tot ? '' : (j.paid || /^paid/i.test(String(j.payStatus || ''))) ? ' · ' + gbp(tot) + ' inc VAT, paid' :
+      done ? ' · ' + gbp(tot) + ' inc VAT, OWES ' + gbp(Math.max(0, tot - paid)) : ' · quoted ' + gbp(tot) + ' inc VAT';
+    var flag = AP_HIST_COMPLAINT_RE.test([j.notes, j.payNotes, (j.log || []).slice(-6).map(function (x) { return x && x.s; }).join(' ')].join(' ')) || j.comeback || j.comebackNoCharge ? ' · ⚠ complaint/comeback on file' : '';
+    return '- ' + (when(j) || '?') + ' · ' + [j.year, j.make, j.model].filter(Boolean).join(' ') + (j.reg ? ' ' + String(j.reg).toUpperCase() : '') + ' · ' +
+      apOneLine(j.work || j.what || j.desc || '', 70) + money + ' · ' + (lost ? 'did not go ahead' : done ? 'done' : 'OPEN NOW (' + j.stage + (j.bookedFor ? ', booked ' + j.bookedFor : '') + ')') + flag;
+  });
+  var out = lines.length ? lines.length + ' job' + (lines.length > 1 ? 's' : '') + ' on their number/reg (newest first):\n' + lines.join('\n') : '';
+  apSafe(function () { C.put(ck, out, 600); });
+  return out;
+}
 function apStepSpinWins(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [], P = PropertiesService.getScriptProperties(), msgs = [];
   leads.forEach(function (l) {
@@ -1045,7 +1090,8 @@ function apStepAgent(out, now) {
                 on_way: apOnWayReply(l, now),
                 has_photos: (l.messages || []).some(function (m) { return m && m.dir === 'in' && (m.mediaType || /^\[?(📷|photo|image|video)/i.test(String(m.text || ''))); }) || !!l.photos,
                 with_team: a.handover ? (a.handover.to || '') : '',
-                house_rules: apHouseRules('sarah') },   // 4 Dec 2026: rules Logan/Sudha taught (row __lessons__)
+                house_rules: apHouseRules('sarah'),
+                history: apSafe(function () { return apCustomerHistory(l, now); }, '') },   // 7 Dec: Sarah knows the customer   // 4 Dec 2026: rules Logan/Sudha taught (row __lessons__)
         // person: a KITH person wrote it (phone app, inbox, CRM) — not Sarah or an automatic message
         messages: apThread(l).slice(-20).map(function (m) { return { dir: m.dir, text: m.text, person: m.dir === 'out' && (!!m.fromPhone || apStaffSent(m)) }; })
       });
@@ -1063,12 +1109,14 @@ function apStepAgent(out, now) {
           var b = apBrain({ customer_type: 'retail', vehicle: veh, reg: reg, complaint: d.job_for_range || plan.fields.what || l.what || '' });
           var lo = b.ok && b.data.total_range && Math.round(b.data.total_range.lo);
           var hi = b.ok && b.data.total_range && Math.round(b.data.total_range.hi);
+          var adj = lo && hi ? apSafe(function () { return apPriceAdjust(d.job_for_range || plan.fields.what || l.what || '', lo, hi); }, null) : null;   // 7 Dec: learnt from real invoices
+          if (adj && adj.k) { lo = adj.lo; hi = adj.hi; }
           if (lo && hi && !(b.data && b.data.safety_concern)) {
             var ex = apExRange(lo, hi);                              // customers always hear it ex VAT
             reply = reply.replace(/\{\{RANGE\}\}/g, '£' + ex.lo + '–£' + ex.hi + ' + VAT')
               .replace(/\+ VAT,?\s*\(?(inc|incl|including)\.?\s+VAT\)?/gi, '+ VAT').replace(/\+ VAT\s*\+ VAT/gi, '+ VAT');
             plan.agent.rangeSent = '£' + lo + '–£' + hi; plan.agent.rangeAt = new Date().toISOString();
-            plan.agent.brain = { lo: lo, hi: hi, conf: b.data.confidence || 'low', sop: b.data.sop_version || null };
+            plan.agent.brain = { lo: lo, hi: hi, conf: b.data.confidence || 'low', sop: b.data.sop_version || null, cat: adj ? adj.cat : '', adj: adj && adj.k ? adj.k : null };
           } else {
             // No safe figure — don't guess. A person picks it up.
             reply = 'Thanks' + (l.name || plan.fields.name ? ' ' + apFirst(l.name || plan.fields.name) : '') + ' — one of the team will check the exact price for you and come back to you shortly.';
