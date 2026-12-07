@@ -934,8 +934,9 @@ function apStepCourtesy(out, now) {
     if (!l || l.deleted || l.junk || apIsStaff(l.phone) || apIsSupplier(l)) return;
     var jobId = l.jobId || apOpenJobFor(l); if (!jobId) return;
     var j = apSafe(function () { return apGetRow(jobId).data; }, null); if (!j || !j.courtesy || j.courtesy.signedAt) return; j.id = jobId;
-    var c = j.courtesy, th = apThread(l).filter(function (m) { return m.dir === 'in' && m.text && (m.t || 0) > now - 24 * 3600e3; });
+    var c = j.courtesy, all = apThread(l), th = all.filter(function (m) { return m.dir === 'in' && m.text && (m.t || 0) > now - 6 * 3600e3; });
     if (!th.length) return;
+    if (all.some(function (m) { return m.dir === 'out' && (m.t || 0) > th[th.length - 1].t; })) return;   // already answered (Sarah or a person)
     var last = th[th.length - 1], key = 'CC2_' + apIntl(l.phone); if (P.getProperty(key) === String(last.t)) return;
     var txt = th.slice(-3).map(function (m) { return m.text; }).join(' ');
     if (c.claimAsked && !c.claim && !c.selfPay && (AP_CLAIM_YES_RX.test(txt) || AP_CLAIM_NO_RX.test(txt))) {
