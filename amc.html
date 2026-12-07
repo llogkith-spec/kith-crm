@@ -257,7 +257,38 @@ function importable() {
 // The website claim form saves every answer on the pipeline job (j.accidentClaim.answers). fillFromForm copies them into
 // the claim's own fields — only fields that are still empty, so nothing typed here is overwritten — and the claim panel
 // shows the whole form, plus the link to the filled Qdos form.
-const formOf = j => { const c = j && j.accidentClaim; return c && c.answers ? c : null; };
+const formOf = (j, c) => { const f = j && j.accidentClaim; return f && f.answers ? f : (c && c.form && c.form.answers ? c.form : null); };
+// Claims sent before the form wrote to the pipeline (before 1 Dec 22:40) only exist in the claim email. Paste that email
+// (or just the "Download the filled Qdos form" link) and parseClaimText turns it back into the same answers. FORM_Q is the
+// website's question list (kithcars-v2 claims-staff.html CSTEPS: section, key, label, type, sub-heading), copied 7 Dec.
+const FORM_Q = [{"h":"About you","q":[["ownName","Full name","text",null],["own1","Address","text",null],["own3","Town","text",null],["ownPC","Postcode","text",null],["ownTel","Mobile","tel",null],["ownEmail","Email","email",null],["ownPref","Best way to contact you","choice",null],["dob","Date of birth","date",null],["occ","Job","text",null],["emp","Employment","select",null],["ni","NI number","text",null],["drvSame","Were you driving?","choice",null],["drvName","Driver’s name","text","The driver"],["drv1","Driver’s Address","text","The driver"],["drv3","Driver’s Town","text","The driver"],["drvPC","Driver’s Postcode","text","The driver"],["drvTel","Driver’s mobile","tel","The driver"]]},{"h":"Your car","q":[["reg","Registration","text",null],["make","Make","text",null],["model","Model","text",null],["colour","Colour","text",null],["mileage","Mileage","number",null],["dmgDesc","Damage","textarea",null],["status","Safe to drive?","choice",null],["vehLoc","Where is your car now?","text",null],["preDmg","Any damage from before this accident?","choice",null],["preArea","Where was that damage?","text",null],["replace","Need a replacement car?","choice",null]]},{"h":"The accident","q":[["nonfault","Was it the other driver’s fault?","choice",null],["when","Date and time","datetime-local",null],["loc","Location","textarea",null],["desc","What happened?","textarea",null],["injured","Were you injured?","choice",null],["injDesc","Injuries","textarea",null],["seatbelt","Seatbelt on?","choice",null],["police","Did the police attend?","choice",null],["policeRef","Police ref","text",null],["ambulance","Did an ambulance attend?","choice",null],["weather","Weather","choice",null],["traffic","Traffic","choice",null],["speed","Your speed at impact","text",null]]},{"h":"The other driver","q":[["tpName","Name","text",null],["tp1","Address","text",null],["tp3","Town","text",null],["tpPC","Postcode","text",null],["tpReg","Registration","text",null],["tpMake","Make","text",null],["tpModel","Model","text",null],["tpColour","Colour","text",null],["tpIns","Their insurance company","text",null],["tpPol","Their policy number","text",null],["tpAdmit","Did they admit fault?","choice",null],["tpPhotos","Did you photograph their car?","choice",null],["cctv","Any dashcam or CCTV footage?","choice",null],["tpDesc","Describe the other driver","textarea",null]]},{"h":"Your insurance","q":[["insurer","Insurer","text",null],["policyNo","Policy number","text",null],["cover","Cover","choice",null],["polStart","Start date","date",null],["polEnd","End date","date",null]]},{"h":"Extra details (optional)","q":[["paxN","Passengers in your car","choice",null],["px1Name","Name","text","Passenger 1"],["px11","Address","text","Passenger 1"],["px13","Town","text","Passenger 1"],["px1PC","Postcode","text","Passenger 1"],["px1Tel","Phone","tel","Passenger 1"],["px2Name","Name","text","Passenger 2"],["px21","Address","text","Passenger 2"],["px23","Town","text","Passenger 2"],["px2PC","Postcode","text","Passenger 2"],["px2Tel","Phone","tel","Passenger 2"],["px3Name","Name","text","Passenger 3"],["px31","Address","text","Passenger 3"],["px33","Town","text","Passenger 3"],["px3PC","Postcode","text","Passenger 3"],["px3Tel","Phone","tel","Passenger 3"],["witN","Witnesses who saw it","choice","Passenger 3"],["wt1Name","Name","text","Witness 1"],["wt11","Address","text","Witness 1"],["wt13","Town","text","Witness 1"],["wt1PC","Postcode","text","Witness 1"],["wt1Tel","Phone","tel","Witness 1"],["wt2Name","Name","text","Witness 2"],["wt21","Address","text","Witness 2"],["wt23","Town","text","Witness 2"],["wt2PC","Postcode","text","Witness 2"],["wt2Tel","Phone","tel","Witness 2"],["wt3Name","Name","text","Witness 3"],["wt31","Address","text","Witness 3"],["wt33","Town","text","Witness 3"],["wt3PC","Postcode","text","Witness 3"],["wt3Tel","Phone","tel","Witness 3"],["purpose","Journey for","select","Your journey"],["business","Are you insured for business use?","choice","Your journey"],["annual","Miles you drive a year","number","Your journey"],["holiday","Any holidays booked soon?","text","Your journey"],["firstKeeper","Have you owned it since new?","choice","Your car"],["spec","Engine or trim","text","Your car"],["towbar","Tow bar?","choice","Your car"],["roofbox","Roof rack or roof box?","choice","Your car"],["satnav","Built-in sat nav?","choice","Your car"],["mobility","Adapted for a disability (e.g. hand controls)?","choice","Your car"],["vat","Are you VAT registered?","choice","Your car"],["pubProp","Did it damage a wall, sign or bollard?","choice","Your car"],["tpContact","Has the other driver’s insurer contacted you?","choice","The other driver"],["tpRef","Their insurer’s claim reference","text","The other driver"],["tpPax","Passengers in their car","choice","The other driver"],["tpInj","Was the other driver hurt?","choice","The other driver"],["tpMed","Did they mention a health condition?","choice","The other driver"],["tpDel","Were they a delivery driver?","choice","The other driver"],["extra","Anything else?","textarea","Finally"],["consent","Declaration","check","Finally"]]},{"h":"Check and send","q":[]}];
+function parseClaimText(text) {
+  text = String(text || '');
+  const link = text.match(/claims-staff#claim=([A-Za-z0-9_\-]+)/);
+  if (link) { try { text = decodeURIComponent(escape(atob(link[1].replace(/-/g, '+').replace(/_/g, '/')))) + '\n' + text; } catch (e) {} }
+  const nd = {}; let step = null, sub = null;
+  const unfmt = (type, v) => { if (type === 'check') return true; if (type === 'date' || type === 'datetime-local') { const m = v.match(/^(\d\d)\/(\d\d)\/(\d{4})(?: (\d\d:\d\d))?/); if (m) return m[3] + '-' + m[2] + '-' + m[1] + (type === 'datetime-local' ? 'T' + (m[4] || '00:00') : ''); } return v.replace(/ \| /g, '\n'); };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/^\[[^\]]*\]\s*[^:]*:\s(?=\*)/, '').replace(/^[>\s]+/, '').trim(); let m;
+    if (m = line.match(/^\*(.+)\*$/)) { const i = FORM_Q.findIndex(s => s.h === m[1].trim()); if (i >= 0) { step = i; sub = null; } continue; }
+    if (m = line.match(/^_(.+)_$/)) { sub = m[1].trim(); continue; }
+    const i = line.indexOf(': '); if (i < 0) continue;
+    const L = line.slice(0, i).trim(), V = line.slice(i + 2).trim(); if (!V || V === '—') continue;
+    const pool = step !== null ? FORM_Q[step].q : FORM_Q.flatMap(s => s.q);
+    const c = pool.filter(q => q[1] === L); if (!c.length) continue;
+    const q = c.length > 1 ? (c.find(x => x[3] === sub && nd[x[0]] === undefined) || c.find(x => nd[x[0]] === undefined)) : c[0];
+    if (q) nd[q[0]] = unfmt(q[2], V);
+  }
+  return { answers: nd, qdosLink: link ? link[0].replace(/^/, 'https://www.kithcars.com/') : '' };
+}
+async function pasteForm() {
+  readInputs();
+  const t = document.getElementById('pasteform').value, r = parseClaimText(t), n = Object.keys(r.answers).length;
+  if (!n) return toast('No answers found — paste the whole claim email');
+  CUR.form = { answers: r.answers, qdosLink: r.qdosLink || (CUR.form && CUR.form.qdosLink) || '', submittedAt: '', pastedAt: stamp(), pastedBy: myName() };
+  delete CUR.formFilled; fillFromForm(CUR, JOBS.find(x => x.id === CUR.jobId));
+  drawPanel(); toast(n + ' answers read — press Save');
+}
 const yn = v => /^y/i.test(String(v || '')) ? 'yes' : /^n/i.test(String(v || '')) ? 'no' : '';
 const jn = (...a) => a.map(x => String(x || '').trim()).filter(Boolean).join(', ');
 function formFields(a, f) {
@@ -275,7 +306,7 @@ function formFields(a, f) {
   };
 }
 function fillFromForm(c, j) {
-  const f = formOf(j); if (!f) return false; let changed = false;
+  const f = formOf(j, c); if (!f) return false; let changed = false;
   Object.entries(formFields(f.answers, f)).forEach(([path, v]) => {
     if (v == null || String(v).trim() === '') return;
     const ks = path.split('.'); let o = c; for (let i = 0; i < ks.length - 1; i++) { o[ks[i]] = o[ks[i]] || {}; o = o[ks[i]]; }
@@ -295,18 +326,20 @@ const LABEL = { ownName: 'Name', ownTel: 'Mobile', ownEmail: 'Email', ownPref: '
   witN: 'Witnesses', nonfault: 'Says non-fault', tpName: 'TP driver', tpDesc: 'TP description', tp1: 'TP address', tp2: 'TP address 2', tp3: 'TP town', tpPC: 'TP postcode', tpTel: 'TP phone', tpReg: 'TP reg', tpMake: 'TP make', tpModel: 'TP model',
   tpColour: 'TP colour', tpIns: 'TP insurer', tpPol: 'TP policy no.', tpAdmit: 'TP admitted fault', tpPax: 'TP passengers', tpInj: 'TP injured', tpMed: 'TP medical', tpDel: 'TP delayed', tpContact: 'TP contacted since', tpPhotos: 'Photos of TP',
   extra: 'Anything else', consent: 'Consent given' };
-function formH(j) {
-  const f = formOf(j); if (!f) return '';
+function formH(j, cl) {
+  const f = formOf(j, cl);
+  const paste = `<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">📋 Paste the claim email${f ? ' (replace these answers)' : ''}</summary><div class="sub" style="margin:6px 0">Copy the whole "Accident claim" email (or just its "Download the filled Qdos form" link) and paste it here.</div><textarea id="pasteform" style="width:100%;min-height:110px;background:#0e0e0e;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:8px"></textarea><button class="btn sm gold" style="margin-top:6px" onclick="pasteForm()">Read the answers</button></div></details>`;
+  if (!f) return `<div class="sec"><h4>📝 Claim form</h4><div class="sub">This claim didn't come with the form answers on the job (claims sent before 1 Dec only went by email).</div>${paste}</div>`;
   const a = f.answers, keys = Object.keys(a).filter(k => a[k] !== '' && a[k] != null);
   const name = k => LABEL[k] || (/^px(\d)(.*)$/.test(k) ? k.replace(/^px(\d)(.*)$/, (m, n, r) => 'Passenger ' + n + ' ' + ({ Name: 'name', Tel: 'phone', PC: 'postcode', '1': 'address', '2': 'address 2', '3': 'town' }[r] || r)) : k);
   return `<div class="sec"><h4>📝 Claim form — what the customer filled in ${f.submittedAt ? '<span class="sub" style="text-transform:none;letter-spacing:0">· sent ' + esc(dmy(dayOf(f.submittedAt))) + '</span>' : ''}</h4>
     ${f.qdosLink ? `<a class="btn sm gold" href="${esc(f.qdosLink)}" target="_blank" rel="noopener">Open the filled Qdos form ↗</a> ` : ''}<button class="btn sm" onclick="refill()">Fill the empty boxes above from this</button>
     <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">Show all ${keys.length} answers</summary>
-    <table style="margin-top:6px">${keys.map(k => `<tr><td class="sub" style="width:38%">${esc(name(k))}</td><td>${esc(String(a[k]))}</td></tr>`).join('')}</table></details></div>`;
+    <table style="margin-top:6px">${keys.map(k => `<tr><td class="sub" style="width:38%">${esc(name(k))}</td><td>${esc(String(a[k]))}</td></tr>`).join('')}</table></details>${f.pastedAt ? '<div class="sub">Pasted ' + esc(f.pastedAt) + ' by ' + esc(f.pastedBy || '') + '</div>' : ''}${paste}</div>`;
 }
-function refill() { readInputs(); const j = JOBS.find(x => x.id === CUR.jobId); if (fillFromForm(CUR, j)) { drawPanel(); toast('Filled in — press Save'); } else toast('Nothing empty to fill'); }
+function refill() { readInputs(); const j = JOBS.find(x => x.id === CUR.jobId); delete CUR.formFilled; if (fillFromForm(CUR, j)) { drawPanel(); toast('Filled in — press Save'); } else toast('Nothing empty to fill'); }
 async function fillAllFromForms() {   // claims already on the board get their blanks filled once
-  const need = DATA.claims.filter(c => c.jobId && !c.formFilled && formOf(JOBS.find(j => j.id === c.jobId)));
+  const need = DATA.claims.filter(c => c.jobId && !c.formFilled && formOf(JOBS.find(j => j.id === c.jobId), null));
   for (const c of need) { const j = JOBS.find(x => x.id === c.jobId); try { await saveClaim(c.id, cc => fillFromForm(cc, j) ? undefined : false); } catch (e) {} }
 }
 
@@ -333,7 +366,7 @@ function drawPanel() {
   <div class="sec"><h4>Stage</h4><div class="grid">${F('stage', 'Where the claim is', 'select', STAGES)}
     <div><div class="sub">Next step</div><div style="font-weight:700">${esc(nextStep(c))}</div></div></div>
     <div style="margin-top:6px">${flags(c)}</div></div>
-  ${formH(job || JOBS.find(j => j.id === c.jobId))}
+  ${formH(job || JOBS.find(j => j.id === c.jobId), c)}
   <div class="sec"><h4>Claimant (our customer)</h4><div class="grid">
     ${F('claimant.name', 'Name')}${F('claimant.phone', 'Mobile', 'tel')}${F('claimant.email', 'Email', 'email')}${F('claimant.address', 'Address')}
     ${F('claimant.insurer', 'Their insurer')}${F('claimant.policy', 'Their policy no.')}${F('claimant.dob', 'Date of birth', 'date')}${F('claimant.injured', 'Injured?', 'select', yn)}</div></div>
