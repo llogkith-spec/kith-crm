@@ -2206,5 +2206,24 @@ console.log('105. Joseph chases smarter: waits when someone is on it; learns who
   ok(w.ctx.mgByReply(R, [{ name: 'Slow' }, { name: 'Quick' }])[0].name === 'Quick', 'the person who answers is asked first');
 }
 
+console.log('106. Sarah\'s day: all chats reviewed, left-waiting listed (Logan 7 Dec)');
+{
+  const w = world({ leads: [
+    { id: 'SD1', name: 'Mo', phone: '447700955201', messages: [
+      { dir: 'in', t: T('2026-12-07T11:00:00Z'), text: 'price for front pads on a 2016 Corsa?' },
+      { dir: 'out', t: T('2026-12-07T11:01:00Z'), text: 'Hi Mo, front pads on a Corsa are usually £90–£130 + VAT. Want me to book you in?', msgId: 'X-ai1', by: 'ai' },
+      { dir: 'in', t: T('2026-12-07T11:05:00Z'), text: 'yes thursday' },
+      { dir: 'out', t: T('2026-12-07T11:06:00Z'), text: 'Lovely — you\'re booked in for Thursday 9am.', msgId: 'X-ai2', by: 'ai' }] },
+    { id: 'SD2', name: 'Lia', phone: '447700955202', messages: [
+      { dir: 'in', t: T('2026-12-07T18:30:00Z'), text: 'hello are you open tomorrow?' }] }] });
+  let seen = '';
+  w.ctx.mgLLM = (sys, user) => { seen = user; return '{"issues":[{"chat":1,"what":"Did not ask for the reg before booking"}],"rules":[{"rule":"Always get the reg before confirming a booking","why":"booking without a reg"}]}'; };
+  w.run('2026-12-07T19:35:00Z');
+  const m = to(w, L).filter(x => /Sarah's day: 1 chat, 1 booked in/.test(x.text))[0];
+  ok(/#1\nC: price for front pads/.test(seen) && /Sarah: Lovely — you're booked in/.test(seen), 'AI reads the whole chat');
+  ok(m && /Left waiting .*Lia \(\d+ min: "hello are you open tomorrow\?"\)/.test(m.text), 'customer left waiting is listed');
+  ok(m && /Did not ask for the reg before booking \(Mo\)/.test(m.text) && /1\. Always get the reg/.test(m.text), 'slips + a rule to learn');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

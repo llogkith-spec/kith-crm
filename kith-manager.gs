@@ -3309,20 +3309,51 @@ function mgTeamPairs(R) {
   });
   return pairs.slice(0, 10);
 }
+// 7 Dec 2026 (Logan: "Sarah's whole chat brain — find where she got it wrong or went quiet, and fix those patterns").
+// The evening review now reads ALL of today's chats Sarah handled, not just the ones the team stepped into:
+//  • code counts: chats, bookings she made, customers left waiting (last message theirs, 30+ min, unanswered);
+//  • the AI reads up to 20 of today's chats + the team's corrections and names what went wrong (wrong/unsure price,
+//    promise we can't keep, question not answered, no push to book, asked twice, tone, missed upsell) and up to 3 rules.
+// Logan gets "📌 Sarah's day" once; "learn 1 2" saves the rules he agrees with.
+function mgSarahDay(R) {
+  var start = R.now - 15 * 3600e3, staffNums = {}, chats = [], quiet = [], booked = 0;
+  (R.staff || []).forEach(function (s) { if (s.wa) staffNums[s.wa] = 1; });
+  Object.keys(R.leadsByPhone || {}).forEach(function (n) {
+    var l = R.leadsByPhone[n]; if (!l || staffNums[n] || l.junk || l.deleted || l.supplier) return;
+    var ms = (l.messages || []).filter(function (m) { return m && m.text && (m.t || 0) >= start; }).sort(function (a, b) { return a.t - b.t; });
+    var ai = ms.filter(function (m) { return m.dir === 'out' && (/-ai\d+$/.test(String(m.msgId || '')) || m.by === 'ai'); });
+    var last = ms[ms.length - 1];
+    if (last && last.dir === 'in' && R.now - last.t > 30 * 60e3) quiet.push((l.name || 'New customer') + ' (' + Math.round((R.now - last.t) / 60e3) + ' min: "' + apOneLine(last.text, 50) + '")');
+    if (!ai.length) return;
+    if (ai.some(function (m) { return /\b(booked (you )?in|you'?re booked|see you on|booking (is )?confirmed)\b/i.test(m.text); })) booked++;
+    chats.push({ name: l.name || 'customer', lines: ms.slice(-12).map(function (m) { return (m.dir === 'in' ? 'C: ' : (/-ai\d+$/.test(String(m.msgId || '')) || m.by === 'ai') ? 'Sarah: ' : 'Team: ') + apOneLine(m.text, 220); }) });
+  });
+  return { chats: chats, quiet: quiet, booked: booked };
+}
 function mgTeamLessons(R) {
   var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now);
   if (apLondon(new Date(R.now), 'u') === '7' || mins < 19 * 60 + 30 || mins > 22 * 60 || R.items['teach:' + day] || !R.logan) return;
-  var pairs = mgTeamPairs(R); R.items['teach:' + day] = { t: R.now, n: pairs.length, rules: [] };
-  if (!pairs.length) return;
-  var out = apSafe(function () { return mgLLM('You coach Sarah, the WhatsApp AI receptionist at KITH Cars (garage + bodyshop, Hackbridge). Below are chats where a member of the team replied straight after Sarah — often because Sarah got something wrong (price, tone, booking, promise, missing question, wrong info) or the team knew better. ' +
-    'For each, decide if the team\'s reply shows a GENERAL lesson Sarah should follow next time. Ignore cases where the team just carried on the chat normally or used private knowledge Sarah couldn\'t have. ' +
-    'Return JSON only: {"rules":[{"rule":"one clear sentence Sarah can follow, no customer names","why":"the chat it came from, 10 words"}]} with at most 3 rules, the most useful first, or {"rules":[]}.',
-    pairs.map(function (x, i) { return (i + 1) + '. Customer: ' + x.cust + '\n   Sarah: ' + x.sarah + '\n   Team: ' + x.team; }).join('\n\n')); }, null);
-  var b = apSafe(function () { var t = String(out || ''); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); }, null);
+  var pairs = mgTeamPairs(R), dayv = apSafe(function () { return mgSarahDay(R); }, { chats: [], quiet: [], booked: 0 });
+  R.items['teach:' + day] = { t: R.now, n: pairs.length, rules: [] };
+  if (!pairs.length && !dayv.chats.length && !dayv.quiet.length) return;
+  var b = null;
+  if (pairs.length || dayv.chats.length) {
+    var out = apSafe(function () { return mgLLM('You coach Sarah, the WhatsApp AI receptionist at KITH Cars (garage + bodyshop, Hackbridge). Her job: answer every customer warmly and fast, give honest price ranges ex VAT, get photos for bodywork, and get them BOOKED. Review today\'s chats. ' +
+      'Find real mistakes only: a price that looks wrong or vague, a promise we may not keep, the customer\'s question not answered, no clear push to book / next step, asking for something they already gave, wrong tone, a missed chance (e.g. MOT due, other damage mentioned), or going quiet. Where the team replied after Sarah, learn from what the team did. ' +
+      'Return JSON only: {"issues":[{"chat":<number>,"what":"short, specific, no customer names"}],"rules":[{"rule":"one clear sentence Sarah can follow next time","why":"10 words"}]} — at most 6 issues and 3 rules, most important first; empty lists if she did well.',
+      (pairs.length ? 'TEAM STEPPED IN:\n' + pairs.map(function (x, i) { return 'T' + (i + 1) + '. Customer: ' + x.cust + '\n   Sarah: ' + x.sarah + '\n   Team: ' + x.team; }).join('\n') + '\n\n' : '') +
+      'TODAY\'S CHATS:\n' + dayv.chats.slice(0, 20).map(function (c, i) { return '#' + (i + 1) + '\n' + c.lines.join('\n'); }).join('\n\n')); }, null);
+    b = apSafe(function () { var t = String(out || ''); return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); }, null);
+  }
   var rules = ((b && b.rules) || []).filter(function (x) { return x && x.rule && String(x.rule).length > 10; }).slice(0, 3).map(function (x) { return { agent: 'sarah', rule: apOneLine(x.rule, 250), why: apOneLine(x.why || '', 80) }; });
+  var issues = ((b && b.issues) || []).filter(function (x) { return x && x.what; }).slice(0, 6);
   R.items['teach:' + day].rules = rules;
-  if (rules.length) R.sayNow(R.logan, '📌 Today the team stepped in after Sarah ' + pairs.length + ' time' + (pairs.length > 1 ? 's' : '') + '. She could learn:\n' +
-    rules.map(function (x, i) { return (i + 1) + '. ' + x.rule + (x.why ? ' (' + x.why + ')' : ''); }).join('\n') + '\nReply "learn 1 2" to save the ones you agree with — or ignore.', null, 'Joseph');
+  var head = '📌 Sarah\'s day: ' + dayv.chats.length + ' chat' + (dayv.chats.length === 1 ? '' : 's') + (dayv.booked ? ', ' + dayv.booked + ' booked in' : '') + (pairs.length ? ', team stepped in ' + pairs.length + '×' : '') + '.';
+  var parts = [head];
+  if (dayv.quiet.length) parts.push('⏳ Left waiting (their message last, no reply): ' + dayv.quiet.slice(0, 8).join('; '));
+  if (issues.length) parts.push('Where she slipped:\n' + issues.map(function (x) { var c = dayv.chats[(parseInt(x.chat, 10) || 0) - 1]; return '• ' + apOneLine(x.what, 160) + (c ? ' (' + c.name + ')' : ''); }).join('\n'));
+  if (rules.length) parts.push('She could learn:\n' + rules.map(function (x, i) { return (i + 1) + '. ' + x.rule + (x.why ? ' (' + x.why + ')' : ''); }).join('\n') + '\nReply "learn 1 2" to save the ones you agree with — or ignore.');
+  if (parts.length > 1 || dayv.chats.length) R.sayNow(R.logan, parts.join('\n\n'), null, 'Joseph');
 }
 // 7 Dec 2026 (Logan: "Sarah's prices"). Every day after 07:00: match each finished job back to the range Sarah sent
 // in its chat (lead.agent.brain lo/hi, inc VAT) and the final invoice total. Table per kind of job → row __pricecheck__
