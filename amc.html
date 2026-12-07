@@ -252,6 +252,64 @@ function importable() {
     .sort((a, b) => String(b.id).localeCompare(String(a.id))).slice(0, 80);
 }
 
+
+// ---- 7 Dec (Logan: "where are all these details he would've put in the accident management intake form") ----
+// The website claim form saves every answer on the pipeline job (j.accidentClaim.answers). fillFromForm copies them into
+// the claim's own fields — only fields that are still empty, so nothing typed here is overwritten — and the claim panel
+// shows the whole form, plus the link to the filled Qdos form.
+const formOf = j => { const c = j && j.accidentClaim; return c && c.answers ? c : null; };
+const yn = v => /^y/i.test(String(v || '')) ? 'yes' : /^n/i.test(String(v || '')) ? 'no' : '';
+const jn = (...a) => a.map(x => String(x || '').trim()).filter(Boolean).join(', ');
+function formFields(a, f) {
+  const w = String(a.when || '');
+  return {
+    'claimant.name': a.ownName, 'claimant.phone': a.ownTel, 'claimant.email': a.ownEmail, 'claimant.address': jn(a.own1, a.own2, a.own3, a.ownPC),
+    'claimant.insurer': a.insurer, 'claimant.policy': a.policyNo, 'claimant.dob': a.dob, 'claimant.injured': yn(a.injured),
+    'vehicle.reg': a.reg, 'vehicle.make': jn([a.make, a.model, a.spec].map(x => String(x || '').trim()).filter(Boolean).join(' '), a.colour),
+    'vehicle.drivable': /roadworthy|driv/i.test(a.status || '') && !/not|un/i.test(a.status || '') ? 'yes' : (a.status ? 'no' : ''), 'vehicle.where': a.vehLoc,
+    'accident.date': w.slice(0, 10), 'accident.time': w.slice(11, 16), 'accident.place': a.loc, 'accident.police': /^n/i.test(a.police || '') ? '' : a.police,
+    'accident.witness': +a.witN ? a.witN + ' witness(es) — see the form below' : '', 'accident.dashcam': yn(a.cctv), 'accident.what': a.desc,
+    'tp.name': a.tpName, 'tp.phone': a.tpTel, 'tp.reg': a.tpReg, 'tp.vehicle': jn([a.tpMake, a.tpModel].map(x => String(x || '').trim()).filter(Boolean).join(' '), a.tpColour),
+    'tp.insurer': a.tpIns, 'tp.policy': a.tpPol, 'liability': /^y/i.test(a.tpAdmit || '') ? 'admitted' : '',
+    'partner.name': f.qdosLink ? 'Qdos' : '', 'partner.sent': f.submittedAt ? String(f.submittedAt).slice(0, 10) : ''
+  };
+}
+function fillFromForm(c, j) {
+  const f = formOf(j); if (!f) return false; let changed = false;
+  Object.entries(formFields(f.answers, f)).forEach(([path, v]) => {
+    if (v == null || String(v).trim() === '') return;
+    const ks = path.split('.'); let o = c; for (let i = 0; i < ks.length - 1; i++) { o[ks[i]] = o[ks[i]] || {}; o = o[ks[i]]; }
+    const last = ks[ks.length - 1], cur = o[last];
+    // the auto-claim put the job's "work" line in What happened — the customer's own words beat it
+    const weak = last === 'what' && cur && j.work && String(j.work).slice(0, 60) === String(cur).slice(0, 60);
+    if (cur == null || String(cur).trim() === '' || weak) { o[last] = String(v).trim(); changed = true; }
+  });
+  if (changed) { c.formFilled = stamp(); c.log = (c.log || []).concat([{ t: stamp(), s: 'Details filled in from the claim form' }]); }
+  return changed;
+}
+const LABEL = { ownName: 'Name', ownTel: 'Mobile', ownEmail: 'Email', ownPref: 'Contact by', own1: 'Address', own2: 'Address 2', own3: 'Town', ownPC: 'Postcode', dob: 'Date of birth', ni: 'NI number', occ: 'Occupation', emp: 'Employment',
+  drvSame: 'Driver is the owner', reg: 'Reg', make: 'Make', model: 'Model', spec: 'Engine / spec', colour: 'Colour', mileage: 'Mileage', annual: 'Miles a year', firstKeeper: 'First keeper', towbar: 'Towbar', roofbox: 'Roof box', satnav: 'Sat nav',
+  status: 'Condition now', vehLoc: 'Where the car is', preDmg: 'Damage before', preArea: 'Earlier damage where', dmgDesc: 'Damage now', insurer: 'Their insurer', policyNo: 'Policy no.', cover: 'Cover', polStart: 'Policy start', polEnd: 'Policy end',
+  business: 'Used for business', vat: 'VAT registered', purpose: 'Trip purpose', when: 'When', loc: 'Where', speed: 'Speed (mph)', traffic: 'Traffic', weather: 'Weather', police: 'Police', cctv: 'CCTV / dashcam', pubProp: 'Public property damaged',
+  desc: 'What happened', seatbelt: 'Seatbelt', injured: 'Injured', injDesc: 'Injuries', ambulance: 'Ambulance', mobility: 'Mobility needs', replace: 'Wants a replacement car', holiday: 'Holidays booked', paxN: 'Passengers',
+  witN: 'Witnesses', nonfault: 'Says non-fault', tpName: 'TP driver', tpDesc: 'TP description', tp1: 'TP address', tp2: 'TP address 2', tp3: 'TP town', tpPC: 'TP postcode', tpTel: 'TP phone', tpReg: 'TP reg', tpMake: 'TP make', tpModel: 'TP model',
+  tpColour: 'TP colour', tpIns: 'TP insurer', tpPol: 'TP policy no.', tpAdmit: 'TP admitted fault', tpPax: 'TP passengers', tpInj: 'TP injured', tpMed: 'TP medical', tpDel: 'TP delayed', tpContact: 'TP contacted since', tpPhotos: 'Photos of TP',
+  extra: 'Anything else', consent: 'Consent given' };
+function formH(j) {
+  const f = formOf(j); if (!f) return '';
+  const a = f.answers, keys = Object.keys(a).filter(k => a[k] !== '' && a[k] != null);
+  const name = k => LABEL[k] || (/^px(\d)(.*)$/.test(k) ? k.replace(/^px(\d)(.*)$/, (m, n, r) => 'Passenger ' + n + ' ' + ({ Name: 'name', Tel: 'phone', PC: 'postcode', '1': 'address', '2': 'address 2', '3': 'town' }[r] || r)) : k);
+  return `<div class="sec"><h4>📝 Claim form — what the customer filled in ${f.submittedAt ? '<span class="sub" style="text-transform:none;letter-spacing:0">· sent ' + esc(dmy(dayOf(f.submittedAt))) + '</span>' : ''}</h4>
+    ${f.qdosLink ? `<a class="btn sm gold" href="${esc(f.qdosLink)}" target="_blank" rel="noopener">Open the filled Qdos form ↗</a> ` : ''}<button class="btn sm" onclick="refill()">Fill the empty boxes above from this</button>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">Show all ${keys.length} answers</summary>
+    <table style="margin-top:6px">${keys.map(k => `<tr><td class="sub" style="width:38%">${esc(name(k))}</td><td>${esc(String(a[k]))}</td></tr>`).join('')}</table></details></div>`;
+}
+function refill() { readInputs(); const j = JOBS.find(x => x.id === CUR.jobId); if (fillFromForm(CUR, j)) { drawPanel(); toast('Filled in — press Save'); } else toast('Nothing empty to fill'); }
+async function fillAllFromForms() {   // claims already on the board get their blanks filled once
+  const need = DATA.claims.filter(c => c.jobId && !c.formFilled && formOf(JOBS.find(j => j.id === c.jobId)));
+  for (const c of need) { const j = JOBS.find(x => x.id === c.jobId); try { await saveClaim(c.id, cc => fillFromForm(cc, j) ? undefined : false); } catch (e) {} }
+}
+
 // ---- claim panel ------------------------------------------------------------------------------------------------
 const F = (path, label, type, opts) => {
   const v = path.split('.').reduce((o, k) => o && o[k], CUR) ?? '';
@@ -275,6 +333,7 @@ function drawPanel() {
   <div class="sec"><h4>Stage</h4><div class="grid">${F('stage', 'Where the claim is', 'select', STAGES)}
     <div><div class="sub">Next step</div><div style="font-weight:700">${esc(nextStep(c))}</div></div></div>
     <div style="margin-top:6px">${flags(c)}</div></div>
+  ${formH(job || JOBS.find(j => j.id === c.jobId))}
   <div class="sec"><h4>Claimant (our customer)</h4><div class="grid">
     ${F('claimant.name', 'Name')}${F('claimant.phone', 'Mobile', 'tel')}${F('claimant.email', 'Email', 'email')}${F('claimant.address', 'Address')}
     ${F('claimant.insurer', 'Their insurer')}${F('claimant.policy', 'Their policy no.')}${F('claimant.dob', 'Date of birth', 'date')}${F('claimant.injured', 'Injured?', 'select', yn)}</div></div>
@@ -366,6 +425,7 @@ async function importJob(jid) {
       c.vehicle = { reg: j.reg || '', make: [j.make, j.model].filter(Boolean).join(' ') };
       c.accident = { what: String(j.work || '').slice(0, 1000) };
       c.money = { repair: j.quote || '' };
+      fillFromForm(c, j);
       c.log = [{ t: stamp(), s: 'Claim made from pipeline job ' + (j.jobNo || j.kc || j.id) + ' — ' + myName() }];
     });
     toast('Claim ' + c.id + ' made'); render(); openClaim(c.id);
@@ -400,13 +460,14 @@ async function autoClaims() {
       jobId: j.id, claimant: { name: j.name || '', phone: j.phone || '', email: j.email || '' }, vehicle: { reg: j.reg || '', make: [j.make, j.model].filter(Boolean).join(' ') },
       accident: { what: String(j.work || '').slice(0, 1000) }, money: { repair: j.quote || '' },
       log: [{ t: stamp(), s: 'Claim made automatically from the claim form (pipeline job ' + (j.jobNo || j.kc || j.id) + ')' }] }));
+    data.claims.slice(0, add.length).forEach(c => fillFromForm(c, JOBS.find(j => j.id === c.jobId)));
     const r = rows.length ? await fetch(SB + '/rest/v1/jobs?id=eq.' + ROW + '&updated_at=eq.' + encodeURIComponent(rows[0].updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) })
       : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ id: ROW, data, updated_at: new Date().toISOString() }) });
     if (r.ok && (await r.json()).length) { DATA = data; return; }
     await new Promise(z => setTimeout(z, 150 + Math.random() * 300));
   }
 }
-async function load() { await Promise.all([loadRow(), loadJobs()]); try { await autoClaims(); } catch (e) {} if (!CUR) render(); }
+async function load() { await Promise.all([loadRow(), loadJobs()]); try { await autoClaims(); } catch (e) {} try { await fillAllFromForms(); } catch (e) {} if (!CUR) render(); }
 function start() {
   document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
   document.getElementById('me').textContent = myName();
