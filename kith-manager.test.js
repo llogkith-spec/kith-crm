@@ -280,7 +280,8 @@ console.log('14. Sudha\'s daily checks and Logan\'s reports');
   ok(rep && /Over time/.test(rep.text) && /RP1/.test(rep.text), '10:00 report with over-time jobs');
   w.run('2026-11-30T12:00:00Z'); ok(to(w, SU).some(m => /Midday check/.test(m.text)), 'midday check');
   w.run('2026-11-30T13:45:00Z'); ok(to(w, SU).some(m => /Before you go, Sudha/.test(m.text)), '13:45 before-you-go check');
-  w.run('2026-11-30T17:00:00Z'); ok(to(w, L).some(m => /17:00 report/.test(m.text)), '5pm report');
+  w.run('2026-11-30T17:00:00Z'); ok(!to(w, L).some(m => /17:00 report/.test(m.text)), '5pm report held for the evening report (8 Dec)');
+  w.run('2026-11-30T18:31:00Z'); ok(to(w, L).some(m => /^🌆 Evening report/.test(m.text) && /17:00 report/.test(m.text)), '5pm report inside the one evening report');
 }
 
 console.log('15. Test mode and the rest');
@@ -2235,13 +2236,13 @@ console.log('107. Joseph plans tomorrow at 17:00 (Logan 7 Dec)');
     { id: 'PT2', reg: 'PT19BBB', name: 'B', stage: 'raised', stageAt: T('2026-12-06T10:00:00Z'), bookedFor: '2026-12-08', work: 'front pads', srtLines: [{ op: 'Pads', book: 1 }] },
     { id: 'PT3', reg: 'PT19CCC', name: 'C', stage: 'booked', stageAt: T('2026-12-06T10:00:00Z'), bookedFor: '2026-12-08', work: 'service', mechanic: 'Abu', srtLines: [{ op: 'Service', book: 2 }] }],
     pos: [{ id: 'PO1', jobId: 'PT2', supplier: 'GSF', status: 'Ordered', eta: '2026-12-09' }] });
-  w.run('2026-12-07T17:05:00Z');
+  w.run('2026-12-07T17:05:00Z'); w.run('2026-12-07T18:31:00Z');
   const m = to(w, L).filter(x => /Tomorrow's plan \(.*\) — 3 cars/.test(x.text))[0];
   ok(m && /Abu \(\d/.test(m.text) && /Usman \(\d/.test(m.text), 'cars shared between the mechanics');
   ok(m && /PT19BBB: parts not in \(GSF ETA 12-09\)/.test(m.text), 'parts not in flagged');
   ok(w.job('PT1').mechanic && w.job('PT3').mechanic === 'Abu', 'mechanic set on the job; existing one kept');
   ok(to(w, '447700900077').some(x => /Usman, your cars for/.test(x.text) && /PT19AAA/.test(x.text)), 'Usman gets his list');
-  w.run('2026-12-07T17:30:00Z'); ok(to(w, L).filter(x => /Tomorrow's plan/.test(x.text)).length === 1, 'once a day');
+  w.run('2026-12-07T17:30:00Z'); w.run('2026-12-07T18:45:00Z'); ok(to(w, L).filter(x => /Tomorrow's plan/.test(x.text)).length === 1 && to(w, L).filter(x => /^🌆 Evening report/.test(x.text)).length === 1, 'once a day, one evening report');
 }
 
 console.log('108. Monday boss report: money, profit, conversion, owed, 3 things (Logan 7 Dec)');
