@@ -80,7 +80,7 @@
 //   __leads__             — the customer chats: what customers sent in
 // The activity log keeps the last 1,200 actions (about 5 days), the outbox about 2,000 messages.
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
-let JOBS = {}, HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
+let FB = {}, JOBS = {}, HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
 const AG = {
   Sarah: { icon: '💬', role: 'Customers on WhatsApp — replies, prices, bookings, reminders' },
   Joseph: { icon: '🧭', role: 'Workshop manager — chases the team, sign-offs, reports' },
@@ -114,6 +114,7 @@ async function load() {
   try {
     const [m, o, l, hb] = await Promise.all([get('jobs?id=eq.__manager__&select=data'), get('jobs?id=eq.__outbox__&select=data'), get('jobs?id=eq.__leads__&select=data'), get('jobs?id=eq.__msgcfg__&select=data->autopilot')]);
     HB = (hb[0] && hb[0].autopilot) || null;
+    try { const f = await get('jobs?id=eq.__agentfb__&select=data'); FB = ((f[0] && f[0].data) || {}).votes || {}; } catch (e) { FB = {}; }
     // the jobs Sarah's chats are linked to — to show how each conversation ended (booked / quoted / lost)
     const ids = [...new Set(LEADS.filter(l => (l.messages || []).some(m => m.t > Date.now() - 8 * 864e5)).map(l => l.jobId).filter(Boolean))];
     JOBS = {};
@@ -191,11 +192,41 @@ function overview(act, ob, inbound) {
 }
 function timeline(act, ob, agent, max) {
   const rows = [];
-  act.filter(a => !agent || a.agent === agent).forEach(a => rows.push({ t: a.t, who: a.agent || 'Joseph', html: `<b>${esc(KIND_NAME[a.kind] || a.kind)}</b>${a.name ? ' · ' + esc(a.name) : ''}${a.reg ? ' · <span class="pill">' + esc(a.reg) + '</span>' : ''} — ${esc(a.text || '')}` + (a.body ? `<details><summary class="sub">show message</summary><div class="body">${esc(a.body)}</div></details>` : ''), s: [a.name, a.reg, a.text, a.body].join(' ') }));
+  act.filter(a => !agent || a.agent === agent).forEach(a => rows.push({ t: a.t, who: a.agent || 'Joseph', html: votes('a' + a.t + (a.jobId || ''), a.agent || 'Joseph') + ` <b>${esc(KIND_NAME[a.kind] || a.kind)}</b>${a.name ? ' · ' + esc(a.name) : ''}${a.reg ? ' · <span class="pill">' + esc(a.reg) + '</span>' : ''} — ${esc(a.text || '')}` + (a.body ? `<details><summary class="sub">show message</summary><div class="body">${esc(a.body)}</div></details>` : ''), s: [a.name, a.reg, a.text, a.body].join(' ') }));
   ob.filter(m => !agent || agentOf(m) === agent).filter(m => agentOf(m)).forEach(m => { const l = CUST_KINDS.test(m.kind) ? leadFor(m) : null, sn = staffName(m.to);
-    rows.push({ t: m.t, who: agentOf(m), html: `<b>Sent ${CUST_KINDS.test(m.kind) ? 'customer' : 'team'} message</b> → ${esc(sn || (l && l.name) || ('+' + num(m.to)))} <span class="pill">${esc(m.kind)}</span>${statusPill(m)}<div class="body">${esc(String(m.text || '').slice(0, 600))}</div>`, s: [sn, l && l.name, m.text].join(' ') }); });
+    rows.push({ t: m.t, who: agentOf(m), html: votes('m' + (m.id || m.t), agentOf(m)) + ` <b>Sent ${CUST_KINDS.test(m.kind) ? 'customer' : 'team'} message</b> → ${esc(sn || (l && l.name) || ('+' + num(m.to)))} <span class="pill">${esc(m.kind)}</span>${statusPill(m)}<div class="body">${esc(String(m.text || '').slice(0, 600))}</div>`, s: [sn, l && l.name, m.text].join(' ') }); });
   const shown = rows.filter(r => match(r.s)).sort((a, b) => b.t - a.t).slice(0, max || 300);
   return shown.length ? '<div class="list">' + shown.map(r => `<div class="item"><span class="t">${hm(r.t)}</span><span class="pill blue">${esc(AG[r.who] ? AG[r.who].icon + ' ' + r.who : r.who)}</span> ${r.html}</div>`).join('') + '</div>' : '<div class="empty">Nothing on this day.</div>';
+}
+// 8 Dec 2026 (Logan: "you rate them"): 👍 / 👎 on any message. 👎 asks what it should have done — that answer is saved
+// as a house rule (row __lessons__, the same list as "rule: …" on WhatsApp), so Sarah / Joseph follow it from the next
+// message on. Votes are kept in __agentfb__ (who, when, which message) so the page shows them.
+function votes(ref, agent, text) {
+  const v = FB[ref];
+  return `<span style="margin-left:6px">${v ? (v.vote === 'up' ? '<span class="pill green">👍 ' + esc(v.by || '') + '</span>' : '<span class="pill red">👎 ' + esc(v.by || '') + (v.rule ? ' — rule saved' : '') + '</span>') :
+    `<button class="btn" style="padding:1px 7px" title="Good" onclick="event.stopPropagation();vote('${esc(ref)}','${esc(agent)}','up')">👍</button><button class="btn" style="padding:1px 7px" title="Not right — teach it" onclick="event.stopPropagation();vote('${esc(ref)}','${esc(agent)}','down')">👎</button>`}</span>`;
+}
+async function casRow(id, fn) {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H }).then(x => x.json());
+    const row = r[0], next = fn(row ? JSON.parse(JSON.stringify(row.data || {})) : {});
+    if (!next) return true;
+    const hh = Object.assign({ 'Content-Type': 'application/json', Prefer: 'return=representation' }, H), body = JSON.stringify({ id, data: next, updated_at: new Date().toISOString() });
+    const w = row ? await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: hh, body })
+                  : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: hh, body });
+    if (w.ok && (await w.json()).length) return true;
+  }
+  return false;
+}
+async function vote(ref, agent, v) {
+  const by = ME === KithCore.BOSS ? 'Logan' : ME;
+  let rule = '';
+  if (v === 'down') { rule = prompt('What should ' + agent + ' have done instead? (This becomes a rule ' + agent + ' follows from now on. Leave blank to just mark it.)', '') ; if (rule === null) return; rule = rule.trim(); }
+  const entry = { vote: v, by, at: Date.now(), agent, rule: rule || '' };
+  const ok = await casRow('__agentfb__', d => { d.votes = d.votes || {}; d.votes[ref] = entry; const k = Object.keys(d.votes); if (k.length > 2000) k.sort((a, b) => d.votes[a].at - d.votes[b].at).slice(0, k.length - 2000).forEach(x => delete d.votes[x]); return d; });
+  if (ok && rule.length >= 6) await casRow('__lessons__', d => { const list = (d.list || []).filter(Boolean); if (list.some(x => String(x.rule).toLowerCase() === rule.toLowerCase())) return null;
+    const id = (d.n || list.length) + 1; list.push({ id, t: new Date().toLocaleString('en-GB'), by, agent: agent === 'Sarah' ? 'sarah' : 'joseph', rule, from: 'agents page 👎' }); return { n: id, list: list.slice(-80) }; });
+  if (ok) { FB[ref] = entry; render(); } else alert('Couldn\'t save — try again');
 }
 function statusPill(m) { const s = String(m.status || ''); return s === 'sent' ? '<span class="pill green">sent</span>' : /fail|error/.test(s) ? '<span class="pill red">' + esc(s) + (m.error ? ': ' + esc(String(m.error).slice(0, 60)) : '') + '</span>' : '<span class="pill amber">' + esc(s || 'queued') + '</span>'; }
 // 8 Dec 2026 (Logan: "make them better" — 4: how each chat ended, 5: speed to lead)
@@ -218,7 +249,7 @@ function sarah(ob, inbound, act) {
   const byLead = {};
   inbound.forEach(x => { (byLead[x.l.id] = byLead[x.l.id] || { l: x.l, items: [] }).items.push({ t: x.m.t, dir: 'in', text: x.m.text }); });
   ob.filter(m => CUST_KINDS.test(m.kind || '')).forEach(m => { const l = leadFor(m); if (!l) return; const k = l.id;
-    (byLead[k] = byLead[k] || { l, items: [] }).items.push({ t: m.t, dir: agentOf(m) === 'Sarah' ? 'out' : 'team', text: m.text, kind: m.kind, status: m.status, by: m.by }); });
+    (byLead[k] = byLead[k] || { l, items: [] }).items.push({ t: m.t, dir: agentOf(m) === 'Sarah' ? 'out' : 'team', text: m.text, kind: m.kind, status: m.status, by: m.by, ref: 'm' + (m.id || m.t) }); });
   const convs = Object.values(byLead).filter(c => match(c.l.name, c.l.reg, c.l.phone, c.items.map(i => i.text).join(' '))).sort((a, b) => Math.max(...b.items.map(i => i.t)) - Math.max(...a.items.map(i => i.t)));
   convs.forEach(c => { c.items.sort((a, b) => a.t - b.t); c.out = outcome(c); c.fr = firstReplyMins(c); });
   const cnt = k => convs.filter(c => c.out[0] === k).length, frs = convs.map(c => c.fr).filter(x => x != null).sort((a, b) => a - b);
@@ -233,7 +264,7 @@ function sarah(ob, inbound, act) {
     const waiting = lastAny && lastAny.dir === 'in' && Date.now() - lastAny.t > 30 * 60e3, oc = c.out;
     return `<details class="item"><summary><b>${esc(c.l.name || 'New customer')}</b>${c.l.reg ? ' <span class="pill">' + esc(c.l.reg) + '</span>' : ''} <span class="sub">${esc(c.l.what || '')}</span>
       <span class="pill ${oc[1]}">${oc[0]}</span><span class="pill">${ins} in · ${outs} from Sarah</span>${c.fr != null ? '<span class="pill' + (c.fr > 5 ? ' red' : '') + '">first reply ' + c.fr + ' min</span>' : ''}${waiting ? '<span class="pill red">waiting for a reply</span>' : ''}${oc[2] ? '<span class="sub"> — ' + esc(oc[2]) + '</span>' : ''}<div class="sub">${lastIn ? hm(lastIn.t) + ' — “' + esc(String(lastIn.text || '').slice(0, 120)) + '”' : ''}</div></summary>
-      <div class="chat">${c.items.map(i => `<div class="bub ${i.dir}">${esc(String(i.text || '').slice(0, 1200))}<small>${hm(i.t)} · ${i.dir === 'in' ? 'customer' : i.dir === 'out' ? 'Sarah' : esc(i.by || 'team')}${i.kind && i.dir !== 'in' ? ' · ' + esc(i.kind) : ''}${i.status && i.status !== 'sent' && i.dir !== 'in' ? ' · ' + esc(i.status) : ''}</small></div>`).join('')}</div></details>`; }).join('') + '</div>' : '<div class="empty">No customer conversations on this day.</div>';
+      <div class="chat">${c.items.map(i => `<div class="bub ${i.dir}">${esc(String(i.text || '').slice(0, 1200))}<small>${hm(i.t)} · ${i.dir === 'in' ? 'customer' : i.dir === 'out' ? 'Sarah' : esc(i.by || 'team')}${i.kind && i.dir !== 'in' ? ' · ' + esc(i.kind) : ''}${i.status && i.status !== 'sent' && i.dir !== 'in' ? ' · ' + esc(i.status) : ''}${i.dir === 'out' && i.ref ? votes(i.ref, 'Sarah') : ''}</small></div>`).join('')}</div></details>`; }).join('') + '</div>' : '<div class="empty">No customer conversations on this day.</div>';
   h += '<h2>Passed to the team</h2>' + listMsgs(ob.filter(m => m.kind === 'staff_ping' && SARAH_PING.test(m.text || '')));
   return h;
 }
