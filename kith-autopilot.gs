@@ -2377,7 +2377,8 @@ function apStepWebDupes(out, now) {
   var last = +apProp('AP_DUPE_LAST', '0') || 0;
   if (now - last < AP_DUPE_EVERY_MS) return;
   PropertiesService.getScriptProperties().setProperty('AP_DUPE_LAST', String(now));
-  var seen = {}; String(apProp('AP_DUPE_SEEN2', '')).split(',').forEach(function (x) { if (x) seen[x] = 1; });
+  // SEEN3 (8 Dec): jobs ticked off by the broken pre-fix runs get one more check
+  var seen = {}; String(apProp('AP_DUPE_SEEN3', '')).split(',').forEach(function (x) { if (x) seen[x] = 1; });
   var r = apSb('jobs?select=id,data&id=like.web-*&data->>stage=eq.intake&order=id.desc&limit=200');
   var web = ((r && r.data) || []).map(function (x) { var j = x.data || {}; j.id = x.id; return j; }).filter(function (j) { return !seen[j.id] && apUntouchedWebJob(j); });
   var merged = 0, checked = 0;
@@ -2403,7 +2404,7 @@ function apStepWebDupes(out, now) {
     merged++;
   });
   var ids = Object.keys(seen).slice(-600);
-  PropertiesService.getScriptProperties().setProperty('AP_DUPE_SEEN2', ids.join(','));
+  PropertiesService.getScriptProperties().setProperty('AP_DUPE_SEEN3', ids.join(','));
   out.dupes = { checked: checked, merged: merged, left: web.length - checked };
   if (checked) out.notes.push('website duplicates: ' + checked + ' checked, ' + merged + ' merged');
 }
