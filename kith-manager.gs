@@ -408,7 +408,8 @@ function mgrStep(out, now, fast) {
   aiReturns(R);                                         // 4. Aisha: return orders
   aiPayList(R);                                         // 5. Aisha: suppliers to pay
   mgLeads(R, leads);                                    // 6. customers waiting
-  apSafe(function () { mgQuoteRescue(R, leads); });     // 6a2. 8 Dec: price push-back → Logan/estimator can BEAT it
+  apSafe(function () { mgQuoteRescue(R, leads); });
+  apSafe(function () { mgPhotoQuote(R, leads); });      // 6a3. 8 Dec: customer photos → damage read by panel for the estimator (item 23)     // 6a2. 8 Dec: price push-back → Logan/estimator can BEAT it
   apSafe(function () { mgReschedule(R, leads); });      // 6a. 8 Dec: customer asks to move their booking → team gets MOVE <reg>
   mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
@@ -884,6 +885,36 @@ function mgMoveCommand(R, p, text) {
 // Nothing is offered without a person's BEAT. Once per message; 7am–9pm.
 var MG_PRICE_PUSH_RE = /\b(too (expensive|dear|much|pricey)|(a )?(bit|little|lot) (much|steep|pricey|expensive|high)|found (it |one |someone |somewhere )?cheaper|cheaper (elsewhere|somewhere|quote|price)|(got|have|had) (a )?cheaper|another garage (said|quoted|is|can)|out of (my )?budget|over (my )?budget|can'?t afford|any (discount|deal)|can you do (it )?(any |a bit )?(cheaper|better|less)|best (you can do|price)|price ?match|beat (that|it|this|their))\b/i;
 function mgLeadCode(l) { var r = String(l.reg || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return r.length >= 3 ? r : 'Q' + apIntl(l.phone).slice(-4); }
+// 8 Dec 2026 (Logan: "more" — item 23, photo quotes). A customer sends photos of damage on WhatsApp → once they stop
+// sending (3 min), Joseph has the Claude API look at them (up to 3) and sends the estimators a panel-by-panel read:
+// what's damaged, likely repair (repair + paint / replace / polish / alloy refurb), anything that needs a closer look,
+// and the one question to ask the customer. Saved on the job's log if there is a job. A head start for the estimator —
+// never sent to the customer, never a price. At most 12 a day.
+function mgPhotoQuote(R, leads) {
+  var mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd'); if (mins < 7 * 60 || mins >= 21 * 60) return;
+  var used = R.items['pqday:' + today] || 0; if (used >= 12 || !apProp('ANTHROPIC_API_KEY')) return;
+  var staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean), done = 0;
+  (leads || []).forEach(function (l) {
+    if (done >= 2 || used >= 12 || !l || l.deleted || l.junk || staffNums.indexOf(apIntl(l.phone)) >= 0 || apIsSupplier(l)) return;
+    var ph = (l.messages || []).filter(function (m) { return m && m.dir === 'in' && m.media && m.media.url && /^image$/.test(m.media.type || '') && (m.t || 0) > R.now - 2 * 3600e3; });
+    if (!ph.length) return;
+    var lastT = ph[ph.length - 1].t || 0, k = 'pq:' + l.id;
+    if (R.now - lastT < 3 * 60e3 || (R.items[k] && R.items[k].t >= lastT)) return;
+    R.items[k] = { t: lastT, at: R.now }; used++; done++; R.items['pqday:' + today] = used;
+    var urls = ph.slice(-3).map(function (m) { return m.media.url; }), said = (l.messages || []).filter(function (m) { return m && m.dir === 'in' && m.text && !/^\s*\[/.test(m.text); }).slice(-3).map(function (m) { return apOneLine(m.text, 140); }).join(' / ');
+    var out = apSafe(function () { return mgLLM('You help a UK garage estimator (KITH Cars: bodywork, accident repair, mechanical). Look at the customer\'s photos and return ONLY JSON: {"summary": "one line", "panels": [{"panel": "e.g. rear bumper, nearside front wing, offside rear alloy", "damage": "scuff / dent / crack / scratch through to primer / kerbed", "likely": "polish | repair + paint | replace + paint | alloy refurb | check underneath"}], "closer_look": "anything hidden that could add cost, or \\"\\"", "ask": "the ONE question to ask the customer next"}. Nearside = passenger (left) side in the UK. KITH does not do paintless dent removal (dents are straightened and painted) and does not repair bent or cracked alloys (only scuffed/kerbed ones are refurbished). Never give a price.',
+      'Customer: ' + (l.name || '?') + ' · car: ' + ([l.year, l.make, l.model].filter(Boolean).join(' ') || l.reg || 'not said') + '\nThey said: ' + (said || '(nothing yet)') + '\nPhotos:\n' + urls.join('\n')); }, null);
+    var r = null; apSafe(function () { var t = String(out || ''), a = t.indexOf('{'), z = t.lastIndexOf('}'); r = a >= 0 ? JSON.parse(t.slice(a, z + 1)) : null; });
+    if (!r || !r.summary) return;
+    var text = '📸 Photo read — ' + (l.name || 'customer') + ' · ' + ([l.make, l.model].filter(Boolean).join(' ') || l.reg || 'car not given') + ' (' + ph.length + ' photo' + (ph.length > 1 ? 's' : '') + ')\n' + apOneLine(r.summary, 160) +
+      ((r.panels || []).length ? '\n' + r.panels.slice(0, 8).map(function (x) { return '• ' + apOneLine(x.panel, 40) + ': ' + apOneLine(x.damage, 60) + ' → ' + apOneLine(x.likely, 40); }).join('\n') : '') +
+      (r.closer_look ? '\n⚠️ ' + apOneLine(r.closer_look, 140) : '') + (r.ask ? '\nAsk them: ' + apOneLine(r.ask, 140) : '') + '\n(AI read of the photos — check them yourself before pricing.)';
+    var seen = {};
+    R.staff.filter(function (p) { return p.wa && mgHas(p, 'estimator') && !seen[p.wa] && (seen[p.wa] = 1); }).slice(0, 3).forEach(function (p) { R.sayNow(p, text, null, 'Joseph'); });
+    if (l.jobId && R.live) apCasJob(l.jobId, function (x) { x.photoRead = { at: apTs(), summary: r.summary, panels: r.panels || [], ask: r.ask || '' }; x.log = (x.log || []).concat([{ t: apTs(), s: '📸 AI read of the customer\'s photos: ' + apOneLine(r.summary, 160) }]); return x; });
+    mgAct(R, 'note', null, l.name || 'customer', mgT(R) + 'Photo read sent to the estimators: ' + apOneLine(r.summary, 100), null, text, 'Joseph');
+  });
+}
 function mgQuoteRescue(R, leads) {
   var mins = mgLondonMins(R.now); if (mins < 7 * 60 || mins >= 21 * 60) return;
   var staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean);
