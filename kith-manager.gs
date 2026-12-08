@@ -106,7 +106,8 @@ var MG_SETTINGS_DEFAULT = {
                               // the CRM is full of old finished jobs. No-shows always go (they're today's bookings).
   capacityHours: 24,          // mechanical labour hours a day
   scorecard: '09:00',         // Monday scorecards
-  cashForecast: '09:40',      // 8 Dec: Monday — Aisha's 2-week cash forecast ('' = off)
+  cashForecast: '09:40',
+  marketing: '10:00',         // 8 Dec: Tue + Fri — marketing ideas from finished jobs ('' = off)      // 8 Dec: Monday — Aisha's 2-week cash forecast ('' = off)
   returnDays: 3,              // Aisha: refund / credit expected within this many days of a return
   payList: '09:00',           // Aisha: suppliers-to-pay list
   instant: false,             // true: no-reply escalations also WhatsApp Logan straight away
@@ -382,7 +383,8 @@ function mgrStep(out, now, fast) {
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
-  apSafe(function () { aiInvoiceMail(R); });           // 8 Dec: supplier invoices in the inbox → matched to POs (item 18)
+  apSafe(function () { aiInvoiceMail(R); });
+  apSafe(function () { mgMarketing(R); });              // 8 Dec: Tue + Fri 10:00 — post ideas from real jobs + where leads came from (item 21)           // 8 Dec: supplier invoices in the inbox → matched to POs (item 18)
   apSafe(function () { mgHcOffer(R); });                // 8 Dec: health check finds red/amber → upsells + Sarah tells the customer
   apSafe(function () { mgSetupCheck(R); });
   apSafe(function () { mgSignoffDigest(R); });          // 8 Dec: long-waiting sign-offs in one list, 3× a day             // 8 Dec: what's still not set up — to Logan, at most every 3 days                    // 7 Dec: fleet & dealer email sequences (b2b.html), replies → Logan            // 7 Dec: past happy customers who were never asked + one reminder
@@ -738,6 +740,45 @@ function mgQcCommand(R, p, text) {
   mgCarReady(R, j); var st = R.items['qc:' + j.id]; if (st) st.sent = R.now;
   R.sayNow(p, '✅ ' + mgVehLine(j) + ' — Sarah is telling the customer it\'s ready.', j, 'Joseph');
   return true;
+}
+// 8 Dec 2026 (Logan: "more" — item 21, marketing agent). Tuesday and Friday 10:00 Joseph sends Logan a marketing pack:
+// (1) where the last 7 days' enquiries came from vs the week before, and how many became bookings; (2) up to 3 ready-to-post
+// captions for Instagram / Facebook / Google, each built on a REAL job finished in the last 10 days that has photos
+// (photo links included) — never a customer's name, reg or price; (3) reviews asked for this week. Captions come from the
+// Claude API (ANTHROPIC_API_KEY); without it, plain templates. Logan posts them himself.
+function mgMktPhotos(j) {
+  var out = String(j.photos || '').split(/[\s,]+/).filter(function (u) { return /^https?:\/\//.test(u); }).concat(mgPhotoLinks(j));
+  (j.photoLinks || []).forEach(function (u) { var x = typeof u === 'string' ? u : u && u.url; if (x && /^https?:/.test(x)) out.push(x); });
+  ((j.checkIn || {}).photos || []).forEach(function (u) { var x = typeof u === 'string' ? u : u && u.url; if (x && /^https?:/.test(x)) out.push(x); });
+  return out.filter(function (u, i, a) { return a.indexOf(u) === i; });
+}
+function mgMarketing(R) {
+  var at = R.S.marketing == null ? '10:00' : R.S.marketing, dow = apLondon(new Date(R.now), 'u'), mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  if (!at || (dow !== '2' && dow !== '5') || mins < mgMins(at) || mins >= mgMins(at) + 120 || R.items['mkt:' + today] || !R.logan || !R.logan.wa) return;
+  R.items['mkt:' + today] = R.now;
+  var D = 864e5, src = function (l) { var s = String(l.source || l.channel || 'other').toLowerCase(); return /web|site|form/.test(s) ? 'website' : /whats/.test(s) ? 'WhatsApp' : /call|phone/.test(s) ? 'phone' : /google|gbp|maps/.test(s) ? 'Google' : /fb|facebook|insta|meta|ig/.test(s) ? 'Facebook/Instagram' : /email/.test(s) ? 'email' : s.slice(0, 15); };
+  var leads = (R.leads || []).filter(function (l) { return l && !l.deleted && !l.junk && l.t; }), wk = {}, prev = {}, booked = 0, n = 0;
+  leads.forEach(function (l) { var age = R.now - l.t; if (age < 7 * D) { n++; wk[src(l)] = (wk[src(l)] || 0) + 1; if (l.jobId && ['booked', 'po', 'raised', 'checkin', 'inprog', 'done', 'accounts', 'receivable', 'review', 'followup'].indexOf((R.jobsById[l.jobId] || {}).stage) >= 0) booked++; } else if (age < 14 * D) prev[src(l)] = (prev[src(l)] || 0) + 1; });
+  var srcLine = Object.keys(wk).sort(function (a, b) { return wk[b] - wk[a]; }).map(function (k) { var d = wk[k] - (prev[k] || 0); return k + ' ' + wk[k] + (d ? ' (' + (d > 0 ? '+' : '') + d + ')' : ''); }).join(' · ');
+  var jobs = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) {
+    var t = mgParseTs(j.paidAt) || mgParseTs(j.readyMsgSent) || (['done', 'accounts', 'receivable', 'review', 'followup'].indexOf(j.stage) >= 0 ? mgStageSince(j) : 0);
+    return t && R.now - t < 10 * D && mgMktPhotos(j).length && !mgOwnCompany(j) && !R.items['mktjob:' + j.id];
+  }).sort(function (a, b) { return mgMktPhotos(b).length - mgMktPhotos(a).length; }).slice(0, 3);
+  var posts = [];
+  if (jobs.length) {
+    var facts = jobs.map(function (j, i) { return (i + 1) + '. ' + [j.make, j.model, j.year].filter(Boolean).join(' ') + ' — ' + apOneLine(mgWhat(j) || j.work || '', 120) + (/body|paint|panel|bumper|dent|scratch/i.test(String(j.work || '') + (j.area || '')) ? ' (bodywork)' : ' (mechanical)'); }).join('\n');
+    var out = apSafe(function () { return mgLLM('You write short social posts for KITH Cars, an independent garage and bodyshop in Hackbridge, South London (mechanical repairs, servicing, MOT, bodywork, accident repair). Warm, plain UK English, confident, no hype words like "amazing". Each post: 2–3 sentences about the real job, one line on why locals choose KITH (honest prices, 40% under main dealer on bodywork labour, any insurer), a call to action to WhatsApp us or book at kithcars.com, then 3–5 local hashtags (#Hackbridge #Sutton #Wallington #Carshalton #Croydon etc.). NEVER mention a customer name, number plate or price. Return ONLY a JSON array of strings, one post per job, same order.', 'Jobs finished this week:\n' + facts); }, null);
+    var arr = null; apSafe(function () { var t = String(out || ''), a = t.indexOf('['), z = t.lastIndexOf(']'); arr = a >= 0 ? JSON.parse(t.slice(a, z + 1)) : null; });
+    jobs.forEach(function (j, i) { R.items['mktjob:' + j.id] = R.now;
+      var veh = [j.make, j.model].filter(Boolean).join(' ') || 'this car', what = apOneLine(mgWhat(j) || j.work || 'a repair', 80).toLowerCase();
+      posts.push({ text: (arr && arr[i]) || ('Another one done at KITH Cars, Hackbridge — ' + what + ' on a ' + veh + '. Honest prices, proper work, and we keep you posted on WhatsApp the whole way. Need yours looked at? WhatsApp us or book at kithcars.com 🔧\n#Hackbridge #Sutton #Wallington #Carshalton #CarRepair'), photos: mgMktPhotos(j).slice(0, 4) }); });
+  }
+  var reviews = R.jobs.filter(function (j) { return mgParseTs(j.reviewSentAt) > R.now - 7 * D; }).length;
+  var text = '📣 Marketing — ' + apLondon(new Date(R.now), 'EEE d MMM') + '\n\nEnquiries last 7 days: ' + n + (srcLine ? ' — ' + srcLine : '') + ' (change vs the week before in brackets). Booked so far: ' + booked + '.' +
+    '\nGoogle reviews asked for this week: ' + reviews + '.' +
+    (posts.length ? '\n\nReady to post (photos from the job — pick the best before/after):' + posts.map(function (p, i) { return '\n\n' + (i + 1) + ') ' + p.text + '\n📷 ' + p.photos.join('\n📷 '); }).join('') : '\n\nNo finished jobs with photos this week — ask the workshop for before/after photos on the next few; they make the best posts.');
+  R.sayNow(R.logan, text, null, 'Joseph');
+  mgAct(R, 'note', null, 'Logan', mgT(R) + 'Marketing pack sent (' + posts.length + ' post ideas)', null, text, 'Joseph');
 }
 function mgCarReady(R, j) {
   if (!mgCustomerOk(R, j, 'car_ready')) return;
