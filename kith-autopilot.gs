@@ -2376,7 +2376,7 @@ function apStepWebDupes(out, now) {
   var last = +apProp('AP_DUPE_LAST', '0') || 0;
   if (now - last < AP_DUPE_EVERY_MS) return;
   PropertiesService.getScriptProperties().setProperty('AP_DUPE_LAST', String(now));
-  var seen = {}; String(apProp('AP_DUPE_SEEN', '')).split(',').forEach(function (x) { if (x) seen[x] = 1; });
+  var seen = {}; String(apProp('AP_DUPE_SEEN2', '')).split(',').forEach(function (x) { if (x) seen[x] = 1; });
   var r = apSb('jobs?select=id,data&id=like.web-*&data->>stage=eq.intake&order=id.desc&limit=200');
   var web = ((r && r.data) || []).map(function (x) { var j = x.data || {}; j.id = x.id; return j; }).filter(function (j) { return !seen[j.id] && apUntouchedWebJob(j); });
   var merged = 0, checked = 0;
@@ -2388,7 +2388,8 @@ function apStepWebDupes(out, now) {
     var keep = apDupeOf(dup, others); if (!keep) return;
     var when = apTs(new Date()), what = String(dup.work || '').slice(0, 140);
     var ok = apCasJob(dup.id, function (j) {
-      if (!apUntouchedWebJob(j)) return null;
+      // the stored job doesn't carry its own id (it's the row id), so check it with the id put back
+      if (!apUntouchedWebJob(Object.assign({}, j, { id: dup.id }))) return null;
       j.mergedInto = keep.id; j.stage = 'lost'; j.lostReason = 'Duplicate record'; j.noCustomerMsg = true; j.stageAt = Date.now();
       j.log = (j.log || []).concat([{ t: when, s: '✕ Merged automatically — same customer, same car, same work as ' + (keep.jobNo || keep.id) }]);
       return j;
@@ -2401,7 +2402,7 @@ function apStepWebDupes(out, now) {
     merged++;
   });
   var ids = Object.keys(seen).slice(-600);
-  PropertiesService.getScriptProperties().setProperty('AP_DUPE_SEEN', ids.join(','));
+  PropertiesService.getScriptProperties().setProperty('AP_DUPE_SEEN2', ids.join(','));
   out.dupes = { checked: checked, merged: merged, left: web.length - checked };
   if (checked) out.notes.push('website duplicates: ' + checked + ' checked, ' + merged + ' merged');
 }
