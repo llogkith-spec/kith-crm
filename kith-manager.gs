@@ -279,6 +279,7 @@ function mgrStep(out, now, fast) {
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
             chatPings: mgCopy(cfg.chatPings, {}), lastAsk: mgCopy(cfg.lastAsk, {}), openAsk: mgCopy(cfg.openAsk, {}), lastAsk0: mgCopy(cfg.lastAsk, {}), handled: mgCopy(cfg.handled, {}), jobsById: {}, jobs: jobs,
+            leads: leads,
             sentLog: mgCopy(cfg.sentLog, {}), sentRun: {}, held: 0,
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             jobNos: apSafe(function () { return (apGetRow('__jobnos__').data || {}).map || {}; }, {}),
@@ -400,6 +401,7 @@ function mgrStep(out, now, fast) {
   aiReturns(R);                                         // 4. Aisha: return orders
   aiPayList(R);                                         // 5. Aisha: suppliers to pay
   mgLeads(R, leads);                                    // 6. customers waiting
+  apSafe(function () { mgQuoteRescue(R, leads); });     // 6a2. 8 Dec: price push-back → Logan/estimator can BEAT it
   apSafe(function () { mgReschedule(R, leads); });      // 6a. 8 Dec: customer asks to move their booking → team gets MOVE <reg>
   mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
@@ -781,6 +783,47 @@ function mgMoveCommand(R, p, text) {
   var sent = mgCustomer(R, j, 'rebook', 'Hi ' + apFirst(j.name) + ', all sorted — your ' + apVeh(j) + ' is now booked in for ' + mgDayName(day) + (j.bookedTime ? ' at ' + j.bookedTime : '') + '. See you then! — Sarah, KITH Cars', 'booking moved to ' + mgDayName(day));
   R.sayNow(p, '✅ ' + mgVehLine(j) + ' moved to ' + mgDayName(day) + '. ' + (sent ? 'Sarah has told the customer.' : 'Please tell the customer (Sarah couldn\'t message them).'), j, 'Joseph');
   mgAct(R, 'move', j, p.name, mgT(R) + 'Booking moved to ' + mgDayName(day) + ' by ' + p.name, null, null, 'Joseph');
+  return true;
+}
+// 8 Dec 2026 (Logan: "more" — item 14, quote rescue). A customer we gave a price to pushes back on it ("bit much",
+// "found it cheaper", "can you do any better?") → Logan + the estimator get it at once with what we quoted, and reply
+// BEAT <reg or code> £<amount> → Sarah offers that figure (+ VAT, as all our prices to customers) and asks to book.
+// Nothing is offered without a person's BEAT. Once per message; 7am–9pm.
+var MG_PRICE_PUSH_RE = /\b(too (expensive|dear|much|pricey)|(a )?(bit|little|lot) (much|steep|pricey|expensive|high)|found (it |one |someone |somewhere )?cheaper|cheaper (elsewhere|somewhere|quote|price)|(got|have|had) (a )?cheaper|another garage (said|quoted|is|can)|out of (my )?budget|over (my )?budget|can'?t afford|any (discount|deal)|can you do (it )?(any |a bit )?(cheaper|better|less)|best (you can do|price)|price ?match|beat (that|it|this|their))\b/i;
+function mgLeadCode(l) { var r = String(l.reg || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return r.length >= 3 ? r : 'Q' + apIntl(l.phone).slice(-4); }
+function mgQuoteRescue(R, leads) {
+  var mins = mgLondonMins(R.now); if (mins < 7 * 60 || mins >= 21 * 60) return;
+  var staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean);
+  (leads || []).forEach(function (l) {
+    if (!l || l.deleted || l.junk || !l.phone || staffNums.indexOf(apIntl(l.phone)) >= 0) return;
+    var a = l.agent || {}, msgs = (l.messages || []).filter(Boolean);
+    var priced = a.rangeSent || msgs.some(function (m) { return m.dir === 'out' && /£\s?\d/.test(m.text || ''); }); if (!priced) return;
+    var hit = msgs.filter(function (m) { return m.dir === 'in' && (m.t || 0) > R.now - 864e5 && MG_PRICE_PUSH_RE.test(m.text || ''); }).slice(-1)[0];
+    if (!hit || R.items['qr:' + l.id + ':' + hit.t]) return;
+    R.items['qr:' + l.id + ':' + hit.t] = R.now;
+    var code = mgLeadCode(l), said = a.rangeSent || ((msgs.filter(function (m) { return m.dir === 'out' && /£\s?\d/.test(m.text || ''); }).slice(-1)[0] || {}).text || '').match(/£[\d,.]+(?:\s*[–-]\s*£[\d,.]+)?(?:\s*\+\s*VAT)?/);
+    R.items['qrcode:' + code] = { leadId: l.id, t: R.now };
+    var veh = [l.make, l.model].filter(Boolean).join(' ') || (l.reg ? String(l.reg).toUpperCase() : 'their car');
+    var text = '💬 Price push-back: ' + (l.name || 'customer') + ' · ' + veh + (l.what ? ' · ' + apOneLine(l.what, 50) : '') + (said ? ' · we said ' + (Array.isArray(said) ? said[0] : said) + (a.rangeSent ? ' (inc VAT; they heard it + VAT)' : '') : '') +
+      '\n"' + apOneLine(hit.text, 140) + '"\nReply BEAT ' + code + ' £<amount> and Sarah offers that (+ VAT) and asks to book. Or leave it and Sarah carries on as normal.';
+    var seen = {};
+    [R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'estimator'); })).forEach(function (p) { if (p && p.wa && !seen[p.wa]) { seen[p.wa] = 1; R.sayNow(p, text, null, 'Joseph'); } });
+    mgAct(R, 'note', null, l.name || 'customer', mgT(R) + 'Price push-back from ' + (l.name || 'a customer') + ' — Logan/estimator can BEAT ' + code, null, text, 'Joseph');
+  });
+}
+function mgBeatCommand(R, p, text) {
+  if (!p || !(mgHas(p, 'director') || mgHas(p, 'estimator'))) return false;
+  var m = String(text || '').trim().match(/^beat\s+([A-Za-z0-9 ]{3,10}?)\s+£?\s?(\d+(?:\.\d\d)?)\s*$/i); if (!m) return false;
+  var code = m[1].toUpperCase().replace(/[^A-Z0-9]/g, ''), amt = parseFloat(m[2]), rec = R.items['qrcode:' + code];
+  var l = rec && (R.leads || []).filter(function (x) { return x && x.id === rec.leadId; })[0];
+  if (!rec || !l) { R.sayNow(p, '💬 BEAT ' + code + ': I can\'t find a price push-back with that code from the last few days.', null, 'Joseph'); return true; }
+  if (rec.offered) { R.sayNow(p, '💬 BEAT ' + code + ': already offered £' + rec.offered + ' + VAT by ' + rec.by + '.', null, 'Joseph'); return true; }
+  var num = apIntl(l.phone), veh = [l.make, l.model].filter(Boolean).join(' ') || 'your car';
+  var msg = 'Hi ' + (apFirst(l.name) || 'there') + ', I\'ve had a word with the team — we can do ' + (l.what ? apOneLine(l.what, 60).toLowerCase() + ' on ' : '') + 'your ' + veh + ' for £' + (amt % 1 ? amt.toFixed(2) : amt) + ' + VAT. Shall I get you booked in? — Sarah, KITH Cars';
+  if (R.live) R.msgs.push(apMsg({ kind: 'quote_rescue', leadId: l.id, jobId: l.jobId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-qr' + String(l.id).replace(/\W/g, '') + Math.round(amt), text: msg }));
+  rec.offered = amt; rec.by = p.name; rec.at = R.now; R.items['qrcode:' + code] = rec;
+  R.sayNow(p, '✅ Sarah has offered ' + (l.name || 'them') + ' £' + amt + ' + VAT and asked to book.', null, 'Joseph');
+  mgAct(R, 'customer', null, 'Sarah', mgT(R) + 'Sarah offered £' + amt + ' + VAT to rescue the quote (' + p.name + ' said BEAT ' + code + ')', null, msg, 'Sarah');
   return true;
 }
 function mgLostCommand(R, p, text) {
@@ -1540,7 +1583,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -2480,7 +2523,7 @@ function mgCustomer(R, j, kind, text, why) {
     if (!R.handled[nk]) { R.handled[nk] = R.now; mgAct(R, 'note', j, '', 'Wanted Sarah to message the customer (' + why + ') — no mobile number on the job. Add the number to the job and it goes next time.'); }
     return false;
   }
-  if (R.live) R.msgs.push(apMsg({ kind: kind, jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-' + kind + R.msgs.length + j.id, text: text + '\n— Sarah, KITH Cars' }));
+  if (R.live) R.msgs.push(apMsg({ kind: kind, jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-' + kind + R.msgs.length + j.id, text: /— Sarah, KITH Cars\s*$/.test(text) ? text : text + '\n— Sarah, KITH Cars' }));   // 8 Dec: never signed twice
   mgAct(R, 'customer', j, 'Sarah', mgT(R) + 'Sarah messaged the customer: ' + why);
   if (R.live) apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '📲 Sarah messaged the customer (Joseph asked): ' + why }]); return x; });
   return true;
