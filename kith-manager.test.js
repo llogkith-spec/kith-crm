@@ -2432,5 +2432,19 @@ console.log('121. Customer asks to move the booking → team gets MOVE <reg> →
   w.run('2026-12-08T10:20:00Z'); ok(w.outbox().filter(x => /wants to move/.test(x.text)).length === ask.length, 'not asked again');
 }
 
+console.log('122. Price push-back → Logan BEATs it → Sarah offers (Logan 8 Dec, item 14)');
+{
+  const w = world({ leads: [{ id: 'LQR', name: 'Quinn Ray', phone: '447700900813', reg: 'QR19AAA', make: 'VW', model: 'Golf', what: 'front pads', agent: { rangeSent: '£180–£220' }, t: T('2026-12-08T09:00:00Z'),
+    messages: [{ dir: 'out', t: T('2026-12-08T09:05:00Z'), text: 'That usually comes to £150–£183 + VAT.' }, { dir: 'in', t: T('2026-12-08T10:00:00Z'), text: 'Bit much tbh, another garage quoted 140' }] }] });
+  w.run('2026-12-08T10:05:00Z');
+  const pb = to(w, L).filter(x => /Price push-back: Quinn Ray/.test(x.text));
+  ok(pb.length === 1 && /BEAT QR19AAA/.test(pb[0].text) && /we said £180–£220/.test(pb[0].text), 'Logan told with what we quoted');
+  w.run('2026-12-08T10:10:00Z'); ok(to(w, L).filter(x => /Price push-back/.test(x.text)).length === 1, 'once');
+  w.staffSays(L, '2026-12-08T10:12:00Z', 'BEAT QR19AAA £140');
+  w.run('2026-12-08T10:13:00Z');
+  const o = w.outbox().filter(x => x.kind === 'quote_rescue');
+  ok(o.length === 1 && /front pads on your VW Golf for £140 \+ VAT/.test(o[0].text) && (o[0].text.match(/— Sarah/g) || []).length === 1, 'Sarah offers £140 + VAT, signed once');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
