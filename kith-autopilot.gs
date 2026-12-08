@@ -137,6 +137,9 @@ var AP_TEMPLATES = {
   service_reminder: function (m, ctx) { var j = ctx.job || {}; return ['kith_service_reminder', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
   winback: function (m, ctx) { var j = ctx.job || {}; return ['kith_we_miss_you', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
   missed_call: function () { return ['kith_missed_call', []]; },
+  // 8 Dec: deposit link outside the 24 h window — amount and link are read back out of Sarah's message
+  deposit_request: function (m, ctx) { var j = ctx.job || {}, a = (String(m.text || '').match(/£\s?([\d,]+(?:\.\d\d)?)/) || [])[1], u = (String(m.text || '').match(/https?:\/\/\S+/) || [])[0];
+    return a && u ? ['kith_deposit_request', [apFirst(j.name || ''), a, u]] : null; },
   xmas_winback: function (m, ctx) { var j = ctx.job || {}; return ['kith_christmas_miss_you', [apFirst(j.name || ''), String(apVeh(j) || 'car').replace(/^your\s+/i, '')]]; },
   staff_ping: function (m) {
     return ['kith_staff_alert', [apOneLine(m.text, 200)]];
@@ -151,6 +154,57 @@ var AP_TEMPLATES = {
     return ['kith_quote_ready', [apFirst(j.name), apVeh(j), amt.toFixed(2)]];
   }
 };
+
+/* ------------------------------------------------- WhatsApp templates in Meta -- */
+// 8 Dec 2026 (Logan: "let's get this sorted" — the templates were his to create by hand). Every 6 hours the autopilot
+// lists the templates on the WhatsApp Business Account and submits any of these that are missing (English UK), then
+// tells Logan once when each is submitted, approved or rejected. Wording as written in NOW.md. WABA_ID is found from the
+// token (debug_token) if it isn't set. Needs the token to have whatsapp_business_management.
+var AP_TPL_SPECS = [
+  { name: 'kith_mot_reminder', category: 'UTILITY', text: 'Hi {{1}}, just a heads-up — the MOT on {{2}} is due soon. Want us to book it in at KITH Cars? Reply with a day that suits.', ex: ['Sam', 'AB12 CDE'] },
+  { name: 'kith_service_reminder', category: 'UTILITY', text: 'Hi {{1}}, it\'s nearly a year since we serviced your {{2}}, so it\'s due again soon. Want us to book it in? Reply with a day that suits.', ex: ['Sam', 'Ford Focus'] },
+  { name: 'kith_we_miss_you', category: 'MARKETING', text: 'Hi {{1}}, it\'s been a while since we saw your {{2}} at KITH Cars. If it needs anything, reply here — £20 off your next job if you book before the end of next month. Reply STOP to opt out.', ex: ['Sam', 'Ford Focus'] },
+  { name: 'kith_missed_call', category: 'UTILITY', text: 'Sorry we missed your call at KITH Cars! How can we help? Reply here and we\'ll get straight back to you.', ex: [] },
+  { name: 'kith_christmas_miss_you', category: 'MARKETING', text: 'Hi {{1}}, Merry Christmas from all of us at KITH Cars! 🎄 We haven\'t seen your {{2}} for a while — if it needs anything before the new year, just reply here. As a thank-you for coming back: £20 off your next job if you book before 31 January. Reply STOP to opt out.', ex: ['Sam', 'Ford Focus'] },
+  { name: 'kith_deposit_request', category: 'UTILITY', text: 'Hi {{1}}, to hold your booking at KITH Cars we take a 50% deposit of £{{2}}, which comes off your final bill. You can pay securely by card here: {{3}}', ex: ['Sam', '120.00', 'https://buy.stripe.com/example'] }];
+function apWabaId() {
+  var w = apProp('WABA_ID'); if (w) return w;
+  var tok = apProp('META_TOKEN'); if (!tok) return '';
+  var r = UrlFetchApp.fetch('https://graph.facebook.com/v21.0/debug_token?input_token=' + encodeURIComponent(tok) + '&access_token=' + encodeURIComponent(tok), { muteHttpExceptions: true });
+  var d = {}; try { d = JSON.parse(r.getContentText() || '{}').data || {}; } catch (e) {}
+  (d.granular_scopes || []).forEach(function (g) { if (!w && /whatsapp_business_(management|messaging)/.test(g.scope) && (g.target_ids || [])[0]) w = g.target_ids[0]; });
+  if (w) PropertiesService.getScriptProperties().setProperty('WABA_ID', w);
+  return w;
+}
+function apEnsureTemplates(out, now) {
+  var P = PropertiesService.getScriptProperties(); if (now - +(P.getProperty('TPL_CHECK_AT') || 0) < 6 * 3600e3) return;
+  P.setProperty('TPL_CHECK_AT', String(now));
+  var waba = apWabaId(), tok = apProp('META_TOKEN'); if (!waba || !tok) { out.templates = 'no WABA_ID'; return; }
+  var G = 'https://graph.facebook.com/v21.0/' + waba + '/message_templates', H = { Authorization: 'Bearer ' + tok };
+  var lr = UrlFetchApp.fetch(G + '?fields=name,status,language&limit=250', { headers: H, muteHttpExceptions: true });
+  if (lr.getResponseCode() >= 300) { out.templates = 'list ' + lr.getResponseCode(); return; }
+  var have = {}; ((JSON.parse(lr.getContentText() || '{}').data) || []).forEach(function (t) { have[t.name] = have[t.name] === 'APPROVED' ? 'APPROVED' : t.status; });
+  var was = {}; try { was = JSON.parse(P.getProperty('TPL_STATUS') || '{}'); } catch (e) {}
+  var news = [];
+  AP_TPL_SPECS.forEach(function (t) {
+    if (!have[t.name]) {
+      var comp = { type: 'BODY', text: t.text }; if (t.ex.length) comp.example = { body_text: [t.ex] };
+      var cr = UrlFetchApp.fetch(G, { method: 'post', contentType: 'application/json', headers: H, muteHttpExceptions: true,
+        payload: JSON.stringify({ name: t.name, language: 'en_GB', category: t.category, components: [comp] }) });
+      var cj = {}; try { cj = JSON.parse(cr.getContentText() || '{}'); } catch (e) {}
+      have[t.name] = cr.getResponseCode() < 300 ? (cj.status || 'PENDING') : 'FAILED: ' + apOneLine(((cj.error || {}).error_user_msg || (cj.error || {}).message || cr.getResponseCode()), 120);
+    }
+    if (was[t.name] !== have[t.name]) news.push(t.name + ': ' + have[t.name]);
+    was[t.name] = have[t.name];
+  });
+  P.setProperty('TPL_STATUS', JSON.stringify(was));
+  out.templates = news.length ? news.join('; ') : 'unchanged';
+  if (news.length) {
+    var text = '📝 WhatsApp templates in Meta (I submit and check these myself):\n' + news.map(function (x) { return '• ' + x.replace(/: APPROVED$/, ' ✅ approved').replace(/: (PENDING|IN_APPEAL)$/, ' ⏳ waiting for Meta').replace(/: REJECTED$/, ' ❌ rejected — tell Claude'); }).join('\n');
+    var msgs = (AP_STAFF_BY_ROLE.director || []).filter(function (s) { return s.wa && s.name === 'Logan'; }).map(function (s, i) { return apMsg({ kind: 'staff_ping', phone: s.wa, route: ['whatsapp'], idSuffix: '-tpl' + i + now, text: text }); });
+    if (msgs.length) apQueue(msgs);
+  }
+}
 
 /* ----------------------------------------------------------- setup / run -- */
 function autopilotSetup() {
@@ -188,6 +242,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
     apSafe(function () { apStepMissedCalls(out, now); });
+    apSafe(function () { apEnsureTemplates(out, now); });   // 8 Dec: submit missing WhatsApp templates to Meta, tell Logan when approved
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
