@@ -177,12 +177,13 @@ function apWabaId() {
   return w;
 }
 function apEnsureTemplates(out, now) {
-  var P = PropertiesService.getScriptProperties(); if (now - +(P.getProperty('TPL_CHECK_AT') || 0) < 6 * 3600e3) return;
-  P.setProperty('TPL_CHECK_AT', String(now));
-  var waba = apWabaId(), tok = apProp('META_TOKEN'); if (!waba || !tok) { out.templates = 'no WABA_ID'; return; }
+  var P = PropertiesService.getScriptProperties(); if (now - +(P.getProperty('TPL_CHECK_V2') || 0) < 6 * 3600e3) return;
+  P.setProperty('TPL_CHECK_V2', String(now));
+  var note = function (t) { out.templates = t; apSafe(function () { apCasRow('__setup__', function (d) { d = d || {}; d.templates = { at: apTs(new Date(now)), result: t }; return d; }); }); };
+  var waba = apSafe(apWabaId, ''), tok = apProp('META_TOKEN'); if (!waba || !tok) { note('no WABA_ID — add WABA_ID (WhatsApp Business Account ID) in Script Properties'); return; }
   var G = 'https://graph.facebook.com/v21.0/' + waba + '/message_templates', H = { Authorization: 'Bearer ' + tok };
   var lr = UrlFetchApp.fetch(G + '?fields=name,status,language&limit=250', { headers: H, muteHttpExceptions: true });
-  if (lr.getResponseCode() >= 300) { out.templates = 'list ' + lr.getResponseCode(); return; }
+  if (lr.getResponseCode() >= 300) { note('Meta refused the template list (' + lr.getResponseCode() + '): ' + apOneLine(lr.getContentText(), 200)); return; }
   var have = {}; ((JSON.parse(lr.getContentText() || '{}').data) || []).forEach(function (t) { have[t.name] = have[t.name] === 'APPROVED' ? 'APPROVED' : t.status; });
   var was = {}; try { was = JSON.parse(P.getProperty('TPL_STATUS') || '{}'); } catch (e) {}
   var news = [];
@@ -198,7 +199,7 @@ function apEnsureTemplates(out, now) {
     was[t.name] = have[t.name];
   });
   P.setProperty('TPL_STATUS', JSON.stringify(was));
-  out.templates = news.length ? news.join('; ') : 'unchanged';
+  note(Object.keys(was).map(function (k) { return k + ' ' + was[k]; }).join('; '));
   if (news.length) {
     var text = '📝 WhatsApp templates in Meta (I submit and check these myself):\n' + news.map(function (x) { return '• ' + x.replace(/: APPROVED$/, ' ✅ approved').replace(/: (PENDING|IN_APPEAL)$/, ' ⏳ waiting for Meta').replace(/: REJECTED$/, ' ❌ rejected — tell Claude'); }).join('\n');
     var msgs = (AP_STAFF_BY_ROLE.director || []).filter(function (s) { return s.wa && s.name === 'Logan'; }).map(function (s, i) { return apMsg({ kind: 'staff_ping', phone: s.wa, route: ['whatsapp'], idSuffix: '-tpl' + i + now, text: text }); });
