@@ -166,6 +166,14 @@ var MG_LIMIT = { msgs: 25, perPersonRun: 2, perPersonHour: 8 };
 var MG_PAGE = 1000;                   // Supabase's max rows per request
 
 /* ------------------------------------------------------------------ roster */
+// 8 Dec 2026: the pipeline's mechanics list (__mechanics__) had never been saved, so tomorrow's plan had nobody to give
+// cars to. Fall back to the workshop app's sign-in list: active kith_staff with a mechanic role (Usman, Janaka, …).
+function mgMechanics() {
+  var m = (apGetRow('__mechanics__').data || {}).mechanics || [];
+  if (m.length) return m;
+  var r = apSb('kith_staff?select=name,role,active&limit=200');
+  return (r && r.code < 300 && Array.isArray(r.data) ? r.data : []).filter(function (x) { return x && x.name && x.active !== false && /mech|tech/i.test(String(x.role || '')); }).map(function (x) { return x.name; });
+}
 function mgStaff(cfg) {
   var list = cfg && Array.isArray(cfg.staff) && cfg.staff.length ? cfg.staff : MG_STAFF_DEFAULT;
   return list.filter(function (p) { return p && p.name && !p.left; }).map(function (p) {
@@ -271,7 +279,7 @@ function mgrStep(out, now, fast) {
             pos: apSafe(function () { return (apGetRow('__pos__').data || {}).pos || []; }, []),
             jobNos: apSafe(function () { return (apGetRow('__jobnos__').data || {}).map || {}; }, {}),
             subs: apSafe(function () { return (apGetRow('__subs__').data || {}).subs || []; }, []),
-            mechanics: apSafe(function () { return (apGetRow('__mechanics__').data || {}).mechanics || []; }, []) };
+            mechanics: apSafe(function () { return mgMechanics(); }, []) };
   R.cfg = cfg; mgTasks(R, cfg);   // tasks people gave Joseph (3 Dec)
   // 1 Dec 2026 (stress test): if the last run queued messages but couldn't save Joseph's state,
   // this run would redo the same work and send it all again — skip exactly what it already sent.
@@ -363,7 +371,8 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgReviewPush(R); });
-  apSafe(function () { mgB2B(R); });                    // 7 Dec: fleet & dealer email sequences (b2b.html), replies → Logan            // 7 Dec: past happy customers who were never asked + one reminder
+  apSafe(function () { mgB2B(R); });
+  apSafe(function () { mgSetupCheck(R); });             // 8 Dec: what's still not set up — to Logan, at most every 3 days                    // 7 Dec: fleet & dealer email sequences (b2b.html), replies → Logan            // 7 Dec: past happy customers who were never asked + one reminder
   apSafe(function () { mgSpinAsk(R); });
   apSafe(function () { mgReferralCredits(R); });
   if (R.live) apSafe(function () { mgSeedDirectory(); });   // 5 Dec: Logan — add subcontractor "Ahmed MOTs" (once)
@@ -3169,6 +3178,27 @@ function mgB2B(R) {
   });
   news.forEach(function (x) { if (R.logan) R.sayNow(R.logan, (MG_B2B_STOP_RE.test(x.r.text) ? '🛑 ' : '📨 ') + (x.p.type === 'dealer' ? 'Dealer' : 'Fleet') + ' prospect ' + x.p.company + (x.p.contact ? ' (' + x.p.contact + ')' : '') +
     ' replied to our email: "' + apOneLine(x.r.text, 250) + '"' + (MG_B2B_STOP_RE.test(x.r.text) ? '\nMarked Stop — no more emails.' : '\nReply from the KITH inbox, and set them to Meeting / Won on the Fleet & dealers page.'), null, 'Joseph'); });
+}
+// 8 Dec 2026 (Logan: "keep going" — get the setup sorted). 09:15 Mon–Sat, at most every 3 days and only if something's
+// missing, Logan gets a short list of what still isn't set up and blocks features: card payments (STRIPE_KEY), voice
+// (OPENAI_API_KEY), Sarah on the phone (TWILIO_SID/TOKEN), WhatsApp templates not approved, bank statements more than
+// 10 days old, mechanics with no WhatsApp on the Manager staff list.
+function mgSetupCheck(R) {
+  var mins = mgLondonMins(R.now), dow = apLondon(new Date(R.now), 'u'), Pp = PropertiesService.getScriptProperties();
+  if (R.now < Date.parse('2026-12-09T00:00:00Z')) return;
+  if (dow === '7' || mins < 9 * 60 + 15 || mins > 11 * 60 || !R.logan || R.now - +(Pp.getProperty('MG_SETUP_AT') || 0) < 3 * 864e5 - 3600e3) return;
+  var L = [], has = function (k) { return !!Pp.getProperty(k); };
+  if (!has('STRIPE_KEY')) L.push('💳 Card payments are off — no STRIPE_KEY in Script Properties (deposit + pay-before-collection links)');
+  if (!has('OPENAI_API_KEY')) L.push('🎙️ Voice is off — no OPENAI_API_KEY (voice notes, phone messages, morning briefing)');
+  if (!has('TWILIO_SID') || !has('TWILIO_TOKEN')) L.push('📞 Sarah can\'t answer the phone yet — Twilio number + TWILIO_SID/TWILIO_TOKEN, then Fairfield forwarding on no answer');
+  apSafe(function () { var t = JSON.parse(Pp.getProperty('TPL_STATUS') || '{}'), bad = Object.keys(t).filter(function (k) { return t[k] !== 'APPROVED'; });
+    if (bad.length) L.push('📝 WhatsApp templates not approved yet: ' + bad.map(function (k) { return k.replace(/^kith_/, '') + ' (' + String(t[k]).toLowerCase() + ')'; }).join(', ')); });
+  apSafe(function () { var tx = aiBankTx(R), last = tx.map(function (t) { return String(t.date || ''); }).sort().slice(-1)[0];
+    if (!last || R.now - Date.parse(last + 'T12:00:00Z') > 10 * 864e5) L.push('🏦 Bank statements stop at ' + (last || 'nothing') + ' — upload the latest in the accounts app (Bank tab) so Aisha can match payments'); });
+  var noWa = (R.mechanics || []).filter(function (m) { return !R.staff.some(function (p) { return p.wa && String(p.name).toLowerCase() === String(m).toLowerCase(); }); });
+  if (noWa.length) L.push('🔧 No WhatsApp for ' + noWa.join(', ') + ' — add them on the Manager page staff list so they get tomorrow\'s list at 17:00');
+  Pp.setProperty('MG_SETUP_AT', String(R.now));
+  if (L.length) R.sayNow(R.logan, '🧰 Still to set up (I\'ll remind you every few days until it\'s done):\n' + L.map(function (x) { return '• ' + x; }).join('\n'), null, 'Joseph');
 }
 // 7 Dec 2026 (Logan: "review push"). Two things on top of the day-after ask (mgReviewAsk):
 //  1. Past customers never asked: retail jobs paid in the last 6 months, no complaint/comeback, no review asked — up to

@@ -1647,6 +1647,8 @@ async function loadFromSupabase(){
         MECHANICS=sysMech.data.mechanics;
         try{localStorage.setItem('kith_mechanics',JSON.stringify(MECHANICS));}catch(e){}
       }
+      // 8 Dec 2026: the list was never saved, so the Mechanic box was empty — use the workshop app's mechanics (kith_staff)
+      if(!MECHANICS.length&&window.KithCore&&KithCore.staff){Promise.resolve(KithCore.staff()).then(list=>{const m=(list||[]).filter(p=>p&&p.name&&!(p.until&&p.until<=new Date().toISOString().slice(0,10))&&KithCore.hasRole(p,'mechanic')).map(p=>p.name);if(m.length&&!MECHANICS.length){MECHANICS=m;try{localStorage.setItem('kith_mechanics',JSON.stringify(MECHANICS));}catch(e){}}}).catch(()=>{});}
       const sysB2B=rows.find(r=>r.id==='__b2b__');
       const sysSubs=rows.find(r=>r.id==='__subs__');
       if(sysPos&&sysPos.data){ pos=sysPos.data.pos||[]; POS_BASE=clone(pos); POS_MAXNUM=Math.max(POS_MAXNUM,Number(sysPos.data.maxNum)||0); }

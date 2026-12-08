@@ -2337,5 +2337,14 @@ console.log('113. Fleet & dealer outreach: email sequence, replies stop it (Loga
   w.run('2026-12-12T10:05:00Z'); ok(w.rows.__b2b__.data.prospects[0].sent.length === 2, 'not at weekends');
 }
 
+console.log('114. Setup reminder + mechanics from the workshop app (Logan 8 Dec)');
+{
+  const w = world({});
+  w.run('2026-12-09T09:20:00Z');
+  const m = to(w, L).filter(x => /Still to set up/.test(x.text))[0];
+  ok(m && /STRIPE_KEY/.test(m.text) && /OPENAI_API_KEY/.test(m.text) && /Bank statements stop at/.test(m.text), 'missing pieces listed');
+  w.run('2026-12-10T09:20:00Z'); ok(to(w, L).filter(x => /Still to set up/.test(x.text)).length === 1, 'not every day');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
