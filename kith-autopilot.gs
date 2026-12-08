@@ -235,7 +235,7 @@ function autopilotRun() {
     if (out.mode === 'off') { apHeartbeat(out); return out; }
     if (out.mode === 'on' && !apWhatsAppReady()) out.notes.push('AUTOPILOT is on but META_TOKEN / PHONE_ID are missing — working in test mode until they are set');
     var now = Date.now();
-    _apCal = null; _apLastIn = null; _apRowMemo = {}; _apRowMemoOn = true;
+    _apCal = null; _apLastIn = null; _apRowMemo = {}; _apRowMemoOn = true; _apFetchN = 0;
     // 2 Dec 2026 (Logan: "Joseph takes forever"): staff WhatsApps that came in while the last run was busy are
     // answered FIRST (Joseph's quick pass, before Sarah's slower AI work), and again at the end of this run.
     apJosephQuick(out, cache);
@@ -268,10 +268,13 @@ function autopilotRun() {
     if (typeof replayParked === 'function') { try { var rp = replayParked(); if (rp.replayed || rp.waiting) out.notes.push('parked WhatsApps: ' + rp.replayed + ' saved, ' + rp.waiting + ' still waiting'); } catch (e) {} }
     if (apOn('AP_SEND'))   apStepSend(out, now);
     apJosephQuick(out, cache);                      // anything staff sent during this run
+    apFetchCount(out);
     apHeartbeat(out);
   } catch (e) {
     out.error = String(e && e.message || e);
     console.error(e);
+    try { apFetchCount(out); } catch (x) {}
+    try { apDownAlert(out); } catch (x) {}
     try { apHeartbeat(out); } catch (x) {}
   } finally {
     _apRowMemoOn = false; _apRowMemo = {};
@@ -280,8 +283,32 @@ function autopilotRun() {
   return out;
 }
 
+// 8 Dec 2026 (Logan: "keep them running"). Database calls are counted per run and per day (Script Property FETCH_<date>);
+// the heartbeat shows both, and past 15,000 in a day Joseph drops to every 10 minutes so Sarah keeps her share.
+function apFetchCount(out) {
+  var P = PropertiesService.getScriptProperties(), k = 'FETCH_' + apLondon(new Date(), 'yyyyMMdd');
+  var n = (+(P.getProperty(k) || 0)) + _apFetchN; P.setProperty(k, String(n));
+  out.fetches = _apFetchN; out.fetchToday = n;
+  if (!out.error && P.getProperty('ERR_RUNS') && P.getProperty('ERR_RUNS') !== '0') P.setProperty('ERR_RUNS', '0');
+  var y = 'FETCH_' + apLondon(new Date(Date.now() - 2 * 864e5), 'yyyyMMdd'); if (P.getProperty(y)) P.deleteProperty(y);
+}
+function apFetchToday() { return +(PropertiesService.getScriptProperties().getProperty('FETCH_' + apLondon(new Date(), 'yyyyMMdd')) || 0); }
+// When a run dies on Google's daily limit (or any repeated error), Logan gets an EMAIL (a separate quota from fetching),
+// at most every 6 hours — WhatsApp can't be relied on when the thing that sends WhatsApp is down.
+function apDownAlert(out) {
+  var P = PropertiesService.getScriptProperties(), last = +(P.getProperty('DOWN_MAIL_AT') || 0), err = String(out.error || '');
+  if (!err || Date.now() - last < 6 * 3600e3) return;
+  var quota = /too many times|quota|rate limit/i.test(err);
+  if (!quota) { var n = +(P.getProperty('ERR_RUNS') || 0) + 1; P.setProperty('ERR_RUNS', String(n)); if (n < 5) return; }
+  P.setProperty('DOWN_MAIL_AT', String(Date.now())); P.setProperty('ERR_RUNS', '0');
+  MailApp.sendEmail(apProp('ALERT_EMAIL') || 'llogkith@gmail.com', '⚠️ KITH agents stopped — ' + (quota ? 'Google daily limit' : 'repeated error'),
+    'Sarah, Joseph and Aisha could not run at ' + apLondon(new Date(), 'HH:mm EEE d MMM') + '.\n\nError: ' + err.slice(0, 500) +
+    (quota ? '\n\nGoogle\'s daily limit on outside requests is used up. They start again by themselves when it resets (within 24 hours). Messages wait in the outbox and go out then.' : '\n\nIt has failed 5 runs in a row. Tell Claude: "the agents are down" and paste this email.') +
+    '\n\nLive status: https://llogkith-spec.github.io/kith-crm/agents.html');
+}
 function apManagerDue(now) {
   if (apProp('MG_EVERY_MIN') === '1') return true;
+  if (apFetchToday() > 15000) return Math.floor(now / 60e3) % 10 === 0;      // nearly at Google's daily limit — Sarah first
   var m = parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10), min = Math.floor(now / 60e3);
   return (m >= 21 * 60 + 30 || m < 7 * 60) ? min % 10 === 0 : min % 2 === 0;
 }
@@ -2271,7 +2298,7 @@ function apHeartbeat(out) {
     data.autopilot = { at: out.at, mode: out.mode, version: AP_VERSION, last: { agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges,
       sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '', managerError: mgErr.join(' | ').slice(0, 500),   // 3 Dec 2026: Joseph's error shows here
       freeDays: apSafe(function () { return apFreeDays('mechanical', 6, Date.now()).map(function (f) { return f.label; }); }, []),
-      cap: apSafe(function () { return apCalendar(Date.now()).cap; }, null) }, history: hist };
+      cap: apSafe(function () { return apCalendar(Date.now()).cap; }, null), fetches: out.fetches || 0, fetchToday: out.fetchToday || 0 }, history: hist };
     return data;
   });
 }
@@ -2371,12 +2398,14 @@ function apStepWebDupes(out, now) {
   if (merged) out.notes.push('website duplicates merged: ' + merged + ' (' + checked + ' checked)');
 }
 
+var _apFetchN = 0;
 function apSb(path, opt) {
   opt = opt || {};
   var h = apHeaders(); h['Content-Type'] = 'application/json';
   if (opt.prefer) h.Prefer = opt.prefer;
   // 8 Dec 2026 (live heartbeat: "Invalid argument: …data->>phone.ilike.*786…*" stopped a whole run): UrlFetchApp can refuse
   // raw > * " | and spaces in a URL — send them encoded (PostgREST reads them the same).
+  _apFetchN++;
   path = String(path).replace(/>/g, '%3E').replace(/\*/g, '%2A').replace(/"/g, '%22').replace(/\|/g, '%7C').replace(/ /g, '%20');
   var res = UrlFetchApp.fetch(apProp('SB_URL').replace(/\/$/, '') + '/rest/v1/' + path, {
     method: opt.method || 'get', headers: h, muteHttpExceptions: true,

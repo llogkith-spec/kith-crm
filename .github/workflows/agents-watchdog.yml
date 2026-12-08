@@ -1,0 +1,34 @@
+# 8 Dec 2026 (Logan: "keep them running"). Every 15 minutes GitHub checks the agents' heartbeat in Supabase
+# (__msgcfg__.autopilot.at — written at the end of every Sarah/Joseph/Aisha run). If it is more than 20 minutes old,
+# it opens (or comments on) an issue titled "⚠️ Agents not running" — GitHub emails Logan. When the heartbeat is
+# fresh again it comments "back" and closes the issue. Runs on GitHub, so it works even when Google has stopped them.
+name: agents-watchdog
+on:
+  schedule: [{ cron: '*/15 * * * *' }]
+  workflow_dispatch: {}
+permissions: { issues: write, contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check heartbeat
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -e
+          KEY=$(grep -o "KEY\s*=\s*'eyJ[^']*'" kith-core.js | head -1 | sed "s/.*'\(.*\)'/\1/")
+          URL=$(grep -o "https://[a-z0-9]*\.supabase\.co" kith-core.js | head -1)
+          J=$(curl -s -m 20 "$URL/rest/v1/jobs?id=eq.__msgcfg__&select=data->autopilot->>at,data->autopilot->last->>error,data->autopilot->last->>fetchToday" -H "apikey: $KEY" -H "Authorization: Bearer $KEY")
+          echo "$J"
+          AT=$(echo "$J" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d[0].get('at') or '')" 2>/dev/null || echo "")
+          ERR=$(echo "$J" | python3 -c "import sys,json;d=json.load(sys.stdin);print((d[0].get('error') or '')[:300])" 2>/dev/null || echo "")
+          AGE=$(python3 -c "import datetime,sys;a='$AT';print(int((datetime.datetime.now(datetime.timezone.utc)-datetime.datetime.fromisoformat(a.replace('Z','+00:00'))).total_seconds()//60) if a else 9999)")
+          echo "heartbeat $AT age ${AGE}m"
+          OPEN=$(gh issue list --state open --search "Agents not running in:title" --json number -q '.[0].number' || true)
+          if [ "$AGE" -gt 20 ]; then
+            BODY="Sarah, Joseph and Aisha last ran $AGE minutes ago ($AT UTC). ${ERR:+Last error: $ERR} — Live status: https://llogkith-spec.github.io/kith-crm/agents.html"
+            if [ -z "$OPEN" ]; then gh issue create --title "⚠️ Agents not running" --body "$BODY" --assignee llogkith-spec || gh issue create --title "⚠️ Agents not running" --body "$BODY";
+            elif [ $((AGE % 120)) -lt 15 ]; then gh issue comment "$OPEN" --body "Still down: $AGE minutes. ${ERR:+$ERR}"; fi
+          elif [ -n "$OPEN" ]; then
+            gh issue comment "$OPEN" --body "✅ Back — last run $AGE min ago ($AT UTC)." && gh issue close "$OPEN"
+          fi
