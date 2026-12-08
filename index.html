@@ -172,7 +172,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 .eamt{font-size:26px;font-weight:900;font-family:'Courier New',monospace;color:var(--gold)}
 .eamt.fin{color:#fff}
 .elbl{font-size:11px;color:var(--dim);margin-top:2px}
-.wascript{background:rgba(37,211,102,.07);border:1px solid rgba(37,211,102,.22);border-radius:var(--rs);padding:10px 13px;font-size:12px;color:#ccc;line-height:1.6;font-style:italic;margin-top:7px}
+.wascript{background:rgba(37,211,102,.07);border:1px solid rgba(37,211,102,.22);border-radius:var(--rs);padding:10px 13px;font-size:12px;color:#5f6672;line-height:1.6;font-style:italic;margin-top:7px}
 .tl{display:flex;flex-direction:column}
 .tli{display:flex;gap:11px;position:relative}
 .tli::before{content:'';position:absolute;left:9px;top:21px;bottom:-3px;width:1px;background:var(--border)}
@@ -279,6 +279,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 .sb-spin{background:var(--amber);animation:pulse 1s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
 </style>
+<link rel="stylesheet" href="kith-light.css">
 </head>
 <body onload="initLogin();">
 
@@ -18614,7 +18615,7 @@ async function checkForUpdate(){
     b.id='update-bar';
     b.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:99999;background:var(--gold);color:#111;padding:10px 14px;font-size:13px;font-weight:800;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap';
     b.innerHTML='A newer version of the CRM is available. Finish what you are typing, then reload.'+
-      '<button class="btn btn-sm" style="background:#111;color:#fff" onclick="location.reload()">Reload now</button>';
+      '<button class="btn btn-sm" style="background:#a9842a;color:#fff" onclick="location.reload()">Reload now</button>';
     document.body.appendChild(b);
   }catch(e){}
 }
@@ -20523,7 +20524,7 @@ function stmtHTML(a){
       '<div style="margin-top:10px;font-size:15px">To: <strong>'+escHtml(a.name)+'</strong></div></div>'+
       '<div style="text-align:right"><div style="font-size:26px;font-weight:900;letter-spacing:3px">KITH CARS</div><div style="font-size:11px;line-height:1.5">'+escHtml(KITH_CO.name)+'<br>'+escHtml(KITH_CO.addr)+'<br>'+escHtml(KITH_CO.tel)+' · '+escHtml(KITH_CO.email)+'<br>'+escHtml(KITH_CO.web)+'<br>VAT No '+KITH_CO.vat+' · Company No '+KITH_CO.co+'</div></div></div>'+
     '<div style="margin-top:16px;font-size:12px">The following invoices are awaiting payment:</div>'+
-    '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px"><tr style="background:#111;color:#fff;text-align:left">'+
+    '<table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px"><tr style="background:#a9842a;color:#fff;text-align:left">'+
       '<th style="padding:7px 6px">Invoice No</th><th>Invoice date</th><th>Vehicle</th><th>Work</th><th style="text-align:right;padding-right:6px">Amount due</th></tr>'+
       rows.map(r=>'<tr><td style="'+td+';font-weight:700">'+escHtml(invNo(r.j))+'</td><td style="'+td+'">'+new Date(r.ms).toLocaleDateString('en-GB')+(r.days>30?' <span style="color:#b00;font-size:10px">('+r.days+' days)</span>':'')+'</td>'+
         '<td style="'+td+'">'+escHtml(r.j.reg||'')+'</td><td style="'+td+'">'+escHtml(String(r.j.work||'').slice(0,60))+'</td>'+

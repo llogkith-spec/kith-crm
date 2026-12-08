@@ -1,0 +1,31 @@
+/* kith-light.css — 8 Dec 2026 (Logan: "make all the systems bright white, not black — all the systems").
+   Every KITH page loads this LAST, so it re-colours the dark theme to white without changing each page's layout.
+   It maps every colour name the pages use (index.html's --black/--surface…, the --bg/--card/--ink family, amc /
+   customers --dim, leadgen --panel/--tx…) to a white palette, and whitens the few hard-coded dark backgrounds.
+   To go back to dark on one page, remove its <link href="kith-light.css">. */
+:root:root{
+  color-scheme:light;
+  /* backgrounds */
+  --black:#f6f7f9;--bg:#f6f7f9;--bg-2:#eef0f3;--dark:#f6f7f9;--paper:#ffffff;
+  --surface:#ffffff;--surface2:#f3f4f6;--surface3:#e9ebef;
+  --card:#ffffff;--card-2:#f3f4f6;--panel:#ffffff;--panel2:#f3f4f6;
+  /* lines */
+  --border:#dfe2e7;--border2:#cfd4db;--line:#dfe2e7;--line-soft:#eceef1;
+  /* text */
+  --text:#16181d;--ink:#16181d;--ink-2:#4b5563;--ink-3:#8a919c;--dim:#5f6672;--faint:#9aa1ab;--muted:#5f6672;--tx:#16181d;--mu:#5f6672;
+  /* brand + status (a touch deeper so they read on white) */
+  --gold:#a9842a;--gold-dim:#8a6d2a;--gold-bg:rgba(169,132,42,.10);--gold2:#a9842a;
+  --red:#c8372d;--red-bg:rgba(200,55,45,.09);--stop:#c8372d;--stop-bg:rgba(200,55,45,.09);--rd:#c8372d;
+  --green:#1f8a4c;--green-bg:rgba(31,138,76,.09);--go:#1f8a4c;--go-bg:rgba(31,138,76,.09);--gr:#1f8a4c;
+  --amber:#b7661a;--amber-bg:rgba(183,102,26,.10);--warn:#b7661a;--warn-bg:rgba(183,102,26,.10);--am:#b7661a;
+  --blue:#2563eb;--blue-bg:rgba(37,99,235,.08);--bl:#2563eb;
+  --purple:#7c3aed;--purple-bg:rgba(124,58,237,.08);--pu:#7c3aed;
+  --teal:#0f8a8a;--teal-bg:rgba(15,138,138,.08);
+}
+html,body{background:#f6f7f9 !important;color:#16181d}
+/* fields and the common dark blocks that were written as fixed colours */
+input,select,textarea{background-color:#fff;color:#16181d}
+header,.topbar,.tabs,.sheets-bar,.bottom-nav,.mob-nav{background-color:#fff !important}
+/* (hard-coded dark backgrounds in the pages were changed to white in the page files themselves) */
+/* scrollbars */
+::-webkit-scrollbar-thumb{background:#cfd4db}
