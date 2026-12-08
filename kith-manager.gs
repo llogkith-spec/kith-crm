@@ -400,6 +400,7 @@ function mgrStep(out, now, fast) {
   aiReturns(R);                                         // 4. Aisha: return orders
   aiPayList(R);                                         // 5. Aisha: suppliers to pay
   mgLeads(R, leads);                                    // 6. customers waiting
+  apSafe(function () { mgReschedule(R, leads); });      // 6a. 8 Dec: customer asks to move their booking → team gets MOVE <reg>
   mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
   }
@@ -725,6 +726,63 @@ function mgAskConfirm(R, j, who, said) {
 // 8 Dec 2026: "LOST AB12CDE CD34EFG [reason]" from Logan → those quotes waiting at sign-off / quote stages go to Lost
 // (never chased or messaged again). Only jobs not yet booked; a reg with two such jobs needs the KC number.
 var MG_LOST_FROM = ['intake', 'range', 'labour', 'parts', 'signoff', 'contacted', 'waiting', 'waiting2', 'later'];
+// 8 Dec 2026 (Logan: "more" — item 12, reschedules). A booked customer who WhatsApps to move their booking ("can I
+// come Thursday instead?") → the advisers + workshop get one message with the new day and how full it is, and reply
+// MOVE <reg> (or MOVE <reg> <day>) — Joseph moves the booking on the job and Sarah confirms the new day to the customer.
+// Cancellations stay with apHeldForCancel (no reminder, team told). Nothing is moved without a person's MOVE.
+var MG_RESCH_RE = /\b(move|moving|change|reschedul\w*|re-?book|swap|push (it |this )?back|bring (it |this )?forward|different day|another day|instead|postpone)\b/i;
+var MG_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+function mgParseDay(text, now) {
+  var t = ' ' + String(text || '').toLowerCase() + ' ', today = apLondon(new Date(now), 'yyyy-MM-dd'), d0 = new Date(today + 'T12:00:00Z');
+  var add = function (n) { return new Date(d0.getTime() + n * 864e5).toISOString().slice(0, 10); };
+  if (/\btomorrow\b|\btmrw\b|\btmr\b/.test(t)) return add(1);
+  if (/\btoday\b/.test(t)) return today;
+  for (var i = 0; i < 7; i++) { var rx = new RegExp('\\b(next )?' + MG_DAYS[i].slice(0, 3) + '(' + MG_DAYS[i].slice(3) + ')?\\b'); var m = t.match(rx);
+    if (m) { var diff = (i - d0.getUTCDay() + 7) % 7 || 7; return add(diff); } }
+  var dm = t.match(/\b(\d{1,2})\/(\d{1,2})\b/); if (dm) { var y = +today.slice(0, 4), mo = +dm[2], dd = +dm[1]; if (mo >= 1 && mo <= 12 && dd >= 1 && dd <= 31) { var c = new Date(Date.UTC(y, mo - 1, dd, 12)); if (c.getTime() < d0.getTime() - 864e5) c = new Date(Date.UTC(y + 1, mo - 1, dd, 12)); return c.toISOString().slice(0, 10); } }
+  var th = t.match(/\b(?:the )?(\d{1,2})(?:st|nd|rd|th)\b/); if (th) { var n = +th[1]; if (n >= 1 && n <= 31) { var c2 = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth(), n, 12)); if (c2.getTime() < d0.getTime()) c2 = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() + 1, n, 12)); return c2.toISOString().slice(0, 10); } }
+  return null;
+}
+function mgDayName(d) { return d ? apLondon(new Date(d + 'T12:00:00Z'), 'EEE d MMM') : ''; }
+function mgReschedule(R, leads) {
+  var mins = mgLondonMins(R.now); if (mins < 7 * 60 || mins >= 21 * 60) return;
+  var BOOKED = ['booked', 'po', 'raised', 'so', 'soraised'];
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id] || j0; if (!j.bookedFor || BOOKED.indexOf(j.stage) < 0) return;
+    var ls = apLeadsForJob(j, leads, R.now); if (!ls.length) return;
+    var since = Math.max(mgStageSince(j) || 0, R.now - 2 * 864e5, (R.items['resch:' + j.id] || {}).t || 0);
+    var hit = null;
+    ls.forEach(function (l) { (l.messages || []).forEach(function (m) { if (m && m.dir === 'in' && (m.t || 0) > since && MG_RESCH_RE.test(m.text || '') && !AP_CANCEL_IN.test(m.text || '')) {
+      var d = mgParseDay(m.text, m.t || R.now); if (d && d !== j.bookedFor && (!hit || m.t > hit.t)) hit = { t: m.t, text: m.text, day: d }; } }); });
+    if (!hit) return;
+    R.items['resch:' + j.id] = { t: hit.t, day: hit.day, from: j.bookedFor, at: R.now };
+    var dh = mgDayHours(R), cap = parseFloat(R.S.capacityHours) || 24, full = dh[hit.day] || 0, h = mgJobHours(j);
+    var text = '📅 ' + (j.name || 'Customer') + ' (' + mgVehLine(j) + ') wants to move from ' + mgDayName(j.bookedFor) + ' to ' + mgDayName(hit.day) + ': "' + apOneLine(hit.text, 100) + '"\n' +
+      'That day: ' + Math.round(full * 10) / 10 + '/' + cap + ' h booked' + (h ? ' (this job ' + Math.round(h * 10) / 10 + ' h)' : '') + (full + h > cap ? ' ⚠️ would be over' : '') + '.\n' +
+      'Reply MOVE ' + mgReg(j) + ' to move it (Sarah tells them), or MOVE ' + mgReg(j) + ' <day> for another day.';
+    var seen = {};
+    R.staff.filter(function (p) { return p.wa && (mgHas(p, 'adviser') || mgHas(p, 'workshop')) && !seen[p.wa] && (seen[p.wa] = 1); }).forEach(function (p) { R.sayNow(p, text, j, 'Joseph'); });
+    mgAct(R, 'note', j, 'team', mgT(R) + 'Customer asked to move the booking to ' + mgDayName(hit.day) + ' — team asked', null, text, 'Joseph');
+  });
+}
+function mgMoveCommand(R, p, text) {
+  if (!p || !(mgHas(p, 'director') || mgHas(p, 'adviser') || mgHas(p, 'workshop'))) return false;
+  var m = String(text || '').trim().match(/^move\s+([A-Za-z0-9 ]{3,10}?)(?:\s+(?:to\s+)?(.+))?$/i); if (!m) return false;
+  var reg = m[1].toUpperCase().replace(/[^A-Z0-9]/g, ''); if (!/^(?=.*\d)(?=.*[A-Z])[A-Z0-9]{3,8}$/.test(reg)) return false;
+  var js = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) { return mgReg(j) === reg && j.bookedFor && ['booked', 'po', 'raised', 'so', 'soraised', 'checkin'].indexOf(j.stage) >= 0; });
+  if (!js.length) return false;                                          // not a booking — "move X to accounts" is a stage move
+  if (js.length > 1) { R.sayNow(p, '📅 MOVE ' + reg + ': ' + js.length + ' booked jobs with that reg — change it on the pipeline.', null, 'Joseph'); return true; }
+  var j = js[0], asked = R.items['resch:' + j.id] || {}, day = m[2] ? mgParseDay(m[2], R.now) : asked.day;
+  if (m[2] && !day) return false;                                       // "move AB12 to accounts" etc.
+  if (!day) { R.sayNow(p, '📅 MOVE ' + reg + ': which day? e.g. "MOVE ' + reg + ' Thursday" or "MOVE ' + reg + ' 12/12".', null, 'Joseph'); return true; }
+  var from = j.bookedFor;
+  if (R.live) apCasJob(j.id, function (x) { x.bookedFor = day; delete x.reminderSent; delete x.remindedFor; x.log = (x.log || []).concat([{ t: apTs(), s: '📅 Booking moved ' + mgDayName(from) + ' → ' + mgDayName(day) + ' by ' + p.name + ' (MOVE on WhatsApp)' }]); return x; });
+  j.bookedFor = day; asked.done = R.now; asked.day = day; R.items['resch:' + j.id] = asked;
+  var sent = mgCustomer(R, j, 'rebook', 'Hi ' + apFirst(j.name) + ', all sorted — your ' + apVeh(j) + ' is now booked in for ' + mgDayName(day) + (j.bookedTime ? ' at ' + j.bookedTime : '') + '. See you then! — Sarah, KITH Cars', 'booking moved to ' + mgDayName(day));
+  R.sayNow(p, '✅ ' + mgVehLine(j) + ' moved to ' + mgDayName(day) + '. ' + (sent ? 'Sarah has told the customer.' : 'Please tell the customer (Sarah couldn\'t message them).'), j, 'Joseph');
+  mgAct(R, 'move', j, p.name, mgT(R) + 'Booking moved to ' + mgDayName(day) + ' by ' + p.name, null, null, 'Joseph');
+  return true;
+}
 function mgLostCommand(R, p, text) {
   if (!p || !(p === R.logan || mgHas(p, 'director'))) return false;
   var m = String(text || '').trim().match(/^(?:lost|drop|bin)\b[\s:,-]+([\s\S]+)$/i); if (!m) return false;
@@ -1482,7 +1540,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });

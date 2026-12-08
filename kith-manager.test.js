@@ -2418,5 +2418,19 @@ console.log('120. Joseph learns which chases work — wording and hour (Logan 8 
   ok(c && /^🧭 Hi \w+ — CL19AAA \(Front pads\): /.test(c.text), 'sent at 10, short style (got ' + (c && c.text.slice(0, 60)) + ')');
 }
 
+console.log('121. Customer asks to move the booking → team gets MOVE <reg> → Sarah confirms (Logan 8 Dec, item 12)');
+{
+  const w = world({ jobs: [{ id: 'RS1', reg: 'RS19AAA', name: 'Rita Shah', phone: '07700900812', stage: 'booked', stageAt: T('2026-12-07T09:00:00Z'), bookedFor: '2026-12-09', bookedTime: '09:00', work: 'service', srtLines: [{ op: 'Service', book: 2 }] }],
+    leads: [{ id: 'LRS', phone: '447700900812', t: T('2026-12-07T09:00:00Z'), messages: [{ dir: 'in', t: T('2026-12-08T10:00:00Z'), text: 'Hi can I move it to Friday instead please' }] }] });
+  w.run('2026-12-08T10:05:00Z');
+  const ask = w.outbox().filter(x => /wants to move from .*9 Dec.* to .*11 Dec/.test(x.text));
+  ok(ask.length >= 1 && /MOVE RS19AAA/.test(ask[0].text), 'team asked with the new day');
+  w.staffSays(L, '2026-12-08T10:10:00Z', 'MOVE RS19AAA');
+  w.run('2026-12-08T10:11:00Z');
+  ok(w.job('RS1').bookedFor === '2026-12-11', 'booking moved');
+  ok(w.outbox().some(x => x.kind === 'rebook' && /now booked in for .*11 Dec.* at 09:00/.test(x.text)), 'Sarah confirms to the customer');
+  w.run('2026-12-08T10:20:00Z'); ok(w.outbox().filter(x => /wants to move/.test(x.text)).length === ask.length, 'not asked again');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
