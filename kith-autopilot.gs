@@ -247,7 +247,7 @@ function autopilotRun() {
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
-    apSafe(function () { apStepWebDupes(out, now); });     // 8 Dec: website form sent twice → merged (strict: same phone + reg + work)
+    try { apStepWebDupes(out, now); } catch (e) { out.notes.push('website duplicates: ' + String(e && e.message || e).slice(0, 160)); }     // 8 Dec: website form sent twice → merged (strict: same phone + reg + work)
     apSafe(function () { apStepLoganFeed(out, now); });     // 6 Dec: every 30 min, Logan gets what Sarah's customers want      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
     apSafe(function () { apStepSupplierJobs(out, now); });  // 5 Dec: a job Sarah made from a supplier's auto-greeting → Lost (not a job)   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
     apSafe(function () { apStepSpinWins(out, now); });   // 5 Dec: "WIN K3F9QX" from the spin-the-wheel → Logan sends the voucher   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
@@ -2395,7 +2395,8 @@ function apStepWebDupes(out, now) {
   });
   var ids = Object.keys(seen).slice(-600);
   PropertiesService.getScriptProperties().setProperty('AP_DUPE_SEEN', ids.join(','));
-  if (merged) out.notes.push('website duplicates merged: ' + merged + ' (' + checked + ' checked)');
+  out.dupes = { checked: checked, merged: merged, left: web.length - checked };
+  if (checked) out.notes.push('website duplicates: ' + checked + ' checked, ' + merged + ' merged');
 }
 
 var _apFetchN = 0;
