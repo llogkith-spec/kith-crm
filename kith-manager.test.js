@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', marketing: '', customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2517,6 +2517,17 @@ console.log('127. Supplier invoice emails → matched to the PO → FILE puts it
   w.staffSays(L, '2026-12-08T11:05:00Z', 'FILE 1'); w.run('2026-12-08T11:06:00Z');
   const po = w.rows.__pos__.data.pos[0];
   ok(po.invoices && po.invoices[0].gross === 120 && po.pay && po.pay.state === 'to-pay', 'filed on the PO, Accounts to pay');
+}
+
+console.log('128. Marketing pack: lead sources + posts from real jobs with photos, no names/regs (Logan 8 Dec, item 21)');
+{
+  const w = world({ settings: { marketing: '10:00' }, jobs: [{ id: 'MK1', reg: 'MK19AAA', name: 'Mo Khan', make: 'BMW', model: '320d', stage: 'review', stageAt: T('2026-12-06T10:00:00Z'), work: 'front bumper respray', photos: 'https://p/a.jpg https://p/b.jpg' }],
+    leads: [{ id: 'l1', source: 'website', t: T('2026-12-07T10:00:00Z') }, { id: 'l2', channel: 'whatsapp', t: T('2026-12-06T10:00:00Z') }, { id: 'l3', channel: 'whatsapp', t: T('2026-11-30T10:00:00Z') }] });
+  w.ctx.mgLLM = () => '["Fresh paint on a BMW 320d bumper today. #Hackbridge"]';
+  w.run('2026-12-08T10:05:00Z');
+  const m = to(w, L).filter(x => /📣 Marketing/.test(x.text))[0];
+  ok(m && /Enquiries last 7 days: 2 — /.test(m.text) && /website 1/.test(m.text) && /Fresh paint on a BMW 320d/.test(m.text) && /📷 https:\/\/p\/a.jpg/.test(m.text), 'sources + post + photos');
+  ok(m && !/MK19AAA|Mo Khan/.test(m.text), 'no customer name or reg');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
