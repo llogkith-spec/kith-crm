@@ -121,7 +121,7 @@ console.log('2. Paul replies with a reason — logged, chase stops');
 
 console.log('3. Sudha says done → Work Complete, Sarah tells the customer');
 {
-  const w = world({ jobs: [{ id: 'J3', reg: 'XY34ZZZ', name: 'Sam Smith', phone: '07700911111', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z') }] });
+  const w = world({ jobs: [{ id: 'J3', reg: 'XY34ZZZ', name: 'Sam Smith', phone: '07700911111', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z'), mileage: '54321', jobSheets: [{ url: 'x' }], photos: 'https://p/1.jpg' }] });
   w.run('2026-11-30T12:01:00Z'); ok(to(w, SU).length === 1, 'Sudha asked how it\'s going');
   w.staffSays(SU, '2026-11-30T12:10:00Z', 'All done');
   w.run('2026-11-30T12:11:00Z');
@@ -2296,7 +2296,7 @@ console.log('111. Car ready message carries the balance + card link (Logan 7 Dec
 {
   const w = world({});
   w.ctx.makePayLink = b => ({ ok: true, url: 'https://buy.stripe.com/test_' + b.jobId + '_' + b.kind + '_' + b.amount });
-  const R = { now: T('2026-12-07T15:00:00Z'), S: { customerMsgs: true }, msgs: [], jobNos: {} };
+  const R = { now: T('2026-12-07T15:00:00Z'), S: { customerMsgs: true, qcGate: false }, msgs: [], jobNos: {} };
   w.ctx.mgCarReady(R, { id: 'CR1', name: 'Dan Ray', phone: '07700900321', reg: 'CR19AAA', quote: 300, payments: [{ amount: 100 }], work: 'clutch' });
   w.ctx.mgCarReady(R, { id: 'acc-cr2', name: 'Eve', phone: '07700900322', reg: 'CR19BBB', quote: 900, work: 'bumper' });
   ok(/ready to collect\. The balance is £200\.00 — you can pay by card now .*test_CR1_balance_200/.test(R.msgs[0].text), 'retail: balance + link');
@@ -2456,6 +2456,25 @@ console.log('123. Overdue parts → Joseph emails the supplier, parts told (Loga
   ok(__mails.length === 1 && __mails[0].to === 'branch@gsf.test' && /KP-77/.test(__mails[0].subj) && /Front pads/.test(__mails[0].body), 'supplier emailed with the order');
   ok(w.outbox().some(x => /PO KP-77 .*I've emailed GSF/.test(x.text)), 'parts person told');
   w.run('2026-12-08T13:00:00Z'); ok(__mails.length === 1, 'once a day');
+}
+
+console.log('124. Quality gate: ready message held until mileage / job sheet / photos are on (Logan 8 Dec, item 16)');
+{
+  const w = world({ jobs: [{ id: 'QC1', reg: 'QC19AAA', name: 'Q', phone: '07700900814', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z'), photos: 'https://p/1.jpg' }] });
+  w.run('2026-11-30T12:01:00Z');
+  w.staffSays(SU, '2026-11-30T12:10:00Z', 'All done');
+  w.run('2026-11-30T12:11:00Z');
+  ok(w.job('QC1').stage === 'done' && !w.outbox().some(m => m.kind === 'car_ready'), 'moved to done, ready message held');
+  ok(to(w, SU).some(m => /Quality check — .*missing: mileage, job sheet/.test(m.text)), 'workshop told what is missing');
+  const j = w.job('QC1'); j.mileage = '40000'; j.jobSheets = [{ url: 'y' }]; w.put('QC1', j);
+  w.run('2026-11-30T12:20:00Z');
+  ok(w.outbox().filter(m => m.kind === 'car_ready').length === 1, 'sent by itself once they are added');
+}
+{
+  const w = world({ jobs: [{ id: 'QC2', reg: 'QC19BBB', name: 'Q', phone: '07700900815', stage: 'inprog', stageAt: T('2026-11-30T08:00:00Z') }] });
+  w.run('2026-11-30T12:01:00Z'); w.staffSays(SU, '2026-11-30T12:10:00Z', 'All done'); w.run('2026-11-30T12:11:00Z');
+  w.staffSays(L, '2026-11-30T12:15:00Z', 'QC QC19BBB OK'); w.run('2026-11-30T12:16:00Z');
+  ok(w.outbox().filter(m => m.kind === 'car_ready').length === 1 && w.job('QC2').qcOk, 'QC <reg> OK sends it anyway');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
