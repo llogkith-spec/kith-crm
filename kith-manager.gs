@@ -364,6 +364,7 @@ function mgrStep(out, now, fast) {
   if (!late()) mgPdfWaiters(R);                                      // 2b. approved quotes waiting for their PDF
   mgSafety(R);                                          // 2c. safety items → Logan straight away
   mgPoChecks(R);                                        // 2d. POs: ETA missing, parts late
+  apSafe(function () { mgSupplierChase(R); });         // 2d2. 8 Dec: overdue parts → Joseph emails the supplier
   mgCapacity(R);                                        // 2e. day over its labour hours
   mgNoShows(R, leads);                                  // 2f. Sarah: no-show, then a new slot
   mgProgress(R);                                        // 2g. Sarah: progress updates
@@ -2675,6 +2676,50 @@ function mgSafety(R) {
   });
 }
 // POs: no ETA → ask parts now; ETA after the booking, or overdue → Logan straight away
+// 8 Dec 2026 (Logan: "more" — item 15, supplier chasing). Parts overdue (ETA passed, not arrived) or due tomorrow for a
+// car booked tomorrow and not marked dispatched → Joseph emails the supplier from the garage's Google account (if the
+// shared supplier list has their email), asking for an update, and tells the parts person + logs it on the job. Replies
+// land in that inbox. Weekdays 09:00–16:00, at most once a day per PO and twice per PO in total. Suppliers with no email:
+// the parts person is asked to ring them (phone from the list). Setting supplierChase: false turns it off.
+function mgSupplierDir(R) {
+  if (R._dir) return R._dir;
+  var d = apSafe(function () { return (apGetRow('__directory__').data || {}).DIRECTORY || []; }, []) || [];
+  R._dir = d.filter(function (x) { return x && x.name && x.active !== false && (x.type === 'supplier' || x.type === 'both'); });
+  return R._dir;
+}
+function mgSupplierChase(R) {
+  if (R.S.supplierChase === false) return;
+  var dow = apLondon(new Date(R.now), 'u'), mins = mgLondonMins(R.now); if (dow === '6' || dow === '7' || mins < 9 * 60 || mins >= 16 * 60) return;
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), tomorrow = apLondon(new Date(R.now + 864e5), 'yyyy-MM-dd');
+  var due = R.pos.filter(function (po) {
+    if (!po || !po.id || !po.jobId || !po.eta || /cancel|arriv|receiv|deliver|fitted|return|collected|dispatch/i.test(po.status || '') || po.received || po.arrivedAt) return false;
+    var j = R.jobsById[po.jobId]; if (!j || ['booked', 'po', 'raised', 'checkin', 'inprog'].indexOf(j.stage) < 0) return false;
+    var eta = String(po.eta).slice(0, 10), st = R.items['supch:' + po.id] || { n: 0 };
+    if (st.n >= 2 || st.day === today) return false;
+    return eta < today || (eta === today && mins >= 14 * 60) || (eta >= tomorrow && j.bookedFor && j.bookedFor <= tomorrow);
+  });
+  if (!due.length) return;
+  var dir = mgSupplierDir(R), norm = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+  due.slice(0, 5).forEach(function (po) {
+    var j = R.jobsById[po.jobId], sup = dir.filter(function (x) { var a = norm(x.name), b = norm(po.supplier); return a && b && (a === b || a.indexOf(b) === 0 || b.indexOf(a) === 0); })[0] || {};
+    var eta = String(po.eta).slice(0, 10), st = R.items['supch:' + po.id] || { n: 0 }, lbl = 'PO ' + (po.num || po.id) + ' (' + (po.supplier || '?') + ') for ' + mgVehLine(j);
+    var items = (po.items || po.lines || po.parts || []).map(function (x) { return x && (x.name || x.desc || x.part || x.partNo) ? [x.qty ? x.qty + ' ×' : '', x.name || x.desc || x.part, x.partNo ? '(' + x.partNo + ')' : ''].filter(Boolean).join(' ') : ''; }).filter(Boolean);
+    var email = /@/.test(sup.email || '') ? String(sup.email).trim() : '', sent = false;
+    if (email && R.live) sent = !!apSafe(function () {
+      MailApp.sendEmail(email, 'Order update please — ' + (po.num ? 'PO ' + po.num + ' · ' : '') + (sup.account ? 'account ' + sup.account + ' · ' : '') + 'KITH Cars',
+        'Hi,\n\nCould you give us an update on our order' + (po.num ? ' ' + po.num : '') + (po.orderRef ? ' (your ref ' + po.orderRef + ')' : '') + '? ' +
+        (eta < today ? 'It was due on ' + eta + ' and hasn\'t arrived yet.' : 'It\'s due ' + eta + ' and the car it\'s for is booked in ' + (j.bookedFor === today ? 'today' : 'tomorrow') + '.') +
+        (items.length ? '\n\n' + items.slice(0, 10).join('\n') : '') + '\n\nA reply with the delivery date (or tracking) is all we need.\n\nThanks,\nJoseph — KITH Cars\nUnit 1, Soho Mills, London Road, Hackbridge, SM6 7HN', { name: 'KITH Cars' });
+      return true; }, false);
+    else if (email) sent = true;                                  // test mode
+    R.items['supch:' + po.id] = { n: st.n + 1, day: today, t: R.now, email: sent ? email : '' };
+    var p = mgPick(R.staff.filter(function (x) { return mgHas(x, 'parts') && (!j.partsBy || x.name.toLowerCase() === String(j.partsBy).toLowerCase()); }), R.now, 'parts') || mgPickRole(R, 'parts');
+    if (p) R.say(p, '🧭 ' + p.name + ', ' + lbl + (eta < today ? ' was due ' + eta + ' and isn\'t in.' : ' is due ' + eta + ' and the car is booked ' + j.bookedFor + '.') +
+      (sent ? ' I\'ve emailed ' + (po.supplier || 'the supplier') + ' for an update — put the new ETA on the PO when they reply.' : ' ' + (po.supplier || 'The supplier') + ' has no email on the supplier list' + (sup.phone ? ' — please ring them on ' + sup.phone : ' — please ring them') + ' and put the new ETA on the PO.'), j);
+    mgAct(R, 'chase', j, po.supplier || 'supplier', mgT(R) + (sent ? 'Emailed ' + (po.supplier || 'the supplier') + ' to chase ' : 'Asked parts to ring the supplier about ') + lbl, null, null, 'Joseph');
+    if (R.live) apCasJob(j.id, function (x) { x.log = (x.log || []).concat([{ t: apTs(), s: '📦 ' + (sent ? 'Joseph emailed ' + (po.supplier || 'the supplier') + ' (' + email + ')' : 'Parts asked to ring ' + (po.supplier || 'the supplier')) + ' to chase ' + (po.num ? 'PO ' + po.num : 'the parts') + ' (ETA ' + eta + ')' }]); return x; });
+  });
+}
 function mgPoChecks(R) {
   var today = apLondon(new Date(R.now), 'yyyy-MM-dd');
   R.pos.forEach(function (po) {
