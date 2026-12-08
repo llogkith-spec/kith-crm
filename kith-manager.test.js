@@ -2501,5 +2501,23 @@ console.log('126. Debt ladder: day 1, 3, 7, 14 (Logan told), not every day (Loga
   w.run('2026-12-15T13:00:00Z'); ok(/final reminder/.test(pr().slice(-1)[0].text) && to(w, L).some(m => /Final reminder sent: .*DL19AAA/.test(m.text)), 'day 14 final, Logan told');
 }
 
+console.log('127. Supplier invoice emails → matched to the PO → FILE puts it on (Logan 8 Dec, item 18)');
+{
+  const w = world({ jobs: [{ id: 'IV1', reg: 'IV19AAA', name: 'I', stage: 'raised', stageAt: T('2026-12-07T09:00:00Z') }],
+    pos: [{ id: 'POIV', num: 'KP-88', jobId: 'IV1', supplier: 'GSF', status: 'Ordered', items: [{ name: 'Disc', price: 50, qty: 2 }] }] });
+  w.put('__directory__', { DIRECTORY: [{ id: 'd1', name: 'GSF Car Parts', type: 'supplier', email: 'accounts@gsf.test' }] });
+  const msg = { getId: () => 'm1', getFrom: () => 'GSF Accounts <noreply@gsf.test>', getSubject: () => 'Invoice 55123 - KITH CARS', getPlainBody: () => 'Your ref KP-88\nInvoice total £120.00', getDate: () => new Date(T('2026-12-08T09:00:00Z')) };
+  let labelled = 0;
+  w.ctx.GmailApp = { search: () => [{ getId: () => 't1', getMessages: () => [msg], addLabel: () => { labelled++; } }], getUserLabelByName: () => ({}), createLabel: () => ({}) };
+  w.run('2026-12-08T10:00:00Z');
+  const m = w.outbox().filter(x => /Supplier invoice in the inbox/.test(x.text))[0];
+  ok(m && /#1 GSF Car Parts £120\.00/.test(m.text) && /looks like PO KP-88 for/.test(m.text) && labelled === 1, 'found, matched to KP-88, labelled');
+  const n0 = w.outbox().filter(x => /Supplier invoice in the inbox/.test(x.text)).length;
+  w.run('2026-12-08T11:00:00Z'); ok(w.outbox().filter(x => /Supplier invoice in the inbox/.test(x.text)).length === n0, 'same email not raised again');
+  w.staffSays(L, '2026-12-08T11:05:00Z', 'FILE 1'); w.run('2026-12-08T11:06:00Z');
+  const po = w.rows.__pos__.data.pos[0];
+  ok(po.invoices && po.invoices[0].gross === 120 && po.pay && po.pay.state === 'to-pay', 'filed on the PO, Accounts to pay');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
