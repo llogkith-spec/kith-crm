@@ -80,7 +80,7 @@
 //   __leads__             — the customer chats: what customers sent in
 // The activity log keeps the last 1,200 actions (about 5 days), the outbox about 2,000 messages.
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
-let ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
+let HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
 const AG = {
   Sarah: { icon: '💬', role: 'Customers on WhatsApp — replies, prices, bookings, reminders' },
   Joseph: { icon: '🧭', role: 'Workshop manager — chases the team, sign-offs, reports' },
@@ -112,7 +112,8 @@ async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { head
 async function load() {
   document.getElementById('out').innerHTML = '<div class="empty">Loading…</div>';
   try {
-    const [m, o, l] = await Promise.all([get('jobs?id=eq.__manager__&select=data'), get('jobs?id=eq.__outbox__&select=data'), get('jobs?id=eq.__leads__&select=data')]);
+    const [m, o, l, hb] = await Promise.all([get('jobs?id=eq.__manager__&select=data'), get('jobs?id=eq.__outbox__&select=data'), get('jobs?id=eq.__leads__&select=data'), get('jobs?id=eq.__msgcfg__&select=data->autopilot')]);
+    HB = (hb[0] && hb[0].autopilot) || null;
     const md = (m[0] && m[0].data) || {};
     ACT = (md.activity || []).map(a => Object.assign({}, a, { t: a.t || tms(a.at) }));
     STAFF = md.staff || [];
@@ -143,12 +144,27 @@ function render() {
   const inbound = []; LEADS.forEach(l => (l.messages || []).forEach(m => { if (m.dir === 'in' && dayOf(m.t) === DAY) inbound.push({ l, m }); }));
   const oldest = ACT.length ? Math.min(...ACT.map(a => a.t || Infinity)) : 0;
   const note = oldest && new Date(DAY + 'T23:59:59Z').getTime() < oldest ? '<p class="sub">⚠ The activity log only goes back to ' + new Date(oldest).toLocaleDateString('en-GB') + ' — older days show messages only.</p>' : '';
-  let h = note;
+  let h = health() + note;
   if (TAB === 'all') h += overview(act, ob, inbound);
   else if (TAB === 'Sarah') h += sarah(ob, inbound, act);
   else if (TAB === 'staff') h += team(act, ob);
   else h += staffAgent(TAB, act, ob);
   document.getElementById('out').innerHTML = h;
+}
+// 8 Dec 2026 (Logan: "keep them running"): are they running right now, what failed, how close to Google's daily limit
+function health() {
+  if (!HB) return '';
+  const at = tms(HB.at), age = at ? Math.round((Date.now() - at) / 60e3) : 9999, last = HB.last || {};
+  const q = OB.filter(m => m.status === 'queued').length, failedToday = OB.filter(m => /fail|error/i.test(m.status || '') && dayOf(m.t) === today()).length;
+  const ft = +last.fetchToday || 0, down = age > 20;
+  const errs = (HB.history || []).filter(x => x.error && dayOf(tms(x.at)) === today()).slice(0, 3);
+  return `<div class="list" style="margin:6px 0 4px;border-color:${down ? 'var(--red)' : 'var(--line)'}"><div class="item">` +
+    (down ? `<b style="color:var(--red)">🔴 Not running — last run ${at ? hm(at) + ' (' + (age > 120 ? Math.round(age / 60) + ' h' : age + ' min') + ' ago)' : 'unknown'}</b>`
+          : `<b style="color:var(--green)">✅ Running</b> <span class="sub">last run ${age} min ago</span>`) +
+    ` <span class="pill${q > 30 ? ' amber' : ''}">${q} waiting to send</span><span class="pill${failedToday ? ' red' : ''}">${failedToday} failed today</span>` +
+    (ft ? `<span class="pill${ft > 15000 ? ' red' : ft > 10000 ? ' amber' : ''}">${ft.toLocaleString()} database calls today (Google stops them at ~20,000)</span>` : '') +
+    (last.error || errs.length ? `<div class="sub" style="color:var(--red);margin-top:4px">Last error: ${esc(String(last.error || errs[0].error).slice(0, 200))}</div>` : '') +
+    (down ? '<div class="sub">They restart by themselves; you also get an email and a GitHub alert when they stop.</div>' : '') + '</div></div>';
 }
 function stats(name, act, ob, inbound) {
   const mine = ob.filter(m => agentOf(m) === name), a = act.filter(x => x.agent === name);
