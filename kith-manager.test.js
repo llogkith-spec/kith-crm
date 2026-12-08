@@ -52,7 +52,7 @@ function world(opts) {
   const ctx = {
     console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, String, Number, Array, Object, RegExp, parseFloat, parseInt, encodeURIComponent, isNaN,
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
-    UrlFetchApp, CacheService: { getScriptCache: () => cache },
+    UrlFetchApp, CacheService: { getScriptCache: () => cache }, MailApp: { sendEmail: (to, subj, body) => { (globalThis.__mails = globalThis.__mails || []).push({ to, subj, body }); } },
     Utilities: { sleep() {}, formatDate: fmt },
   };
   vm.createContext(ctx);
@@ -2444,6 +2444,18 @@ console.log('122. Price push-back → Logan BEATs it → Sarah offers (Logan 8 D
   w.run('2026-12-08T10:13:00Z');
   const o = w.outbox().filter(x => x.kind === 'quote_rescue');
   ok(o.length === 1 && /front pads on your VW Golf for £140 \+ VAT/.test(o[0].text) && (o[0].text.match(/— Sarah/g) || []).length === 1, 'Sarah offers £140 + VAT, signed once');
+}
+
+console.log('123. Overdue parts → Joseph emails the supplier, parts told (Logan 8 Dec, item 15)');
+{
+  globalThis.__mails = [];
+  const w = world({ jobs: [{ id: 'SC1', reg: 'SC19AAA', name: 'S', stage: 'raised', stageAt: T('2026-12-07T09:00:00Z'), bookedFor: '2026-12-10', work: 'pads' }],
+    pos: [{ id: 'POSC', num: 'KP-77', jobId: 'SC1', supplier: 'GSF', status: 'Ordered', eta: '2026-12-07', items: [{ name: 'Front pads', qty: 1 }] }] });
+  w.put('__directory__', { DIRECTORY: [{ id: 'd1', name: 'GSF Car Parts', type: 'supplier', email: 'branch@gsf.test', phone: '020 0000 0000' }] });
+  w.run('2026-12-08T10:00:00Z');
+  ok(__mails.length === 1 && __mails[0].to === 'branch@gsf.test' && /KP-77/.test(__mails[0].subj) && /Front pads/.test(__mails[0].body), 'supplier emailed with the order');
+  ok(w.outbox().some(x => /PO KP-77 .*I've emailed GSF/.test(x.text)), 'parts person told');
+  w.run('2026-12-08T13:00:00Z'); ok(__mails.length === 1, 'once a day');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
