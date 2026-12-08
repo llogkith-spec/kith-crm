@@ -364,6 +364,7 @@ function mgrStep(out, now, fast) {
   if (!late()) mgPdfWaiters(R);                                      // 2b. approved quotes waiting for their PDF
   mgSafety(R);                                          // 2c. safety items → Logan straight away
   mgPoChecks(R);                                        // 2d. POs: ETA missing, parts late
+  apSafe(function () { mgQcStep(R); });                 // 2d3. 8 Dec: held 'car ready' messages go once the quality check passes
   apSafe(function () { mgSupplierChase(R); });         // 2d2. 8 Dec: overdue parts → Joseph emails the supplier
   mgCapacity(R);                                        // 2e. day over its labour hours
   mgNoShows(R, leads);                                  // 2f. Sarah: no-show, then a new slot
@@ -689,9 +690,56 @@ function mgCustomerOk(R, j, kind) {
   var from = Date.parse(R.S.customerMsgsFrom || '') || 0;
   return !from || mgStageSince(j) >= from;
 }
+// 8 Dec 2026 (Logan: "more" — item 16, quality gate). Before Sarah tells a customer their car is ready, the job must
+// have: the mileage out, a job sheet, photos, and — if a health check was started — the health check finished. Anything
+// missing → the "ready" message is held and the workshop is told exactly what's missing; it goes by itself the minute
+// they're added (checked every pass). "QC <reg> OK" sends it anyway. After 90 min still missing, Logan hears too.
+// Setting qcGate: false turns it off.
+function mgQcMissing(j) {
+  var miss = [], mil = String(j.mileageOut || j.mileage || (j.checkIn && j.checkIn.mileage) || (j.healthCheck && j.healthCheck.mileage) || '').replace(/[^0-9]/g, '');
+  if (!mil) miss.push('mileage');
+  if (!((j.jobSheets || []).length || j.jobSheet || j.jobSheetOffice)) miss.push('job sheet');
+  if (!String(j.photos || '').trim() && !(j.photoLinks || []).length && !((j.checkIn || {}).photos || []).length && !(j.donePhotos || []).length) miss.push('photos');
+  if (j.healthCheck && j.healthCheck.items && Object.keys(j.healthCheck.items).length && j.healthCheck.status !== 'sent') miss.push('health check (started, not finished)');
+  return miss;
+}
+function mgQcHold(R, j, miss) {
+  var k = 'qc:' + j.id, st = R.items[k];
+  if (st && st.miss === miss.join(',')) return;
+  R.items[k] = { t: (st && st.t) || R.now, miss: miss.join(','), told: R.now, reminded: st && st.reminded };
+  var text = '🔍 Quality check — ' + mgVehLine(j) + ' is Work Complete, but before Sarah tells the customer it\'s ready, it\'s missing: ' + miss.join(', ') + '.\nAdd ' + (miss.length > 1 ? 'them' : 'it') + ' on the pipeline and the ready message goes by itself, or reply QC ' + mgReg(j) + ' OK to send it now.';
+  var seen = {};
+  R.staff.filter(function (p) { return p.wa && mgHas(p, 'workshop') && !seen[p.wa] && (seen[p.wa] = 1); }).forEach(function (p) { R.sayNow(p, text, j, 'Joseph'); });
+  mgAct(R, 'note', j, 'workshop', mgT(R) + 'Ready message held — missing ' + miss.join(', '), null, text, 'Joseph');
+}
+function mgQcStep(R) {
+  Object.keys(R.items).filter(function (k) { return k.indexOf('qc:') === 0; }).forEach(function (k) {
+    var st = R.items[k], j = R.jobsById[k.slice(3)];
+    if (!j || j.stage !== 'done' || j.readyMsgSent || st.sent) { if (R.now - (st.t || 0) > 7 * 864e5 || (j && j.readyMsgSent)) delete R.items[k]; return; }
+    var miss = mgQcMissing(j);
+    if (!miss.length || j.qcOk) { st.sent = R.now; mgCarReady(R, j); mgAct(R, 'note', j, 'Sarah', mgT(R) + 'Quality check passed — ready message sent', null, null, 'Joseph'); return; }
+    if (miss.join(',') !== st.miss) return mgQcHold(R, j, miss);
+    if (!st.reminded && R.now - st.t > 90 * 60e3 && R.logan && R.logan.wa) { st.reminded = R.now;
+      R.sayNow(R.logan, '🔍 ' + mgVehLine(j) + ' has been finished ' + mgAge(R.now - st.t) + ' but the customer hasn\'t been told — still missing ' + miss.join(', ') + '. Reply QC ' + mgReg(j) + ' OK to send the ready message anyway.', j, 'Joseph'); }
+  });
+}
+function mgQcCommand(R, p, text) {
+  if (!p || !(mgHas(p, 'director') || mgHas(p, 'workshop'))) return false;
+  var m = String(text || '').trim().match(/^qc\s+([A-Za-z0-9 ]{3,10}?)\s+(ok|okay|send|go)\b/i); if (!m) return false;
+  var reg = m[1].toUpperCase().replace(/[^A-Z0-9]/g, '');
+  var j = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (x) { return mgReg(x) === reg && x.stage === 'done'; })[0];
+  if (!j) { R.sayNow(p, '🔍 QC ' + reg + ': no Work Complete job with that reg.', null, 'Joseph'); return true; }
+  j.qcOk = p.name;
+  if (R.live) apCasJob(j.id, function (x) { x.qcOk = p.name; x.log = (x.log || []).concat([{ t: apTs(), s: '🔍 ' + p.name + ' OK\'d the quality check on WhatsApp (missing: ' + mgQcMissing(x).join(', ') + ')' }]); return x; });
+  if (j.readyMsgSent) { R.sayNow(p, '🔍 ' + reg + ': the customer was already told it\'s ready.', j, 'Joseph'); return true; }
+  mgCarReady(R, j); var st = R.items['qc:' + j.id]; if (st) st.sent = R.now;
+  R.sayNow(p, '✅ ' + mgVehLine(j) + ' — Sarah is telling the customer it\'s ready.', j, 'Joseph');
+  return true;
+}
 function mgCarReady(R, j) {
   if (!mgCustomerOk(R, j, 'car_ready')) return;
   var num = apJobNumber(j); if (!num || j.readyMsgSent) return;
+  if (R.S.qcGate !== false && !j.qcOk) { var qcMiss = mgQcMissing(j); if (qcMiss.length) { mgQcHold(R, j, qcMiss); return; } }   // 8 Dec: quality check first
   // 7 Dec 2026 (Logan: "Sarah takes payment … so collection doesn't wait on someone"): retail customer with money still
   // to pay → the ready message carries the balance and a card link (Stripe, same as deposits). Not for fleet/trade/claims.
   var bal = aiBalance(j), link = null, pay = '';
@@ -1584,7 +1632,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || mgQcCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
