@@ -13,7 +13,7 @@ function world(opts) {
   let clock = 0;
   const stamp = () => new Date(Date.UTC(2026, 10, 13, 12, 0, 0) + (++clock)).toISOString();
   const put = (id, data) => { rows[id] = { data: JSON.parse(JSON.stringify(data)), updated_at: stamp() }; };
-  const props = Object.assign({ SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123',
+  const props = Object.assign({ TPL_CHECK_AT: String(Date.now()), SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123',
     AUTOPILOT: 'test', AP_TOCRM: 'off' }, opts.props || {});
   const calls = { meta: [], brain: [], triage: [], adviser: [], patches: 0 };
   let conflictOnce = opts.conflictOnce || null;   // row id to bump once between read and write
@@ -1165,6 +1165,25 @@ console.log('Missed-call alert emails (CircleLoop) → Sarah\'s text-back (Logan
   c.apStepCallEmails({}, Date.now());
   ok(got.length === 1 && got[0] === '442071129009', 'customer number sent to the text-back; our own line ignored');
   c.apStepCallEmails({}, Date.now() + 5 * 60e3); ok(got.length === 1, 'each email once');
+}
+
+console.log('WhatsApp templates: missing ones submitted to Meta, Logan told (8 Dec)');
+{
+  const w = world({}), c = w.ctx, posts = [];
+  w.put('__outbox__', { msgs: [] });
+  c.PropertiesService.getScriptProperties().setProperty('WABA_ID', 'W1'); c.PropertiesService.getScriptProperties().setProperty('TPL_CHECK_AT', '0');
+  const f0 = c.UrlFetchApp.fetch;
+  c.UrlFetchApp.fetch = (u, o = {}) => {
+    if (/W1\/message_templates\?fields/.test(u)) return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ data: [{ name: 'kith_missed_call', status: 'APPROVED' }] }) };
+    if (/W1\/message_templates$/.test(u)) { posts.push(JSON.parse(o.payload)); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ id: 'T', status: 'PENDING' }) }; }
+    return f0(u, o);
+  };
+  c.apEnsureTemplates({}, Date.now());
+  ok(posts.length === 5 && !posts.some(p => p.name === 'kith_missed_call') && posts.every(p => p.language === 'en_GB'), 'only the missing ones submitted');
+  ok(posts.find(p => p.name === 'kith_deposit_request').components[0].example.body_text[0].length === 3, 'examples for each variable');
+  ok(w.get('__outbox__').msgs.some(m => /WhatsApp templates in Meta/.test(m.text) && /kith_deposit_request ⏳/.test(m.text)), 'Logan told');
+  const tp = c.AP_TEMPLATES.deposit_request({ text: 'Hi Sam, deposit of £120.00 … here: https://buy.stripe.com/x1 — Sarah' }, { job: { name: 'Sam Lee' } });
+  ok(tp[0] === 'kith_deposit_request' && tp[1][1] === '120.00' && tp[1][2] === 'https://buy.stripe.com/x1', 'deposit template reads amount + link');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
