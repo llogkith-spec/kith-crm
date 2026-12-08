@@ -370,7 +370,8 @@ function mgrStep(out, now, fast) {
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
   apSafe(function () { aiMonthEnd(R); });               // 7 Dec: 1st of the month 09:30 — last month's P&L, VAT, wages, supplier credits
-  apSafe(function () { aiBankMatch(R); });              // 7 Dec: Aisha matches money in on the bank to the jobs it pays; 17:30 what doesn't add up
+  apSafe(function () { aiBankMatch(R); });
+  apSafe(function () { aiClaimCheck(R); });             // 8 Dec: "I've paid" claims closed within 24 h — accounts asked, then Logan              // 7 Dec: Aisha matches money in on the bank to the jobs it pays; 17:30 what doesn't add up
   apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
@@ -2734,6 +2735,27 @@ function aiUnpaid(R) {
     out.push({ j: j, days: days, amt: aiPaidSoFar(j) ? aiBalance(j) : aiTotal(j), retail: retail });
   });
   return out;
+}
+// 8 Dec 2026 (Logan: "Aisha closes the loop"). A customer who says they've paid (job.paymentClaims, from Sarah) and
+// isn't marked paid 24 hours later: Aisha asks the accounts person once — "is it in the bank?" (reply "KC-1234 paid bank"
+// or "£120 is KC-1234"); still not paid after 72 hours → Logan is told, once. Bank matching (aiBankMatch) usually closes
+// it first if the statement is uploaded. Mon–Sat 09:00–18:00, checked every 30 min.
+function aiClaimCheck(R) {
+  var mins = mgLondonMins(R.now); if (apLondon(new Date(R.now), 'u') === '7' || mins < 9 * 60 || mins >= 18 * 60) return;
+  if (R.now - (R.items.claimChkAt || 0) < 30 * 60e3) return; R.items.claimChkAt = R.now;
+  var acc = aiBankPerson(R) || R.staff.filter(function (p) { return mgHas(p, 'accounts') && p.wa && p !== R.logan; })[0];
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id] || j0, c = (j.paymentClaims || []).slice(-1)[0];
+    if (!c || j.paid || /^paid/i.test(String(j.payStatus || '')) || aiBalance(j) < 0.5) return;
+    var t = mgParseTs(c.at); if (!t) return;
+    var k = 'claim:' + j.id + ':' + t, st = R.items[k] || {}, age = R.now - t;
+    var line = (mgKc(R, j) || '') + ' ' + mgVehLine(j) + ' · ' + (j.name || '') + ' said on ' + apLondon(new Date(t), 'EEE d MMM HH:mm') + ' they\'d paid' + ((c.amounts || [])[0] ? ' £' + c.amounts[0] : '') + (c.ref ? ' (ref ' + c.ref + ')' : '') + ' — still owes £' + aiBalance(j).toFixed(2);
+    if (!st.asked && age > 24 * 3600e3 && acc) {
+      if (R.sayNow(acc, '💷 ' + acc.name + ', can you check the bank? ' + line + '.\nIf it\'s there reply "' + (mgKc(R, j) || mgReg(j)) + ' paid bank" (or "£' + aiBalance(j).toFixed(0) + ' is ' + (mgKc(R, j) || '') + '"). If it\'s not, reply "' + (mgKc(R, j) || mgReg(j)) + ' not paid".', j, 'Aisha')) { st.asked = R.now; R.items[k] = st; mgAct(R, 'ask', j, 'Aisha', mgT(R) + 'Asked ' + acc.name + ' to check the bank — customer said they paid 24 h ago'); }
+    } else if (!st.logan && age > 72 * 3600e3 && R.logan) {
+      if (R.sayNow(R.logan, '💷 Not in the books 3 days after the customer said they paid: ' + line + '. ' + (st.asked ? 'Asked ' + (acc ? acc.name : 'accounts') + ' to check the bank — no answer.' : 'No one in accounts to ask.') + ' Ring the customer for proof of payment?', j, 'Aisha')) { st.logan = R.now; R.items[k] = st; }
+    }
+  });
 }
 function aiPayReminders(R) {
   if (!mgOpen(R.now) || mgLondonMins(R.now) < mgMins(AI_PAYREM_AT)) return;

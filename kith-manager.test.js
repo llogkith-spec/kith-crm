@@ -2380,5 +2380,16 @@ console.log('117. Quota: fetches per minute stay low (8 Dec)');
   ok(n / 3 < 30, 'Joseph\'s run stays under 30 database calls (got ' + (n / 3).toFixed(1) + ')');
 }
 
+console.log('118. Aisha closes "I\'ve paid" claims: accounts asked after 24 h, Logan after 72 h (Logan 8 Dec)');
+{
+  const w = world({ jobs: [{ id: 'CL1', reg: 'CL19AAA', name: 'Cal', stage: 'receivable', stageAt: T('2026-12-03T10:00:00Z'), quote: 240, invoicedAt: '03 Dec 2026, 10:00',
+    paymentClaims: [{ at: '07 Dec 2026, 10:00', said: 'I paid by bank', amounts: [240] }] }] });
+  w.run('2026-12-08T10:05:00Z');
+  const sAsk = w.outbox().filter(m => /can you check the bank\? .*CL19AAA.*said on .* they'd paid £240/.test(m.text));
+  ok(sAsk.length === 1 && sAsk[0].to !== L, 'accounts asked to check the bank after 24 h');
+  w.run('2026-12-08T10:40:00Z'); ok(w.outbox().filter(m => /can you check the bank\?/.test(m.text)).length === 1, 'asked once');
+  w.run('2026-12-10T11:00:00Z'); ok(to(w, L).some(m => /Not in the books 3 days after the customer said they paid: .*CL19AAA/.test(m.text)), 'Logan told after 72 h');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
