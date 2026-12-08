@@ -106,6 +106,7 @@ var MG_SETTINGS_DEFAULT = {
                               // the CRM is full of old finished jobs. No-shows always go (they're today's bookings).
   capacityHours: 24,          // mechanical labour hours a day
   scorecard: '09:00',         // Monday scorecards
+  cashForecast: '09:40',      // 8 Dec: Monday — Aisha's 2-week cash forecast ('' = off)
   returnDays: 3,              // Aisha: refund / credit expected within this many days of a return
   payList: '09:00',           // Aisha: suppliers-to-pay list
   instant: false,             // true: no-reply escalations also WhatsApp Logan straight away
@@ -372,6 +373,7 @@ function mgrStep(out, now, fast) {
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
+  apSafe(function () { aiCashForecast(R); });          // 8 Dec: Monday 09:40 — next 2 weeks' money in vs out (item 19)
   apSafe(function () { aiMonthEnd(R); });               // 7 Dec: 1st of the month 09:30 — last month's P&L, VAT, wages, supplier credits
   apSafe(function () { aiBankMatch(R); });
   apSafe(function () { aiClaimCheck(R); });             // 8 Dec: "I've paid" claims closed within 24 h — accounts asked, then Logan              // 7 Dec: Aisha matches money in on the bank to the jobs it pays; 17:30 what doesn't add up
@@ -3178,6 +3180,44 @@ var AI_SUMMARY_AT = '18:00';
 // parts returns still waiting for a credit (the parts person is asked to chase them). 1st of the month 09:30 to Logan +
 // accounts, or any time: "month end" / "month end november".
 var AI_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+// 8 Dec 2026 (Logan: "more" — item 19, cash forecast). Monday 09:40 Aisha sends Logan (and accounts) the next two
+// weeks: money we expect in (what customers owe now + the balance on work booked or in the workshop in the next 14
+// days) against money going out (supplier POs marked to pay + two weeks' wages from last month's clock-ins + other money
+// out at the bank's last-4-weeks rate, if statements are uploaded). Rough, and it says what it's missing.
+function aiCashForecast(R, force) {
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now);
+  var at = R.S.cashForecast == null ? '09:40' : R.S.cashForecast;
+  if (!force && (!at || apLondon(new Date(R.now), 'u') !== '1' || mins < mgMins(at) || mins >= mgMins(at) + 120 || R.items['cashfc:' + today])) return null;
+  R.items['cashfc:' + today] = R.now;
+  var end = apLondon(new Date(R.now + 14 * 864e5), 'yyyy-MM-dd'), jobs = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) { return !mgOwnCompany(j); });
+  var gbp = function (n) { return '£' + Math.round(n).toLocaleString('en-GB'); }, notes = [];
+  var owedJ = jobs.filter(function (j) { return ['accounts', 'receivable'].indexOf(j.stage) >= 0 && !j.paid && !/^paid/i.test(String(j.payStatus || '')); });
+  var owed = owedJ.reduce(function (a, j) { return a + aiBalance(j); }, 0), old = owedJ.filter(function (j) { return R.now - (mgStageSince(j) || R.now) > 30 * 864e5; }).reduce(function (a, j) { return a + aiBalance(j); }, 0);
+  var workJ = jobs.filter(function (j) { return ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog', 'done'].indexOf(j.stage) >= 0 && (!j.bookedFor || j.bookedFor <= end); });
+  var work = workJ.reduce(function (a, j) { return a + aiBalance(j); }, 0), noPrice = workJ.filter(function (j) { return !aiTotal(j); }).length;
+  var sup = apSafe(function () { return aiToPay(R); }, { list: [], total: 0 }) || { list: [], total: 0 };
+  var lastM = apLondon(new Date(Date.parse(today.slice(0, 7) + '-01T12:00:00Z') - 5 * 864e5), 'yyyy-MM');
+  var wf = apSafe(function () { return aiMonthFigures(R, lastM); }, null), wages = wf && wf.wages ? wf.wages * 14 / 30.4 : null;
+  if (wages == null) notes.push('wages (no clock-ins/rates for last month)');
+  var txs = apSafe(function () { return aiBankTx(R); }, []) || [], from = apLondon(new Date(R.now - 28 * 864e5), 'yyyy-MM-dd');
+  var outs = txs.filter(function (t) { return t && t.dir === 'out' && String(t.date) >= from && !/wage|salary|payroll/i.test([t.why, t.payee, t.desc].join(' ')); });
+  var latest = txs.reduce(function (a, t) { return t && String(t.date) > a ? String(t.date) : a; }, '');
+  var other = outs.length && latest >= apLondon(new Date(R.now - 10 * 864e5), 'yyyy-MM-dd') ? outs.reduce(function (a, t) { return a + (parseFloat(t.amount) || 0); }, 0) / 2 : null;
+  if (other == null) notes.push('other bills (bank statements ' + (latest ? 'stop at ' + latest : 'not uploaded') + ')');
+  var inT = owed + work, outT = sup.total + (wages || 0) + (other || 0);
+  var text = '📈 Cash — next 2 weeks (to ' + apLondon(new Date(R.now + 14 * 864e5), 'EEE d MMM') + ')\n' +
+    'IN (expected): ' + gbp(inT) + '\n• Owed to us now: ' + gbp(owed) + ' on ' + owedJ.length + (old ? ' (' + gbp(old) + ' over 30 days — least likely)' : '') +
+    '\n• Work booked / in the workshop: ' + gbp(work) + ' on ' + workJ.length + ' jobs' + (noPrice ? ' (' + noPrice + ' with no price yet)' : '') +
+    '\nOUT (expected): ' + gbp(outT) + '\n• Suppliers marked to pay: ' + gbp(sup.total) + ' (' + sup.list.length + ')' +
+    (wages != null ? '\n• Wages, 2 weeks: ~' + gbp(wages) : '') + (other != null ? '\n• Other money out (bank, last 4 weeks ÷ 2): ~' + gbp(other) : '') +
+    '\n\n' + (inT - outT >= 0 ? '✅ About ' + gbp(inT - outT) + ' ahead' : '⚠️ About ' + gbp(outT - inT) + ' short') + ' if customers pay on time.' +
+    (old > (inT - outT) && old > 0 && inT - outT > 0 ? ' Most of that depends on old debts coming in.' : '') +
+    (notes.length ? '\nNot counted: ' + notes.join('; ') + '.' : '');
+  [R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'accounts'); })).filter(function (p, i, a) { return p && p.wa && a.indexOf(p) === i; })
+    .forEach(function (p) { R.sayNow(p, text, null, 'Aisha'); });
+  mgAct(R, 'note', null, 'Logan', mgT(R) + 'Aisha sent the 2-week cash forecast', null, text, 'Aisha');
+  return text;
+}
 function aiMonthFigures(R, ym) {
   var inM = function (d) { return String(d || '').slice(0, 7) === ym; }, gbpN = function (n) { return Math.round(n * 100) / 100; };
   var day = function (ts) { return ts ? apLondon(new Date(ts), 'yyyy-MM-dd') : ''; };
