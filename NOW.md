@@ -3,7 +3,6 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- [ ] **Allow Gmail for the relay (one time, 1 minute)** — needed for 📨 Send to Qdos (and any CRM email): script.google.com → **KITH whatsapp** project → function dropdown at the top → **allowEmail** → **Run** → **Review permissions** → pick **llogkith@gmail.com** → **Allow**. Then press Send to Qdos again.
 - **Supabase → adviser → Deploy updates (8 Dec):** the new code is loaded in the editor in the built-in browser; the confirm click doesn't register while the browser is hidden — Logan to click Deploy updates → Deploy updates. Also: is "Appan" in the workshop app Abu? (the Tamil switch looks for "abu").
 - **Sarah on the phone (7 Dec):** in Twilio, buy/use a UK number → Voice "A call comes in" → Webhook POST `https://script.google.com/macros/s/<relay deployment>/exec?voice=1`; then on the Fairfield line set *forward on no answer (after ~20 s) and when busy* to that Twilio number. Needs TWILIO_SID / TWILIO_TOKEN and OPENAI_API_KEY in the relay's Script Properties (optional RELAY_URL).
 - Mechanics on the Manager page's staff list with their WhatsApp (Usman, Abu, Janaka) so they get Joseph's 17:00 list; optional `mechSkills` if someone shouldn't get bodywork (7 Dec).
@@ -267,6 +266,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 8 Dec 19:17: Logan ran `allowEmail` — Gmail allowed for the relay (sends as kithcarsinfo@gmail.com). Send to Qdos and CRM emails can now send.
 - 8 Dec (live heartbeat 17:30: "Invalid argument: …data->>phone.ilike.*…*" aborted a whole autopilot run): `apSb` now encodes > * " | and spaces before UrlFetchApp. Live check 19:13: autopilot hasn't run since 17:57 (Google URL-fetch quota for the day used up; resumes on its own), 74 messages queued.
 - 8 Dec: Send to Qdos failed with Google's "script does not have permission (gmail)" — the relay was never allowed to use Gmail. Added `allowEmail()` to kith-relay.gs for Logan to run once; amc.html now explains the fix in plain words when it happens.
 - 8 Dec (Logan: "it's Qdos then liability"): `amc.html` stage order is now New claim → **Sent to Qdos → Liability check** → Insurer notified → …; Next buttons and next-step hints follow it; sending to Qdos moves a New claim to Sent to Qdos.
