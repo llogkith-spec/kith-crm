@@ -433,7 +433,7 @@ function mgrStep(out, now, fast) {
 // has messaged since, Joseph waits from that moment instead (at most twice per stage). (2) mgResp: every chase and
 // answer is counted per person (last 14 days) → owners who answer more get asked first, and someone who answers under
 // 30% of 10+ chases isn't asked twice — the second chase goes to the next person. Monday's 12:30 problem check shows it.
-var MG_AGENT_LOG_RE = /joseph|aisha|sarah|autopilot|\(ai\)|🧭|💷|🤖|ai brain|stripe|webhook/i;
+var MG_AGENT_LOG_RE = /joseph|aisha|sarah|autopilot|\(ai\)|🧭|💷|🤖|ai brain|stripe|webhook|new whatsapp enquiry|linked to this job|intake form|came in from|^⚡|^⚠/i;
 function mgMoving(R, j, since) {
   var best = 0, who = '';
   (j.log || []).slice(-15).forEach(function (l) { var t = l && mgParseTs(l.t); if (t && t > since && t <= R.now && !MG_AGENT_LOG_RE.test(String(l.s || '') + ' ' + (l.by || '')) && !/^→|moved to|stage/i.test(String(l.s || ''))) { if (t > best) { best = t; who = l.by || 'someone'; } } });
@@ -441,7 +441,7 @@ function mgMoving(R, j, since) {
     var l = apSafe(function () { return (R.leadsByPhone || {})[apIntl(j.waNumber || j.phone || '')]; }, null);
     ((l && l.messages) || []).forEach(function (m) { if (m && m.dir === 'in' && (m.t || 0) > since && m.t > best) { best = m.t; who = 'the customer (messaged)'; } });
   }
-  if (!best) return 0;
+  if (!best || R.now - best > 3 * 3600e3) return 0;                      // 8 Dec (live): only work in the last 3 h counts
   var r = new Number(best); r.who = who; return r;
 }
 function mgResp(R, name, t, mins) {
