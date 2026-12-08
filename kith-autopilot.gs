@@ -2289,6 +2289,9 @@ function apSb(path, opt) {
   opt = opt || {};
   var h = apHeaders(); h['Content-Type'] = 'application/json';
   if (opt.prefer) h.Prefer = opt.prefer;
+  // 8 Dec 2026 (live heartbeat: "Invalid argument: …data->>phone.ilike.*786…*" stopped a whole run): UrlFetchApp can refuse
+  // raw > * " | and spaces in a URL — send them encoded (PostgREST reads them the same).
+  path = String(path).replace(/>/g, '%3E').replace(/\*/g, '%2A').replace(/"/g, '%22').replace(/\|/g, '%7C').replace(/ /g, '%20');
   var res = UrlFetchApp.fetch(apProp('SB_URL').replace(/\/$/, '') + '/rest/v1/' + path, {
     method: opt.method || 'get', headers: h, muteHttpExceptions: true,
     payload: opt.body ? JSON.stringify(opt.body) : undefined });
