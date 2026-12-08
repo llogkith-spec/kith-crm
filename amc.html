@@ -312,7 +312,7 @@ function fillFromForm(c, j) {
     const ks = path.split('.'); let o = c; for (let i = 0; i < ks.length - 1; i++) { o[ks[i]] = o[ks[i]] || {}; o = o[ks[i]]; }
     const last = ks[ks.length - 1], cur = o[last];
     // the auto-claim put the job's "work" line in What happened — the customer's own words beat it
-    const weak = last === 'what' && cur && j.work && String(j.work).slice(0, 60) === String(cur).slice(0, 60);
+    const weak = last === 'what' && cur && j && j.work && String(j.work).slice(0, 60) === String(cur).slice(0, 60);
     if (cur == null || String(cur).trim() === '' || weak) { o[last] = String(v).trim(); changed = true; }
   });
   if (changed) { c.formFilled = stamp(); c.log = (c.log || []).concat([{ t: stamp(), s: 'Details filled in from the claim form' }]); }
