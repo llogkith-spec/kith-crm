@@ -2403,5 +2403,20 @@ console.log('119. Health check reds/ambers → upsells + Sarah tells the custome
   w.run('2026-12-08T11:30:00Z'); ok(w.outbox().filter(x => x.kind === 'hc_findings').length === 1, 'not sent twice');
 }
 
+console.log('120. Joseph learns which chases work — wording and hour (Logan 8 Dec, item 6)');
+{
+  const jobs = [{ id: 'CL1', reg: 'CL19AAA', make: 'Ford', model: 'Focus', name: 'Cust', work: 'Front pads', stage: 'po', stageAt: T('2026-11-30T05:00:00Z') }];
+  const w = world({ jobs });
+  const base = T('2026-11-20T09:00:00Z'), resp = [];
+  // the parts person: answers short messages, ignores long ones; never answers at 09:00, always at 10:00
+  for (let i = 0; i < 5; i++) { resp.push([base + i * 864e5, -1, 'full', 9]); resp.push([base + i * 864e5 + 3600e3, 5, 'short', 10]); }
+  const m = w.mgr(); m.items = Object.assign({}, m.items, { resp: {} }); (m.staff || []).forEach(p => { m.items.resp[p.name] = resp; }); w.put('__manager__', m);
+  w.run('2026-11-30T09:00:00Z');
+  ok(!w.outbox().some(x => /CL19AAA/.test(x.text)), 'held at 9 — they answer at 10');
+  w.run('2026-11-30T10:00:00Z');
+  const c = w.outbox().filter(x => /CL19AAA/.test(x.text))[0];
+  ok(c && /^🧭 Hi \w+ — CL19AAA \(Front pads\): /.test(c.text), 'sent at 10, short style (got ' + (c && c.text.slice(0, 60)) + ')');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

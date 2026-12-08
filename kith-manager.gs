@@ -453,8 +453,43 @@ function mgMoving(R, j, since) {
 }
 function mgResp(R, name, t, mins) {
   if (!name) return; var all = R.items.resp = R.items.resp || {}, L = all[name] = all[name] || [], cut = R.now - 14 * 864e5;
-  if (mins == null) L.push([t, -1]); else { for (var i = L.length - 1; i >= 0; i--) if (L[i][0] === t || (L[i][1] < 0 && Math.abs(L[i][0] - t) < 120e3)) { L[i][1] = mins; break; } }
+  if (mins == null) L.push([t, -1, R.chaseStyle || '', parseInt(apLondon(new Date(t), 'H'), 10)]); else { for (var i = L.length - 1; i >= 0; i--) if (L[i][0] === t || (L[i][1] < 0 && Math.abs(L[i][0] - t) < 120e3)) { L[i][1] = mins; break; } }
   all[name] = L.filter(function (x) { return x[0] >= cut; }).slice(-200);
+}
+// 8 Dec 2026 (Logan: "more" — item 6, Joseph learns which chases work). Every chase records its wording style
+// ('full' = the long message with the job lines, 'short' = one line) and the hour it went. Per person, over 14 days:
+//  • wording — once each style has 4+ chases, Joseph uses the one they answer more (1 in 5 still tries the other);
+//    before that he alternates.
+//  • timing — a FIRST ask is held (up to 2 h) when this person almost never answers at this hour (under 30%, 4+
+//    asks) but usually answers in the next 2 hours (60%+, 4+ asks). Reminders and anything urgent are never held.
+function mgChaseStats(R, name) {
+  var L = ((R.items.resp || {})[name] || []).filter(function (x) { return R.now - x[0] > 3 * 3600e3 || x[1] >= 0; });
+  var by = function (f) { var o = {}; L.forEach(function (x) { var k = f(x); if (k == null || k === '') return; var b = o[k] = o[k] || { n: 0, a: 0 }; b.n++; if (x[1] >= 0) b.a++; }); return o; };
+  return { style: by(function (x) { return x[2]; }), hour: by(function (x) { return x[3]; }) };
+}
+function mgChaseStyle(R, name, seed) {
+  var s = mgChaseStats(R, name).style, f = s.full || { n: 0, a: 0 }, sh = s.short || { n: 0, a: 0 };
+  if (f.n < 4 || sh.n < 4) return f.n <= sh.n ? 'full' : 'short';
+  var best = f.a / f.n >= sh.a / sh.n ? 'full' : 'short';
+  var hsh = 0; String(seed || '').split('').forEach(function (ch) { hsh = (hsh * 31 + ch.charCodeAt(0)) % 9973; });
+  return hsh % 5 === 4 ? (best === 'full' ? 'short' : 'full') : best;   // 1 in 5 jobs still try the other
+}
+function mgChaseHold(R, j, who) {
+  var h = mgChaseStats(R, who.name).hour, now = parseInt(apLondon(new Date(R.now), 'H'), 10), rate = function (b) { return b && b.n >= 4 ? b.a / b.n : null; };
+  var here = rate(h[now]); if (here == null || here >= 0.3) return false;
+  var later = [now + 1, now + 2].map(function (k) { return rate(h[k]); }).filter(function (r) { return r != null && r >= 0.6; });
+  if (!later.length) return false;
+  var k = 'chold:' + j.id + ':' + j.stage + ':' + who.name, since = R.items[k] || (R.items[k] = R.now);
+  return R.now - since < 2 * 3600e3;
+}
+function mgChaseLearnText(R) {
+  return R.staff.filter(function (p) { return p.wa && !mgHas(p, 'director'); }).map(function (p) {
+    var st = mgChaseStats(R, p.name), f = st.style.full, sh = st.style.short, bits = [];
+    if (f && sh && f.n >= 4 && sh.n >= 4) { var fr = f.a / f.n, sr = sh.a / sh.n; if (Math.abs(fr - sr) >= 0.15) bits.push((sr > fr ? 'short messages' : 'full messages') + ' (' + Math.round(Math.max(fr, sr) * 100) + '% vs ' + Math.round(Math.min(fr, sr) * 100) + '%)'); }
+    var hs = Object.keys(st.hour).filter(function (k) { return st.hour[k].n >= 4; }).map(function (k) { return { h: +k, r: st.hour[k].a / st.hour[k].n }; }).sort(function (a, b) { return b.r - a.r; });
+    if (hs.length >= 2 && hs[0].r - hs[hs.length - 1].r >= 0.3) bits.push('best around ' + hs[0].h + ':00, worst around ' + hs[hs.length - 1].h + ':00');
+    return bits.length ? '• ' + p.name + ': ' + bits.join('; ') : '';
+  }).filter(Boolean).join('\n');
 }
 function mgRespRate(R, name) {
   var L = ((R.items.resp || {})[name] || []).filter(function (x) { return R.now - x[0] > 3 * 3600e3 || x[1] >= 0; });
@@ -563,13 +598,18 @@ function mgChase(R, j, st, who, n, rule) {
   var ask = typeof rule.ask === 'function' ? rule.ask(j) : rule.ask;
   if (['checkin', 'inprog'].indexOf(j.stage) >= 0) ask += j.mechanic ? ' (' + j.mechanic + ' is on it.)' : ' Also, which mechanic is on it?';
   var what = mgWhat(j);
-  var text = (n === 1 ? (agent === 'Aisha' ? '💷 Hi ' : '🧭 Hi ') + who.name + ', ' : (agent === 'Aisha' ? '💷 ' : '🧭 ') + who.name + ', following up: ') + mgVehLine(j) + ' — ' + ask +
+  if (who.wa && n === 1 && !rule.urgent && apSafe(function () { return mgChaseHold(R, j, who); }, false)) return false;   // 8 Dec: better hour coming
+  var style = who.wa ? apSafe(function () { return mgChaseStyle(R, who.name, j.id + ':' + j.stage + ':' + n); }, 'full') : 'full';
+  var text = style === 'short'
+    ? (agent === 'Aisha' ? '💷 ' : '🧭 ') + (n === 1 ? 'Hi ' + who.name : who.name + ', again') + ' — ' + mgReg(j) + (what ? ' (' + apOneLine(what, 50) + ')' : '') + ': ' + ask
+    : (n === 1 ? (agent === 'Aisha' ? '💷 Hi ' : '🧭 Hi ') + who.name + ', ' : (agent === 'Aisha' ? '💷 ' : '🧭 ') + who.name + ', following up: ') + mgVehLine(j) + ' — ' + ask +
     (what || j.name ? '\n\nJob: ' + [j.name, what].filter(Boolean).join(' · ') : '');
   st.chases.push({ round: st.round, n: n, name: who.name, wa: who.wa || '', t: R.now, at: apTs(new Date(R.now)), noNumber: !who.wa, agent: agent });
   if (!who.wa) { mgAct(R, 'no-number', j, who.name, 'Could not ask ' + who.name + ' — no WhatsApp number on the manager page', null, null, agent); return true; }
   R.chasing = true; var said = R.say(who, text, j, agent); R.chasing = false;
   if (!said) { st.chases.pop(); return false; }
-  mgResp(R, who.name, R.now, null);
+  R.chaseStyle = style; mgResp(R, who.name, R.now, null); R.chaseStyle = '';
+  if (st.chases.length) st.chases[st.chases.length - 1].style = style;
   mgAct(R, n === 1 ? 'chase' : 'chase2', j, who.name, mgT(R) + (n === 1 ? 'Asked ' : 'Asked again ') + who.name + ' (' + (MG_STAGE_NAME[j.stage] || j.stage) + '): ' + apOneLine(ask, 90), null, null, agent);
   return true;
 }
@@ -4070,6 +4110,7 @@ function mgScorecard(R, cfg) {
   }
   apSafe(function () { L = L.concat(mgBizWeek(R, since)); });
   R.items['score:' + wk] = { t: R.now };
+  apSafe(function () { var lt = mgChaseLearnText(R); if (lt) L.push('', '📈 What gets answers (Joseph uses this):', lt); });   // 8 Dec item 6
   var ok = R.logan.wa ? R.say(R.logan, L.join('\n'), null) : false;
   mgAct(R, 'report', null, 'Logan', (ok ? '' : '(not sent) ') + 'Weekly scorecard', null, L.join('\n'));
 }
