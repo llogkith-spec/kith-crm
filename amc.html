@@ -88,7 +88,7 @@
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const ROW = '__amc__', DAY = 864e5, PROMISE_H = 24, PROMISE_GBP = 50;
 const STAGES = [
-  ['new', 'New claim'], ['liability', 'Liability check'], ['partner', 'Sent to Qdos'], ['insurer', 'Insurer notified'],
+  ['new', 'New claim'], ['partner', 'Sent to Qdos'], ['liability', 'Liability check'], ['insurer', 'Insurer notified'],
   ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Claim submitted'],
   ['partpaid', 'Part paid'], ['paid', 'Paid'], ['closed', 'Closed'], ['rejected', 'Rejected / fault']];
 const SLABEL = Object.fromEntries(STAGES);
@@ -196,7 +196,7 @@ function card(c) {
     ${NEXT[c.stage] ? `<div style="display:flex;gap:6px;margin-top:7px"><button class="btn sm gold" style="flex:1" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${NEXT[c.stage]}')">Next → ${esc(SLABEL[NEXT[c.stage]])}</button>${c.stage !== 'new' ? `<button class="btn sm" title="Back a stage" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${PREV[c.stage]}')">←</button>` : ''}</div>` : ''}</div>`;
 }
 // 7 Dec (Logan: "how do I move this"): one tap on the card moves the claim to the next stage (← goes back one)
-const FLOW = ['new', 'liability', 'partner', 'insurer', 'approved', 'repair', 'repaired', 'submitted', 'paid', 'closed'];
+const FLOW = ['new', 'partner', 'liability', 'insurer', 'approved', 'repair', 'repaired', 'submitted', 'paid', 'closed'];
 const NEXT = {}, PREV = {}; FLOW.forEach((k, i) => { if (FLOW[i + 1]) NEXT[k] = FLOW[i + 1]; if (i) PREV[k] = FLOW[i - 1]; }); NEXT.partpaid = 'paid'; PREV.partpaid = 'submitted';
 async function moveClaim(id, to) {
   try { await saveClaim(id, c => { const from = c.stage; c.stage = to; c.log = (c.log || []).concat([{ t: stamp(), s: (SLABEL[from] || from) + ' → ' + (SLABEL[to] || to) + ' — ' + myName() }]); });
@@ -481,7 +481,7 @@ async function qdosSend() {
     await saveClaim(CUR.id, c => {
       c.qdosSent = rec; c.qdosHistory = (c.qdosHistory || []).concat([rec]); c.qdos = { to, cc, subject, text }; c.qdosPick = pick;
       c.partner = Object.assign({}, c.partner, { name: (c.partner && c.partner.name) || 'Qdos', sent: new Date().toISOString().slice(0, 10) });
-      if (['new', 'liability'].includes(c.stage)) c.stage = 'partner';
+      if (c.stage === 'new') c.stage = 'partner';
       c.log = (c.log || []).concat([{ t: stamp(), s: 'Claim form + ' + atts.length + ' file(s) emailed to Qdos (' + to + ')' + (rec.skipped.length ? ' — not attached: ' + rec.skipped.join(', ') : '') + ' — ' + myName() }]);
     });
     toast('Sent to Qdos ✓'); CUR = JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === CUR.id))); drawPanel(); render();
@@ -561,7 +561,7 @@ const sameReg = (j, c) => (j.reg && c.vehicle && c.vehicle.reg && String(j.reg).
 function nextStep(c) {
   const s = c.stage, p = promise(c);
   if (p.state === 'open') return 'Get them in a courtesy car — promise runs out in ' + Math.round(p.left / 3600e3) + 'h';
-  return ({ new: 'Check it\'s non-fault, get the third party details', liability: 'Confirm liability with the third party insurer', partner: 'Send the claim form to Qdos', insurer: 'Get the repair approved / engineer booked',
+  return ({ new: 'Check it\'s non-fault, then send the claim to Qdos (📨 below)', partner: 'Qdos to confirm liability with the third party insurer', liability: 'Liability agreed? Notify the insurer', insurer: 'Get the repair approved / engineer booked',
     approved: 'Book the repair (link the pipeline job)', repair: 'Finish the repair', repaired: 'Car back to the customer, stop hire + storage, submit the claim', submitted: 'Chase payment',
     partpaid: 'Chase the rest', paid: 'Close it', closed: '—', rejected: '—' })[s] || '';
 }
