@@ -8221,6 +8221,33 @@ function estDocData(j,opt){
   const vat=r2(vatable*0.2), sub=r2(lt+pt), total=r2(sub+vat);
   return {labour,products,lt:r2(lt),pt:r2(pt),sub,vat,total};
 }
+
+// 8 Dec 2026 (Logan: "the damage on cars — this must be attached to the estimate"): the estimate shows the damage —
+// the panels marked on the damage picker (panel + what's wrong) and the photos of it: the job's photos (customer /
+// staff uploads) and the customer's WhatsApp photos for this job. Stored photos (Supabase) go into the PDF; Google
+// Drive photos can't be drawn into a PDF, so those are listed as links instead.
+function estPhotoUrls(j){
+  const isVid=u=>/\.(mov|mp4|m4v|webm|3gp)(\?|$)/i.test(u), isDoc=u=>/\.(pdf|docx?|xlsx?)(\?|$)/i.test(u);
+  const raw=String(j.photos||''), out=[];
+  [...(j.photoLinks||[]),...[...raw.matchAll(/https?:\/\/[^\s,;]+/g)].map(m=>m[0])].forEach(u=>{if(u&&!isVid(u)&&!isDoc(u)&&!out.includes(u))out.push(u);});
+  try{const ph=String(j.phone||'').replace(/\D/g,'').replace(/^44/,'0').slice(-10);
+    (UNI_LEADS||[]).filter(l=>l&&((l.jobId&&l.jobId===j.id)||(l.jobIds||[]).includes(j.id)||(ph.length===10&&String(l.phone||'').replace(/\D/g,'').replace(/^44/,'0').slice(-10)===ph)))
+      .forEach(l=>(l.messages||[]).forEach(m=>{const md=m&&m.media;if(md&&md.url&&md.type==='image'&&!out.includes(md.url))out.push(md.url);}));}catch(e){}
+  return out.slice(0,12);
+}
+function estDamageH(j){
+  const dm=(Array.isArray(j.damage)?j.damage:[]).filter(d=>d&&(d.panel||d.label||d.type));
+  const ph=estPhotoUrls(j);
+  if(!dm.length&&!ph.length)return '';
+  const drive=u=>{const m=String(u).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|thumbnail\?id=|uc\?id=)([\w-]+)/)||String(u).match(/\/d\/([\w-]+)/);return m?m[1]:null;};
+  const imgs=ph.filter(u=>!drive(u)), links=ph.filter(u=>drive(u));
+  return '<div style="margin-top:16px;border:1px solid #bbb;border-radius:4px;padding:8px 10px;font-size:11.5px;page-break-inside:avoid">'+
+    '<strong>Damage</strong>'+
+    (dm.length?'<table style="width:100%;border-collapse:collapse;margin-top:4px">'+dm.map(d=>'<tr><td style="padding:2px 8px 2px 0;width:40%">'+escHtml(d.label||String(d.panel||'').replace(/_/g,' '))+'</td><td style="padding:2px 0">'+escHtml(d.typeLabel||d.type||'')+(d.wheel?' (wheel)':'')+'</td></tr>').join('')+'</table>':'')+
+    (imgs.length?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">'+imgs.map(u=>'<img src="'+escHtml(u)+'" crossorigin="anonymous" style="width:170px;height:128px;object-fit:cover;border:1px solid #ccc;border-radius:3px"/>').join('')+'</div>':'')+
+    (links.length?'<div style="margin-top:6px;font-size:10.5px">More photos: '+links.map((u,i)=>'<a href="https://drive.google.com/file/d/'+drive(u)+'/view">photo '+(imgs.length+i+1)+'</a>').join(' · ')+'</div>':'')+
+  '</div>';
+}
 function estDocNo(j,opt){return (j.tmJob||('KE'+String(j.id||'').replace(/^J/,'')))+(opt==='md'?'-A':opt==='af'?'-B':'');}
 function estDocHTML(j,opt){
   const d=estDocData(j,opt), f=n=>((parseFloat(n)||0)<0?'-':'')+'£'+Math.abs(parseFloat(n)||0).toFixed(2), q=n=>(Number.isInteger(+n)?(+n).toFixed(2):(+n).toFixed(2));
@@ -8268,6 +8295,7 @@ function estDocHTML(j,opt){
       '<tr><td style="padding:2px 30px 2px 0">VAT:</td><td style="text-align:right">'+f(d.vat)+'</td></tr>'+
       '<tr><td style="padding:4px 30px 2px 0">Total (inc. VAT):</td><td style="text-align:right;font-size:17px">'+f(d.total)+'</td></tr></table>'+
     (advNoteTxt(j)?'<div style="margin-top:16px;border:1px solid #bbb;border-radius:4px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap"><strong>Notes</strong><br>'+escHtml(advNoteTxt(j))+'</div>':'')+
+    (opt==='af'?'':estDamageH(j))+
     '<div style="margin-top:60px;font-size:11px">Be confident in the knowledge that under no circumstance will any additional work be carried out without prior authorisation.</div>'+
     '<div style="border-top:3px solid #1d3f8f;margin-top:8px;padding-top:8px;text-align:center;font-size:9.5px;color:#666;line-height:1.6">'+
       KITH_CO.name+', '+KITH_CO.addr+'<br>Tel: '+KITH_CO.tel+' &nbsp;|&nbsp; Email: '+KITH_CO.email+' &nbsp;|&nbsp; Website: '+KITH_CO.web+'<br>VAT No: '+KITH_CO.vat+' | Company No: '+KITH_CO.co+'</div>'+
@@ -9021,6 +9049,7 @@ function kithPdfFresh(j){
 async function ensureKithEstPdf(j){
   if(kithPdfFresh(j))return (j.estimateDocs||[]).slice(-1)[0];
   const h2p=await loadHtml2Pdf();
+  try{if(!(UNI_LEADS||[]).length)await loadUnifiedLeads();}catch(e){}
   if(!j.estDocAt)j.estDocAt=Date.now();
   const box=document.createElement('div');
   box.style.cssText='position:fixed;left:-10000px;top:0;width:794px;background:#fff';
@@ -9030,7 +9059,7 @@ async function ensureKithEstPdf(j){
   let blob;
   try{
     blob=await h2p().set({margin:0,filename:'estimate.pdf',image:{type:'jpeg',quality:0.95},
-      html2canvas:{scale:2,backgroundColor:'#ffffff'},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
+      html2canvas:{scale:2,backgroundColor:'#ffffff',useCORS:true},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},
       pagebreak:{mode:['css'],before:'.kest-break'}})
       .from(box.firstChild).outputPdf('blob');
   }finally{box.remove();}
