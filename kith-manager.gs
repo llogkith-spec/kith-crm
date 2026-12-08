@@ -411,6 +411,7 @@ function mgrStep(out, now, fast) {
   mgScorecard(R, cfg);                                  // 11. Monday scorecards
   }
 
+  apSafe(function () { mgEveSend(R); });                // 8 Dec: Logan's 17:00–18:00 messages go as one evening report
   var real = R.msgs.filter(Boolean);
   if (real.length) apQueue(real);
   var uc = apSafe(function () { return CacheService.getScriptCache(); }, null);
@@ -716,9 +717,10 @@ function mgSignoffDigest(R) {
   list.sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); });
   list.slice(0, 15).forEach(function (j) { if (!R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && !q.answer; }))
     R.pending.push({ type: 'signoff', jobId: j.id, reg: mgReg(j), to: R.logan.name, wa: R.logan.wa, t: R.now - 1, at: apTs(new Date(R.now)) }); });
-  R.say(R.logan, '🧭 ' + list.length + ' quote' + (list.length > 1 ? 's' : '') + ' still waiting for your sign-off (one list instead of a message each):\n' +
+  var soText = '🧭 ' + list.length + ' quote' + (list.length > 1 ? 's' : '') + ' still waiting for your sign-off (one list instead of a message each):\n' +
     list.slice(0, 15).map(function (j) { var q = parseFloat(j.quote) || parseFloat(j.finalEst) || 0; return '• ' + (mgKc(R, j) || '') + ' ' + mgVehLine(j) + (q ? ' · £' + q.toFixed(2) : '') + ' · ' + mgAge(R.now - mgStageSince(j)); }).join('\n') +
-    '\nReply YES + reg to approve (e.g. "YES ' + mgReg(list[0]) + '"), NO + reg + what to change, or LOST + regs to drop old ones (e.g. "LOST ' + list.slice(0, 2).map(mgReg).join(' ') + '"). Or do it in the pipeline.', null);
+    '\nReply YES + reg to approve (e.g. "YES ' + mgReg(list[0]) + '"), NO + reg + what to change, or LOST + regs to drop old ones (e.g. "LOST ' + list.slice(0, 2).map(mgReg).join(' ') + '"). Or do it in the pipeline.';
+  if (!mgEve(R, soText)) R.say(R.logan, soText, null);
 }
 function mgSignoffPack(R, j, st, n, ask) {
   var reg = mgReg(j), L = [];
@@ -2222,6 +2224,30 @@ function mgWarn(R, cfg) {
 }
 
 /* ---------------------------------------------------------------- reports */
+// 8 Dec 2026 (Logan: "more" — item 9, one evening report). Between 16:45 and 18:30 Joseph's report, tomorrow's plan,
+// the sign-off list and Aisha's money summary to Logan are held and sent as ONE "Evening report" once the money summary
+// is in (18:00) — or at 18:30 at the latest. Anything urgent (complaints, disputes, no-reply escalations) still goes at once.
+// Settings → eveningOne: false turns it off. Other people still get their own copies straight away.
+function mgEve(R, text, who) {
+  if (R.S.eveningOne === false || !R.logan || !R.logan.wa || !text) return false;
+  var m = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  if (m < 16 * 60 + 45 || m >= 18 * 60 + 30) return false;
+  var b = R.items['eve:' + day] || (R.items['eve:' + day] = { parts: [] });
+  if (b.sentAt) return false;
+  b.parts.push({ who: who || 'Joseph', text: text, t: R.now });
+  return true;
+}
+function mgEveSend(R) {
+  if (!R.logan || !R.logan.wa) return;
+  var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), b = R.items['eve:' + day], m = mgLondonMins(R.now);
+  if (!b || b.sentAt || !(b.parts || []).length) return;
+  if (m < 18 * 60 || (!R.items['money:' + day] && m < 18 * 60 + 30)) return;
+  var head = '🌆 Evening report — ' + apLondon(new Date(R.now), 'EEE d MMM') + ' (' + b.parts.length + ' in one)', chunks = [head], sep = '\n\n━━━━━━━━\n\n';
+  b.parts.forEach(function (p) { var last = chunks.length - 1; if ((chunks[last] + sep + p.text).length > 3800 && chunks[last] !== head) chunks.push(p.text); else chunks[last] += sep + p.text; });
+  chunks.forEach(function (c) { R.sayNow(R.logan, c, null, 'Joseph'); });
+  b.sentAt = R.now; b.n = b.parts.length; b.parts = [];
+  mgAct(R, 'note', null, 'Logan', mgT(R) + 'Evening report sent (' + b.n + ' messages in one)', null, chunks.join('\n\n'), 'Joseph');
+}
 function mgReports(R, cfg, jobs, limits) {
   var now = R.now, today = apLondon(new Date(now), 'yyyy-MM-dd');
   var mins = parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10);
@@ -2230,7 +2256,7 @@ function mgReports(R, cfg, jobs, limits) {
   if (!slot) return;
   R.reportKey = today + ' ' + slot; R.reportAt = apTs(new Date(now));
   var text = mgReportText(R, cfg, jobs, limits, slot);
-  var ok = R.logan && R.logan.wa ? R.sayNow(R.logan, text, null) : false;
+  var ok = R.logan && R.logan.wa ? ((slot !== 'now' && mgEve(R, text)) || R.sayNow(R.logan, text, null)) : false;
   mgAct(R, 'report', null, 'Logan', (ok ? '' : '(not sent) ') + slot + ' report', null, text);
 }
 function mgReportText(R, cfg, jobs, limits, slot) {
@@ -3100,7 +3126,7 @@ function aiMoneySummary(R) {
     (claims.length ? '\n• Say they\'ve paid, not marked yet: ' + claims.slice(0, 6).map(function (j) { return mgVehLine(j); }).join(', ') + ' — check the bank and reply "<job> paid"' : '');
   var sent = 0;
   [R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'accounts'); })).filter(function (p, i, a) { return p && p.wa && a.indexOf(p) === i; })
-    .forEach(function (p) { if (R.sayNow(p, text, null, 'Aisha')) sent++; });
+    .forEach(function (p) { if (p === R.logan && mgEve(R, text, 'Aisha')) { sent++; return; } if (R.sayNow(p, text, null, 'Aisha')) sent++; });
   R.items['money:' + today] = { t: R.now, sent: sent };
   mgAct(R, 'note', null, 'Logan', mgT(R) + 'Aisha sent the daily money summary', null, text, 'Aisha');
 }
@@ -3557,7 +3583,7 @@ function mgPlanTomorrow(R) {
     mechs.concat(['—']).map(function (m) { var mine = plan.filter(function (x) { return x.m === m; }); return mine.length ? (m === '—' ? 'Not assigned' : m + ' (' + Math.round(load[m] * 10) / 10 + 'h)') + ':\n' + mine.map(function (x) { return '  • ' + line(x) + (x.why && x.why !== 'already set' ? ' — ' + x.why : ''); }).join('\n') : ''; }).filter(Boolean).join('\n') +
     (warn.length ? '\n\n⚠️ Sort before tomorrow:\n' + warn.map(function (w) { return '• ' + w; }).join('\n') : '\n\n✅ Parts and mechanics all set.') +
     '\nTo change one, move it on the pipeline (Mechanic on the job).';
-  R.staff.filter(function (p) { return p.wa && (p === R.logan || mgHas(p, 'workshop')); }).forEach(function (p) { R.sayNow(p, text, null, 'Joseph'); });
+  R.staff.filter(function (p) { return p.wa && (p === R.logan || mgHas(p, 'workshop')); }).forEach(function (p) { if (p === R.logan && mgEve(R, text)) return; R.sayNow(p, text, null, 'Joseph'); });
 }
 // 7 Dec 2026 (Logan: "Joseph spots problems"). Joseph already chases each job when it overstays its stage. This looks
 // across the board for PATTERNS and tells Logan + Sudha at 12:30 and 16:30 (Mon–Sat), new problems only:
