@@ -247,6 +247,7 @@ function autopilotRun() {
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
+    try { apStepLeadCalls(out, now); } catch (e) { out.notes.push('lead calls: ' + String(e && e.message || e).slice(0, 160)); }   // 8 Dec: website lead → text → ring an online adviser → put through
     try { apStepWebDupes(out, now); } catch (e) { out.notes.push('website duplicates: ' + String(e && e.message || e).slice(0, 160)); }     // 8 Dec: website form sent twice → merged (strict: same phone + reg + work)
     apSafe(function () { apStepLoganFeed(out, now); });     // 6 Dec: every 30 min, Logan gets what Sarah's customers want      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
     apSafe(function () { apStepSupplierJobs(out, now); });  // 5 Dec: a job Sarah made from a supplier's auto-greeting → Lost (not a job)   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
@@ -2408,6 +2409,50 @@ function apStepWebDupes(out, now) {
 }
 
 var _apFetchN = 0;
+// ---- 8 Dec 2026 (Logan): speed to lead by phone — see kith-relay.gs LEAD CALLS ----
+// Every run: a website quote that just came in (last 30 min, untouched, not a duplicate of a lead already being called)
+// during opening hours → the customer is texted "we'll call you in N minutes"; N minutes later the first online adviser
+// is rung (lcNext). A ring that got no callback in 3 minutes is treated as missed and moves on. Off unless calls.html
+// has it switched on (row __callcfg__ .on) and Twilio voice is set up.
+function apCallHoursOpen(cfg, now) {
+  var d = new Date(now), day = +apLondon(d, 'u'), hm = apLondon(d, 'HH:mm');   // u: 1 = Monday … 7 = Sunday
+  var days = cfg.days || [1, 2, 3, 4, 5, 6];
+  return days.indexOf(day) >= 0 && hm >= (cfg.from || '08:30') && hm < (cfg.to || '18:00');
+}
+function apStepLeadCalls(out, now) {
+  if (typeof lcCfg !== 'function') return;
+  var cfg = lcCfg(); if (!cfg.on) return;
+  if (!lcVoiceReady()) { out.notes.push('lead calls: switched on but Twilio voice isn\'t set up (TWILIO_SID / TWILIO_TOKEN / TWILIO_VOICE_FROM)'); return; }
+  var delay = Math.max(1, +cfg.delayMin || 5) * 60e3;
+  // 1. carry on with leads already in the flow
+  var r = apSb('jobs?select=id,data&data->callFlow->>state=in.(texted,calling)&limit=30');
+  ((r && r.data) || []).forEach(function (x) {
+    var c = (x.data || {}).callFlow || {};
+    if (c.state === 'texted' && now - (c.textedAt || 0) >= delay) { try { lcNext(x.id, now); } catch (e) { out.notes.push('lead calls: ' + String(e).slice(0, 100)); } }
+    else if (c.state === 'calling' && now - (c.callAt || 0) > 3 * 60e3) {
+      apCasJob(x.id, function (j) { var y = j.callFlow || {}; if (y.state !== 'calling') return null; y.missed = (y.missed || []).concat([y.who]); y.events = (y.events || []).concat([{ t: now, s: y.who + ' — no answer (timed out)' }]); j.callFlow = y; return j; });
+      try { lcNext(x.id, now); } catch (e) {}
+    }
+  });
+  // 2. new website leads
+  if (!apCallHoursOpen(cfg, now)) return;
+  var w = apSb('jobs?select=id,data&id=like.web-*&data->>stage=eq.intake&order=id.desc&limit=15');
+  ((w && w.data) || []).forEach(function (x) {
+    var j = x.data || {}; j.id = x.id;
+    if (j.callFlow || j.mergedInto || !apUntouchedWebJob(j) || now - apJobTime(j) > 30 * 60e3 || !j.phone) return;
+    // the same customer already being called / just called (sent the form twice) → don't call twice
+    var d = apDupeNorm(j), q = apSb('jobs?select=id,data->callFlow&or=(data->>phone.ilike.*' + d.ph.slice(-9) + '*)&limit=20');
+    var busy = ((q && q.data) || []).some(function (o) { return o.id !== j.id && o.callFlow && now - (o.callFlow.textedAt || 0) < 6 * 3600e3; });
+    var started = apCasJob(j.id, function (k) {
+      if (k.callFlow) return null;
+      k.callFlow = busy ? { state: 'done', textedAt: now, events: [{ t: now, s: 'Same customer is already being called on another job' }] }
+        : { state: 'texted', textedAt: now, tried: [], events: [{ t: now, s: 'Customer texted: we\'ll call in ' + Math.round(delay / 60e3) + ' min' }] };
+      return k;
+    });
+    if (started && !busy) { lcText(j, 'soon', cfg); out.notes.push('lead calls: ' + j.id + ' texted, call due in ' + Math.round(delay / 60e3) + ' min'); }
+  });
+}
+
 function apSb(path, opt) {
   opt = opt || {};
   var h = apHeaders(); h['Content-Type'] = 'application/json';

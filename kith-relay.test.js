@@ -139,5 +139,45 @@ console.log('5. Sarah answers a call nobody picked up (Logan 7 Dec)');
  R('email: PDF + photo attached, missing one listed',sent[0]&&sent[0].o.attachments.length===2&&sent[0].o.attachments[0].name==='Qdos claim form AB12.pdf'&&sent[0].o.attachments[1].name==='photo 1.jpg'&&r.skipped.join()==='missing.jpg',JSON.stringify(r));
  H.ctx.UrlFetchApp.fetch=f0;}
 
+
+// 8 Dec 2026: lead calls — text, ring an online adviser, press 1 → put through; missed → next adviser; no answer → texted
+{const H=make({props:{TWILIO_SID:'AC1',TWILIO_TOKEN:'t',TWILIO_VOICE_FROM:'+442000000000',RELAY_URL:'https://relay/exec'}});
+ H.ctx.Utilities.formatDate=()=>'2026-12-08'; H.ctx.PropertiesService.getScriptProperties().setProperty('LC_LOAD',JSON.stringify({d:'2026-12-08',n:{Elvis:3,Paul:1}}));
+ const rows={}, now=Date.now(), texts=[], calls=[];
+ rows['__callcfg__']={data:{on:true,delayMin:5,numbers:{Paul:'02011111111',Elvis:'02022222222'},tel:'020 4629 9469'},updated_at:'a'};
+ rows['__online__paul']={data:{name:'Paul',t:now},updated_at:'a'}; rows['__online__elvis']={data:{name:'Elvis',t:now-60e3},updated_at:'a'};
+ rows['web-abc']={data:{name:'dervish gumus',phone:'07437564523',vehicle:{year:2014,make:'AUDI',model:'A1'},jobs:[{name:'Starlight headliner'}],webEstimate:{lo:425,hi:425},stage:'intake',callFlow:{state:'texted',textedAt:now-6*60e3,tried:[]}},updated_at:'u0'};
+ let n=0;
+ H.ctx.sb=(path,o={})=>{
+   if(/id=like\.__online__/.test(path)) return {code:200,data:Object.keys(rows).filter(k=>k.startsWith('__online__')).map(k=>({id:k,data:rows[k].data}))};
+   const id=decodeURIComponent((path.match(/id=eq\.([^&]+)/)||[])[1]||''); const r=rows[id];
+   if(!o.method) return {code:200,data:r?[{data:JSON.parse(JSON.stringify(r.data)),updated_at:r.updated_at}]:[]};
+   const want=decodeURIComponent((path.match(/updated_at=eq\.([^&]+)/)||[])[1]||''); if(r.updated_at!==want) return {code:200,data:[]};
+   rows[id]={data:o.body.data,updated_at:'u'+(++n)}; return {code:200,data:[rows[id]]};
+ };
+ H.ctx.smsReady=()=>true; H.ctx.sendSms=b=>{texts.push(b);return {ok:true}};
+ H.ctx.ScriptApp={getService:()=>({getUrl:()=>'https://relay/exec'})};
+ H.ctx.Utilities.base64Encode=x=>Buffer.from(String(x)).toString('base64');
+ H.ctx.UrlFetchApp.fetch=(u,o)=>{ if(/Calls\.json/.test(u)){calls.push(o.payload);return {getResponseCode:()=>201,getContentText:()=>JSON.stringify({sid:'CA'+calls.length})};} return {getResponseCode:()=>404,getContentText:()=>'{}'}; };
+ const r1=H.ctx.lcNext('web-abc',now);
+ R('lead calls: rings the online adviser with the fewest calls first (Paul)',r1.state==='calling'&&r1.who==='Paul'&&calls[0].To==='+442011111111'&&/lc=say/.test(calls[0].Url),JSON.stringify(r1));
+ const say=H.ctx.leadCall({lc:'say',job:'web-abc',who:'Paul',AccountSid:'AC1'});
+ R('lead calls: adviser hears the lead and is asked to press 1',/Starlight headliner/.test(say)&&/2014 AUDI A1/.test(say)&&/Press 1/.test(say)&&/425 pounds/.test(say),String(say).slice(0,300));
+ R('lead calls: another adviser can\'t take a lead that\'s ringing Paul',/already been taken/.test(H.ctx.leadCall({lc:'say',job:'web-abc',who:'Elvis',AccountSid:'AC1'})));
+ R('lead calls: wrong Twilio account ignored',H.ctx.leadCall({lc:'say',job:'web-abc',who:'Paul',AccountSid:'ACX'})===null);
+ // Paul misses it → Elvis
+ H.ctx.leadCall({lc:'status',job:'web-abc',who:'Paul',CallStatus:'no-answer',AccountSid:'AC1'});
+ R('lead calls: Paul missed → rings Elvis next',rows['web-abc'].data.callFlow.who==='Elvis'&&calls.length===2&&calls[1].To==='+442022222222');
+ const go=H.ctx.leadCall({lc:'go',job:'web-abc',who:'Elvis',Digits:'1',AccountSid:'AC1'});
+ R('lead calls: press 1 → dials the customer from the KITH number',/<Dial callerId="\+442000000000"/.test(go)&&/<Number>\+447437564523<\/Number>/.test(go)&&rows['web-abc'].data.callFlow.state==='connecting',String(go).slice(0,300));
+ const done=H.ctx.leadCall({lc:'done',job:'web-abc',who:'Elvis',DialCallStatus:'no-answer',AccountSid:'AC1'});
+ R('lead calls: customer didn\'t answer → texted "we tried to call you"',rows['web-abc'].data.callFlow.state==='noanswer'&&texts.length===1&&/we just tried to call you/.test(texts[0].text)&&/Dervish/.test(texts[0].text),JSON.stringify(texts));
+ // nobody online
+ rows['web-x']={data:{name:'Ann',phone:'07700900123',stage:'intake',callFlow:{state:'texted',textedAt:now-6*60e3,tried:[]}},updated_at:'x0'};
+ rows['__online__paul'].data.t=now-10*60e3; rows['__online__elvis'].data.t=now-10*60e3;
+ const r2=H.ctx.lcNext('web-x',now);
+ R('lead calls: nobody online → customer texted "we\'ll call you back shortly"',r2.state==='nobody'&&/all on calls/.test(texts[texts.length-1].text));
+}
+
 console.log('\n'+(FAILN?'✗ ':'✓ ')+PASSN+' passed, '+FAILN+' failed');
 if(FAILN)process.exitCode=1;
