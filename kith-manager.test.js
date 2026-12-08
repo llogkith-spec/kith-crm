@@ -2530,5 +2530,18 @@ console.log('128. Marketing pack: lead sources + posts from real jobs with photo
   ok(m && !/MK19AAA|Mo Khan/.test(m.text), 'no customer name or reg');
 }
 
+console.log('129. Customer photos → panel-by-panel read for the estimators (Logan 8 Dec, item 23)');
+{
+  const w = world({ props: { ANTHROPIC_API_KEY: 'k' }, leads: [{ id: 'LPQ', name: 'Pia', phone: '447700900817', make: 'Ford', model: 'Fiesta', t: T('2026-12-08T09:00:00Z'),
+    messages: [{ dir: 'in', t: T('2026-12-08T10:00:00Z'), text: 'someone reversed into me' }, { dir: 'in', t: T('2026-12-08T10:01:00Z'), text: '[image]', media: { type: 'image', url: 'https://x.supabase.co/storage/v1/object/public/m/1.jpg' } }] }] });
+  let seenUser = '';
+  w.ctx.mgLLM = (sys, user) => { seenUser = user; return '{"summary":"Rear bumper scuffed and dented","panels":[{"panel":"rear bumper","damage":"dent + scuff","likely":"repair + paint"}],"closer_look":"","ask":"Do the rear sensors still work?"}'; };
+  w.run('2026-12-08T10:02:00Z'); ok(!w.outbox().some(x => /Photo read/.test(x.text)), 'waits for them to finish sending');
+  w.run('2026-12-08T10:05:00Z');
+  const m = w.outbox().filter(x => /📸 Photo read — Pia/.test(x.text))[0];
+  ok(m && /rear bumper: dent \+ scuff → repair \+ paint/.test(m.text) && /Ask them: Do the rear sensors/.test(m.text) && /1\.jpg/.test(seenUser), 'estimator gets the read');
+  w.run('2026-12-08T10:10:00Z'); ok(w.outbox().filter(x => /Photo read/.test(x.text)).length === w.outbox().filter(x => /Photo read/.test(x.text)).length && !w.outbox().filter(x => /Photo read/.test(x.text)).some((x, i, a) => a.findIndex(y => y.to === x.to) !== i), 'once per photo batch');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
