@@ -1186,5 +1186,18 @@ console.log('WhatsApp templates: missing ones submitted to Meta, Logan told (8 D
   ok(tp[0] === 'kith_deposit_request' && tp[1][1] === '120.00' && tp[1][2] === 'https://buy.stripe.com/x1', 'deposit template reads amount + link');
 }
 
+console.log('Quota: Sarah\'s minute run (8 Dec)');
+{
+  const w = world({ props: { AUTOPILOT: 'on', AP_MANAGER: 'off' } }), c = w.ctx;
+  const leads = []; for (let i = 0; i < 60; i++) leads.push({ id: 'Q' + i, phone: '4477009' + (10000 + i), name: 'N' + i, jobId: 'QJ' + i, messages: [{ dir: 'in', t: Date.now() - 3 * 864e5, at: 'x', text: 'hello' }, { dir: 'out', t: Date.now() - 3 * 864e5 + 60e3, at: 'x', text: 'hi' }] });
+  w.put('__leads__', { leads }); w.put('__outbox__', { msgs: [] });
+  c.autopilotRun();
+  const f0 = c.UrlFetchApp.fetch; let n = 0, k = {};
+  c.UrlFetchApp.fetch = (u, o) => { n++; const key = String(u).replace(/^https:\/\/[^/]+\/(rest\/v1\/)?/, '').split(/[?&]/)[0] + (/id=eq\.(__\w+__)/.exec(u) || ['', ''])[1]; k[key] = (k[key] || 0) + 1; return f0(u, o); };
+  c.autopilotRun();
+  console.log('   fetches in one quiet minute:', n, JSON.stringify(k));
+  ok(n < 15, 'a quiet minute stays under 15 calls (got ' + n + ')');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

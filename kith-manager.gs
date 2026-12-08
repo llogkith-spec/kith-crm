@@ -169,6 +169,10 @@ var MG_PAGE = 1000;                   // Supabase's max rows per request
 // 8 Dec 2026: the pipeline's mechanics list (__mechanics__) had never been saved, so tomorrow's plan had nobody to give
 // cars to. Fall back to the workshop app's sign-in list: active kith_staff with a mechanic role (Usman, Janaka, …).
 function mgMechanics() {
+  var C = CacheService.getScriptCache(), hit = C.get('MG_MECHS'); if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  var out = mgMechanics0(); apSafe(function () { C.put('MG_MECHS', JSON.stringify(out), 3600); }); return out;
+}
+function mgMechanics0() {
   var m = (apGetRow('__mechanics__').data || {}).mechanics || [];
   if (m.length) return m;
   var r = apSb('kith_staff?select=name,role,active&limit=200');
@@ -2808,6 +2812,8 @@ function aiBankLine(t) {
 function aiBankWhy(R) {
   var mins = mgLondonMins(R.now); if (apLondon(new Date(R.now), 'u') === '7' || mins < mgMins(AI_BANK.from) || mins >= mgMins(AI_BANK.to)) return;
   var q = R.items.bankq;
+  var justAnswered = q && q.done && R.now - (q.t || 0) < 15 * 60e3;
+  if (!justAnswered && R.now - (R.items.bankWhyAt || 0) < 10 * 60e3) return; R.items.bankWhyAt = R.now;      // 8 Dec: every 10 min, not every run (quota)
   if (q && q.id && !q.done) {                                                         // the line no longer needs a reason (own transfer, matched, answered) / asked the wrong person
     var still = aiBankUnexplained(aiBankTx(R), R.now).some(function (t) { return t.id === q.id; });
     var okWho = R.staff.some(function (x) { return x.wa === q.wa && mgHas(x, 'accounts') && !mgHas(x, 'director') && x !== R.logan; });
@@ -3187,8 +3193,8 @@ function mgB2BFill(t, p) { var f = String(p.contact || '').trim().split(/\s+/)[0
 function mgB2B(R) {
   var dow = apLondon(new Date(R.now), 'u'), mins = mgLondonMins(R.now), hr = apLondon(new Date(R.now), 'yyyy-MM-dd HH');
   if (dow === '6' || dow === '7' || mins < 10 * 60 || mins >= 16 * 60 || R.items['b2b:' + hr]) return;
+  R.items['b2b:' + hr] = R.now;                                                     // 8 Dec: gate BEFORE reading (quota)
   var row = apGetRow('__b2b__'), D = row && row.data; if (!D || !D.on || !(D.prospects || []).length) return;
-  R.items['b2b:' + hr] = R.now;
   var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), sentToday = (D.prospects || []).filter(function (p) { return (p.sent || []).some(function (x) { return x.n === 1 && apLondon(new Date(x.at), 'yyyy-MM-dd') === day; }); }).length;
   var perDay = Math.max(1, Math.min(40, parseInt(D.perDay, 10) || 15)), T = D.templates || {}, todo = [], news = [];
   (D.prospects || []).forEach(function (p) {
@@ -3252,6 +3258,7 @@ function mgReviewPush(R) {
   if (R.now < MG_REVIEW_PUSH_FROM || !mgOpen(R.now)) return;
   var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd');
   if (mins < 11 * 60 || mins >= 17 * 60) return;
+  var hr = apLondon(new Date(R.now), 'HH'); if (R.items['revpushrun:' + day + hr]) return; R.items['revpushrun:' + day + hr] = R.now;   // 8 Dec: hourly (quota)
   var st = R.items['revpush:' + day] = R.items['revpush:' + day] || { n: 0, rem: 0 };
   var past = aiPastJobs(R), ok = function (j) {
     var said = [j.notes, j.signOffNote, j.payNotes, (j.log || []).slice(-15).map(function (l) { return l && l.s; }).join(' ')].join(' ');
@@ -3319,6 +3326,7 @@ function mgReferralCredits(R) {
 var MG_DIR_SEED = [{ id: 'd40', name: 'Ahmed MOTs', type: 'subcontractor', phone: '', email: '', account: '', notes: 'MOT testing station (Logan 5 Dec 2026)', cat: 'MOT', active: true }];
 function mgSeedDirectory() {
   var Pp = PropertiesService.getScriptProperties(); if (Pp.getProperty('MG_DIR_SEED') === '1') return;
+  var dd = new Date().toISOString().slice(0, 10); if (Pp.getProperty('MG_DIR_SEED_TRY') === dd) return; Pp.setProperty('MG_DIR_SEED_TRY', dd);   // 8 Dec: once a day (quota)
   var row = apGetRow('__directory__'); if (!row || !row.data || !Array.isArray(row.data.DIRECTORY)) return;   // the CRM hasn't saved one yet — its defaults include it
   apCasRow('__directory__', function (d) {
     if (!d || !Array.isArray(d.DIRECTORY)) return null;
@@ -3708,6 +3716,7 @@ function mgDepositNeeded(j, R) {
 function mgDepositStep(R) {
   if (!R.S.customerMsgs || apLondon(new Date(R.now), 'u') === '7') return;
   var mins = mgLondonMins(R.now); if (mins < 9 * 60 || mins >= 19 * 60) return;
+  var q15 = apLondon(new Date(R.now), 'yyyy-MM-dd HH') + ':' + Math.floor(mins % 60 / 15); if (R.items['depq'] === q15) return; R.items['depq'] = q15;   // 8 Dec: every 15 min (quota)
   var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), tomorrow = apLondon(new Date(R.now + 864e5), 'yyyy-MM-dd');
   R.jobs.forEach(function (j0) {
     var j = R.jobsById[j0.id];
@@ -3862,6 +3871,7 @@ function mgXmasCommand(R, p, text) {
   var per = (t.match(/\b(\d{2,4})\s*(a|per|each)\s*day\b/) || [])[1];
   var st = apSafe(function () { return apGetRow(MG_XMAS.row).data || {}; }, {}) || {};
   if (act === 'status') { R.sayNow(p, mgXmasStatus(R, st), null, 'Joseph'); return true; }
+  apSafe(function () { CacheService.getScriptCache().remove('MG_XMAS_OFF'); });
   if (R.live) apCasRow(MG_XMAS.row, function (x) { x = x || {}; x.sent = x.sent || {};
     if (act === 'start') { x.on = true; x.pausedWhy = ''; x.startedAt = x.startedAt || R.now; x.by = p.name; if (per) x.perDay = Math.min(1000, Math.max(20, +per)); x.queueDay = ''; }
     else { x.on = false; x.stoppedAt = R.now; x.stoppedBy = p.name; }
@@ -3899,8 +3909,9 @@ function mgXmas(R) {
   if (!R.S.customerMsgs) return;
   var mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd');
   if (apLondon(new Date(R.now), 'u') === '7' || today > MG_XMAS.until || mins < mgMins(MG_XMAS.from) || mins >= mgMins(MG_XMAS.to)) return;
+  var C = CacheService.getScriptCache(); if (C.get('MG_XMAS_OFF')) return;                       // 8 Dec: off → look again in 10 min (quota)
   var row = apGetRow(MG_XMAS.row), st = (row && row.data) || {};
-  if (!st.on) return;
+  if (!st.on) { C.put('MG_XMAS_OFF', '1', 600); return; }
   st.sent = st.sent || {}; st.days = st.days || {};
   var nSent = Object.keys(st.sent).length, stops = mgXmasStops(R, st);
   if (nSent >= 100 && stops / nSent > MG_XMAS.stopPause) {                                    // people don't want it — protect the number
