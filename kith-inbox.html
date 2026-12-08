@@ -784,7 +784,7 @@ function leadCard(l) {
     (l.what ? '<div class="note" style="margin-top:0"><b>What they want</b>' + esc(l.what) + '</div>' : '') +
     '<div class="need">' + B.NEEDED.map(k => '<span class="' + (miss.includes(k) ? '' : 'got') + '">' + (k === 'reg' ? 'reg' : k) + '</span>').join('') + '</div>' +
     last.map(m => '<div class="msg ' + (m.dir === 'in' ? 'in' : 'out') + '"><span class="w">' + (m.dir === 'in' ? '← ' : '→ ') +
-      esc(B.channelLabel(m.channel)) + ' · ' + esc(m.at) + (m.status ? ' · ' + esc(m.status) : '') + '</span><pre>' + esc(m.text) + '</pre></div>').join('') +
+      esc(B.channelLabel(m.channel)) + ' · ' + esc(m.at) + (m.status ? ' · ' + esc(m.status) : '') + '</span><pre>' + esc(m.text) + '</pre>' + (m.en ? '<div class="muted" style="font-size:.85em">🇬🇧 ' + esc(m.en) + '</div>' : '') + '</div>').join('') +
     '<div class="btns">' +
       '<button class="btn sm" data-ledit="' + esc(l.id) + '">Fill in details</button>' +
       '<button class="btn sm" data-lreply="' + esc(l.id) + '">They replied…</button>' +
