@@ -2356,5 +2356,18 @@ console.log('115. Long-waiting sign-offs: one list, not a message each (Logan 8 
   ok(to(w, L).some(m => /1 quote still waiting for your sign-off \(one list/.test(m.text) && /SG19AAA/.test(m.text)), 'then it is in the 13:00 list');
 }
 
+console.log('116. Clearing sign-offs by WhatsApp: YES + reg, LOST + regs (Logan 8 Dec)');
+{
+  const w = world({ jobs: [
+    { id: 'LO1', reg: 'LO19AAA', name: 'A', stage: 'signoff', stageAt: T('2026-11-01T09:00:00Z'), quote: 300, work: 'pads', phone: '07700900701' },
+    { id: 'LO2', reg: 'LO19BBB', name: 'B', stage: 'signoff', stageAt: T('2026-11-01T09:00:00Z'), quote: 400, work: 'disc', phone: '07700900702' },
+    { id: 'LO3', reg: 'LO19CCC', name: 'C', stage: 'booked', stageAt: T('2026-11-01T09:00:00Z'), quote: 400, work: 'mot' }] });
+  w.run('2026-12-08T09:50:00Z');
+  w.staffSays(L, '2026-12-08T10:00:00Z', 'LOST LO19AAA LO19CCC customer went elsewhere');
+  w.run('2026-12-08T10:01:00Z');
+  ok(w.job('LO1').stage === 'lost' && /went elsewhere/.test(w.job('LO1').lostReason) && w.job('LO3').stage === 'booked', 'old quote to Lost; a booked job is never moved');
+  ok(to(w, L).some(m => /Moved to Lost: LO19AAA/.test(m.text) && /Not moved: LO19CCC \(not waiting\)/.test(m.text)), 'Logan told what moved and what did not');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
