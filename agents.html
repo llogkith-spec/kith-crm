@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — Sarah, Joseph &amp; Aisha</title>
+<script src="kith-core.js?v=20261208"></script>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c;--blue:#6fa8dc}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#0b0b0b;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;color:var(--gold)}
+  header .who{margin-left:auto;color:var(--dim);font-size:12px}
+  a{color:var(--gold)}
+  main{max-width:1100px;margin:0 auto;padding:12px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  .tab.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .day{display:flex;gap:8px;align-items:center;margin:10px 0}
+  .day b{font-size:16px}
+  .btn{background:#222;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:5px 10px;font-size:13px;cursor:pointer}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .kpi b{display:block;font-size:24px;color:var(--gold);line-height:1.1}
+  .kpi span{color:var(--dim);font-size:12.5px}
+  .agents{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+  .agent{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}
+  .agent h3{margin:0 0 2px;color:var(--gold)} .agent .role{color:var(--dim);font-size:12.5px;margin-bottom:8px}
+  .agent .row{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:5px 0;font-size:13px}
+  h2{font-size:14px;color:var(--gold);margin:20px 0 6px;text-transform:uppercase;letter-spacing:.6px}
+  .sub{color:var(--dim);font-size:12.5px}
+  .list{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .item{padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px}
+  .item:last-child{border-bottom:0}
+  .item .t{color:var(--dim);font-size:12px;margin-right:6px;font-variant-numeric:tabular-nums}
+  .item .body{white-space:pre-wrap;color:#d9d2bd;margin-top:4px;font-size:12.5px;max-height:220px;overflow:auto}
+  .pill{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap;margin-left:4px}
+  .pill.green{border-color:var(--green);color:var(--green)} .pill.red{border-color:var(--red);color:var(--red)} .pill.amber{border-color:var(--amber);color:var(--amber)} .pill.blue{border-color:var(--blue);color:var(--blue)}
+  .chat{border-top:1px solid var(--line);padding:8px 12px}
+  .bub{max-width:80%;padding:6px 10px;border-radius:12px;margin:4px 0;white-space:pre-wrap;font-size:13px}
+  .bub.in{background:#232323} .bub.out{background:#2b2617;margin-left:auto;border:1px solid #4a3f1f} .bub.team{background:#16233a;margin-left:auto}
+  .bub small{display:block;color:var(--dim);font-size:11px;margin-top:2px}
+  details summary{cursor:pointer;list-style:none} details summary::-webkit-details-marker{display:none}
+  .people{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+  .person{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px}
+  .gate{max-width:340px;margin:80px auto;text-align:center}
+  .gate select,.gate input{width:100%;margin:6px 0;padding:10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+  .empty{color:var(--dim);padding:14px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  input[type=search]{background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit;min-width:200px}
+</style></head>
+<body>
+<div id="gate" class="gate">
+  <h1 style="color:var(--gold)">Sarah, Joseph &amp; Aisha</h1>
+  <p class="sub">What each AI did today — every customer chat, every chase, every money question.</p>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn" style="width:100%;padding:11px;background:var(--gold);color:#111;font-weight:700" onclick="login()">Open</button>
+  <p id="gerr" class="sub" style="color:var(--red)"></p>
+</div>
+<div id="app" style="display:none">
+<header>
+  <h1>🤖 Agents</h1>
+  <div class="tabs" id="tabs"></div>
+  <a href="index.html" style="font-size:12.5px">Pipeline</a>
+  <span class="who" id="me"></span>
+</header>
+<main>
+  <div class="day"><button class="btn" onclick="shift(-1)">‹</button><b id="dayname"></b><button class="btn" onclick="shift(1)">›</button>
+    <button class="btn" onclick="DAY=today();render()">Today</button><button class="btn" onclick="load()">↻</button>
+    <input type="search" id="q" placeholder="Search name, reg, text…" oninput="Q=this.value.toLowerCase();render()"></div>
+  <div id="out"><div class="empty">Loading…</div></div>
+</main>
+</div>
+<script>
+'use strict';
+// 8 Dec 2026 (Logan: "I want a dashboard to see for each agent what they have done each day and how they interacted with
+// customers and employees"). Read-only, straight from the live rows:
+//   __manager__.activity  — every action Joseph / Aisha (and Sarah, when Joseph asks her) took: chases, answers, moves,
+//                           sign-offs, reports, notes (agent, name = the person, reg, text, body)
+//   __outbox__.msgs       — every WhatsApp/SMS sent: customer messages (Sarah) and staff messages (Joseph/Aisha), status
+//   __leads__             — the customer chats: what customers sent in
+// The activity log keeps the last 1,200 actions (about 5 days), the outbox about 2,000 messages.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
+let ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
+const AG = {
+  Sarah: { icon: '💬', role: 'Customers on WhatsApp — replies, prices, bookings, reminders' },
+  Joseph: { icon: '🧭', role: 'Workshop manager — chases the team, sign-offs, reports' },
+  Aisha: { icon: '💷', role: 'Accounts — who has paid, bank questions, money summaries' } };
+const CUST_KINDS = /^(agent_reply|triage_ack|booking_confirm|booking_reminder|on_way|late|follow_up|progress|payment_ack|payrem|courtesy_terms|range|quote|noshow|car_ready|deposit_request|review|spin|scope|mot_reminder|service_reminder|winback|xmas_winback|missed_call|message|customer)$/;
+const KIND_NAME = { chase: 'Chased', chase2: 'Chased again', escalate: 'Escalated', note: 'Note', ask: 'Asked', answer: 'Answer handled', reply: 'Reply', report: 'Report', signoff: 'Sign-off sent', move: 'Moved job', invoice: 'Invoice', lead: 'New lead', chat: 'Chat alert', daily: 'Daily', alert: 'Alert', warning: 'Warning', paylist: 'Pay list', customer: 'Customer message', approve: 'Approved', noshow: 'No-show', error: 'Error' };
+
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => (list || KithCore.now()).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)) && (KithCore.hasRole(p, 'director') || KithCore.hasRole(p, 'accounts') || KithCore.hasRole(p, 'workshop')))
+    .forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }));
+  try { const saved = JSON.parse(localStorage.getItem('kith-crm-me') || 'null'); if (saved && saved.t > Date.now() - 12 * 3600e3) { ME = saved.name; setTimeout(start, 0); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, pin = document.getElementById('pin').value;
+  const p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, pin)) { document.getElementById('gerr').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-crm-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {}
+  start();
+}
+function start() { document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = ''; document.getElementById('me').textContent = ME === KithCore.BOSS ? 'Logan' : ME; load(); }
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function today() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' }); }
+const dayOf = t => t ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'Europe/London' }) : '';
+const hm = t => t ? new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : '';
+function tms(v) { if (!v) return 0; if (typeof v === 'number') return v; const n = Date.parse(String(v).replace(',', '')); return isNaN(n) ? 0 : n; }
+function shift(d) { const x = new Date(DAY + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + d); DAY = x.toISOString().slice(0, 10); render(); }
+async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+async function load() {
+  document.getElementById('out').innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const [m, o, l] = await Promise.all([get('jobs?id=eq.__manager__&select=data'), get('jobs?id=eq.__outbox__&select=data'), get('jobs?id=eq.__leads__&select=data')]);
+    const md = (m[0] && m[0].data) || {};
+    ACT = (md.activity || []).map(a => Object.assign({}, a, { t: a.t || tms(a.at) }));
+    STAFF = md.staff || [];
+    OB = (((o[0] && o[0].data) || {}).msgs || []).map(x => Object.assign({}, x, { t: x.t || tms(x.at) }));
+    LEADS = (((l[0] && l[0].data) || {}).leads || []);
+    render();
+  } catch (e) { document.getElementById('out').innerHTML = '<div class="empty">Couldn\'t load (' + esc(e.message) + ') — try ↻</div>'; }
+}
+const num = s => String(s || '').replace(/\D/g, '').replace(/^0/, '44');
+function staffName(n) { n = num(n); const p = STAFF.find(s => num(s.wa) && num(s.wa).slice(-10) === n.slice(-10)); return p ? p.name : ''; }
+function leadFor(m) { const n = num(m.to); return LEADS.find(l => (m.leadId && l.id === m.leadId) || (n && num(l.phone).slice(-10) === n.slice(-10))); }
+// which agent sent an outbox message
+function agentOf(m) {
+  if (CUST_KINDS.test(m.kind || '') && !/logkith|joel|elvis|paul|ali|sudha/i.test(m.by || '')) return 'Sarah';
+  if (m.kind === 'manager' || m.kind === 'staff_ping') return /^(💷|🏦|📒|💸)/.test(m.text || '') || /\bAisha\b/.test(m.text || '') ? 'Aisha' : 'Joseph';
+  return '';
+}
+const match = (...xs) => !Q || xs.join(' ').toLowerCase().includes(Q);
+function render() {
+  document.getElementById('dayname').textContent = new Date(DAY + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) + (DAY === today() ? ' (today)' : '');
+  document.getElementById('tabs').innerHTML = [['all', 'All three'], ['Sarah', '💬 Sarah'], ['Joseph', '🧭 Joseph'], ['Aisha', '💷 Aisha'], ['staff', '👥 Team']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
+  const act = ACT.filter(a => dayOf(a.t) === DAY), ob = OB.filter(m => dayOf(m.t) === DAY);
+  const inbound = []; LEADS.forEach(l => (l.messages || []).forEach(m => { if (m.dir === 'in' && dayOf(m.t) === DAY) inbound.push({ l, m }); }));
+  const oldest = ACT.length ? Math.min(...ACT.map(a => a.t || Infinity)) : 0;
+  const note = oldest && new Date(DAY + 'T23:59:59Z').getTime() < oldest ? '<p class="sub">⚠ The activity log only goes back to ' + new Date(oldest).toLocaleDateString('en-GB') + ' — older days show messages only.</p>' : '';
+  let h = note;
+  if (TAB === 'all') h += overview(act, ob, inbound);
+  else if (TAB === 'Sarah') h += sarah(ob, inbound, act);
+  else if (TAB === 'staff') h += team(act, ob);
+  else h += staffAgent(TAB, act, ob);
+  document.getElementById('out').innerHTML = h;
+}
+function stats(name, act, ob, inbound) {
+  const mine = ob.filter(m => agentOf(m) === name), a = act.filter(x => x.agent === name);
+  if (name === 'Sarah') {
+    const chats = new Set(inbound.map(x => x.l.id)), cust = mine.length, failed = mine.filter(m => /fail|error/i.test(m.status || '')).length;
+    const booked = mine.filter(m => m.kind === 'booking_confirm' || /booked (you )?in|you'?re booked/i.test(m.text || '')).length;
+    const hand = ob.filter(m => m.kind === 'staff_ping' && /Needs you|HIRE CAR|Booked in|Sarah booked/.test(m.text || '')).length;
+    return [['Customers who wrote in', chats.size], ['Messages she sent', cust], ['Bookings made', booked], ['Passed to the team', hand], ['Failed to send', failed]];
+  }
+  const people = new Set(a.map(x => x.name).filter(Boolean));
+  return [['Actions', a.length], ['Chases', a.filter(x => /^chase/.test(x.kind)).length], ['Escalations', a.filter(x => x.kind === 'escalate').length],
+    ['Messages to the team', mine.length], ['People dealt with', people.size]];
+}
+function overview(act, ob, inbound) {
+  let h = '<div class="agents">';
+  Object.keys(AG).forEach(n => { const st = stats(n, act, ob, inbound);
+    h += `<div class="agent" onclick="TAB='${n}';render()"><h3>${AG[n].icon} ${n}</h3><div class="role">${AG[n].role}</div>` + st.map(([k, v]) => `<div class="row"><span>${k}</span><b>${v}</b></div>`).join('') + '</div>'; });
+  h += '</div><h2>Everything today, newest first</h2>' + timeline(act, ob, null, 80);
+  return h;
+}
+function timeline(act, ob, agent, max) {
+  const rows = [];
+  act.filter(a => !agent || a.agent === agent).forEach(a => rows.push({ t: a.t, who: a.agent || 'Joseph', html: `<b>${esc(KIND_NAME[a.kind] || a.kind)}</b>${a.name ? ' · ' + esc(a.name) : ''}${a.reg ? ' · <span class="pill">' + esc(a.reg) + '</span>' : ''} — ${esc(a.text || '')}` + (a.body ? `<details><summary class="sub">show message</summary><div class="body">${esc(a.body)}</div></details>` : ''), s: [a.name, a.reg, a.text, a.body].join(' ') }));
+  ob.filter(m => !agent || agentOf(m) === agent).filter(m => agentOf(m)).forEach(m => { const l = CUST_KINDS.test(m.kind) ? leadFor(m) : null, sn = staffName(m.to);
+    rows.push({ t: m.t, who: agentOf(m), html: `<b>Sent ${CUST_KINDS.test(m.kind) ? 'customer' : 'team'} message</b> → ${esc(sn || (l && l.name) || ('+' + num(m.to)))} <span class="pill">${esc(m.kind)}</span>${statusPill(m)}<div class="body">${esc(String(m.text || '').slice(0, 600))}</div>`, s: [sn, l && l.name, m.text].join(' ') }); });
+  const shown = rows.filter(r => match(r.s)).sort((a, b) => b.t - a.t).slice(0, max || 300);
+  return shown.length ? '<div class="list">' + shown.map(r => `<div class="item"><span class="t">${hm(r.t)}</span><span class="pill blue">${esc(AG[r.who] ? AG[r.who].icon + ' ' + r.who : r.who)}</span> ${r.html}</div>`).join('') + '</div>' : '<div class="empty">Nothing on this day.</div>';
+}
+function statusPill(m) { const s = String(m.status || ''); return s === 'sent' ? '<span class="pill green">sent</span>' : /fail|error/.test(s) ? '<span class="pill red">' + esc(s) + (m.error ? ': ' + esc(String(m.error).slice(0, 60)) : '') + '</span>' : '<span class="pill amber">' + esc(s || 'queued') + '</span>'; }
+function sarah(ob, inbound, act) {
+  let h = '<div class="kpis">' + stats('Sarah', act, ob, inbound).map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('') + '</div>';
+  // one card per customer conversation that day: what they sent + what Sarah / the team sent back
+  const byLead = {};
+  inbound.forEach(x => { (byLead[x.l.id] = byLead[x.l.id] || { l: x.l, items: [] }).items.push({ t: x.m.t, dir: 'in', text: x.m.text }); });
+  ob.filter(m => CUST_KINDS.test(m.kind || '')).forEach(m => { const l = leadFor(m); if (!l) return; const k = l.id;
+    (byLead[k] = byLead[k] || { l, items: [] }).items.push({ t: m.t, dir: agentOf(m) === 'Sarah' ? 'out' : 'team', text: m.text, kind: m.kind, status: m.status, by: m.by }); });
+  const convs = Object.values(byLead).filter(c => match(c.l.name, c.l.reg, c.l.phone, c.items.map(i => i.text).join(' '))).sort((a, b) => Math.max(...b.items.map(i => i.t)) - Math.max(...a.items.map(i => i.t)));
+  h += '<h2>Conversations (' + convs.length + ')</h2>';
+  h += convs.length ? '<div class="list">' + convs.map(c => { c.items.sort((a, b) => a.t - b.t);
+    const ins = c.items.filter(i => i.dir === 'in').length, outs = c.items.filter(i => i.dir === 'out').length, lastIn = c.items.filter(i => i.dir === 'in').slice(-1)[0], lastAny = c.items[c.items.length - 1];
+    const waiting = lastAny && lastAny.dir === 'in' && Date.now() - lastAny.t > 30 * 60e3;
+    return `<details class="item"><summary><b>${esc(c.l.name || 'New customer')}</b>${c.l.reg ? ' <span class="pill">' + esc(c.l.reg) + '</span>' : ''} <span class="sub">${esc(c.l.what || '')}</span>
+      <span class="pill">${ins} in · ${outs} from Sarah</span>${waiting ? '<span class="pill red">waiting for a reply</span>' : ''}<div class="sub">${lastIn ? hm(lastIn.t) + ' — “' + esc(String(lastIn.text || '').slice(0, 120)) + '”' : ''}</div></summary>
+      <div class="chat">${c.items.map(i => `<div class="bub ${i.dir}">${esc(String(i.text || '').slice(0, 1200))}<small>${hm(i.t)} · ${i.dir === 'in' ? 'customer' : i.dir === 'out' ? 'Sarah' : esc(i.by || 'team')}${i.kind && i.dir !== 'in' ? ' · ' + esc(i.kind) : ''}${i.status && i.status !== 'sent' && i.dir !== 'in' ? ' · ' + esc(i.status) : ''}</small></div>`).join('')}</div></details>`; }).join('') + '</div>' : '<div class="empty">No customer conversations on this day.</div>';
+  h += '<h2>Passed to the team</h2>' + listMsgs(ob.filter(m => m.kind === 'staff_ping' && /Needs you|HIRE CAR|Booked in|Sarah booked|Sarah's chats|Voicemail|answered a call/.test(m.text || '')));
+  return h;
+}
+function listMsgs(ms) { ms = ms.filter(m => match(m.text, staffName(m.to))).sort((a, b) => b.t - a.t);
+  return ms.length ? '<div class="list">' + ms.map(m => `<div class="item"><span class="t">${hm(m.t)}</span>→ <b>${esc(staffName(m.to) || '+' + num(m.to))}</b>${statusPill(m)}<div class="body">${esc(String(m.text || '').slice(0, 700))}</div></div>`).join('') + '</div>' : '<div class="empty">None.</div>'; }
+function staffAgent(name, act, ob) {
+  const a = act.filter(x => x.agent === name);
+  let h = '<div class="kpis">' + stats(name, act, ob, []).map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('') + '</div>';
+  // per person: how many times asked, answered, escalated
+  const per = {};
+  a.forEach(x => { if (!x.name) return; const p = per[x.name] = per[x.name] || { chase: 0, answer: 0, escalate: 0, other: 0, last: 0 };
+    if (/^chase/.test(x.kind)) p.chase++; else if (/answer|reply/.test(x.kind)) p.answer++; else if (x.kind === 'escalate') p.escalate++; else p.other++; p.last = Math.max(p.last, x.t); });
+  const names = Object.keys(per).sort((x, y) => (per[y].chase + per[y].escalate) - (per[x].chase + per[x].escalate));
+  h += '<h2>Who ' + name + ' dealt with</h2>' + (names.length ? '<div class="people">' + names.map(n => { const p = per[n];
+    return `<div class="person"><b>${esc(n)}</b><br><span class="sub">chased ${p.chase}× · answers ${p.answer} · escalated ${p.escalate} · other ${p.other}</span>${p.chase && !p.answer ? '<br><span class="pill red">no answers yet</span>' : ''}</div>`; }).join('') + '</div>' : '<div class="empty">Nobody on this day.</div>');
+  h += '<h2>What ' + name + ' did, newest first</h2>' + timeline(act, ob, name, 400);
+  return h;
+}
+function team(act, ob) {
+  // every employee: messages from the agents, what they answered, what got escalated
+  const per = {};
+  const add = (n, k, t) => { if (!n) return; const p = per[n] = per[n] || { fromAgents: 0, chased: 0, answered: 0, escalated: 0, by: {}, last: 0 }; p[k]++; p.last = Math.max(p.last, t || 0); };
+  ob.filter(m => m.kind === 'manager' || m.kind === 'staff_ping').forEach(m => { const n = staffName(m.to); add(n, 'fromAgents', m.t); if (n) per[n].by[agentOf(m)] = (per[n].by[agentOf(m)] || 0) + 1; });
+  act.forEach(x => { if (/^chase/.test(x.kind)) add(x.name, 'chased', x.t); else if (/answer|reply/.test(x.kind)) add(x.name, 'answered', x.t); else if (x.kind === 'escalate') add(x.name, 'escalated', x.t); });
+  const names = Object.keys(per).filter(n => match(n)).sort((a, b) => per[b].fromAgents - per[a].fromAgents);
+  let h = '<p class="sub">Every person on the team: how many messages Sarah, Joseph and Aisha sent them today, how often they were chased, how many times they answered, and what got escalated.</p>';
+  h += names.length ? '<div class="people">' + names.map(n => { const p = per[n];
+    return `<div class="person"><b>${esc(n)}</b><br>${p.fromAgents} messages from the agents <span class="sub">(${Object.entries(p.by).map(([k, v]) => esc(k) + ' ' + v).join(', ')})</span><br>
+      <span class="sub">chased ${p.chased} · answered ${p.answered} · escalated ${p.escalated}</span>${p.chased >= 3 && !p.answered ? '<br><span class="pill red">ignoring chases</span>' : ''}</div>`; }).join('') + '</div>' : '<div class="empty">No team messages on this day.</div>';
+  h += '<h2>All team messages</h2>' + listMsgs(ob.filter(m => m.kind === 'manager' || m.kind === 'staff_ping'));
+  return h;
+}
+</script>
+</body></html>
