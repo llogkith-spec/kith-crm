@@ -475,7 +475,7 @@ async function qdosSend() {
     const res = await fetch(rl.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'email', secret: rl.secret, to, cc, subject, text: body, fromName: 'KITH Cars Accident Management',
       files: [{ name: p.name, mime: 'application/pdf', b64: await b64(p.blob) }], urls: atts.map(f => ({ url: f.url, name: f.name })) }) });
     const out = await res.json().catch(() => ({}));
-    if (!out.ok) throw new Error(out.error || ('relay ' + res.status));
+    if (!out.ok) throw new Error(/permission/i.test(out.error || '') && /gmail|mail\.google/i.test(out.error || '') ? 'Google hasn\'t let the system use Gmail yet. One-time fix: open the KITH whatsapp script in Apps Script, choose allowEmail at the top, press Run, then Allow. Then send again.' : (out.error || ('relay ' + res.status)));
     const rec = { at: stamp(), by: myName(), to, cc, subject, files: [p.name].concat(atts.map(f => f.name)), skipped: out.skipped || [], from: out.from || '' };
     const pick = {}; (QS.files || []).forEach((f, i) => { const cb = document.querySelector('[data-qf="' + i + '"]'); if (cb && !cb.checked) pick[f.url] = false; });
     await saveClaim(CUR.id, c => {

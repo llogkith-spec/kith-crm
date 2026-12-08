@@ -675,6 +675,13 @@ function saveIncomingTable(m, name, media) {
 /* -------------------------------------------------------------- EMAIL ----- */
 // From the Gmail of the account this script runs as. The PDF is fetched from
 // its link and attached, so the customer gets a real attachment.
+// 8 Dec 2026: Google needs Logan to allow Gmail once for this script (the relay's email action failed with "The script
+// does not have permission… gmail"). In the Apps Script editor: pick allowEmail → Run → Allow. Sends nothing.
+function allowEmail() {
+  var n = GmailApp.getInboxUnreadCount();
+  Logger.log('Gmail allowed for ' + Session.getEffectiveUser().getEmail() + ' (' + n + ' unread). Email from the CRM will now send.');
+  return true;
+}
 function sendEmail(b) {
   var to = String(b.to || '').trim();
   if (!/@/.test(to)) return { ok: false, error: 'no email address' };
