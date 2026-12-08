@@ -2543,5 +2543,17 @@ console.log('129. Customer photos → panel-by-panel read for the estimators (Lo
   w.run('2026-12-08T10:10:00Z'); ok(w.outbox().filter(x => /Photo read/.test(x.text)).length === w.outbox().filter(x => /Photo read/.test(x.text)).length && !w.outbox().filter(x => /Photo read/.test(x.text)).some((x, i, a) => a.findIndex(y => y.to === x.to) !== i), 'once per photo batch');
 }
 
+console.log('130. Reg in the chat → DVLA details saved; MOT due soon → Sarah offers it once (Logan 8 Dec, items 24/25)');
+{
+  const w = world({ leads: [{ id: 'LMO', name: 'Mia', phone: '447700900818', reg: 'MO19 AAA', what: 'brakes squeal', t: T('2026-12-08T09:00:00Z'), messages: [{ dir: 'in', t: T('2026-12-08T10:00:00Z'), text: 'brakes squeal, reg MO19AAA' }] }] });
+  let calls = 0; w.ctx.mgVehLookup = reg => { calls++; return { make: 'FORD', model: 'FIESTA', yearOfManufacture: 2019, motStatus: 'Valid', motExpiryDate: '2026-12-20' }; };
+  w.run('2026-12-08T10:05:00Z');
+  const l = w.rows.__leads__.data.leads[0];
+  ok(l.vehicle && l.vehicle.motExpiry === '2026-12-20' && l.make === 'Ford' && l.model === 'FIESTA', 'details saved on the chat');
+  const m = w.outbox().filter(x => x.kind === 'mot_check');
+  ok(m.length === 1 && /MOT on Ford FIESTA runs out on/.test(m[0].text), 'Sarah mentions the MOT');
+  w.run('2026-12-08T10:10:00Z'); ok(calls === 1 && w.outbox().filter(x => x.kind === 'mot_check').length === 1, 'looked up once, told once');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

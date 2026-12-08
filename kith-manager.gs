@@ -409,7 +409,8 @@ function mgrStep(out, now, fast) {
   aiPayList(R);                                         // 5. Aisha: suppliers to pay
   mgLeads(R, leads);                                    // 6. customers waiting
   apSafe(function () { mgQuoteRescue(R, leads); });
-  apSafe(function () { mgPhotoQuote(R, leads); });      // 6a3. 8 Dec: customer photos → damage read by panel for the estimator (item 23)     // 6a2. 8 Dec: price push-back → Logan/estimator can BEAT it
+  apSafe(function () { mgPhotoQuote(R, leads); });
+  apSafe(function () { mgRegLookup(R, leads); });       // 6a4. 8 Dec: reg in the chat → DVLA lookup; MOT due → Sarah offers it (items 24/25)      // 6a3. 8 Dec: customer photos → damage read by panel for the estimator (item 23)     // 6a2. 8 Dec: price push-back → Logan/estimator can BEAT it
   apSafe(function () { mgReschedule(R, leads); });      // 6a. 8 Dec: customer asks to move their booking → team gets MOVE <reg>
   mgChats(R, leads);                                    // 6b. every "Needs you" chat → Logan
   mgDaily(R);                                           // 7. Sudha's three checks
@@ -890,6 +891,55 @@ function mgLeadCode(l) { var r = String(l.reg || '').toUpperCase().replace(/[^A-
 // what's damaged, likely repair (repair + paint / replace / polish / alloy refurb), anything that needs a closer look,
 // and the one question to ask the customer. Saved on the job's log if there is a job. A head start for the estimator —
 // never sent to the customer, never a price. At most 12 a day.
+// 8 Dec 2026 (Logan: "more" — items 24/25, reg lookup + free MOT check). When a customer's chat has a reg, Joseph looks
+// it up (the website's DVLA endpoint, same as the CRM) and saves make / model / year / colour / MOT expiry on the chat.
+// If the MOT has run out or runs out within 30 days, and the chat is live (customer wrote in the last 24 h) and isn't
+// already about an MOT, Sarah adds one line: when it runs out and that we can do it while the car's in. Once per chat.
+var MG_VEH_API = 'https://www.kithcars.com/api/vehicle';
+function mgVehLookup(reg) {
+  var res = UrlFetchApp.fetch(MG_VEH_API, { method: 'post', contentType: 'text/plain', payload: JSON.stringify({ reg: reg }), muteHttpExceptions: true });
+  if (typeof _apFetchN !== 'undefined') _apFetchN++;
+  if (res.getResponseCode() >= 300) return { err: res.getResponseCode() };
+  var d = JSON.parse(res.getContentText() || '{}'); return d && d.vehicle ? d.vehicle : { err: 'not_found' };
+}
+function mgRegLookup(R, leads) {
+  var mins = mgLondonMins(R.now); if (mins < 7 * 60 || mins >= 21 * 60) return;
+  var staffNums = R.staff.map(function (p) { return p.wa; }).filter(Boolean), found = {}, n = 0;
+  (leads || []).forEach(function (l) {
+    if (n >= 4 || !l || l.deleted || l.junk || l.vehicle || staffNums.indexOf(apIntl(l.phone)) >= 0) return;
+    var reg = String(l.reg || (l.agent && l.agent.fields && l.agent.fields.reg) || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!/^(?=.*\d)(?=.*[A-Z])[A-Z0-9]{5,8}$/.test(reg) || R.items['veh:' + reg] || (l.t || 0) < R.now - 14 * 864e5) return;
+    R.items['veh:' + reg] = R.now; n++;
+    var v = apSafe(function () { return mgVehLookup(reg); }, { err: 'fetch' }); if (!v || v.err) return;
+    found[l.id] = { reg: reg, make: v.make || '', model: v.model || '', year: v.yearOfManufacture || '', colour: v.colour || '', fuel: v.fuelType || '', motStatus: v.motStatus || '', motExpiry: v.motExpiryDate || '', at: apTs() };
+  });
+  var ids = Object.keys(found); if (!ids.length) return;
+  var tell = [];
+  if (R.live) apCasRow('__leads__', function (data) {
+    data = data || {}; tell = [];
+    data.leads = (data.leads || []).map(function (l) {
+      var v = l && found[l.id]; if (!v || l.vehicle) return l;
+      l = JSON.parse(JSON.stringify(l)); l.vehicle = v;
+      if (!l.make && v.make) l.make = v.make.charAt(0) + v.make.slice(1).toLowerCase(); if (!l.model && v.model) l.model = v.model; if (!l.year && v.year) l.year = String(v.year);
+      var exp = Date.parse(String(v.motExpiry) + 'T12:00:00Z'), days = isNaN(exp) ? null : Math.floor((exp - R.now) / 864e5);
+      var lastIn = (l.messages || []).filter(function (m) { return m && m.dir === 'in'; }).slice(-1)[0];
+      var aboutMot = /\bmot\b/i.test([l.what, (l.messages || []).slice(-8).map(function (m) { return m && m.text; }).join(' ')].join(' '));
+      if (days != null && days <= 30 && days >= -365 && lastIn && R.now - (lastIn.t || 0) < 24 * 3600e3 && !aboutMot && !(l.agent || {}).motTold && !apIsSupplier(l)) {
+        l.agent = l.agent || {}; l.agent.motTold = R.now; tell.push({ l: l, days: days, exp: v.motExpiry });
+      }
+      return l;
+    });
+    return data;
+  });
+  tell.forEach(function (x) {
+    var l = x.l, when = apLondon(new Date(Date.parse(x.exp + 'T12:00:00Z')), 'EEE d MMM'), veh = [l.make, l.model].filter(Boolean).join(' ') || 'your car';
+    var text = x.days < 0 ? 'Just so you know — the MOT on ' + veh + ' ran out on ' + when + ', so it can\'t legally be driven except to a booked MOT. We can do the MOT while it\'s with us — want me to add it?'
+      : 'Quick heads-up — the MOT on ' + veh + ' runs out on ' + when + '. We can do it while the car\'s in with us and save you a trip — want me to add it?';
+    var m = apMsg({ kind: 'mot_check', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp'], idSuffix: '-motchk' + String(l.id).replace(/\W/g, ''), text: text });
+    R.msgs.push(m);
+    mgAct(R, 'customer', null, 'Sarah', mgT(R) + 'Sarah told ' + (l.name || 'a customer') + ' their MOT ' + (x.days < 0 ? 'has run out' : 'runs out ' + when), null, text, 'Sarah');
+  });
+}
 function mgPhotoQuote(R, leads) {
   var mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd'); if (mins < 7 * 60 || mins >= 21 * 60) return;
   var used = R.items['pqday:' + today] || 0; if (used >= 12 || !apProp('ANTHROPIC_API_KEY')) return;
