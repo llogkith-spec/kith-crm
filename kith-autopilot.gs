@@ -1391,6 +1391,12 @@ function apStepAgent(out, now) {
         if (reply) {
           var m = apMsg({ kind: 'agent_reply', leadId: l.id, phone: l.phone, text: reply, route: l.channel === 'sms' ? ['sms'] : ['whatsapp', 'sms'], idSuffix: '-ai' + (a.replies || 0) });
           var tm = apThreadMsg(m); tm.by = 'ai';
+          // 8 Dec 2026 (item 13): Sarah answers in the customer's language — the team sees the English underneath
+          if (d.reply_en && d.language && !/^english$/i.test(d.language)) {
+            var en = String(d.reply_en || ''); if (plan.agent && plan.agent.brain && plan.agent.brain.lo) { var ex0 = apExRange(plan.agent.brain.lo, plan.agent.brain.hi); en = en.replace(/\{\{RANGE\}\}/g, '£' + ex0.lo + '–£' + ex0.hi + ' + VAT'); }
+            if (en !== reply) tm.en = apOneLine(en, 600); tm.lang = String(d.language).slice(0, 30); plan.agent.lang = tm.lang;
+            if (d.customer_en) plan.customerEn = apOneLine(d.customer_en, 600);
+          }
           if (test) { tm.status = 'draft'; } else { plan.msgs.push(m); apFeed({ id: l.id, name: l.name || (plan.fields && plan.fields.name) || '', reg: l.reg || (plan.fields && plan.fields.reg) || '', want: apOneLine(d.job_for_range || (plan.fields && plan.fields.what) || l.what || '', 110), intent: d.intent || '', said: apOneLine(reply, 150), t: Date.now() }); }
           plan.thread.push(tm);
           plan.agent.replies = (a.replies || 0) + 1;
@@ -1405,10 +1411,10 @@ function apStepAgent(out, now) {
             : (d.booking.date >= apLondon(new Date(now), 'yyyy-MM-dd') && new Date(d.booking.date + 'T12:00:00Z').getUTCDay() !== 0);
           var regKnown = l.reg || (plan.fields && plan.fields.reg);
           if (okDay && regKnown) plan.booking = { date: d.booking.date, time: String(d.booking.time || ''), job: String(d.booking.job || ''), fixed_price: !!d.booking.fixed_price };
-          else if (!regKnown && plan.thread.length) { plan.thread[plan.thread.length - 1].text = 'Lovely — what\'s the car\'s reg so I can book it in?'; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = 'Lovely — what\'s the car\'s reg so I can book it in?'; }); }
+          else if (!regKnown && plan.thread.length) { plan.thread[plan.thread.length - 1].text = 'Lovely — what\'s the car\'s reg so I can book it in?'; delete plan.thread[plan.thread.length - 1].en; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = 'Lovely — what\'s the car\'s reg so I can book it in?'; }); }
           else if (plan.thread.length) {
             var alt = 'That day\'s just been taken — I can get you in ' + free.slice(0, 3).map(function (f) { return f.label; }).join(', ') + '. Which suits?';
-            plan.thread[plan.thread.length - 1].text = alt; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = alt; });
+            plan.thread[plan.thread.length - 1].text = alt; delete plan.thread[plan.thread.length - 1].en; plan.msgs.forEach(function (m) { if (m.kind === 'agent_reply') m.text = m.smsText = alt; });
           }
         }
         if (d.handover && !plan.agent.handedOverAt) apAgentHandover(l, plan, d.handover, a);
@@ -1441,6 +1447,7 @@ function apStepAgent(out, now) {
       if (plan.crm && plan.crm.isNew && !fresh.jobId) { fresh.jobId = plan.crm.jobId; fresh.state = 'job'; fresh.jobAt = apTs(); fresh.jobBy = 'AI adviser'; }
       fresh.agent = na;
       var have = {}; (fresh.messages || []).forEach(function (x) { if (x && x.msgId) have[x.msgId] = 1; });
+      if (plan.customerEn) { for (var ci = (fresh.messages || []).length - 1; ci >= 0; ci--) { var cm = fresh.messages[ci]; if (cm && cm.dir === 'in') { if (!cm.en) { cm = fresh.messages[ci] = JSON.parse(JSON.stringify(cm)); cm.en = plan.customerEn; } break; } } }
       fresh.messages = (fresh.messages || []).concat(plan.thread.filter(function (x) { return !have[x.msgId]; })).slice(-100);
       return fresh;
     };

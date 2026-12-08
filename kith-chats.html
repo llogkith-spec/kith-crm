@@ -386,7 +386,7 @@ function renderChat(scroll) {
     const by = !out ? '' : ai ? 'Sarah (AI)' : isAuto(m) ? 'Auto-reply' : (m.by || 'KITH');
     const st = out && m.status && m.status !== 'sent' ? ' · ' + m.status : '';
     h += '<div class="b ' + (out ? 'out' : 'in') + (ai ? ' sarah' : '') + (m.status === 'draft' ? ' draft' : '') + '">' + (by ? '<span class="by">' + esc(by) + '</span>' : '') +
-      (isMedia(m) ? mediaHtml(m) : esc(showText(m.text))) + '<span class="meta">' + (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') + esc(st) + '</span></div>';
+      (isMedia(m) ? mediaHtml(m) : esc(showText(m.text))) + (m.en ? '<div style="opacity:.7;font-size:.85em;margin-top:.25rem">🇬🇧 ' + esc(m.en) + '</div>' : '') + '<span class="meta">' + (t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '') + esc(st) + '</span></div>';
   });
   h += '</div><div class="compose">' +
     (l.channel === 'whatsapp' && !windowOpen ? '<div class="warn">⚠ Their last message was over 24 hours ago — WhatsApp may not deliver a free-typed reply. Call them, or wait for them to message.</div>' : '') +

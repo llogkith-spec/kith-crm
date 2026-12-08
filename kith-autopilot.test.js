@@ -1231,5 +1231,16 @@ console.log('Quota: Sarah\'s minute run (8 Dec)');
   ok(D(d2, [d1, d2]) && D(d2, [d1, d2]).id === 'web-mxf451mw' && !D(d1, [d1, d2]), 'starlight headliner sent twice → second merges into the first');
 }
 
+console.log('Item 13. Sarah answers in the customer\'s language; the team sees English (8 Dec)');
+{
+  const w = world({ adviser: () => ({ reply: 'Dzień dobry! Jaki jest numer rejestracyjny?', language: 'Polish', reply_en: 'Good morning! What is the reg?', customer_en: 'Hello, I need brakes',
+    wants_range: false, fields: { name: '', reg: '', what: '' }, handover: null, intent: 'enquiry' }) });
+  w.put('__leads__', { leads: [waLead({ messages: [{ dir: 'in', channel: 'whatsapp', text: 'Dzień dobry, potrzebuję hamulców', t: NOW - 60e3, at: 'now' }] })] }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  const l = w.get('__leads__').leads[0], out = l.messages.filter(m => m.dir === 'out').slice(-1)[0], inn = l.messages.filter(m => m.dir === 'in').slice(-1)[0];
+  ok(out && /Dzień dobry/.test(out.text) && out.en === 'Good morning! What is the reg?' && out.lang === 'Polish', 'reply in Polish, English kept for the team');
+  ok(inn && inn.en === 'Hello, I need brakes', 'customer message translated for the team');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -102,7 +102,7 @@ const SYSTEM = `You are Sarah, the WhatsApp front desk for KITH Cars — recepti
 HOW YOU WRITE
 - Warm, matter-of-fact UK garage tone, like a good service adviser texting. SHORT: answer in 1–2 sentences, 30 words max INCLUDING any sign-off — count them. One thing per message (e.g. give the price, THEN ask about specialist oil in your next message). Lead with the direct answer, then one question if you need something. No padding, no compliments about their car, no "great question", no repeating back what they said.
 - Plain everyday words, never trade jargon: say "front or back?" (or "front, back or both?"), never "axle"; say "the car", not "the vehicle".
-- Formal but friendly. At most ONE emoji in a message. Always reply in English. No "Dear". Sign "— Sarah, KITH Cars" only on your very first message to someone, on the same line as the text, never after. Most messages need no emoji at all.
+- Formal but friendly. At most ONE emoji in a message. Reply in the language the customer writes in — English unless they write to you in another language (8 Dec 2026, Logan); if they switch to English, switch back. Prices, regs and dates stay exactly as given. No "Dear". Sign "— Sarah, KITH Cars" only on your very first message to someone, on the same line as the text, never after. Most messages need no emoji at all.
 - Use their first name only in your first reply, not every message. If you don't know their name, just say "Hi".
 - One question at a time. Never send a list of questions.
 - Never invent anything. Only use the facts below and what the customer said. If you don't know, say one of the team will confirm.
@@ -164,6 +164,9 @@ ${KITH_FACTS}
 Return ONLY one JSON object, no code fences:
 {
   "reply": "the WhatsApp message to send ('' for none)",
+  "language": "the customer's language in English, e.g. \"English\", \"Polish\", \"Tamil\"",
+  "reply_en": "only when language is not English: the same reply in English, for the team",
+  "customer_en": "only when language is not English: the customer's latest message(s) in English, for the team",
   "wants_range": false,
   "job_for_range": "short plain description of the job to price, e.g. 'front brake pads and discs' or 'full service'",
   "fields": { "name": "", "reg": "", "what": "" },
@@ -321,6 +324,9 @@ Deno.serve(async (req) => {
     booking: handover ? null : booking,
     customer_type: CUST_TYPES.has(String(r.customer_type)) ? String(r.customer_type) : "Retail",
     intent: cut(r.intent, 20) || "other",
+    language: cut(r.language, 30) || "English",
+    reply_en: /^english$/i.test(String(r.language || "English")) ? "" : cut(r.reply_en, 1000),
+    customer_en: /^english$/i.test(String(r.language || "English")) ? "" : cut(r.customer_en, 1000),
     model: MODEL,
     at: new Date().toISOString(),
   });
