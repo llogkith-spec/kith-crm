@@ -89,7 +89,7 @@ const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: '
 const ROW = '__amc__', DAY = 864e5, PROMISE_H = 24, PROMISE_GBP = 50;
 const STAGES = [
   ['new', 'Form in'], ['acked', '"We\'ve got it" sent'], ['ownins', 'Their insurer told'], ['partner', 'Sent to Qdos'], ['liability', 'Liability check'],
-  ['hire', 'Courtesy car (Kindertons)'], ['estimate', 'Estimate sent'], ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Invoice sent'],
+  ['hire', 'Courtesy car (Kindertons)'], ['estimate', 'Estimate → approval'], ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Invoice sent'],
   ['partpaid', 'Part paid'], ['paid', 'Paid'], ['closed', 'Closed'], ['rejected', 'Rejected / fault']];
 const SLABEL = Object.fromEntries(STAGES);
 const OPEN = STAGES.map(s => s[0]).filter(k => !['paid', 'closed', 'rejected'].includes(k));
@@ -338,6 +338,11 @@ function formH(j, cl) {
     <table style="margin-top:6px">${keys.map(k => `<tr><td class="sub" style="width:38%">${esc(name(k))}</td><td>${esc(String(a[k]))}</td></tr>`).join('')}</table></details>${f.pastedAt ? '<div class="sub">Pasted ' + esc(f.pastedAt) + ' by ' + esc(f.pastedBy || '') + '</div>' : ''}${paste}</div>`;
 }
 function refill() { readInputs(); const j = JOBS.find(x => x.id === CUR.jobId); delete CUR.formFilled; if (fillFromForm(CUR, j)) { drawPanel(); toast('Filled in — press Save'); } else toast('Nothing empty to fill'); }
+async function autoSweep() {
+  for (const c0 of DATA.claims.filter(c => ['approved', 'repair', 'submitted', 'partpaid'].includes(c.stage) && autoStage(c))) {
+    try { await saveClaim(c0.id, c => { const mv = autoMove(c); if (!mv.length) return false; c.log = (c.log || []).concat(mv.map(x => ({ t: stamp(), s: x + ' — automatic' }))); }); } catch (e) {}
+  }
+}
 async function fillAllFromForms() {   // claims already on the board get their blanks filled once
   const need = DATA.claims.filter(c => c.jobId && !c.formFilled && formOf(JOBS.find(j => j.id === c.jobId), null));
   for (const c of need) { const j = JOBS.find(x => x.id === c.jobId); try { await saveClaim(c.id, cc => fillFromForm(cc, j) ? undefined : false); } catch (e) {} }
@@ -481,7 +486,7 @@ async function qdosSend() {
     await saveClaim(CUR.id, c => {
       c.qdosSent = rec; c.qdosHistory = (c.qdosHistory || []).concat([rec]); c.qdos = { to, cc, subject, text }; c.qdosPick = pick;
       c.partner = Object.assign({}, c.partner, { name: (c.partner && c.partner.name) || 'Qdos', sent: new Date().toISOString().slice(0, 10) });
-      if (['new', 'acked', 'ownins'].includes(c.stage)) c.stage = 'partner';
+      if (['new', 'acked', 'ownins'].includes(c.stage)) c.stage = 'partner'; autoMove(c);
       c.log = (c.log || []).concat([{ t: stamp(), s: 'Claim form + ' + atts.length + ' file(s) emailed to Qdos (' + to + ')' + (rec.skipped.length ? ' — not attached: ' + rec.skipped.join(', ') : '') + ' — ' + myName() }]);
     });
     toast('Sent to Qdos ✓'); CUR = JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === CUR.id))); drawPanel(); render();
@@ -577,7 +582,38 @@ const MSG = {
   approved: c => `Hi ${first(c)}, your repair has been approved. We'll be in touch to book your car in at KITH Cars, Unit 1 Soho Mills, Hackbridge SM6 7HN.\nKITH Cars Accident Management`
 };
 function waBtn(c, key, label) { const u = waLink(c, MSG[key](c)); return u ? `<a class="btn sm gold" href="${esc(u)}" target="_blank" rel="noopener" onclick="markMsg('${esc(c.id)}','${key}')">💬 ${label}</a>` : '<span class="sub">No mobile number on the claim.</span>'; }
-async function markMsg(id, key) { try { await saveClaim(id, c => { c.msgs = Object.assign({}, c.msgs, { [key]: stamp() }); c.log = (c.log || []).concat([{ t: stamp(), s: 'WhatsApp opened: ' + key + ' — ' + myName() }]); }); } catch (e) {} }
+
+// ---- 8 Dec (Logan: "can it move along the CRM after it's done") ----
+// When a step's job is done the claim moves itself to the next column (forward only, one step at a time, logged).
+// A claim moved back by hand isn't pushed forward again until something new is filled in on it.
+function autoStage(c) {
+  const st = c.stage, cl = c.claimant || {}, h = c.hire || {}, r = c.repair || {}, m = c.money || {}, mm = money(c);
+  const job = c.jobId && JOBS.find(x => x.id === c.jobId);
+  const jobDone = job && /^(done|accounts|receivable|review|followup|collect|ready)/.test(String(job.stage || ''));
+  const jobIn = job && !jobDone && /^(inprog|checkin|authwait|parts|labour|so|signoff|paint|prep)/.test(String(job.stage || ''));
+  switch (st) {
+    case 'new': return c.msgs && c.msgs.ack ? 'acked' : null;
+    case 'acked': return cl.insurerTold === 'yes' || cl.insurerRef ? 'ownins' : null;
+    case 'ownins': return c.qdosSent ? 'partner' : null;
+    // the customer's "they admitted it" from the form isn't enough — it moves on when Qdos confirms liability
+    case 'partner': return c.qdosLiability === 'accepted' ? 'hire' : c.qdosLiability === 'checking' ? 'liability' : null;
+    case 'liability': return c.qdosLiability === 'accepted' ? 'hire' : null;
+    case 'hire': return h.start || h.ref ? 'estimate' : null;
+    case 'estimate': return r.approved ? 'approved' : null;
+    case 'approved': return jobDone ? 'repaired' : jobIn ? 'repair' : null;
+    case 'repair': return jobDone ? 'repaired' : null;
+    case 'repaired': return m.submitted || c.invoiceNo ? 'submitted' : null;
+    case 'submitted': case 'partpaid': return mm.total > 0 && mm.paid >= mm.total - 0.5 ? 'paid' : mm.paid > 0 && st === 'submitted' ? 'partpaid' : null;
+    default: return null;
+  }
+}
+function autoMove(c) {
+  if (c.qdosLiability === 'denied' && !['rejected', 'closed'].includes(c.stage)) { const from = c.stage; c.stage = 'rejected'; return [(SLABEL[from] || from) + ' → Rejected (Qdos: liability denied)']; }
+  const out = []; let to, n = 0;
+  while ((to = autoStage(c)) && n++ < 3) { out.push((SLABEL[c.stage] || c.stage) + ' → ' + (SLABEL[to] || to) + ' (step done)'); c.stage = to; }
+  return out;
+}
+async function markMsg(id, key) { try { await saveClaim(id, c => { c.msgs = Object.assign({}, c.msgs, { [key]: stamp() }); const mv = autoMove(c); c.log = (c.log || []).concat(mv.map(x => ({ t: stamp(), s: x }))).concat([{ t: stamp(), s: 'WhatsApp opened: ' + key + ' — ' + myName() }]); }); setTimeout(() => { if (CUR && CUR.id === id) { CUR = JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === id))); drawPanel(); } render(); }, 400); } catch (e) {} }
 function stepH(c) {
   const sent = k => c.msgs && c.msgs[k] ? ` <span class="pill green">sent ${esc(c.msgs[k])}</span>` : '';
   const box = inner => `<div style="margin-top:10px;padding:10px;border:1px dashed var(--gold);border-radius:10px">${inner}</div>`;
@@ -585,9 +621,9 @@ function stepH(c) {
     case 'new': return box(`<b>1 · Tell them we've got their claim</b>${sent('ack')}<div class="sub" style="margin:4px 0 8px">Opens WhatsApp with the message ready — it also asks them to tell their own insurer.</div>${waBtn(c, 'ack', 'Send "we\'ve received your claim"')}`);
     case 'acked': return box(`<b>2 · Have they told their own insurer?</b>${sent('ins')}<div class="grid" style="margin-top:6px">${F('claimant.insurerTold', 'Told their insurer?', 'select', [['', '—'], ['yes', 'Yes'], ['no', 'Not yet']])}${F('claimant.insurer', 'Their insurer')}${F('claimant.insurerRef', 'Their insurer\'s reference')}</div><div style="margin-top:8px">${waBtn(c, 'ins', 'Remind them')}</div>`);
     case 'ownins': return box(`<b>3 · Send the claim to Qdos</b><div class="sub" style="margin-top:4px">Use 📨 Send to Qdos below — the filled Qdos form goes with the photos.</div>`);
-    case 'partner': case 'liability': return box(`<b>${c.stage === 'partner' ? '4' : '5'} · Qdos checks liability</b><div class="grid" style="margin-top:6px">${F('liability', 'Liability', 'select', [['', 'Not known yet'], ['admitted', 'Admitted'], ['disputed', 'Disputed'], ['split', 'Split'], ['denied', 'Denied — fault']])}${F('partner.ref', 'Qdos reference')}${F('partner.handler', 'Qdos handler')}</div>`);
+    case 'partner': case 'liability': return box(`<b>${c.stage === 'partner' ? '4' : '5'} · Qdos checks liability</b><div class="grid" style="margin-top:6px">${F('qdosLiability', 'What Qdos says', 'select', [['', 'Waiting to hear'], ['checking', 'Checking with the insurer'], ['accepted', 'Liability accepted ✓'], ['denied', 'Liability denied ✗']])}${F('partner.ref', 'Qdos reference')}${F('partner.handler', 'Qdos handler')}</div>`);
     case 'hire': return box(`<b>6 · Courtesy car through Kindertons</b>${sent('car')}<div class="grid" style="margin-top:6px">${F('hire.company', 'Hire company')}${F('hire.ref', 'Kindertons reference')}${F('hire.car', 'Car given (reg / model)')}${F('hire.start', 'Out', 'date')}</div><div style="margin-top:8px">${waBtn(c, 'car', 'Tell them Kindertons will call')}</div>`);
-    case 'estimate': return box(`<b>7 · Send the repair estimate</b>${jobLineH(c, 'estimate')}<div class="grid" style="margin-top:6px">${F('money.repair', 'Estimate £ (inc VAT)', 'number')}${F('estimateSent', 'Estimate sent on', 'date')}${F('estimateTo', 'Sent to (insurer / engineer / Qdos)')}</div>`);
+    case 'estimate': return box(`<b>7 · Send the repair estimate</b>${jobLineH(c, 'estimate')}<div class="grid" style="margin-top:6px">${F('money.repair', 'Estimate £ (inc VAT)', 'number')}${F('estimateSent', 'Estimate sent on', 'date')}${F('estimateTo', 'Sent to (insurer / engineer / Qdos)')}${F('repair.approved', 'Repair approved on', 'date')}${F('repair.assessor', 'Approved by (engineer)')}</div><div class="sub" style="margin-top:6px">Put the approval date in when it's approved — the claim moves on by itself.</div>`);
     case 'repaired': case 'submitted': return box(`<b>${c.stage === 'repaired' ? '10 · Send the invoice' : '11 · Invoice sent — chase payment'}</b>${jobLineH(c, 'invoice')}<div class="grid" style="margin-top:6px">${F('money.repair', 'Repair invoice £ (inc VAT)', 'number')}${F('invoiceNo', 'Invoice no.')}${F('money.submitted', 'Invoice sent on', 'date')}${F('invoiceTo', 'Sent to')}</div><div class="sub" style="margin-top:6px">Hire, storage and recovery go on the claim too — see Money below.</div>`);
     case 'approved': return box(`<b>8 · Repair approved</b>${sent('approved')}<div class="grid" style="margin-top:6px">${F('repair.assessor', 'Engineer / assessor')}${F('repair.approved', 'Approved on', 'date')}</div><div style="margin-top:8px">${waBtn(c, 'approved', 'Tell them it\'s approved')}</div>`);
     default: return '';
@@ -597,7 +633,7 @@ function nextStep(c) {
   const s = c.stage, p = promise(c);
   if (p.state === 'open' && ['liability', 'hire'].includes(s)) return 'Get them in a courtesy car (Kindertons) — promise runs out in ' + Math.round(p.left / 3600e3) + 'h';
   return ({ new: 'Message the customer: we\'ve got your claim', acked: 'Make sure they\'ve told their own insurer (and got a reference)', ownins: 'Send the claim to Qdos (📨 below)',
-    partner: 'Qdos checks liability with the other driver\'s insurer', liability: 'Liability agreed → book the courtesy car with Kindertons', hire: 'Courtesy car out → send the repair estimate', estimate: 'Estimate sent → wait for the repair to be approved',
+    partner: 'Qdos checks liability with the other driver\'s insurer', liability: 'Liability agreed → book the courtesy car with Kindertons', hire: 'Courtesy car out → send the repair estimate', estimate: 'Send the estimate, then wait for the repair to be approved',
     approved: 'Book the repair (link the pipeline job)', repair: 'Finish the repair', repaired: 'Car back to the customer, stop hire + storage, send the invoice', submitted: 'Invoice sent → chase payment',
     partpaid: 'Chase the rest', paid: 'Close it', closed: '—', rejected: '—' })[s] || '';
 }
@@ -620,14 +656,16 @@ async function saveCur() {
   readInputs();
   const mine = CUR, was = DATA.claims.find(x => x.id === mine.id) || {};
   const notes = [];
-  if (was.stage !== mine.stage) notes.push('Stage → ' + (SLABEL[mine.stage] || mine.stage));
+  const byHand = was.stage !== mine.stage;
+  if (byHand) notes.push('Stage → ' + (SLABEL[mine.stage] || mine.stage));
+  const moved = byHand ? [] : autoMove(mine); moved.forEach(x => notes.push(x));
   if ((was.payments || []).length !== (mine.payments || []).length) notes.push('Payments now ' + gbp(money(mine).paid));
   if (was.jobId !== mine.jobId) notes.push(mine.jobId ? 'Repair job linked' : 'Repair job unlinked');
   try {
     await saveClaim(mine.id, c => { const keep = { id: c.id, createdIso: c.createdIso, created: c.created, by: c.by, log: c.log || [] };
       Object.keys(c).forEach(k => delete c[k]); Object.assign(c, mine, keep);
       c.log = keep.log.concat([{ t: stamp(), s: (notes.join(' · ') || 'Updated') + ' — ' + myName() }]); });
-    toast('Saved'); CUR = JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === mine.id))); drawPanel(); render();
+    toast(moved.length ? 'Saved — moved to ' + (SLABEL[mine.stage] || mine.stage) : 'Saved'); CUR = JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === mine.id))); drawPanel(); render();
   } catch (e) { toast('Not saved: ' + e.message); }
 }
 async function newClaim() {
@@ -684,7 +722,7 @@ async function autoClaims() {
     await new Promise(z => setTimeout(z, 150 + Math.random() * 300));
   }
 }
-async function load() { await Promise.all([loadRow(), loadJobs()]); try { await autoClaims(); } catch (e) {} try { await fillAllFromForms(); } catch (e) {} if (!CUR) render(); }
+async function load() { await Promise.all([loadRow(), loadJobs()]); try { await autoClaims(); } catch (e) {} try { await fillAllFromForms(); } catch (e) {} try { await autoSweep(); } catch (e) {} if (!CUR) render(); }
 function start() {
   document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
   document.getElementById('me').textContent = myName();
