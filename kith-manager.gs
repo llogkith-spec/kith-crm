@@ -675,6 +675,28 @@ function mgAskConfirm(R, j, who, said) {
   R.pending.push({ type: 'done', jobId: j.id, reg: reg, to: boss ? boss.name : '', wa: boss ? boss.wa : '', t: R.now, at: apTs(new Date(R.now)), who: who, said: apOneLine(said, 200), unsent: !sent });
   mgAct(R, 'ask', j, boss ? boss.name : 'Logan', mgT(R) + 'Asked ' + (boss ? boss.name : 'Logan') + ' "is this job done?" after ' + who + ' said: "' + apOneLine(said, 80) + '"');
 }
+// 8 Dec 2026: "LOST AB12CDE CD34EFG [reason]" from Logan → those quotes waiting at sign-off / quote stages go to Lost
+// (never chased or messaged again). Only jobs not yet booked; a reg with two such jobs needs the KC number.
+var MG_LOST_FROM = ['intake', 'range', 'labour', 'parts', 'signoff', 'contacted', 'waiting', 'waiting2', 'later'];
+function mgLostCommand(R, p, text) {
+  if (!p || !(p === R.logan || mgHas(p, 'director'))) return false;
+  var m = String(text || '').trim().match(/^(?:lost|drop|bin)\b[\s:,-]+([\s\S]+)$/i); if (!m) return false;
+  var words = m[1].toUpperCase().split(/[\s,;]+/).filter(Boolean), regs = [], reason = [];
+  words.forEach(function (w) { var r = w.replace(/[^A-Z0-9]/g, ''); if (/^(?=.*\d)(?=.*[A-Z])[A-Z0-9]{3,8}$/.test(r) && !reason.length) regs.push(r); else reason.push(w); });
+  if (!regs.length) return false;
+  var done = [], miss = [];
+  regs.forEach(function (r) {
+    var js = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) { return mgReg(j) === r && MG_LOST_FROM.indexOf(j.stage) >= 0; });
+    if (js.length !== 1) { miss.push(r + (js.length ? ' (' + js.length + ' jobs — use the pipeline)' : ' (not waiting)')); return; }
+    var j = js[0], why = 'Logan: lost' + (reason.length ? ' — ' + reason.join(' ').toLowerCase() : ' (old quote)'), mv = mgMoveTo(R, j, 'lost', why);
+    if (R.live) apCasJob(j.id, function (x) { if (MG_LOST_FROM.indexOf(x.stage) < 0) return null; mv(x); x.log = (x.log || []).concat([{ t: apTs(), s: '✕ Lost — ' + why + ' (WhatsApp to Joseph)' }]); return x; });
+    else j.stage = 'lost';
+    R.pending = R.pending.filter(function (q) { return q.jobId !== j.id || q.answer; });
+    done.push(r);
+  });
+  R.sayNow(p, (done.length ? '✕ Moved to Lost: ' + done.join(', ') + '.' : '') + (miss.length ? (done.length ? '\n' : '') + 'Not moved: ' + miss.join(', ') + '.' : ''), null, 'Joseph');
+  return true;
+}
 function mgSignoffDigest(R) {
   if (!R.logan || !R.logan.wa || apLondon(new Date(R.now), 'u') === '7') return;
   var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd');
@@ -686,9 +708,11 @@ function mgSignoffDigest(R) {
     var st = j[R.key] || {}; return (st.chases || []).filter(function (c) { return c && c.round === st.round && c.name === R.logan.name; }).length >= 3; });
   if (!list.length) return;
   list.sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); });
+  list.slice(0, 15).forEach(function (j) { if (!R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && !q.answer; }))
+    R.pending.push({ type: 'signoff', jobId: j.id, reg: mgReg(j), to: R.logan.name, wa: R.logan.wa, t: R.now - 1, at: apTs(new Date(R.now)) }); });
   R.say(R.logan, '🧭 ' + list.length + ' quote' + (list.length > 1 ? 's' : '') + ' still waiting for your sign-off (one list instead of a message each):\n' +
     list.slice(0, 15).map(function (j) { var q = parseFloat(j.quote) || parseFloat(j.finalEst) || 0; return '• ' + (mgKc(R, j) || '') + ' ' + mgVehLine(j) + (q ? ' · £' + q.toFixed(2) : '') + ' · ' + mgAge(R.now - mgStageSince(j)); }).join('\n') +
-    '\nApprove or send back in the pipeline (Sign-off). Anything you\'ll never do, move it to Lost so it stops showing here.', null);
+    '\nReply YES + reg to approve (e.g. "YES ' + mgReg(list[0]) + '"), NO + reg + what to change, or LOST + regs to drop old ones (e.g. "LOST ' + list.slice(0, 2).map(mgReg).join(' ') + '"). Or do it in the pipeline.', null);
 }
 function mgSignoffPack(R, j, st, n, ask) {
   var reg = mgReg(j), L = [];
@@ -1410,7 +1434,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });

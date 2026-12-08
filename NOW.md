@@ -266,6 +266,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 8 Dec (live: ~49 quotes, ~£43k, waiting at sign-off, some since August): Logan can clear them from WhatsApp — the sign-off list now says how, every job in it can be answered with **YES + reg** (or NO + reg + change), and new **LOST + regs [reason]** (`mgLostCommand`) moves quotes that aren't booked yet (intake → still interested) to Lost, never a booked/in-work job; a reg with two such jobs is left for the pipeline.
 - 8 Dec (Logan: "where is the send email button, also a preview of the form"): `amc.html` Send to Qdos button moved to the top of its box (the Save bar was covering it) and added to the bottom bar; **👁 Preview the form** shows the filled Qdos PDF inside the claim.
 - 8 Dec (live job logs: "Not chasing — someone worked on it 30548 min ago"): `mgMoving` counted system lines ("New WhatsApp enquiry … linked to this job", intake-form lines) as a person working, and old ones too. Now only a person's log line in the last 3 h counts.
 - 8 Dec (live outbox: Logan got 13 separate "Still waiting for your sign-off" messages in 24 h, ~36 Joseph messages a day): a sign-off now gets at most 3 messages of its own; after that it goes in **one list** (`mgSignoffDigest`) at 08:30, 13:00 and 17:30 Mon–Sat — reg, KC, price, how long — "approve in the pipeline, or move to Lost".
