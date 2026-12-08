@@ -377,6 +377,7 @@ function mgrStep(out, now, fast) {
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
+  apSafe(function () { mgHcOffer(R); });                // 8 Dec: health check finds red/amber → upsells + Sarah tells the customer
   apSafe(function () { mgSetupCheck(R); });
   apSafe(function () { mgSignoffDigest(R); });          // 8 Dec: long-waiting sign-offs in one list, 3× a day             // 8 Dec: what's still not set up — to Logan, at most every 3 days                    // 7 Dec: fleet & dealer email sequences (b2b.html), replies → Logan            // 7 Dec: past happy customers who were never asked + one reminder
   apSafe(function () { mgSpinAsk(R); });
@@ -3842,6 +3843,46 @@ function mgArrivalPhotos(R, p, text) {
 // Joe / Elvis to call". A workshop message about a car that's in ("KC-2041 also needs rear pads", "GX66OFU front tyres
 // are low, recommend replacing") is saved on the job as an upsell; crm.html shows it under Upsells with a call script.
 var MG_UPSELL_RE = /\b(also needs?|will need|needs? (?:a |new |replacing|replacement|changing|doing)|recommend(?:ed)?|advis(?:e|ory)|worn|leak(?:ing|s)?|low on|is low|are low|perished|cracked|split|seized|snapped|play in|knocking|due (?:a|an|for))\b/i;
+// 8 Dec 2026 (Logan: "health check upsells"). When a mechanic finishes a health check (workshop app: healthCheck.status
+// 'sent') on a car that's still with us, every RED (needs doing now) and AMBER (keep an eye on) item becomes an upsell on
+// the job (Sales CRM → Upsells to call), the estimator is asked to price the reds, and Sarah sends the customer the
+// findings — reds first, with the mechanic's notes and readings — asking if they'd like them priced while the car's in.
+// Retail only, customer messages on, once per check. Item names/thresholds copied from kith-hc.js.
+var MG_HC_ITEMS = {"oil": ["Engine oil level and condition"], "coolant": ["Coolant level and condition"], "brakefluid": ["Brake fluid level and condition"], "screenwash": ["Screenwash level"], "battery": ["Battery condition and terminals"], "belt": ["Auxiliary / drive belt"], "hoses": ["Coolant hoses and radiator"], "leaks": ["Engine oil or fluid leaks"], "psfluid": ["Power steering fluid"], "airfilter": ["Air and pollen filters"], "mounts": ["Engine mounts"], "cambelt": ["Cambelt / timing belt due (records)"], "headlights": ["Headlights (dipped and main beam)"], "rearlights": ["Rear lights and brake lights"], "indicators": ["Indicators and hazards"], "warnings": ["Dashboard warning lights"], "wipers": ["Wiper blades and washers"], "horn": ["Horn"], "sidelights": ["Side lights and number plate lights"], "foglights": ["Fog lights and reverse light"], "hvac": ["Heater, air con and demist"], "interior": ["Interior lights"], "windows": ["Electric windows, mirrors and service light"], "tyre_fl": ["Tyre — front left", "tread"], "tyre_fr": ["Tyre — front right", "tread"], "tyre_rl": ["Tyre — rear left", "tread"], "tyre_rr": ["Tyre — rear right", "tread"], "pressures": ["Tyre pressures set"], "spare": ["Spare wheel / repair kit and locking nut key"], "wheels": ["Wheel and tyre damage (sidewalls, rims)"], "bearings": ["Wheel bearings"], "pads_f": ["Front brake pads", "pad"], "pads_r": ["Rear brake pads / shoes", "pad"], "handbrake": ["Handbrake / parking brake"], "discs_f": ["Front discs"], "discs_r": ["Rear discs / drums"], "pipes": ["Brake pipes and hoses"], "calipers": ["Calipers"], "shocks_f": ["Front shock absorbers"], "shocks_r": ["Rear shock absorbers"], "trackrods": ["Track rod ends"], "steerplay": ["Steering play and power assist"], "cvboots": ["CV boots and driveshafts"], "springs": ["Road springs"], "balljoints": ["Ball joints"], "bushes": ["Suspension arms and bushes"], "rack": ["Steering rack and gaiters"], "exhaust": ["Exhaust system and mountings"], "clutch": ["Clutch / gearbox operation"], "smoke": ["Exhaust smoke / emissions"], "fuel": ["Fuel lines and tank"], "gbleaks": ["Gearbox and diff leaks"], "corrosion": ["Underbody corrosion and undertrays"], "screen": ["Windscreen chips and cracks"], "seatbelts": ["Seatbelts"], "plates": ["Number plates"], "mirrors": ["Mirrors (glass and housings)"], "doors": ["Doors, locks and boot"], "bodywork": ["Bodywork damage"], "roadtest": ["Road test"]};
+function mgHcRag(id, e) {
+  var it = MG_HC_ITEMS[id] || [], r = (e && e.rag) || '', rd = (e && e.reading) || {};
+  if (it[1] === 'tread' || it[1] === 'pad') { var v = ['inner', 'mid', 'outer'].map(function (k) { return parseFloat(rd[k]); }).filter(function (x) { return !isNaN(x); });
+    if (v.length) { var lo = Math.min.apply(null, v), fr = it[1] === 'tread' ? (lo < 1.6 ? 'red' : lo < 3 ? 'amber' : 'green') : (lo <= 3 ? 'red' : lo <= 5 ? 'amber' : 'green');
+      if (!r || r === 'green' || (r === 'amber' && fr === 'red')) r = fr; } }
+  return r;
+}
+function mgHcOffer(R) {
+  if (!R.S.customerMsgs) return;
+  var mins = mgLondonMins(R.now); if (mins < 8 * 60 || mins >= 19 * 60) return;
+  R.jobs.forEach(function (j0) {
+    var j = R.jobsById[j0.id] || j0, hc = j.healthCheck;
+    if (!hc || hc.status !== 'sent' || j.hcOfferedAt || R.items['hcoff:' + j.id] || ['checkin', 'inprog', 'authwait', 'done', 'booked'].indexOf(j.stage) < 0) return;
+    if (!mgRetail(j) || mgOwnCompany(j) || j.noCustomerMsg) return;
+    R.items['hcoff:' + j.id] = R.now;
+    var f = Object.keys(hc.items || {}).map(function (id) { var e = hc.items[id] || {}; return { id: id, name: (MG_HC_ITEMS[id] || [id])[0], rag: mgHcRag(id, e), note: e.note || '', photos: (e.photos || []).length, rd: e.reading || null }; })
+      .filter(function (x) { return x.rag === 'red' || x.rag === 'amber'; }).sort(function (a, b) { return (a.rag === 'red' ? 0 : 1) - (b.rag === 'red' ? 0 : 1); });
+    if (!f.length) return;
+    var rdTxt = function (x) { if (!x.rd) return ''; var v = ['inner', 'mid', 'outer'].map(function (k) { return x.rd[k]; }).filter(function (n) { return n !== '' && n != null; }); return v.length ? ' (' + v.join('/') + 'mm)' : ''; };
+    var line = function (x) { return x.name + (x.note ? ' — ' + apOneLine(x.note, 90) : '') + rdTxt(x); };
+    var reds = f.filter(function (x) { return x.rag === 'red'; }), ambers = f.filter(function (x) { return x.rag === 'amber'; });
+    var ups = f.map(function (x) { return { what: (x.rag === 'red' ? '🔴 ' : '🟠 ') + line(x), by: 'Health check (' + (hc.completedBy || 'mechanic') + ')', at: apTs(new Date(R.now)), t: R.now, status: 'call', src: 'hc', hcItem: x.id }; });
+    if (R.live) apCasJob(j.id, function (x) { if (x.hcOfferedAt) return null; var have = (x.upsells || []).map(function (u) { return u && u.hcItem; });
+      x.upsells = (x.upsells || []).concat(ups.filter(function (u) { return have.indexOf(u.hcItem) < 0; })); x.hcOfferedAt = apTs(new Date(R.now));
+      x.log = (x.log || []).concat([{ t: apTs(new Date(R.now)), s: '🩺 Health check: ' + reds.length + ' urgent, ' + ambers.length + ' advisory — added as upsells; Sarah told the customer' }]); return x; });
+    var txt = 'Hi ' + apFirst(j.name) + ', our technician has finished the health check on your ' + apVeh(j) + '.' +
+      (reds.length ? '\n\nNeeds doing now:\n' + reds.map(function (x) { return '• ' + line(x); }).join('\n') : '') +
+      (ambers.length ? '\n\nKeep an eye on:\n' + ambers.slice(0, 6).map(function (x) { return '• ' + line(x); }).join('\n') : '') +
+      '\n\nAs the car\'s already with us, it\'s the cheapest time to sort ' + (reds.length ? 'the urgent ones' : 'these') + ' — would you like us to price ' + (f.length > 1 ? 'them' : 'it') + '? Just reply here. Nothing is done without your OK. — Sarah, KITH Cars';
+    mgCustomer(R, j, 'hc_findings', txt, 'health check findings (' + reds.length + ' urgent, ' + ambers.length + ' advisory)');
+    if (reds.length) { var seen = {}; ['estimator', 'workshop'].forEach(function (role) { var p = mgPickRole(R, role); if (p && p.wa && !seen[p.wa]) { seen[p.wa] = 1;
+      R.sayNow(p, '🩺 Health check on ' + mgVehLine(j) + ' found ' + reds.length + ' urgent: ' + reds.map(function (x) { return x.name; }).join(', ') + '. Sarah has told the customer — please price them so we can send the quote while the car is in.', j, 'Joseph'); } }); }
+  });
+}
 function mgUpsellFromText(R, p, text) {
   var t = String(text || ''); if (!MG_UPSELL_RE.test(t) || /\?\s*$/.test(t)) return false;
   var jobs = mgKcJobs(R, t);

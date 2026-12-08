@@ -2391,5 +2391,16 @@ console.log('118. Aisha closes "I\'ve paid" claims: accounts asked after 24 h, L
   w.run('2026-12-10T11:00:00Z'); ok(to(w, L).some(m => /Not in the books 3 days after the customer said they paid: .*CL19AAA/.test(m.text)), 'Logan told after 72 h');
 }
 
+console.log('119. Health check reds/ambers → upsells + Sarah tells the customer (Logan 8 Dec)');
+{
+  const w = world({ jobs: [{ id: 'HC1', reg: 'HC19AAA', name: 'Hana Lee', phone: '07700900811', stage: 'inprog', stageAt: T('2026-12-08T09:00:00Z'), quote: 200, work: 'service',
+    healthCheck: { status: 'sent', level: 20, completedBy: 'Usman', items: { pads_f: { reading: { inner: 2, outer: 3 }, note: 'worn' }, wipers: { rag: 'amber', note: 'smearing' }, oil: { rag: 'green' } } } }] });
+  w.run('2026-12-08T11:00:00Z');
+  const m = w.outbox().filter(x => x.kind === 'hc_findings')[0];
+  ok(m && /Needs doing now:\n• Front brake pads — worn \(2\/3mm\)/i.test(m.text) && /Keep an eye on:\n• Wiper blades and washers — smearing/.test(m.text), 'customer gets reds then ambers');
+  ok((w.job('HC1').upsells || []).length === 2 && w.job('HC1').hcOfferedAt, 'both added as upsells, once');
+  w.run('2026-12-08T11:30:00Z'); ok(w.outbox().filter(x => x.kind === 'hc_findings').length === 1, 'not sent twice');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
