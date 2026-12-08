@@ -129,7 +129,12 @@ function money(c) {
   return { items, total, paid, owed: total - paid, hireDays, stDays };
 }
 // 24-hour courtesy-car promise: £50 if no car within 24 h of the claim
+// 8 Dec (Logan): on accident claims the courtesy car comes from Kindertons (the accident management hire), not KITH's
+// own car — so KITH's 24-hour / £50 promise doesn't apply here and isn't counted. (It still applies to KITH's own
+// courtesy car on ordinary jobs, which is the pipeline, not this page.) Set CLAIM_PROMISE = true to bring it back.
+const CLAIM_PROMISE = false;
 function promise(c) {
+  if (!CLAIM_PROMISE) return { state: 'none' };
   if (c.noCar) return { state: 'none' };
   const t0 = dayOf(c.createdIso), car = c.hire && c.hire.start ? dayOf(c.hire.start) : 0;
   if (!t0) return { state: 'none' };
@@ -206,11 +211,11 @@ function kpis(list) {
   const open = list.filter(c => OPEN.includes(c.stage)), all = list.map(money);
   const value = list.filter(c => c.stage !== 'rejected').map(money).reduce((a, m) => a + m.total, 0);
   const paid = all.reduce((a, m) => a + m.paid, 0), owed = list.filter(c => c.stage !== 'rejected').map(money).reduce((a, m) => a + Math.max(0, m.owed), 0);
-  const missed = list.filter(c => promise(c).state === 'missed' && !c.promisePaid).length, carsOut = list.filter(c => c.hire && c.hire.start && !c.hire.end).length;
+  const toBook = list.filter(c => c.stage === 'hire' && !((c.hire || {}).ref || (c.hire || {}).start)).length, missed = 0, carsOut = list.filter(c => c.hire && c.hire.start && !c.hire.end).length;
   return `<div class="kpis">
     <div class="kpi"><b>${open.length}</b><span>open claims</span></div>
     <div class="kpi"><b>${carsOut}</b><span>courtesy cars out</span></div>
-    <div class="kpi${missed ? ' red' : ''}"><b>${missed}</b><span>24h car promise missed (£${PROMISE_GBP} each)</span></div>
+    <div class="kpi${toBook ? ' red' : ''}"><b>${toBook}</b><span>Kindertons car still to book</span></div>
     <div class="kpi"><b>${gbp(value)}</b><span>claims value</span></div>
     <div class="kpi"><b>${gbp(paid)}</b><span>paid in</span></div>
     <div class="kpi"><b>${gbp(owed)}</b><span>still owed</span></div></div>`;
