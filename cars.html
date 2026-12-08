@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars Buy &amp; Sell — stock cars from auction to handover</title>
+<script src="kith-core.js"></script>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c;--blue:#6aa6e0}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#0b0b0b;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px;color:var(--gold)}
+  header .who{margin-left:auto;color:var(--dim);font-size:12px}
+  a{color:var(--gold)}
+  main{padding:12px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tab{background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+  .tab.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:4px 0 12px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .kpi b{display:block;font-size:22px;color:var(--gold);line-height:1.1}
+  .kpi span{color:var(--dim);font-size:12px}
+  .kpi.red b{color:var(--red)}
+  .board{display:flex;gap:10px;overflow-x:auto;padding-bottom:10px;align-items:flex-start}
+  .col{min-width:230px;max-width:250px;background:#131313;border:1px solid var(--line);border-radius:12px;padding:8px;flex:0 0 auto}
+  .col h3{margin:2px 4px 2px;font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--gold);display:flex;justify-content:space-between}
+  .col .who2{margin:0 4px 8px;font-size:11px;color:var(--dim)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin-bottom:8px;cursor:pointer}
+  .card:hover{border-color:var(--gold)}
+  .card .reg{font-family:ui-monospace,Menlo,monospace;font-weight:800;color:var(--gold)}
+  .card .sm{font-size:12px;color:var(--dim)}
+  .pill{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap;margin:2px 3px 0 0}
+  .pill.red{border-color:var(--red);color:var(--red)} .pill.green{border-color:var(--green);color:var(--green)} .pill.amber{border-color:var(--amber);color:var(--amber)} .pill.blue{border-color:var(--blue);color:var(--blue)}
+  .btn{background:#222;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+  .btn.gold{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .btn.red{border-color:var(--red);color:var(--red)}
+  .btn.sm{padding:3px 8px;font-size:12px}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;font-size:13px;vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12px;background:#141414}
+  .n{text-align:right;white-space:nowrap}
+  .gate{max-width:340px;margin:80px auto;text-align:center}
+  .gate select,.gate input{width:100%;margin:6px 0;padding:10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+  .empty{color:var(--dim);padding:14px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--gold);color:#111;padding:9px 16px;border-radius:999px;font-weight:700;display:none;z-index:30}
+  .sub{color:var(--dim);font-size:12.5px}
+  .ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:none;justify-content:flex-end}
+  .ov.open{display:flex}
+  .panel{width:min(780px,100%);height:100%;overflow-y:auto;background:#121212;border-left:1px solid var(--line);padding:14px 16px 80px}
+  .panel h2{margin:0 0 2px;color:var(--gold);font-size:18px}
+  .sec{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+  .sec h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--gold);display:flex;justify-content:space-between;gap:8px}
+  .sec h4 .cnt{color:var(--dim);font-weight:600}
+  .sec.now{border-color:var(--gold)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+  label.f{display:block;font-size:11.5px;color:var(--dim)}
+  label.f input,label.f select,label.f textarea{display:block;width:100%;margin-top:2px;padding:7px 8px;background:#0e0e0e;color:var(--ink);border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px}
+  label.f textarea{min-height:56px;resize:vertical}
+  .ck{display:flex;gap:8px;align-items:flex-start;padding:4px 2px;font-size:13px;cursor:pointer}
+  .ck input{margin-top:3px;width:16px;height:16px;accent-color:var(--gold)}
+  .ck small{color:var(--dim)}
+  .grp{font-size:11.5px;color:var(--dim);margin:8px 0 2px;font-weight:700}
+  .sum{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:13px}
+  .sum .t{border-top:1px solid var(--line);padding-top:4px;font-weight:700}
+  .warnbox{border:1px solid var(--red);color:var(--red);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px}
+  .okbox{border:1px solid var(--green);color:var(--green);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13px}
+  .sticky{position:sticky;bottom:0;background:#121212;padding:10px 0;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap}
+  .search{padding:7px 10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit;min-width:200px}
+  .flt{display:flex;gap:6px;align-items:center}
+  .row{display:flex;gap:6px;align-items:center;margin:4px 0}
+  .row input{flex:1;padding:6px 8px;background:#0e0e0e;color:var(--ink);border:1px solid var(--line);border-radius:7px;font:inherit;font-size:13px}
+</style></head>
+<body>
+<div id="gate" class="gate">
+  <h1 style="color:var(--gold)">Buy &amp; Sell</h1>
+  <p class="sub">Stock cars — buy under the max bid, prep inside the allowance, sell before day 45.</p>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn gold" style="width:100%;padding:11px" onclick="login()">Open</button>
+  <p id="gerr" class="sub" style="color:var(--red)"></p>
+</div>
+<div id="app" style="display:none">
+<header>
+  <h1>🚘 Buy &amp; Sell</h1>
+  <div class="tabs" id="tabs"></div>
+  <input class="search" id="q" placeholder="Search stock no, reg, make, model…" oninput="render()">
+  <button class="btn gold" onclick="newCar()">+ New car</button>
+  <a href="index.html" style="font-size:12.5px">Pipeline</a>
+  <span class="who" id="me"></span>
+</header>
+<main id="out"><div class="empty">Loading…</div></main>
+</div>
+<div class="ov" id="ov" onclick="if(event.target===this)closePanel()"><div class="panel" id="panel"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+// 7 Dec 2026 (Logan): "make the flow into the pipeline for buy and sell" — the vehicle prep flow from the doc
+// "KITH Cars — Vehicle Prep System: Buying to Selling": 12 stages, two checks (prep inside allowance; sold by day 45),
+// two exits (wholesale out; price drop → wholesale at day 60). Stock cars only — customer jobs stay on the pipeline.
+// Data: one row __cars__ in the jobs table → { cars: [...], next: <number> }. Saved compare-and-swap on updated_at, one car
+// at a time (re-read, change that car, write), same as amc.html, so two people never overwrite each other.
+// Each stage has a check; a car can't move forward until its check passes. Only Logan can push past a check, with a reason
+// (written to the car's log).
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const ROW = '__cars__', DAY = 864e5;
+const CAP_NEAR = 0.85, SELL_DAYS = 14;   // 8 Dec: bot puts a car forward only if max bid >= 85% of BCA CAP Clean and it sells in <= 14 days
+const FLOOR = 500, TARGET = 1000, PREP_MAX = 1000, OVERSPEND = 100, AGE_REVIEW = 30, AGE_DROP = 45, AGE_OUT = 60, FRONTLINE_DAYS = 14;
+
+// stage key, name, owner, the job of the stage
+const STAGES = [
+  ['shortlist', '1–2 Shortlist + max bid', 'Usman + Harith make the buy call', 'Reg, condition report, max bid, buy call'],
+  ['bought', '3 Bought', 'Logan', 'Paid at or under the max bid'],
+  ['onsite', '4 Collected, on site', 'Recovery', 'Car in, V5C + keys in the stock wallet'],
+  ['precheck', '5 Pre-check inspection', 'Mechanic', 'Full pre-check, faults priced'],
+  ['decision', '6 Go / no-go', 'Sudha + Logan', 'Prep inside the allowance?'],
+  ['prep', '7–8 Prep (mech + body)', 'Mechanic + bodyshop', 'Fixed spec + must-fix faults'],
+  ['qc', '9 Valet + QC', 'Valeter, then Sudha', 'QC signed, wallet complete'],
+  ['listing', '10 Photos + listing', 'Filming + adviser', 'Live on every channel'],
+  ['forsale', '11 For sale', 'Adviser + Logan', 'Viewings, test drives'],
+  ['deposit', '11 Deposit taken', 'Adviser', 'Held for a buyer'],
+  ['sold', '12 Sold — handover', 'Logan / Sudha', 'Paid, paperwork, upsell'],
+  ['done', 'Handed over', '', ''],
+  ['wholesale', 'Wholesaled out', '', ''],
+  ['passed', 'Not bought', '', '']];
+const SNAME = Object.fromEntries(STAGES.map(s => [s[0], s[1]]));
+const ORDER = STAGES.map(s => s[0]).slice(0, 12);
+const CLOSED = ['done', 'wholesale', 'passed'];
+const IN_STOCK = ['bought', 'onsite', 'precheck', 'decision', 'prep', 'qc', 'listing', 'forsale', 'deposit', 'sold'];
+
+// ---- checklists (word for word with the doc) --------------------------------------------------------------------
+const PRECHECK = [
+  ['1. Car details and paperwork', [['vin', 'VIN matches V5C and chassis plate; make, model, engine, gearbox, colour'], ['miles', 'Dash mileage checked against MOT history online'], ['docs', 'V5C, service book (stamps counted), keys, locking wheel nut'], ['hpi', 'HPI: finance, write-off category, stolen, mileage warnings'], ['belt', 'Timing belt history: last change, or "no proof"']]],
+  ['2. Outside, panel by panel', [['panels', 'Each panel marked OK / scratch / dent / scuff / chip / rust / poor repair'], ['meter', 'Paint meter reading on each panel'], ['gaps', 'Panel gaps even, no sign of a big previous accident'], ['glass', 'Glass, mirrors, lights: chips, cracks, condensation']]],
+  ['3. Wheels and tyres', [['tread', 'Tread depth each corner (mm), brand, size, date code'], ['alloys', 'Each alloy: OK, kerbed, bent, cracked'], ['spare', 'Spare wheel or repair kit present']]],
+  ['4. Inside', [['trim', 'Seats, carpets, headlining: wear, stains, burns, smells'], ['switches', 'Every switch, window, mirror, locking, air con, heater, radio, screen'], ['lights', 'Warning lights at start-up and running']]],
+  ['5. Under the bonnet', [['fluids', 'Oil level/condition, coolant level/colour (no oil in coolant)'], ['leaks', 'Leaks: oil, coolant, power steering'], ['belts', 'Belts and hoses, battery test (reading recorded)'], ['cold', 'Cold start: smoke, rattles, rough idle']]],
+  ['6. On the ramp', [['brakes', 'Brake pads and discs each axle (mm)'], ['susp', 'Suspension: shocks, springs, arms, bushes, drop links, ball joints'], ['steer', 'Steering rack and track rod ends'], ['exh', 'Exhaust: blows, hangers, cat present'], ['under', 'Underbody: rust, damage, leaks, CV boots']]],
+  ['7. Road test (5+ miles)', [['clutch', 'Clutch bite/slip, gear changes, auto kickdown'], ['rtbrakes', 'Brakes: pulling, judder, noise'], ['rtsteer', 'Steering: pulls, vibration, knocks'], ['power', 'Engine power, turbo, temperature steady']]],
+  ['8. Diagnostic scan', [['scan', 'Full system scan, codes recorded before clearing']]],
+  ['9. Photos', [['photos', 'Every fault photographed + 8 standard shots']]]];
+const MECH = [['service', 'Full service: oil, oil filter, air filter, pollen filter; plugs + fuel filter when due'], ['brakes', 'New brake pads and discs, front and rear'], ['tyres', 'Four new tyres, matched brand and size'], ['belt', 'Timing belt + water pump when due, or no proof it has been done'], ['fluids', 'All fluids topped up, wipers and bulbs replaced if worn'], ['battery', 'Battery replaced if it failed the test'], ['scan', 'Diagnostic scan clear, no warning lights'], ['mot', 'Fresh MOT if under 6 months left (Ahmed MOTs)'], ['stamp', 'KITH service stamp in the book'], ['road', 'Road test signed off']];
+const BODY = [['panels', 'Damaged panels straightened/filled and painted (no PDR, no smart repair)'], ['alloys', 'Kerbed alloys refurbished; bent or cracked wheels replaced'], ['glass', 'Glass, lights, mirrors free of chips and cracks'], ['daylight', 'Daylight check: colour match, no overspray']];
+const VALET = [['ext', 'Exterior wash, decontamination and polish'], ['int', 'Interior deep clean, seats shampooed, no smells'], ['engine', 'Engine bay cleaned'], ['mats', 'Floor mats in, stock tag off for photos']];
+const WALLET = [['v5c', 'V5C logbook'], ['hpi', 'HPI / history check printed'], ['inv', 'Purchase invoice'], ['sh', "Service history + today's KITH stamp"], ['mot', 'MOT certificate'], ['pre', 'Pre-check form and photos'], ['card', 'Prep job card with parts invoices'], ['keys', 'Both keys, locking wheel nut, owner\'s manual']];
+const QC = [['jobs', 'Every job-card line done'], ['road', 'Road test passed, no noises or warning lights'], ['valet', 'Valet passed'], ['wallet', 'Stock wallet complete']];
+const LISTING = [['photos', '30+ photos taken'], ['video', 'Walkaround reel + prep video for social'], ['at', 'Live on Auto Trader'], ['fb', 'Live on Facebook Marketplace'], ['web', 'Live on kithcars.com']];
+const HANDOVER = [['paid', 'Full payment cleared before the keys go'], ['v5c', 'V5C new keeper filled in and sent to DVLA; buyer keeps the slip'], ['inv', 'Sales invoice from Kith Cars Ltd'], ['copies', 'Copies of prep job card, MOT and HPI check'], ['book', 'Service book stamped, both keys, locking wheel nut'], ['valet', 'Car valeted again on the day'], ['upsell', 'Build work offered (kit, exhaust, lowering/air)'], ['service', 'First service booked at KITH'], ['referral', 'Added to referral scheme, review asked for']];
+const ALLPRE = PRECHECK.flatMap(g => g[1]);
+
+// 7 Dec 2026 (Logan): "Usman and Harith must be in the loop — they pull the trigger and tell the bot to buy it at a specific range".
+// They (or Logan) make the buy call on a shortlisted car: buy with a bid range (top no higher than the max bid unless Logan), or pass.
+// Joseph sends them each shortlisted car on WhatsApp too ("buy KS-003 2900-3100" / "pass KS-003"). No buy call → can't move to Bought.
+const BUYERS = ['Usman', 'Harith'];
+const isBuyer = () => isBoss() || BUYERS.some(n => n.toLowerCase() === String(ME || '').toLowerCase());
+let ME = null, DATA = { cars: [], next: 1 }, VIEW = 'board', CUR = null, SHOW_CLOSED = false;
+
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => (list || KithCore.now()).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)) && p.active !== false)
+    .forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }));
+  try { const saved = JSON.parse(localStorage.getItem('kith-crm-me') || 'null'); if (saved && saved.t > Date.now() - 12 * 3600e3) { ME = saved.name; setTimeout(start, 0); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, pin = document.getElementById('pin').value;
+  const p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, pin)) { document.getElementById('gerr').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-crm-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {}
+  start();
+}
+const isBoss = () => ME === KithCore.BOSS;
+const myName = () => isBoss() ? 'Logan' : (ME || 'Car Hunter');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const gbp = n => (n < 0 ? '−£' : '£') + Math.abs(Math.round(+n || 0)).toLocaleString('en-GB');
+const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[£,\s]/g, '')); return isFinite(n) ? n : 0; };
+const stamp = () => new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dmy = t => t ? new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }) : '';
+const tms = s => { const t = Date.parse(s); return isNaN(t) ? 0 : t; };
+const daysSince = (a, b) => { const x = tms(a), y = b ? tms(b) : Date.now(); return x ? Math.max(0, Math.floor((y - x) / DAY)) : 0; };
+const today = () => new Date().toISOString().slice(0, 10);
+async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+const ticked = (obj, list) => list.filter(([k]) => obj && obj[k]).length;
+
+// ---- the money on one car --------------------------------------------------------------------------------------
+function maxBid(c) {
+  const v = c.value || {}, lo = num(v.low), hi = num(v.high), conf = v.conf === '' || v.conf == null ? 50 : num(v.conf);
+  if (!lo && !hi) return null;
+  const sale = lo + (Math.max(lo, hi) - lo) * Math.min(100, Math.max(0, conf)) / 100;
+  const bid = sale - num(v.fees) - num(v.transport) - allowance(c) - (num(v.floor) || FLOOR);
+  return { sale, bid: Math.max(0, Math.floor(bid / 50) * 50) };
+}
+function allowance(c) { return num((c.value || {}).allowance) || num(c.allowance) || PREP_MAX; }
+function prepEst(c) { return num(c.fixedSpec) + (c.faults || []).filter(f => f.must).reduce((a, f) => a + num(f.cost), 0); }
+function money(c) {
+  const b = c.buy || {}, prepActual = num(c.prepActual), prep = prepActual || prepEst(c);
+  const cost = num(b.price) + num(b.fees) + num(b.transport) + prep + num(c.otherCost);
+  const price = num((c.sale || {}).price) || num((c.listing || {}).price) || (maxBid(c) || {}).sale || 0;
+  return { cost, prep, prepActual, price, margin: price ? price - cost : null };
+}
+function listedAt(c) { return (c.listing || {}).date || (c.stageAt || {}).forsale || ''; }
+function ageDays(c) { const l = listedAt(c); return l ? daysSince(l, (c.sale || {}).date || null) : 0; }
+
+// ---- the check on each stage: what has to be true before the car moves on --------------------------------------
+function problems(c, from) {
+  const p = [], b = c.buy || {}, mb = maxBid(c), m = money(c);
+  if (from === 'shortlist') {
+    if (!c.reg) p.push('No reg');
+    if (!mb) p.push('No value corridor (WBAC floor + Auto Trader top) — max bid not set');
+    if (!c.buyOk) p.push('No buy call yet — Usman or Harith must say buy, with a bid range');
+    if (!num(b.price)) p.push('No purchase price');
+    else if (mb && num(b.price) > mb.bid) p.push('Bought at ' + gbp(b.price) + ' — over the max bid of ' + gbp(mb.bid));
+    else if (c.buyOk && num(b.price) > num(c.buyOk.high)) p.push('Bought at ' + gbp(b.price) + ' — over the agreed bid range top of ' + gbp(c.buyOk.high));
+  }
+  if (from === 'bought' && !b.date) p.push('No purchase date');
+  if (from === 'onsite') { if (!(c.wallet || {}).v5c) p.push('V5C not in the stock wallet'); if (!(c.wallet || {}).keys) p.push('Keys not in the stock wallet'); }
+  if (from === 'precheck') {
+    const left = ALLPRE.length - ticked(c.pre, ALLPRE); if (left) p.push(left + ' pre-check item' + (left > 1 ? 's' : '') + ' not done');
+    if (!num(c.fixedSpec)) p.push('Fixed-spec price not entered (from the estimator)');
+    (c.faults || []).filter(f => f.must && !num(f.cost)).forEach(f => p.push('Must-fix fault not priced: ' + f.text));
+  }
+  if (from === 'decision') {
+    const est = prepEst(c), allow = allowance(c);
+    if (est > PREP_MAX) p.push('Prep ' + gbp(est) + ' is over ' + gbp(PREP_MAX) + ' — wholesale out or reprice (Logan decides)');
+    else if (est > allow) p.push('Prep ' + gbp(est) + ' is over this car\'s allowance of ' + gbp(allow));
+  }
+  if (from === 'prep') {
+    const left = MECH.length - ticked(c.mech, MECH); if (left) p.push(left + ' fixed-spec item' + (left > 1 ? 's' : '') + ' not done');
+    (c.faults || []).filter(f => f.must && !f.done).forEach(f => p.push('Must-fix fault not done: ' + f.text));
+    if (!num(c.prepActual)) p.push('Actual prep cost (job card total) not entered');
+    if (num(c.prepActual) > prepEst(c) + OVERSPEND && !(c.overspendOk)) p.push('Prep went ' + gbp(num(c.prepActual) - prepEst(c)) + ' over the estimate — needs Logan\'s OK');
+  }
+  if (from === 'qc') {
+    const v = VALET.length - ticked(c.valet, VALET), q = QC.length - ticked(c.qc, QC), w = WALLET.length - ticked(c.wallet, WALLET);
+    if (v) p.push(v + ' valet item' + (v > 1 ? 's' : '') + ' not done');
+    if (q) p.push(q + ' QC item' + (q > 1 ? 's' : '') + ' not done');
+    if (w) p.push(w + ' stock-wallet document' + (w > 1 ? 's' : '') + ' missing');
+    if (!c.qcBy) p.push('QC not signed by the Workshop Manager');
+  }
+  if (from === 'listing') {
+    const l = c.listing || {};
+    if (!num(l.price)) p.push('No listed price');
+    else if (m.margin != null && m.margin < FLOOR) p.push('Margin ' + gbp(m.margin) + ' is under the ' + gbp(FLOOR) + ' floor');
+    const left = LISTING.length - ticked(l, LISTING); if (left) p.push(left + ' listing item' + (left > 1 ? 's' : '') + ' not done');
+  }
+  if (from === 'forsale' && !num((c.sale || {}).deposit)) p.push('No deposit recorded');
+  if (from === 'deposit' && !num((c.sale || {}).price)) p.push('No sold price');
+  if (from === 'sold') { const left = HANDOVER.length - ticked(c.handover, HANDOVER); if (left) p.push(left + ' handover item' + (left > 1 ? 's' : '') + ' not done'); }
+  return p;
+}
+function flags(c) {
+  const f = [], m = money(c), a = ageDays(c);
+  if (['forsale', 'deposit'].includes(c.stage) || c.stage === 'listing') {
+    if (a >= AGE_OUT) f.push(`<span class="pill red">day ${a} — wholesale out</span>`);
+    else if (a >= AGE_DROP) f.push(`<span class="pill red">day ${a} — price drop</span>`);
+    else if (a >= AGE_REVIEW) f.push(`<span class="pill amber">day ${a} — price review</span>`);
+    else if (listedAt(c)) f.push(`<span class="pill">day ${a}</span>`);
+  }
+  if (num(c.prepActual) > prepEst(c) + OVERSPEND && !c.overspendOk) f.push('<span class="pill red">prep over estimate</span>');
+  if (!CLOSED.includes(c.stage) && c.stage !== 'shortlist' && m.margin != null) f.push(`<span class="pill ${m.margin < FLOOR ? 'red' : m.margin >= TARGET ? 'green' : 'amber'}">margin ${gbp(m.margin)}</span>`);
+  if (c.stage === 'shortlist') { const mb = maxBid(c); if (mb) f.push(`<span class="pill blue">max bid ${gbp(mb.bid)}</span>`);
+    const cap = num(c.capClean); if (mb && cap) f.push(`<span class="pill ${mb.bid >= cap * CAP_NEAR ? 'green' : 'red'}">${Math.round(mb.bid / cap * 100)}% of CAP Clean</span>`);
+    if (num(c.daysToSell)) f.push(`<span class="pill ${num(c.daysToSell) <= SELL_DAYS ? 'green' : 'red'}">sells ~${num(c.daysToSell)}d${c.daysEst ? ' est' : ''}</span>`);
+    if (c.foundBy) f.push('<span class="pill">found by bot</span>');
+    f.push(c.buyOk ? `<span class="pill green">buy ${gbp(c.buyOk.low)}–${gbp(c.buyOk.high)} · ${esc(c.buyOk.by)}</span>` : mb ? '<span class="pill amber">waiting buy call</span>' : ''); }
+  const fl = (c.stageAt || {}).listing, bt = (c.buy || {}).date;
+  if (bt && !fl && IN_STOCK.indexOf(c.stage) > -1 && ORDER.indexOf(c.stage) < ORDER.indexOf('listing') && daysSince(bt) > FRONTLINE_DAYS) f.push(`<span class="pill amber">${daysSince(bt)}d since bought</span>`);
+  return f.join('');
+}
+
+// ---- data ------------------------------------------------------------------------------------------------------
+async function loadRow() {
+  const rows = await get('jobs?id=eq.' + ROW + '&select=data,updated_at');
+  if (!rows.length) { DATA = { cars: [], next: 1 }; return; }
+  DATA = rows[0].data || { cars: [], next: 1 }; DATA.cars = DATA.cars || []; DATA.next = DATA.next || DATA.cars.length + 1;
+}
+// change one car (or add it) — re-read the row, apply, write only if nobody wrote in between
+async function saveCar(id, change) {
+  for (let i = 0; i < 6; i++) {
+    const rows = await get('jobs?id=eq.' + ROW + '&select=data,updated_at');
+    const data = rows.length ? JSON.parse(JSON.stringify(rows[0].data || {})) : { cars: [], next: 1 };
+    data.cars = data.cars || []; data.next = data.next || data.cars.length + 1;
+    let c = data.cars.find(x => x.id === id);
+    if (!c) { c = { id: 'KS-' + String(data.next).padStart(3, '0'), createdIso: new Date().toISOString(), created: stamp(), by: myName(), stage: 'shortlist', stageAt: { shortlist: new Date().toISOString() }, log: [] }; data.next++; data.cars.unshift(c); }
+    const keep = change(c, data); if (keep === false) return null;
+    c.updated = stamp(); c.updatedBy = myName();
+    let r;
+    if (rows.length) r = await fetch(SB + '/rest/v1/jobs?id=eq.' + ROW + '&updated_at=eq.' + encodeURIComponent(rows[0].updated_at),
+      { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) });
+    else r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ id: ROW, data, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) { DATA = data; return c; }
+    await new Promise(z => setTimeout(z, 100 + Math.random() * 250));
+  }
+  throw new Error('busy — try again');
+}
+const logLine = (c, t) => { c.log = c.log || []; c.log.unshift({ at: stamp(), by: myName(), t }); };
+
+// ---- views -----------------------------------------------------------------------------------------------------
+function match(c, q) {
+  if (!q) return true; q = q.toLowerCase();
+  return [c.id, c.reg, c.make, c.model, c.source].some(v => String(v || '').toLowerCase().includes(q));
+}
+function card(c) {
+  return `<div class="card" onclick="openCar('${esc(c.id)}')"><div style="display:flex;justify-content:space-between;gap:6px"><span class="reg">${esc(c.reg || 'NO REG')}</span><span class="sm">${esc(c.id)}</span></div>
+    <div>${esc([c.year, c.make, c.model].filter(Boolean).join(' ') || '—')}</div>
+    <div class="sm">${esc([c.mileage ? num(c.mileage).toLocaleString('en-GB') + ' mi' : '', c.source].filter(Boolean).join(' · '))}</div><div>${flags(c)}</div></div>`;
+}
+function kpis(list) {
+  const stock = list.filter(c => IN_STOCK.includes(c.stage));
+  const cash = stock.reduce((a, c) => a + money(c).cost, 0);
+  const fl = list.filter(c => (c.buy || {}).date && (c.stageAt || {}).listing).map(c => daysSince(c.buy.date, c.stageAt.listing));
+  const sold = list.filter(c => ['sold', 'done'].includes(c.stage) && num((c.sale || {}).price));
+  const ym = today().slice(0, 7), soldM = sold.filter(c => String((c.sale || {}).date || '').slice(0, 7) === ym);
+  const gp = soldM.reduce((a, c) => a + (money(c).margin || 0), 0);
+  const avgGp = sold.length ? sold.reduce((a, c) => a + (money(c).margin || 0), 0) / sold.length : 0;
+  const aged = stock.filter(c => ageDays(c) >= AGE_REVIEW).length;
+  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : '—';
+  return `<div class="kpis">
+    <div class="kpi"><b>${stock.length}</b><span>cars in stock</span></div>
+    <div class="kpi"><b>${gbp(cash)}</b><span>cash tied up (bought + prep)</span></div>
+    <div class="kpi"><b>${avg(fl)}</b><span>avg days bought → listed</span></div>
+    <div class="kpi ${aged ? 'red' : ''}"><b>${aged}</b><span>listed ${AGE_REVIEW}+ days</span></div>
+    <div class="kpi"><b>${soldM.length}</b><span>sold this month</span></div>
+    <div class="kpi"><b>${gbp(gp)}</b><span>gross profit this month</span></div>
+    <div class="kpi ${sold.length && avgGp < FLOOR ? 'red' : ''}"><b>${sold.length ? gbp(avgGp) : '—'}</b><span>avg profit per car sold</span></div></div>`;
+}
+function render() {
+  const tabs = [['board', 'Board'], ['stock', 'Stock list'], ['calc', 'Max-bid calculator']];
+  document.getElementById('tabs').innerHTML = tabs.map(([k, l]) => `<button class="tab ${VIEW === k ? 'on' : ''}" onclick="VIEW='${k}';render()">${l}</button>`).join('');
+  const q = document.getElementById('q').value.trim(), list = DATA.cars.filter(c => match(c, q)), out = document.getElementById('out');
+  if (VIEW === 'calc') { out.innerHTML = calcView(); return; }
+  if (VIEW === 'stock') {
+    const rows = list.filter(c => SHOW_CLOSED || !CLOSED.includes(c.stage));
+    out.innerHTML = kpis(DATA.cars) + `<label class="sub"><input type="checkbox" ${SHOW_CLOSED ? 'checked' : ''} onchange="SHOW_CLOSED=this.checked;render()"> show sold / wholesaled / not bought</label>
+      <table style="margin-top:8px"><tr><th>Stock no</th><th>Reg</th><th>Car</th><th>Stage</th><th class="n">Bought</th><th class="n">Prep</th><th class="n">Total cost</th><th class="n">Price</th><th class="n">Margin</th><th class="n">Days listed</th></tr>
+      ${rows.map(c => { const m = money(c); return `<tr style="cursor:pointer" onclick="openCar('${esc(c.id)}')"><td>${esc(c.id)}</td><td class="reg" style="font-family:ui-monospace,monospace;color:var(--gold)">${esc(c.reg)}</td><td>${esc([c.year, c.make, c.model].filter(Boolean).join(' '))}</td><td>${esc(SNAME[c.stage])}</td>
+        <td class="n">${num((c.buy || {}).price) ? gbp(c.buy.price) : ''}</td><td class="n">${m.prep ? gbp(m.prep) + (m.prepActual ? '' : ' est') : ''}</td><td class="n">${m.cost ? gbp(m.cost) : ''}</td><td class="n">${m.price ? gbp(m.price) : ''}</td>
+        <td class="n" style="color:${m.margin == null ? 'inherit' : m.margin < FLOOR ? 'var(--red)' : m.margin >= TARGET ? 'var(--green)' : 'var(--amber)'}">${m.margin == null ? '' : gbp(m.margin)}</td><td class="n">${listedAt(c) ? ageDays(c) : ''}</td></tr>`; }).join('') || '<tr><td colspan="10" class="sub">No cars yet.</td></tr>'}</table>`;
+    return;
+  }
+  const cols = STAGES.filter(s => !CLOSED.includes(s[0]) || SHOW_CLOSED);
+  out.innerHTML = kpis(DATA.cars) + `<label class="sub"><input type="checkbox" ${SHOW_CLOSED ? 'checked' : ''} onchange="SHOW_CLOSED=this.checked;render()"> show handed over / wholesaled / not bought</label>
+    <div class="board" style="margin-top:8px">${cols.map(([k, name, who]) => { const cs = list.filter(c => c.stage === k);
+      return `<div class="col"><h3><span>${esc(name)}</span><span>${cs.length}</span></h3><div class="who2">${esc(who)}</div>${cs.map(card).join('') || '<div class="sub" style="padding:4px">—</div>'}</div>`; }).join('')}</div>`;
+}
+
+// ---- stand-alone max-bid calculator (same sums as the car panel) ------------------------------------------------
+function calcView() {
+  return `<div class="sec" style="max-width:560px"><h4>Max bid — works back from what the car will sell for</h4>
+    <div class="grid">
+      <label class="f">WBAC price (floor) £<input id="cLo" inputmode="decimal" oninput="calc()"></label>
+      <label class="f">Auto Trader price (top) £<input id="cHi" inputmode="decimal" oninput="calc()"></label>
+      <label class="f">Confidence % (0 floor – 100 top)<input id="cConf" inputmode="numeric" value="50" oninput="calc()"></label>
+      <label class="f">Auction fees £<input id="cFees" inputmode="decimal" oninput="calc()"></label>
+      <label class="f">Transport £<input id="cTr" inputmode="decimal" oninput="calc()"></label>
+      <label class="f">Prep allowance £<input id="cPrep" inputmode="decimal" value="${PREP_MAX}" oninput="calc()"></label>
+      <label class="f">Profit floor £<input id="cFloor" inputmode="decimal" value="${FLOOR}" oninput="calc()"></label>
+    </div><div id="cOut" style="margin-top:10px"></div>
+    <p class="sub">Prep allowance = the fixed-spec price for that model plus faults from the condition report, up to ${gbp(PREP_MAX)}.</p></div>`;
+}
+function calc() {
+  const v = id => document.getElementById(id).value;
+  const r = maxBid({ value: { low: v('cLo'), high: v('cHi'), conf: v('cConf'), fees: v('cFees'), transport: v('cTr'), allowance: v('cPrep'), floor: v('cFloor') } });
+  document.getElementById('cOut').innerHTML = r ? `<div class="sum"><span>Expected sale</span><b>${gbp(r.sale)}</b><span class="t">Max bid</span><b class="t" style="color:var(--gold);font-size:18px">${gbp(r.bid)}</b></div>` : '<span class="sub">Enter the WBAC and Auto Trader prices.</span>';
+}
+
+// ---- one car ---------------------------------------------------------------------------------------------------
+function cks(group, list, obj, disabled) {
+  return list.map(([k, l]) => `<label class="ck"><input type="checkbox" data-g="${group}" data-k="${k}" ${obj && obj[k] ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span>${esc(l)}</span></label>`).join('');
+}
+const fld = (label, path, val, type) => `<label class="f">${esc(label)}<input data-p="${path}" ${type === 'date' ? 'type="date"' : type === 'n' ? 'inputmode="decimal"' : ''} value="${esc(val == null ? '' : val)}"></label>`;
+function sec(title, count, body, now) { return `<div class="sec ${now ? 'now' : ''}"><h4><span>${title}</span><span class="cnt">${count || ''}</span></h4>${body}</div>`; }
+function openCar(id) {
+  CUR = JSON.parse(JSON.stringify(DATA.cars.find(c => c.id === id))); if (!CUR) return;
+  drawPanel(); document.getElementById('ov').classList.add('open');
+  const now = document.querySelector('#panel .sec.now'); if (now) now.scrollIntoView({ block: 'start' });
+}
+function closePanel() { CUR = null; document.getElementById('ov').classList.remove('open'); render(); }
+function drawPanel() {
+  const c = CUR, v = c.value || {}, b = c.buy || {}, l = c.listing || {}, s = c.sale || {}, mb = maxBid(c), m = money(c), st = c.stage;
+  const at = k => ORDER.indexOf(st) >= ORDER.indexOf(k) || CLOSED.includes(st);
+  const probs = ORDER.includes(st) && st !== 'done' ? problems(c, st) : [];
+  const next = ORDER[ORDER.indexOf(st) + 1], prev = ORDER[ORDER.indexOf(st) - 1];
+  let h = `<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><h2>${esc(c.reg || 'New car')} <span class="sub">${esc(c.id)}</span></h2>
+    <div class="sub">${esc(SNAME[st])} · since ${dmy((c.stageAt || {})[st])} · ${esc([c.year, c.make, c.model].filter(Boolean).join(' '))}</div></div><button class="btn sm" onclick="closePanel()">✕</button></div>`;
+  if (ORDER.includes(st) && st !== 'done') h += probs.length ? `<div class="warnbox"><b>Before it moves on:</b><br>${probs.map(esc).join('<br>')}</div>` : `<div class="okbox">✓ Check passed — ready for ${esc(SNAME[next] || '')}</div>`;
+  h += `<div class="sec"><h4>Money</h4><div class="sum">
+    <span>Bought (hammer + fees + transport)</span><span>${gbp(num(b.price) + num(b.fees) + num(b.transport))}</span>
+    <span>Prep ${m.prepActual ? '(actual)' : '(estimate)'}</span><span>${gbp(m.prep)}</span>
+    ${num(c.otherCost) ? `<span>Other</span><span>${gbp(c.otherCost)}</span>` : ''}
+    <span class="t">Total cost</span><span class="t">${gbp(m.cost)}</span>
+    <span>${num(s.price) ? 'Sold for' : num(l.price) ? 'Listed at' : 'Expected sale'}</span><span>${m.price ? gbp(m.price) : '—'}</span>
+    <span class="t">Margin (floor ${gbp(FLOOR)}, target ${gbp(TARGET)})</span><span class="t" style="color:${m.margin == null ? 'inherit' : m.margin < FLOOR ? 'var(--red)' : m.margin >= TARGET ? 'var(--green)' : 'var(--amber)'}">${m.margin == null ? '—' : gbp(m.margin)}</span></div></div>`;
+  h += sec('The car', '', `<div class="grid">${fld('Reg', 'reg', c.reg)}${fld('Make', 'make', c.make)}${fld('Model', 'model', c.model)}${fld('Year', 'year', c.year)}${fld('Mileage', 'mileage', c.mileage, 'n')}${fld('Fuel / gearbox', 'spec', c.spec)}
+    <label class="f">Source<select data-p="source">${['', 'BCA', 'Manheim', 'Copart', 'Facebook Marketplace', 'Walk-in seller', 'Other'].map(o => `<option ${c.source === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>${fld('Lot / ad link', 'link', c.link)}${fld('Auction site / location', 'site', c.site)}</div>`);
+  h += sec('1–2 · Value corridor and max bid', mb ? 'max bid ' + gbp(mb.bid) : '', `<div class="grid">${fld('WBAC price (floor) £', 'value.low', v.low, 'n')}${fld('Auto Trader price (top) £', 'value.high', v.high, 'n')}${fld('Confidence %', 'value.conf', v.conf == null ? 50 : v.conf, 'n')}
+    ${fld('Auction fees £', 'value.fees', v.fees, 'n')}${fld('Transport £', 'value.transport', v.transport, 'n')}${fld('Prep allowance £', 'value.allowance', v.allowance || PREP_MAX, 'n')}${fld('Profit floor £', 'value.floor', v.floor || FLOOR, 'n')}${fld('BCA CAP Clean £', 'capClean', c.capClean, 'n')}${fld('Days to sell (Auto Trader)', 'daysToSell', c.daysToSell, 'n')}${fld('Auction date / time', 'auctionAt', c.auctionAt)}</div>
+    ${c.foundBy ? `<p class="sub">Found by ${esc(c.foundBy)} ${esc(c.foundAt || '')}${c.botNote ? ' — ' + esc(c.botNote) : ''}${c.floorFrom ? '<br>Floor used: ' + esc(c.floorFrom) + ' — check the real We Buy Any Car price before the buy call' : ''}</p>` : ''}
+    ${mb && num(c.capClean) ? `<p class="sub">Max bid is <b style="color:${mb.bid >= num(c.capClean) * CAP_NEAR ? 'var(--green)' : 'var(--red)'}">${Math.round(mb.bid / num(c.capClean) * 100)}%</b> of CAP Clean (needs ${Math.round(CAP_NEAR * 100)}%+ or it's unlikely to win).</p>` : ''}
+    ${mb ? `<p style="margin:8px 0 0">Expected sale <b>${gbp(mb.sale)}</b> → <b style="color:var(--gold)">max bid ${gbp(mb.bid)}</b></p>` : '<p class="sub">Enter WBAC and Auto Trader prices to get the max bid.</p>'}`, st === 'shortlist');
+  if (st === 'shortlist' || c.buyOk) {
+    const bo = c.buyOk;
+    h += sec('Buy call — Usman / Harith', bo ? 'buy ' + gbp(bo.low) + '–' + gbp(bo.high) : 'waiting',
+      bo ? `<div class="okbox">✓ Buy — bid ${gbp(bo.low)}–${gbp(bo.high)} · ${esc(bo.by)} · ${esc(bo.at ? (typeof bo.at === 'number' ? new Date(bo.at).toLocaleString('en-GB', { timeZone: 'Europe/London' }) : bo.at) : '')}</div>
+        ${st === 'shortlist' && isBuyer() ? '<button class="btn sm" onclick="clearBuy()">Change the buy call</button>' : ''}`
+      : isBuyer() ? `<div class="grid"><label class="f">Bid from £<input id="bLo" inputmode="decimal"></label><label class="f">Bid up to £ ${mb ? '(max ' + gbp(mb.bid) + ')' : ''}<input id="bHi" inputmode="decimal"></label></div>
+        <div class="row" style="margin-top:8px"><button class="btn gold" onclick="buyCall()">Buy it — at this range</button><button class="btn red" onclick="exitCar('passed')">Pass</button></div>
+        <p class="sub">Joseph also sends this car to Usman and Harith on WhatsApp — they can reply "buy ${esc(c.id)} 2900-3100" or "pass ${esc(c.id)}".</p>`
+      : '<p class="sub">Waiting for Usman or Harith to make the buy call (on here or by replying to Joseph).</p>', st === 'shortlist');
+  }
+  h += sec('3–4 · Bought and collected', '', `<div class="grid">${fld('Hammer / purchase price £', 'buy.price', b.price, 'n')}${fld('Buyer\'s fees £', 'buy.fees', b.fees, 'n')}${fld('Transport / recovery £', 'buy.transport', b.transport, 'n')}${fld('Date bought', 'buy.date', b.date, 'date')}${fld('Date on site', 'buy.onsite', b.onsite, 'date')}</div>`, ['shortlist', 'bought', 'onsite'].includes(st));
+  if (at('onsite')) {
+    const faults = c.faults || [];
+    h += sec('5 · Pre-check inspection', ticked(c.pre, ALLPRE) + '/' + ALLPRE.length, PRECHECK.map(([g, list]) => `<div class="grp">${esc(g)}</div>` + cks('pre', list, c.pre)).join('') +
+      `<div class="grp">Faults found — tick "must fix" to put it on the job card</div>
+      ${faults.map((f, i) => `<div class="row"><input data-fault="${i}" data-fk="text" value="${esc(f.text)}" placeholder="Fault"><input data-fault="${i}" data-fk="cost" value="${esc(f.cost || '')}" placeholder="£ fix" style="max-width:90px" inputmode="decimal">
+        <label class="ck" style="padding:0"><input type="checkbox" data-fault="${i}" data-fk="must" ${f.must ? 'checked' : ''}><small>must fix</small></label>
+        <label class="ck" style="padding:0"><input type="checkbox" data-fault="${i}" data-fk="done" ${f.done ? 'checked' : ''}><small>done</small></label><button class="btn sm red" onclick="delFault(${i})">✕</button></div>`).join('')}
+      <button class="btn sm" onclick="addFault()">+ Add fault</button>
+      <div class="grid" style="margin-top:8px">${fld('Fixed-spec price for this model £ (estimator)', 'fixedSpec', c.fixedSpec, 'n')}</div>
+      <p style="margin:8px 0 0">Prep estimate <b>${gbp(prepEst(c))}</b> against allowance <b>${gbp(allowance(c))}</b> ${prepEst(c) > allowance(c) ? '<span class="pill red">over</span>' : prepEst(c) ? '<span class="pill green">inside</span>' : ''}</p>`, st === 'precheck');
+  }
+  if (at('decision')) h += sec('7–8 · Prep', ticked(c.mech, MECH) + '/' + MECH.length + ' mech · ' + ticked(c.body, BODY) + '/' + BODY.length + ' body',
+    `<div class="grp">Mechanical — done on every car, whatever the inspection says</div>${cks('mech', MECH, c.mech)}
+     <div class="grp">Mechanical — only the must-fix faults from the pre-check</div>${(c.faults || []).filter(f => f.must).map(f => `<div class="sub">${f.done ? '✓' : '○'} ${esc(f.text)} ${num(f.cost) ? '(' + gbp(f.cost) + ')' : ''}</div>`).join('') || '<div class="sub">None.</div>'}
+     <div class="grp">Bodywork — as needed</div>${cks('body', BODY, c.body)}
+     <div class="grid" style="margin-top:8px">${fld('Actual prep cost £ (job card total)', 'prepActual', c.prepActual, 'n')}${fld('Pipeline job no (if raised)', 'jobId', c.jobId)}${fld('Other costs £', 'otherCost', c.otherCost, 'n')}</div>
+     ${num(c.prepActual) > prepEst(c) + OVERSPEND ? (c.overspendOk ? `<p class="sub">Overspend OK'd by ${esc(c.overspendOk)}</p>` : isBoss() ? '<button class="btn sm gold" onclick="okOverspend()">OK the overspend</button>' : '<p class="sub" style="color:var(--red)">Over the estimate by more than £' + OVERSPEND + ' — stop and get Logan\'s OK.</p>') : ''}`, st === 'prep' || st === 'decision');
+  if (at('prep')) h += sec('9 · Valet, QC and stock wallet', ticked(c.qc, QC) + '/' + QC.length + ' QC', `<div class="grp">Valet</div>${cks('valet', VALET, c.valet)}<div class="grp">Stock wallet</div>${cks('wallet', WALLET, c.wallet)}
+    <div class="grp">QC sign-off</div>${cks('qc', QC, c.qc)}
+    ${c.qcBy ? `<p class="okbox">Signed by ${esc(c.qcBy)} · ${esc(c.qcAt)}</p>` : `<button class="btn sm gold" onclick="signQc()">Sign QC (Workshop Manager)</button>`}`, st === 'qc');
+  else if (at('onsite')) h += sec('Stock wallet', ticked(c.wallet, WALLET) + '/' + WALLET.length, cks('wallet', WALLET, c.wallet), st === 'onsite');
+  if (at('qc')) h += sec('10 · Photos and listing', ticked(l, LISTING) + '/' + LISTING.length, `${cks('listing', LISTING, l)}<div class="grid" style="margin-top:6px">${fld('Listed price £', 'listing.price', l.price, 'n')}${fld('Date listed', 'listing.date', l.date, 'date')}</div>
+    ${listedAt(c) ? `<p class="sub">Day ${ageDays(c)} on sale · price review day ${AGE_REVIEW}, price drop day ${AGE_DROP}, wholesale out day ${AGE_OUT}</p>` : ''}`, st === 'listing');
+  if (at('listing')) h += sec('11 · Sale', '', `<div class="grid">${fld('Deposit £', 'sale.deposit', s.deposit, 'n')}${fld('Deposit date', 'sale.depositDate', s.depositDate, 'date')}${fld('Sold price £', 'sale.price', s.price, 'n')}${fld('Sold date', 'sale.date', s.date, 'date')}${fld('Buyer (name)', 'sale.buyer', s.buyer)}${fld('Upsell sold (kit, exhaust, suspension…)', 'sale.upsell', s.upsell)}</div>`, st === 'forsale' || st === 'deposit');
+  if (at('deposit')) h += sec('12 · Handover pack', ticked(c.handover, HANDOVER) + '/' + HANDOVER.length, cks('handover', HANDOVER, c.handover), st === 'sold');
+  h += sec('Notes', '', `<label class="f"><textarea data-p="notes">${esc(c.notes || '')}</textarea></label>`);
+  h += sec('Log', '', (c.log || []).slice(0, 40).map(x => `<div class="sub">${esc(x.at)} · ${esc(x.by)} — ${esc(x.t)}</div>`).join('') || '<div class="sub">—</div>');
+  h += `<div class="sticky"><button class="btn gold" onclick="saveCur()">Save</button>
+    ${next && !CLOSED.includes(st) ? `<button class="btn ${probs.length ? '' : 'gold'}" onclick="move('${next}')">Save + move to ${esc(SNAME[next])} →</button>` : ''}
+    ${prev && !CLOSED.includes(st) ? `<button class="btn" onclick="move('${prev}',true)">← Back</button>` : ''}
+    ${st === 'shortlist' ? `<button class="btn red" onclick="exitCar('passed')">Didn't buy</button>` : ''}
+    ${IN_STOCK.includes(st) ? `<button class="btn red" onclick="exitCar('wholesale')">Wholesale out</button>` : ''}
+    ${CLOSED.includes(st) && isBoss() ? `<button class="btn" onclick="move('${st === 'passed' ? 'shortlist' : 'forsale'}',true)">Reopen</button>` : ''}</div>`;
+  const p = document.getElementById('panel'); p.innerHTML = h;
+  // typing only reads the form (redrawing would lose the cursor); a tick or leaving a field redraws the sums and the check
+  p.querySelectorAll('input,select,textarea').forEach(el => {
+    el.addEventListener('input', readForm);
+    el.addEventListener('change', () => { readForm(); const y = p.scrollTop; drawPanel(); document.getElementById('panel').scrollTop = y; });
+  });
+}
+function readForm() {
+  const p = document.getElementById('panel'), c = CUR;
+  p.querySelectorAll('[data-p]').forEach(el => { const ks = el.dataset.p.split('.'); let o = c; for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]] = o[ks[i]] || {}; o[ks.at(-1)] = el.value.trim(); });
+  p.querySelectorAll('input[type=checkbox][data-g]').forEach(el => { const g = el.dataset.g; c[g] = c[g] || {}; c[g][el.dataset.k] = el.checked; });
+  p.querySelectorAll('[data-fault]').forEach(el => { const f = (c.faults || [])[+el.dataset.fault]; if (f) f[el.dataset.fk] = el.type === 'checkbox' ? el.checked : el.value.trim(); });
+  if (c.reg) c.reg = c.reg.toUpperCase();
+}
+function addFault() { readForm(); CUR.faults = CUR.faults || []; CUR.faults.push({ text: '', cost: '', must: true, done: false }); drawPanel(); }
+function delFault(i) { readForm(); CUR.faults.splice(i, 1); drawPanel(); }
+async function persist(extra) {
+  readForm(); const mine = CUR;
+  const saved = await saveCar(mine.id, c => { const keepLog = c.log || [], keepBuy = c.buyOk; Object.keys(c).forEach(k => delete c[k]); Object.assign(c, JSON.parse(JSON.stringify(mine))); c.log = mine.log && mine.log.length >= keepLog.length ? mine.log : keepLog; if (keepBuy && !c.buyOk) c.buyOk = keepBuy; /* a buy call made on WhatsApp while this car was open stays */ if (extra) return extra(c); });
+  if (saved) CUR = JSON.parse(JSON.stringify(saved));
+  return saved;
+}
+async function saveCur() { try { await persist(); toast('Saved'); drawPanel(); } catch (e) { toast(e.message); } }
+async function move(to, back) {
+  readForm(); const from = CUR.stage, probs = back ? [] : problems(CUR, from);
+  let why = '';
+  if (probs.length) {
+    if (!isBoss()) { toast('Check not passed — see the red box'); drawPanel(); return; }
+    why = prompt('The check isn\'t passed:\n• ' + probs.join('\n• ') + '\n\nMove it anyway? Type the reason:');
+    if (!why) return;
+  }
+  try {
+    await persist(c => { c.stage = to; c.stageAt = c.stageAt || {}; c.stageAt[to] = new Date().toISOString(); if (to === 'listing' && !(c.listing || {}).date) { c.listing = c.listing || {}; } logLine(c, (back ? 'Moved back' : 'Moved') + ': ' + SNAME[from] + ' → ' + SNAME[to] + (why ? ' (check overridden: ' + why + ')' : '')); });
+    toast('Moved to ' + SNAME[to]); drawPanel();
+  } catch (e) { toast(e.message); }
+}
+async function exitCar(to) {
+  const why = prompt(to === 'passed' ? 'Why not bought? (outbid, over max bid, bad report…)' : 'Wholesale out — where to and for how much?'); if (!why) return;
+  readForm(); const from = CUR.stage;
+  try { await persist(c => { c.stage = to; c.stageAt = c.stageAt || {}; c.stageAt[to] = new Date().toISOString(); c.exitReason = why; logLine(c, SNAME[from] + ' → ' + SNAME[to] + ': ' + why); }); toast(SNAME[to]); closePanel(); } catch (e) { toast(e.message); }
+}
+async function buyCall() {
+  readForm(); const lo = num(document.getElementById('bLo').value), hi = num(document.getElementById('bHi').value), mb = maxBid(CUR);
+  if (!hi) { toast('Put the bid range in'); return; }
+  const low = lo && lo <= hi ? lo : hi, high = hi;
+  if (mb && high > mb.bid && !isBoss()) { toast('Over the max bid of ' + gbp(mb.bid) + ' — only Logan can go higher'); return; }
+  try { await persist(c => { c.buyOk = { by: myName(), low, high, at: stamp() }; logLine(c, 'Buy call: bid ' + gbp(low) + '–' + gbp(high)); }); toast('Buy call saved'); drawPanel(); } catch (e) { toast(e.message); }
+}
+async function clearBuy() { readForm(); try { await persist(c => { logLine(c, 'Buy call cleared (was ' + gbp(c.buyOk.low) + '–' + gbp(c.buyOk.high) + ')'); delete c.buyOk; }); drawPanel(); } catch (e) { toast(e.message); } }
+async function signQc() { readForm(); try { await persist(c => { c.qcBy = myName(); c.qcAt = stamp(); logLine(c, 'QC signed'); }); drawPanel(); } catch (e) { toast(e.message); } }
+async function okOverspend() { readForm(); try { await persist(c => { c.overspendOk = 'Logan ' + stamp(); logLine(c, 'Prep overspend OK\'d'); }); drawPanel(); } catch (e) { toast(e.message); } }
+async function newCar() {
+  try { const c = await saveCar(null, c => { logLine(c, 'Added to the shortlist'); }); render(); openCar(c.id); } catch (e) { toast(e.message); }
+}
+// 8 Dec 2026 (Logan: "AI bot to do all the finding from BCA, compare We Buy Any Car and Auto Trader at the top, see the max bid,
+// see if it's near CAP Clean on BCA, and it must go within 14 days"). The Car Hunter scheduled task runs in Logan's Chrome, opens
+// this page and calls kithAddFound([...]) — no PIN needed (the page's database key is public anyway). Each car lands in Shortlist
+// with its value corridor filled, so Joseph sends it to Usman + Harith for the buy call. Same lot again → numbers refreshed
+// (only while still on the shortlist with no buy call); a car already passed / bought is left alone.
+window.kithAddFound = async function (list) {
+  const out = { added: [], updated: [], skipped: [] };
+  for (const f of (list || [])) {
+    if (!f || !(f.link || f.reg)) { out.skipped.push('no link/reg'); continue; }
+    const rows = await get('jobs?id=eq.' + ROW + '&select=data');
+    const cars = ((rows[0] || {}).data || {}).cars || [];
+    const regOf = r => String(r || '').toUpperCase().replace(/\s/g, '');
+    const same = cars.find(c => (f.link && c.link === f.link) || (f.reg && c.reg && regOf(c.reg) === regOf(f.reg) && !CLOSED.includes(c.stage)))
+      || cars.find(c => f.link && c.link === f.link);
+    if (same && (same.stage !== 'shortlist' || same.buyOk)) { out.skipped.push(same.id + ' already ' + (SNAME[same.stage] || same.stage)); continue; }
+    const fill = c => {
+      ['reg', 'year', 'make', 'model', 'mileage', 'spec', 'source', 'link', 'site', 'auctionAt', 'capClean', 'daysToSell', 'daysEst', 'grade', 'botNote', 'floorFrom'].forEach(k => { if (f[k] != null && f[k] !== '') c[k] = k === 'reg' ? regOf(f[k]) : f[k]; });
+      c.value = Object.assign({}, c.value || {}, { low: f.floor, high: f.atTop, conf: f.conf == null ? 50 : f.conf, fees: f.fees, transport: f.transport, allowance: f.allowance || PREP_MAX, floor: f.profitFloor || FLOOR });
+      c.foundBy = 'Car Hunter'; c.foundAt = stamp();
+    };
+    try {
+      const c = await saveCar(same ? same.id : null, c => { fill(c); logLine(c, same ? 'Car Hunter refreshed the numbers' : 'Car Hunter found it' + (f.botNote ? ': ' + f.botNote : '')); });
+      (same ? out.updated : out.added).push(c.id + ' ' + [c.year, c.make, c.model].filter(Boolean).join(' '));
+    } catch (e) { out.skipped.push((f.reg || f.link) + ': ' + e.message); }
+  }
+  if (ME) render();
+  return out;
+};
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2600); }
+
+async function load() { await loadRow(); if (!CUR) render(); }
+function start() {
+  document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block';
+  document.getElementById('me').textContent = myName();
+  load().catch(e => document.getElementById('out').innerHTML = `<div class="empty">Couldn't load: ${esc(e.message)}</div>`);
+  setInterval(() => { if (!CUR) load().catch(() => {}); }, 60000);
+}
+</script>
+</body></html>

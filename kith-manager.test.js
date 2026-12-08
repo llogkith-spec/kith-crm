@@ -2380,5 +2380,90 @@ console.log('117. Quota: fetches per minute stay low (8 Dec)');
   ok(n / 3 < 30, 'Joseph\'s run stays under 30 database calls (got ' + (n / 3).toFixed(1) + ')');
 }
 
+console.log('118. Buy & Sell: Joseph chases stuck stock cars, aged stock + overspend → Logan, Sarah knows what\'s for sale (Logan 7 Dec)');
+{
+  const w = world();
+  const iso = (d, h) => new Date(T('2026-12-07T10:00:00Z') - (d * 24 + (h || 0)) * 3600e3).toISOString();
+  w.put('__cars__', { next: 5, cars: [
+    { id: 'KS-001', reg: 'AA15 AAA', year: 2015, make: 'Audi', model: 'A3', mileage: '120000', stage: 'precheck', stageAt: { precheck: iso(2) } },
+    { id: 'KS-002', reg: 'BB16 BBB', year: 2016, make: 'BMW', model: '118d', mileage: 95000, stage: 'forsale', stageAt: { forsale: iso(46) },
+      buy: { price: 3000, fees: 300, transport: 100 }, fixedSpec: 700, prepActual: 720, listing: { price: 5200, date: iso(46).slice(0, 10) } },
+    { id: 'KS-003', reg: 'CC17 CCC', year: 2017, make: 'VW', model: 'Golf', stage: 'prep', stageAt: { prep: iso(1) }, fixedSpec: 600, prepActual: 900 },
+    { id: 'KS-004', reg: 'DD18 DDD', make: 'Seat', model: 'Leon', stage: 'onsite', stageAt: { onsite: iso(0, 3) } }] });
+  w.run('2026-12-07T10:00:00Z');
+  const su = to(w, SU).filter(m => /Buy & Sell — cars waiting on you/.test(m.text));
+  ok(su.length === 1 && /AA15 AAA 2015 Audi A3 \(KS-001\) — pre-check not finished/.test(su[0].text), 'stuck pre-check → Sudha (workshop on shift)');
+  ok(su.length === 1 && !/DD18/.test(su[0].text), 'a car only 3h on site is not chased yet');
+  ok((w.rows.__cars__.data.cars[0].log || []).some(l => l.by === 'Joseph' && /asked Sudha: pre-check not finished/.test(l.t)), 'chase written to the car\'s log on the board');
+  const lo = to(w, L).filter(m => /Buy & Sell — for you/.test(m.text));
+  ok(lo.length === 1 && /BB16 BBB .* on sale 46 days — drop the price \(at £5200, margin £1080\)/.test(lo[0].text), 'day 45+ on sale → Logan: drop the price, with margin');
+  ok(lo.length === 1 && /CC17 CCC .*prep £900 is £300 over the £600 estimate/.test(lo[0].text), 'prep overspend → Logan');
+  w.run('2026-12-07T10:05:00Z');
+  ok(to(w, SU).filter(m => /Buy & Sell/.test(m.text)).length === 1 && to(w, L).filter(m => /Buy & Sell — for you/.test(m.text)).length === 1, 'not repeated 5 min later');
+  w.run('2026-12-08T10:01:00Z');
+  ok(to(w, SU).filter(m => /Buy & Sell/.test(m.text)).length === 2, 'asked again the next day');
+  ok(to(w, L).some(m => /AA15 AAA .*asked Sudha 2 times/.test(m.text)), 'second ask → Logan told too');
+  const R = { now: T('2026-12-07T10:00:00Z'), items: {} };
+  const sum = w.ctx.mgCarsSummary(R);
+  ok(/4 cars in stock \(£\d[\d,]* tied up\), 1 for sale, 1 listed 30\+ days/.test(sum), 'stock line for the reports: ' + sum);
+  const list = w.ctx.apCarsForSale();
+  ok(/2016 BMW 118d, 95,000 miles — £5,200/.test(list) && !/BB16/.test(list) && !/Audi/.test(list), 'Sarah gets cars for sale (no regs, only on sale)');
+}
+{
+  const w = world();
+  w.put('__cars__', { cars: [{ id: 'KS-009', make: 'Audi', model: 'A3', stage: 'precheck', stageAt: { precheck: '2026-12-01T09:00:00Z' } }] });
+  w.run('2026-12-06T10:00:00Z');   // Sunday
+  ok(!w.outbox().some(m => /Buy & Sell/.test(m.text)), 'no stock chases on Sunday');
+  w.run('2026-12-07T21:00:00Z');   // after 8pm
+  ok(!w.outbox().some(m => /Buy & Sell/.test(m.text)), 'no stock chases after 8pm');
+}
+
+console.log('119. Buy & Sell: Usman + Harith make the buy call — Joseph sends them shortlisted cars, they reply buy <range> / pass (Logan 7 Dec)');
+{
+  const US = '447700900010', HA = '447700900011';
+  const st = [
+    { name: 'Logan', wa: L, roles: ['director', 'workshop'], days: [0, 1, 2, 3, 4, 5, 6], start: '14:00', end: '20:00', alwaysFor: ['director'] },
+    { name: 'Usman', wa: US, roles: ['workshop'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '18:00' },
+    { name: 'Harith', wa: HA, roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' }];
+  const w = world({ staff: st });
+  w.put('__cars__', { next: 3, cars: [
+    { id: 'KS-001', year: 2019, make: 'Seat', model: 'Leon FR', mileage: 61000, source: 'BCA', site: 'Blackbushe', stage: 'shortlist', value: { low: 6500, high: 8500, conf: 50, fees: 450, transport: 200 } },
+    { id: 'KS-002', make: 'VW', model: 'Polo', stage: 'shortlist' }] });
+  w.run('2026-12-07T10:00:00Z');
+  const ask = m => m.filter(x => /Buy this one\? KS-001/.test(x.text));
+  ok(ask(to(w, US)).length === 1 && ask(to(w, HA)).length === 1, 'shortlisted car with a max bid → Usman and Harith');
+  ok(/Expected sale £7,500 → max bid £5,350/.test(ask(to(w, US))[0].text) && /buy KS-001 2900-3100/.test(ask(to(w, US))[0].text), 'message has the max bid and how to reply');
+  ok(!w.outbox().some(m => /KS-002/.test(m.text)), 'no max bid yet → nobody asked');
+  w.run('2026-12-07T10:05:00Z');
+  ok(ask(to(w, US)).length === 1, 'not asked again 5 min later');
+  w.staffSays(US, '2026-12-07T10:20:00Z', 'buy ks1 4.5k-5400');
+  w.run('2026-12-07T10:21:00Z');
+  ok(to(w, US).some(m => /£5,400 is over the max bid of £5,350/.test(m.text)), 'range over the max bid → refused, only Logan can go higher');
+  ok(!w.rows.__cars__.data.cars[0].buyOk, 'nothing saved');
+  w.staffSays(US, '2026-12-07T10:30:00Z', 'Buy KS-001 4500 - 4800');
+  w.run('2026-12-07T10:31:00Z');
+  const c = w.rows.__cars__.data.cars[0];
+  ok(c.buyOk && c.buyOk.by === 'Usman' && c.buyOk.low === 4500 && c.buyOk.high === 4800, 'buy call saved on the car: Usman £4,500–£4,800');
+  ok((c.log || []).some(l => /Buy call: bid £4500–£4800 \(via Joseph\)/.test(l.t)), 'written to the car\'s log');
+  ok(to(w, L).some(m => /Usman: BUY KS-001 2019 Seat Leon FR at £4,500–£4,800 \(max bid £5,350\)/.test(m.text)), 'Logan told');
+  ok(to(w, HA).some(m => /Usman has made the call on KS-001: buy at £4,500–£4,800/.test(m.text)), 'Harith told so they don\'t double up');
+  w.run('2026-12-08T10:30:00Z');
+  ok(ask(to(w, HA)).length === 1, 'no more asks once the call is made');
+  w.put('__cars__', { cars: [{ id: 'KS-003', make: 'Audi', model: 'A3', stage: 'shortlist', value: { low: 5000, high: 7000 } }] });
+  w.staffSays(HA, '2026-12-08T11:00:00Z', 'pass KS-003 cat N and too much rust');
+  w.run('2026-12-08T11:01:00Z');
+  const c3 = w.rows.__cars__.data.cars[0];
+  ok(c3.stage === 'passed' && /cat N and too much rust/.test(c3.exitReason), 'pass → Not bought, with the reason');
+  w.staffSays('447700900099', '2026-12-08T11:10:00Z', 'buy KS-003 3000');
+  w.run('2026-12-08T11:11:00Z');
+  ok(!to(w, '447700900099').some(m => /KS-003/.test(m.text)), 'someone who isn\'t a buyer can\'t make the call');
+}
+{
+  const w = world();   // default staff: no Usman / Harith on WhatsApp → Logan gets the ask
+  w.put('__cars__', { cars: [{ id: 'KS-001', make: 'Seat', model: 'Leon', stage: 'shortlist', value: { low: 6500, high: 8500 } }] });
+  w.run('2026-12-07T10:00:00Z');
+  ok(to(w, L).some(m => /Buy this one\? KS-001/.test(m.text) && /Usman and Harith have no WhatsApp number/.test(m.text)), 'no buyer on WhatsApp → Logan gets it and is told why');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
