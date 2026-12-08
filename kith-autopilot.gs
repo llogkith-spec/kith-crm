@@ -235,7 +235,7 @@ function autopilotRun() {
     if (out.mode === 'off') { apHeartbeat(out); return out; }
     if (out.mode === 'on' && !apWhatsAppReady()) out.notes.push('AUTOPILOT is on but META_TOKEN / PHONE_ID are missing — working in test mode until they are set');
     var now = Date.now();
-    _apCal = null; _apLastIn = null;
+    _apCal = null; _apLastIn = null; _apRowMemo = {}; _apRowMemoOn = true;
     // 2 Dec 2026 (Logan: "Joseph takes forever"): staff WhatsApps that came in while the last run was busy are
     // answered FIRST (Joseph's quick pass, before Sarah's slower AI work), and again at the end of this run.
     apJosephQuick(out, cache);
@@ -257,7 +257,10 @@ function autopilotRun() {
     if (apOn('AP_REMIND')) apStepReminders(out, now);
     if (apOn('AP_FOLLOWUP')) apStepFollowUp(out, now);
     // 30 Nov 2026: the AI manager (kith-manager.gs) — chases staff, asks Logan, sends the reports
-    if (apOn('AP_MANAGER') && typeof mgrStep === 'function') {
+    // 8 Dec 2026 (live: "Service invoked too many times for one day: urlfetch" — everything stopped): Joseph's full
+    // pass reads ~13 rows each time. Now every 2 minutes in the day and every 10 at night (21:30–07:00). Staff replies
+    // still get his quick pass straight away (apJosephQuick). MG_EVERY_MIN=1 in Script Properties = every minute again.
+    if (apOn('AP_MANAGER') && typeof mgrStep === 'function' && apManagerDue(now)) {
       try { mgrStep(out, now); } catch (e) { out.notes.push('manager: ' + String(e && e.message || e)); }
     }
     // 30 Nov 2026: WhatsApps the relay couldn't save (database down) are parked and retried here
@@ -270,11 +273,17 @@ function autopilotRun() {
     console.error(e);
     try { apHeartbeat(out); } catch (x) {}
   } finally {
+    _apRowMemoOn = false; _apRowMemo = {};
     lock.releaseLock();
   }
   return out;
 }
 
+function apManagerDue(now) {
+  if (apProp('MG_EVERY_MIN') === '1') return true;
+  var m = parseInt(apLondon(new Date(now), 'H'), 10) * 60 + parseInt(apLondon(new Date(now), 'm'), 10), min = Math.floor(now / 60e3);
+  return (m >= 21 * 60 + 30 || m < 7 * 60) ? min % 10 === 0 : min % 2 === 0;
+}
 // Joseph's quick pass inside the minute run, only when a staff message arrived while a run was going.
 function apJosephQuick(out, cache, at) {
   if (!apOn('AP_MANAGER') || typeof mgrStep !== 'function' || !cache.get('mg-fast-pending')) return;
@@ -990,13 +999,17 @@ function apStepCourtesy(out, now) {
   //     (live: Karvin, 20 — "I'm not 25, I'm only 20, can I still do this?" went unanswered).
   leads.forEach(function (l) {
     if (!l || l.deleted || l.junk || apIsStaff(l.phone) || apIsSupplier(l)) return;
-    var jobId = l.jobId || apOpenJobFor(l); if (!jobId) return;
-    var j = apSafe(function () { return apGetRow(jobId).data; }, null); if (!j || !j.courtesy || j.courtesy.signedAt) return; j.id = jobId;
-    var c = j.courtesy, all = apThread(l), th = all.filter(function (m) { return m.dir === 'in' && m.text && (m.t || 0) > now - 6 * 3600e3; });
+    // 8 Dec 2026 (live: Google's daily URL-fetch quota ran out): look at the chat FIRST — only a fresh, unanswered
+    // customer message that's about the claim or age is worth reading the job for (was: every lead, every minute).
+    var all = apThread(l), th = all.filter(function (m) { return m.dir === 'in' && m.text && (m.t || 0) > now - 6 * 3600e3; });
     if (!th.length) return;
     if (all.some(function (m) { return m.dir === 'out' && (m.t || 0) > th[th.length - 1].t; })) return;   // already answered (Sarah or a person)
     var last = th[th.length - 1], key = 'CC2_' + apIntl(l.phone); if (P.getProperty(key) === String(last.t)) return;
     var txt = th.slice(-3).map(function (m) { return m.text; }).join(' ');
+    if (!(AP_CLAIM_YES_RX.test(txt) || AP_CLAIM_NO_RX.test(txt) || /\b(1[7-9]|2[0-4])\b|25|young|provisional|licen[cs]e|passed/i.test(txt))) return;
+    var jobId = l.jobId || apOpenJobFor(l); if (!jobId) return;
+    var j = apSafe(function () { return apGetRow(jobId).data; }, null); if (!j || !j.courtesy || j.courtesy.signedAt) return; j.id = jobId;
+    var c = j.courtesy;
     if (c.claimAsked && !c.claim && !c.selfPay && (AP_CLAIM_YES_RX.test(txt) || AP_CLAIM_NO_RX.test(txt))) {
       P.setProperty(key, String(last.t));
       var claim = !AP_CLAIM_NO_RX.test(txt);
@@ -2294,16 +2307,29 @@ function apPost(url, body) {
 }
 function apBrain(body) { return apPost(apFn('brain'), body); }
 
-function apGetRow(id) {
+// 8 Dec 2026 (quota): within one minute's run, the leads and courtesy rows are read once and shared (each step used to
+// read __leads__ again — 6 reads a minute). Any write through apCasRow, or a read with fresh=true, refreshes it.
+function apGetRow0(id) {
   var r = apSb('jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at');
   var row = Array.isArray(r.data) && r.data[0];
   return row ? { data: row.data, updated_at: row.updated_at } : { data: null, updated_at: null };
 }
+var _apRowMemo = {}, _apRowMemoOn = false, AP_ROW_MEMO = { __leads__: 1, __courtesy__: 1 };
+function apGetRow(id, fresh) {
+  if (!_apRowMemoOn) return apGetRow0(id);
+  if (!fresh && AP_ROW_MEMO[id] && _apRowMemo[id]) return _apRowMemo[id];
+  var r = apSb('jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at');
+  var row = Array.isArray(r.data) && r.data[0];
+  var out = row ? { data: row.data, updated_at: row.updated_at } : { data: null, updated_at: null };
+  if (AP_ROW_MEMO[id] && r.code < 300) _apRowMemo[id] = out; else if (AP_ROW_MEMO[id]) delete _apRowMemo[id];
+  return out;
+}
 // Read → change → write only if nobody saved in between, else go round again.
 // `fn` gets a fresh copy every attempt, so other people's changes survive.
 function apCasRow(id, fn) {
+  delete _apRowMemo[id];
   for (var i = 0; i < 6; i++) {
-    var row = apGetRow(id);
+    var row = apGetRow(id, true);
     var next = fn(row.data ? JSON.parse(JSON.stringify(row.data)) : null);
     if (next == null) return null;
     var stamp = new Date().toISOString();

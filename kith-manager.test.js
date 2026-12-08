@@ -2369,5 +2369,16 @@ console.log('116. Clearing sign-offs by WhatsApp: YES + reg, LOST + regs (Logan 
   ok(to(w, L).some(m => /Moved to Lost: LO19AAA/.test(m.text) && /Not moved: LO19CCC \(not waiting\)/.test(m.text)), 'Logan told what moved and what did not');
 }
 
+console.log('117. Quota: fetches per minute stay low (8 Dec)');
+{
+  const jobs = []; for (let i = 0; i < 40; i++) jobs.push({ id: 'QF' + i, reg: 'QF' + (10 + i) + 'AAA', name: 'N' + i, phone: '0770090' + (1000 + i), stage: ['booked', 'inprog', 'signoff', 'review', 'receivable'][i % 5], stageAt: T('2026-12-07T09:00:00Z'), quote: 200 + i, bookedFor: '2026-12-10' });
+  const w = world({ jobs }); w.run('2026-12-08T12:00:00Z');
+  const f0 = w.ctx.UrlFetchApp.fetch; let n = 0; const urls = {};
+  w.ctx.UrlFetchApp.fetch = (u, o) => { n++; const k = String(u).replace(/https:\/\/sb\.test\/rest\/v1\//, '').split(/[?&]/)[0] + (/id=eq\.(__\w+__)/.exec(u) || ['', ''])[1]; urls[k] = (urls[k] || 0) + 1; return f0(u, o); };
+  w.run('2026-12-08T12:01:00Z'); w.run('2026-12-08T12:02:00Z'); w.run('2026-12-08T12:03:00Z');
+  console.log('   fetches over 3 minutes:', n, JSON.stringify(urls));
+  ok(n / 3 < 30, 'Joseph\'s run stays under 30 database calls (got ' + (n / 3).toFixed(1) + ')');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
