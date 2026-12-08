@@ -2489,5 +2489,17 @@ console.log('125. Aisha: Monday 2-week cash forecast (Logan 8 Dec, item 19)');
   ok(m && /Not counted: wages/.test(m.text), 'names what it could not count');
 }
 
+console.log('126. Debt ladder: day 1, 3, 7, 14 (Logan told), not every day (Logan 8 Dec, item 20)');
+{
+  const w = world({ jobs: [{ id: 'DL1', reg: 'DL19AAA', name: 'Dee Lane', phone: '07700900816', stage: 'receivable', stageAt: T('2026-12-01T10:00:00Z'), quote: 250, payStatus: 'Not paid', payStatusAt: T('2030-01-01T00:00:00Z') }] });
+  w.ctx.makePayLink = b => ({ ok: true, url: 'https://pay.test/' + b.jobId });
+  const pr = () => w.outbox().filter(m => m.kind === 'payrem').slice().reverse();   // oldest first
+  ['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'].forEach(d => w.run(d + 'T13:00:00Z'));
+  ok(pr().length === 2, 'day 1 and day 3 only (got ' + pr().length + ')');
+  ok(/friendly reminder/.test(pr()[0].text) && /pay by card here: https:\/\/pay.test\/DL1/.test(pr()[1].text), 'step 1 friendly, step 2 with a card link');
+  w.run('2026-12-08T13:00:00Z'); ok(/a week overdue/.test(pr().slice(-1)[0].text), 'day 7 firmer');
+  w.run('2026-12-15T13:00:00Z'); ok(/final reminder/.test(pr().slice(-1)[0].text) && to(w, L).some(m => /Final reminder sent: .*DL19AAA/.test(m.text)), 'day 14 final, Logan told');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

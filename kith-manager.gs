@@ -3020,20 +3020,45 @@ function aiClaimCheck(R) {
     }
   });
 }
+// 8 Dec 2026 (Logan: "more" — item 20, debt ladder). Retail reminders now climb a ladder instead of the same note every
+// day: day 1 friendly → day 3 nudge with a card link → day 7 firmer → day 14 "final reminder" (Logan told) → day 30
+// overdue notice (Logan asked how to proceed) → then every 14 days. Each rung once; a rung missed (no check with Sudha
+// that day) goes the next day it can. Trade accounts stay every 2 weeks. Card link only for retail, when Stripe works.
+var AI_LADDER = [1, 3, 7, 14, 30];
+function aiLadderText(j, amt, rung, link) {
+  var a = amt ? '£' + amt.toFixed(2) : 'the invoice', v = apVeh(j), n = apFirst(j.name), pay = link ? ' You can pay by card here: ' + link : ' Reply here and we\'ll send the payment details or a card link.';
+  return [
+    'Hi ' + n + ', a friendly reminder that ' + a + ' for the work on your ' + v + ' is still outstanding.' + pay + ' If you\'ve already paid, thank you — just let us know.',
+    'Hi ' + n + ', just following up on ' + a + ' for your ' + v + ' — it\'s still showing as unpaid.' + pay + ' If there\'s a problem with the bill, reply and we\'ll sort it.',
+    'Hi ' + n + ', ' + a + ' for the work on your ' + v + ' is now a week overdue. Please settle it today.' + pay + ' If you need to spread the cost, reply and we can agree a plan.',
+    'Hi ' + n + ', this is a final reminder: ' + a + ' for your ' + v + ' is two weeks overdue.' + pay + ' If we don\'t hear from you in the next 7 days, the account will be passed to the director.',
+    'Hi ' + n + ', ' + a + ' for the work on your ' + v + ' is now 30 days overdue and has been passed to our director. Please pay today or reply to agree a payment plan.' + pay,
+    'Hi ' + n + ', ' + a + ' for your ' + v + ' is still overdue. Please pay or reply to agree a plan.' + pay
+  ][Math.min(rung, 5)];
+}
 function aiPayReminders(R) {
   if (!mgOpen(R.now) || mgLondonMins(R.now) < mgMins(AI_PAYREM_AT)) return;
   var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), dayStart = apLondonMs(today, '00:00');
   aiUnpaid(R).forEach(function (x) {
     var j = x.j, k = 'pay:' + j.id + ':' + today; if (R.items[k]) return;
+    var rk = 'payrung:' + j.id, last = R.items[rk] ? R.items[rk].rung : -1, rung = -1;
+    if (x.retail) { AI_LADDER.forEach(function (d, i) { if (x.days >= d) rung = i; }); if (x.days >= 44) rung = 5 + Math.floor((x.days - 30) / 14) - 1;
+      if (rung <= last) return; }
     // 5 Dec (Logan): only after checking with Sudha — she was asked "has the customer paid?" about THIS job today, and
     // either said not paid / part paid, or 2 hours went by without her saying it's paid
     var st = j[R.key] || {}, asks = (st.stage === 'receivable' ? st.chases || [] : []).filter(function (c) { return c.t >= dayStart && c.agent === 'Aisha'; });
     var saidNot = /^(not paid|part paid)$/i.test(j.payStatus || '') && (j.payStatusAt || 0) >= dayStart;
     if (!saidNot && !(asks.length && R.now - asks[0].t >= 2 * 3600e3)) return;
     var chk = { to: (asks[0] && asks[0].name) || 'accounts' };
-    if (mgCustomer(R, j, 'payrem', 'Hi ' + apFirst(j.name) + ', a friendly reminder that ' + (x.amt ? '£' + x.amt.toFixed(2) : 'the invoice') + ' for the work on your ' + apVeh(j) + ' is still outstanding. Reply here and we\'ll send you the payment details or a link — and if you\'ve already paid, thank you, just let us know.', 'payment reminder (' + (x.amt ? '£' + x.amt.toFixed(2) : 'invoice') + (x.retail ? '' : ', trade — every 2 weeks') + ')')) {
-      R.items[k] = { t: R.now };
-      mgAct(R, 'note', j, 'Aisha', 'Aisha had Sarah send a payment reminder (checked with ' + (chk.to || 'accounts') + ' first)', null, null, 'Aisha');
+    var link = null;
+    if (x.retail && rung >= 1 && x.amt >= 1 && !apIsClaimJob(j)) { var pl = apSafe(function () { return makePayLink({ amount: x.amt, jobId: j.id, kind: 'balance', reg: j.reg, jobNo: mgKc(R, j) }); }, null); link = pl && pl.ok ? pl.url : null; }
+    var text = x.retail ? aiLadderText(j, x.amt, Math.max(rung, 0), link)
+      : 'Hi ' + apFirst(j.name) + ', a friendly reminder that ' + (x.amt ? '£' + x.amt.toFixed(2) : 'the invoice') + ' for the work on your ' + apVeh(j) + ' is still outstanding. Reply here and we\'ll send you the payment details — and if you\'ve already paid, thank you, just let us know.';
+    if (mgCustomer(R, j, 'payrem', text, 'payment reminder' + (x.retail ? ' — step ' + (rung + 1) + ' (day ' + x.days + ')' : ' (trade — every 2 weeks)') + ' ' + (x.amt ? '£' + x.amt.toFixed(2) : ''))) {
+      R.items[k] = { t: R.now }; if (x.retail) R.items[rk] = { rung: rung, t: R.now };
+      mgAct(R, 'note', j, 'Aisha', 'Aisha had Sarah send a payment reminder' + (x.retail ? ' (step ' + (rung + 1) + ', day ' + x.days + ')' : '') + ' (checked with ' + (chk.to || 'accounts') + ' first)', null, null, 'Aisha');
+      if (x.retail && (rung === 3 || rung === 4) && R.logan && R.logan.wa) R.sayNow(R.logan, (rung === 3 ? '💷 Final reminder sent: ' : '💷⚠️ 30 days unpaid: ') + mgVehLine(j) + ' (' + (j.name || 'customer') + ') owes ' + (x.amt ? '£' + x.amt.toFixed(2) : 'the invoice') + '.' +
+        (rung === 4 ? ' What next? Ring them, agree a plan, or a formal letter before action (then small claims). Reply "' + mgReg(j) + ' paid" if it\'s in.' : ' If nothing in 7 days it comes back to you.'), j, 'Aisha');
     }
   });
 }
