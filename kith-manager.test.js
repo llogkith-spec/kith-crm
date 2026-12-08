@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2475,6 +2475,18 @@ console.log('124. Quality gate: ready message held until mileage / job sheet / p
   w.run('2026-11-30T12:01:00Z'); w.staffSays(SU, '2026-11-30T12:10:00Z', 'All done'); w.run('2026-11-30T12:11:00Z');
   w.staffSays(L, '2026-11-30T12:15:00Z', 'QC QC19BBB OK'); w.run('2026-11-30T12:16:00Z');
   ok(w.outbox().filter(m => m.kind === 'car_ready').length === 1 && w.job('QC2').qcOk, 'QC <reg> OK sends it anyway');
+}
+
+console.log('125. Aisha: Monday 2-week cash forecast (Logan 8 Dec, item 19)');
+{
+  const w = world({ settings: { cashForecast: '09:40' }, jobs: [
+    { id: 'CF1', reg: 'CF19AAA', name: 'A', stage: 'receivable', stageAt: T('2026-12-01T10:00:00Z'), quote: 500, payments: [{ amount: 100 }] },
+    { id: 'CF2', reg: 'CF19BBB', name: 'B', stage: 'booked', stageAt: T('2026-12-05T10:00:00Z'), bookedFor: '2026-12-10', quote: 300 }],
+    pos: [{ id: 'P1', supplier: 'GSF', pay: { state: 'to-pay' }, invoices: [{ gross: 120 }] }] });
+  w.run('2026-12-07T09:45:00Z');
+  const m = to(w, L).filter(x => /Cash — next 2 weeks/.test(x.text))[0];
+  ok(m && /IN \(expected\): £700/.test(m.text) && /Owed to us now: £400/.test(m.text) && /Suppliers marked to pay: £120/.test(m.text) && /About £580 ahead/.test(m.text), 'in vs out, rough, says what is missing (' + (m && m.text.slice(0, 40)) + ')');
+  ok(m && /Not counted: wages/.test(m.text), 'names what it could not count');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
