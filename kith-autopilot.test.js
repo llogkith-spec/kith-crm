@@ -13,7 +13,7 @@ function world(opts) {
   let clock = 0;
   const stamp = () => new Date(Date.UTC(2026, 10, 13, 12, 0, 0) + (++clock)).toISOString();
   const put = (id, data) => { rows[id] = { data: JSON.parse(JSON.stringify(data)), updated_at: stamp() }; };
-  const props = Object.assign({ TPL_CHECK_AT: String(Date.now()), SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123',
+  const props = Object.assign({ TPL_CHECK_V2: String(Date.now()), SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123',
     AUTOPILOT: 'test', AP_TOCRM: 'off' }, opts.props || {});
   const calls = { meta: [], brain: [], triage: [], adviser: [], patches: 0 };
   let conflictOnce = opts.conflictOnce || null;   // row id to bump once between read and write
@@ -1171,7 +1171,7 @@ console.log('WhatsApp templates: missing ones submitted to Meta, Logan told (8 D
 {
   const w = world({}), c = w.ctx, posts = [];
   w.put('__outbox__', { msgs: [] });
-  c.PropertiesService.getScriptProperties().setProperty('WABA_ID', 'W1'); c.PropertiesService.getScriptProperties().setProperty('TPL_CHECK_AT', '0');
+  c.PropertiesService.getScriptProperties().setProperty('WABA_ID', 'W1'); c.PropertiesService.getScriptProperties().setProperty('TPL_CHECK_V2', '0');
   const f0 = c.UrlFetchApp.fetch;
   c.UrlFetchApp.fetch = (u, o = {}) => {
     if (/W1\/message_templates\?fields/.test(u)) return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ data: [{ name: 'kith_missed_call', status: 'APPROVED' }] }) };
