@@ -1156,5 +1156,16 @@ console.log('Shared memory: slow payer / comeback / loyal flags in Sarah\'s cust
   ok(f.loyal && /Loyal customer \(3 jobs/.test(f.lines.join()), 'loyal customer');
 }
 
+console.log('Missed-call alert emails (CircleLoop) → Sarah\'s text-back (Logan 8 Dec)');
+{
+  const w = world({}), c = w.ctx, got = [];
+  const msg = (id, subj, body, from) => ({ getId: () => id, getSubject: () => subj, getPlainBody: () => body, getFrom: () => from || 'CircleLoop <notifications@circleloop.com>', getDate: () => new Date() });
+  c.GmailApp = { search: () => [{ getMessages: () => [msg('m1', 'Caller hung up early: 020 7112 9009', 'From: 020 7112 9009\nNumber called: 020 8064 2629'), msg('m2', 'You missed a call from sesugh a (020 8064 2051)', '')] }] };
+  c.missedCallSave = (n, src) => got.push(n);
+  c.apStepCallEmails({}, Date.now());
+  ok(got.length === 1 && got[0] === '442071129009', 'customer number sent to the text-back; our own line ignored');
+  c.apStepCallEmails({}, Date.now() + 5 * 60e3); ok(got.length === 1, 'each email once');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

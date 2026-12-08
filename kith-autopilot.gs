@@ -188,6 +188,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPhoneBookings(out, now); });
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
     apSafe(function () { apStepMissedCalls(out, now); });
+    apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
     apSafe(function () { apStepLoganFeed(out, now); });     // 6 Dec: every 30 min, Logan gets what Sarah's customers want      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
@@ -1035,6 +1036,35 @@ function apMissedPlan(calls, leads, now, recent) {
     out.push({ num: n, lead: l, text: text, t: c.t || now });
   });
   return out;
+}
+// 8 Dec 2026 (Logan: "missed call texts must be sent … into the sales CRM"). The phone systems email a missed call to the
+// KITH Gmail — CircleLoop today ("You missed a call from … (020 …)", "Caller hung up early: 020 …"; the 020 8064 numbers),
+// and any line set to email "missed call" alerts. Every few minutes Joseph's account reads new ones (last 2 days, once
+// each by message id) and hands the caller's number to missedCallSave → Sarah's text-back + the Missed calls list.
+// Our own lines and staff numbers are ignored. Works only if this project runs as the Gmail that gets the alerts.
+var AP_CALL_MAIL_Q = '{from:notifications@circleloop.com from:fairfieldtelecom.co.uk} {subject:"missed a call" subject:"hung up early" subject:"missed call" subject:voicemail} newer_than:2d';
+var AP_OWN_LINES = /^44(2046299469|2080642\d{3}|7923688259)$/;
+function apCallEmailNumber(subject, body) {
+  var t = String(subject || '') + '\n' + String(body || ''), m = t.match(/(?:From|Caller|from)\s*:?\s*\(?((?:\+?44|0)[\d\s]{9,13})\)?/) || t.match(/\(((?:\+?44|0)[\d\s]{9,13})\)/) || t.match(/((?:\+?44|0)7[\d\s]{9,11}|0[12][\d\s]{8,11})/);
+  if (!m) return ''; var n = m[1].replace(/\D/g, ''); if (n.indexOf('0') === 0) n = '44' + n.slice(1); return n.length >= 11 ? n : '';
+}
+function apStepCallEmails(out, now) {
+  if (typeof GmailApp === 'undefined') return;
+  var P = PropertiesService.getScriptProperties(), last = +(P.getProperty('CALLMAIL_AT') || 0);
+  if (now - last < 4 * 60e3) return; P.setProperty('CALLMAIL_AT', String(now));
+  var seen = {}; try { seen = JSON.parse(P.getProperty('CALLMAIL_SEEN') || '{}'); } catch (e) {}
+  var th = GmailApp.search(AP_CALL_MAIL_Q, 0, 30) || [], staff = {}, n = 0;
+  Object.keys(AP_STAFF_BY_ROLE || {}).forEach(function (r) { (AP_STAFF_BY_ROLE[r] || []).forEach(function (s) { if (s && s.wa) staff[s.wa] = 1; }); });
+  th.forEach(function (t) { t.getMessages().forEach(function (m) {
+    var id = m.getId(); if (seen[id]) return; seen[id] = now;
+    var num = apCallEmailNumber(m.getSubject(), m.getPlainBody());
+    if (!num || AP_OWN_LINES.test(num) || staff[num] || /sesugh|internal/i.test(m.getSubject())) return;
+    if (now - m.getDate().getTime() > 36 * 3600e3) return;                         // first run: don't text yesterday's callers
+    if (typeof missedCallSave === 'function') { missedCallSave(num, 'email:' + (/circleloop/i.test(m.getFrom()) ? 'circleloop' : 'phone')); n++; }
+  }); });
+  var keep = {}; Object.keys(seen).forEach(function (k) { if (now - seen[k] < 4 * 864e5) keep[k] = seen[k]; });
+  P.setProperty('CALLMAIL_SEEN', JSON.stringify(keep));
+  if (n) out.callEmails = n;
 }
 // 7 Dec 2026: Sarah answered a call nobody picked up (relay voiceCall) and took a message → the team is told what they
 // said, and it goes on the Missed calls list (texted: Sarah replies in the chat herself).
