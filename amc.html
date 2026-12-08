@@ -400,16 +400,18 @@ KITH Cars Accident Management`;
 function qdosH(c) {
   const sent = c.qdosSent;
   return `<div class="sec"><h4>📨 Send to Qdos ${sent ? `<span class="pill green" style="text-transform:none;letter-spacing:0">sent ${esc(sent.at)} by ${esc(sent.by || '')}</span>` : ''}</h4>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button class="btn gold" id="q_send" onclick="qdosSend()">${sent ? '📨 Send to Qdos again' : '📨 Send to Qdos now'}</button><button class="btn" onclick="qdosShow()">👁 Preview the form</button><span id="q_st" class="sub"></span></div>
+    <div id="q_prev"></div>
     <div class="grid"><label class="f">To<input id="q_to" value="${esc((c.qdos && c.qdos.to) || DATA.qdosTo || QDOS_TO)}"></label>
       <label class="f">Copy (cc)<input id="q_cc" value="${esc((c.qdos && c.qdos.cc) || DATA.qdosCc || QDOS_CC)}"></label>
       <label class="f" style="grid-column:1/-1">Subject<input id="q_sub" value="${esc((c.qdos && c.qdos.subject) || ('New non-fault claim – ' + ((c.claimant || {}).name || '') + ' ' + String((c.vehicle || {}).reg || '').toUpperCase() + ' (' + c.id + ')'))}"></label>
       <label class="f" style="grid-column:1/-1">Message<textarea id="q_text" style="min-height:170px">${esc((c.qdos && c.qdos.text) || qdosBodyText(c))}</textarea></label></div>
     <div style="margin-top:8px"><b>Attachments</b>
-      <div><label style="font-size:13px"><input type="checkbox" checked disabled> 📄 Qdos claim form (filled in from this claim)</label> <button class="btn sm" onclick="qdosPreview()">⬇ Check the PDF</button></div>
+      <div><label style="font-size:13px"><input type="checkbox" checked disabled> 📄 Qdos claim form (filled in from this claim)</label> <button class="btn sm" onclick="qdosShow()">👁 Preview</button> <button class="btn sm" onclick="qdosPreview()">⬇ Download</button></div>
       <div id="q_files" class="sub">Looking for photos…</div>
       <div style="margin-top:6px"><label class="btn sm" style="cursor:pointer">📎 Add photos / documents<input type="file" multiple accept="image/*,application/pdf,.doc,.docx" style="display:none" onchange="qdosUpload(this.files)"></label> <span class="sub">licence, NI, photos, estimates…</span></div></div>
     ${sent && sent.files ? `<div class="sub" style="margin-top:6px">Last sent to ${esc(sent.to)}${sent.cc ? ' (cc ' + esc(sent.cc) + ')' : ''}: ${esc(sent.files.join(', '))}${sent.skipped && sent.skipped.length ? ' — not attached (too big / missing): ' + esc(sent.skipped.join(', ')) : ''}</div>` : ''}
-    <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn gold" id="q_send" onclick="qdosSend()">${sent ? 'Send to Qdos again' : '📨 Send to Qdos now'}</button><span id="q_st" class="sub"></span></div></div>`;
+    </div>`;
 }
 async function qdosFilesDraw() {
   if (!CUR) return; const el = document.getElementById('q_files'); if (!el) return;
@@ -439,6 +441,17 @@ async function qdosPreview() {
   try { const p = await qdosPdf(), u = URL.createObjectURL(p.blob), a = document.createElement('a'); a.href = u; a.download = p.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); st.textContent = 'Downloaded ' + p.name; }
   catch (e) { st.textContent = 'Could not make the PDF: ' + e.message; }
 }
+let QPREV = null;
+async function qdosShow() {
+  readInputs(); const box = document.getElementById('q_prev'), st = document.getElementById('q_st');
+  if (box.innerHTML) { box.innerHTML = ''; return; }
+  st.textContent = 'Making the form…';
+  try { const p = await qdosPdf(); if (QPREV) URL.revokeObjectURL(QPREV); QPREV = URL.createObjectURL(p.blob);
+    box.innerHTML = `<div style="margin:6px 0 10px"><iframe src="${QPREV}#view=FitH" style="width:100%;height:75vh;border:1px solid var(--line);border-radius:8px;background:#fff"></iframe>
+      <div class="sub">${esc(p.name)} · <a href="${QPREV}" target="_blank">open full screen</a> · <a href="#" onclick="document.getElementById('q_prev').innerHTML='';return false">hide</a></div></div>`;
+    st.textContent = ''; box.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  catch (e) { st.textContent = 'Could not make the form: ' + e.message; }
+}
 async function relayInfo() {
   let secret = ''; try { secret = localStorage.getItem('kith_relay_secret') || ''; } catch (e) {}
   let url = ''; try { const c = JSON.parse(localStorage.getItem('kith_channels') || 'null'); url = (c && c.relay) || ''; } catch (e) {}
@@ -451,7 +464,7 @@ async function qdosSend() {
   const to = document.getElementById('q_to').value.trim(), cc = document.getElementById('q_cc').value.trim(), subject = document.getElementById('q_sub').value.trim(), text = document.getElementById('q_text').value;
   if (!/@/.test(to)) return (st.textContent = 'Put Qdos\'s email address in "To"');
   const picked = (QS.files || []).filter((f, i) => { const cb = document.querySelector('[data-qf="' + i + '"]'); return cb && cb.checked; });
-  if (!QS.confirm) { QS.confirm = 1; btn.textContent = 'Tap again to send to ' + to + ' (PDF + ' + picked.length + ' file' + (picked.length === 1 ? '' : 's') + ')'; st.textContent = ''; setTimeout(() => { QS.confirm = 0; if (btn.isConnected) btn.textContent = '📨 Send to Qdos now'; }, 8000); return; }
+  if (!QS.confirm) { QS.confirm = 1; btn.textContent = 'Tap again to send to ' + to + ' (PDF + ' + picked.length + ' file' + (picked.length === 1 ? '' : 's') + ')'; st.textContent = ''; setTimeout(() => { QS.confirm = 0; if (btn.isConnected) btn.textContent = '📨 Send to Qdos now'; }, 8000); btn.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   QS.confirm = 0; if (QS.sending) return; QS.sending = 1; btn.disabled = true; btn.textContent = 'Sending…';
   try {
     const rl = await relayInfo(); if (!rl.url || !rl.secret) throw new Error('the email link isn\'t set up on this device — open the pipeline once on this device (Settings → Channels) and try again');
@@ -539,7 +552,7 @@ function drawPanel() {
       <button class="btn sm" style="margin-top:6px" onclick="addPay()">+ Add payment</button></div></div>
   <div class="sec"><h4>Notes</h4>${F('notes', 'Notes', 'area')}
     <div style="margin-top:8px">${(c.log || []).slice().reverse().slice(0, 30).map(l => `<div class="sub">${esc(l.t)} — ${esc(l.s)}</div>`).join('')}</div></div>
-  <div class="sticky"><button class="btn gold" onclick="saveCur()">💾 Save</button><button class="btn" onclick="closePanel()">Close</button>
+  <div class="sticky"><button class="btn gold" onclick="saveCur()">💾 Save</button><button class="btn" style="border-color:var(--gold);color:var(--gold)" onclick="document.getElementById('q_send').scrollIntoView({behavior:'smooth',block:'center'});qdosSend()">📨 Send to Qdos</button><button class="btn" onclick="closePanel()">Close</button>
     ${c.claimant && c.claimant.phone ? `<a class="btn" href="https://wa.me/${esc(String(c.claimant.phone).replace(/\D/g, '').replace(/^0/, '44'))}" target="_blank">WhatsApp claimant</a>` : ''}</div>`;
   setTimeout(qdosFilesDraw, 0);
   document.querySelectorAll('#panel [data-p]').forEach(el => el.addEventListener('change', () => { readInputs(); if (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'checkbox' || el.type === 'number') drawPanel(); }));
