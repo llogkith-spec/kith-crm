@@ -70,6 +70,7 @@ function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).set
 // Meta checks the webhook with a GET before it will send anything.
 function doGet(e) {
   var p = (e && e.parameter) || {};
+  var lc = leadCall(p); if (lc) return lc;
   var vc = voiceCall(p); if (vc) return vc;
   var mc = missedCallFrom(p, null); if (mc) return mc;
   if (p['hub.mode'] === 'subscribe') {
@@ -83,6 +84,7 @@ function doGet(e) {
 function doPost(e) {
   // Twilio: a customer texted the KITH number (form post, not JSON)
   var tp = (e && e.parameter) || {};
+  var lc = leadCall(tp); if (lc) return lc;
   var vc = voiceCall(tp); if (vc) return vc;
   var mc = missedCallFrom(tp, null); if (mc) return mc;
   if (tp.MessageSid && tp.From && tp.AccountSid) {
@@ -166,6 +168,120 @@ function voiceTranscribe(url, secs) {
   var tj = {}; try { tj = JSON.parse(tr.getContentText() || '{}'); } catch (e) {}
   var t = tr.getResponseCode() < 300 && tj.text ? String(tj.text).trim() : '';
   return t.replace(/\s+/g, ' ').length >= 4 ? t.slice(0, 1500) : '';
+}
+
+/* ------------------------------------------------------- LEAD CALLS ----- */
+// 8 Dec 2026 (Logan: "the CRM calls the service adviser when they're online when a lead comes in, then they're put
+// through to the customer — before that a message saying you'll get a call in 5 min, and after, if the phone isn't
+// answered, an automated message saying we tried to call you. Force the sales team to be calling.")
+// Website quote leads only. kith-autopilot.gs apStepLeadCalls texts the customer, then after the delay starts here:
+//   lcNext  → rings the next adviser who is signed in to the pipeline (rows __online__<name>) on THEIR number
+//             (set per adviser on calls.html, row __callcfg__ .numbers) from the Twilio number.
+//   ?lc=say → the adviser hears the lead and presses 1      ?lc=go → put through to the customer (KITH caller id)
+//   ?lc=done → customer answered (spoke) or not (texted "we tried to call you")
+//   ?lc=status → the adviser didn't answer / didn't press 1 → the next adviser; nobody left → customer texted.
+// Everything is logged on the job (callFlow) so calls.html can show each adviser's record.
+function lcCfg() { var r = sb('jobs?id=eq.__callcfg__&select=data'); return (r && Array.isArray(r.data) && r.data[0] && r.data[0].data) || {}; }
+function lcFrom() { return P('TWILIO_VOICE_FROM') || (/^\+?\d{10,}$/.test(P('TWILIO_FROM')) ? P('TWILIO_FROM') : ''); }
+function lcVoiceReady() { return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && lcFrom()); }
+function lcBase() { return P('RELAY_URL') || ScriptApp.getService().getUrl(); }
+function lcSay(t) { return '<Say voice="' + (P('VOICE_TTS') || 'Polly.Amy-Neural') + '" language="en-GB">' + xmlEsc(t) + '</Say>'; }
+function lcUrl(kind, job, who) { return lcBase() + '?lc=' + kind + '&job=' + encodeURIComponent(job) + '&who=' + encodeURIComponent(who || ''); }
+function lcJob(id) { var r = sb('jobs?id=eq.' + encodeURIComponent(id) + '&select=data'); var j = r && Array.isArray(r.data) && r.data[0] && r.data[0].data; if (j) j.id = id; return j || null; }
+function lcCar(j) { var v = j.vehicle || {}; return [v.year, v.make, v.model].filter(Boolean).join(' ') || [j.make, j.model].filter(Boolean).join(' ') || String(j.reg || '').toUpperCase() || 'their car'; }
+function lcWants(j) { var n = (j.jobs || []).map(function (x) { return x && x.name; }).filter(Boolean); return n.length ? n.join(', ') : (j.service || j.work || 'a quote'); }
+function lcFirst(j) { var n = String(j.name || '').trim().split(/\s+/)[0] || ''; return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase(); }
+function lcText(j, kind, cfg) {
+  cfg = cfg || {}; var tel = cfg.tel || '020 4629 9469', car = lcCar(j), hi = 'Hi' + (lcFirst(j) ? ' ' + lcFirst(j) : '') + ', ';
+  var t = kind === 'soon' ? hi + 'thanks for your quote request for your ' + car + '. One of our team will call you in the next ' + (+cfg.delayMin || 5) + ' minutes to go through it. – KITH Cars'
+    : kind === 'tried' ? hi + 'we just tried to call you about your ' + car + ' quote. Call us on ' + tel + ' or reply here with a good time to call. – KITH Cars'
+    : hi + 'sorry — our team are all on calls right now. We\'ll call you back shortly about your ' + car + ' quote, or call us on ' + tel + '. – KITH Cars';
+  var res = null;
+  try { if (smsReady()) res = sendSms({ to: j.phone, text: t }); } catch (e) { res = { ok: false, error: String(e) }; }
+  if ((!res || !res.ok) && typeof apQueue === 'function' && typeof apMsg === 'function') {
+    try { apQueue([apMsg({ kind: 'lead_call_' + kind, jobId: j.id, phone: j.phone, route: ['whatsapp', 'sms'], idSuffix: '-lc' + kind + String(j.id).slice(-6), text: t })]); res = { ok: true, via: 'queued' }; } catch (e) {}
+  }
+  return res || { ok: false, error: 'no way to text' };
+}
+function lcEvent(c, s) { c.events = (c.events || []).concat([{ t: Date.now(), s: s }]).slice(-40); }
+// advisers signed in to the pipeline in the last 3 minutes who have a number to ring
+function lcOnline(cfg, now) {
+  var nums = cfg.numbers || {}, r = sb('jobs?select=id,data&id=like.__online__*');
+  return ((r && r.data) || []).map(function (x) { return x.data || {}; })
+    .filter(function (o) { return o.name && (now - (+o.t || 0)) < 3 * 60e3 && nums[o.name] && cfg.off !== true && !(cfg.skip || {})[o.name]; })
+    .map(function (o) { return { name: o.name, number: nums[o.name] }; });
+}
+// today's rings per adviser, so leads are shared out evenly (fewest rings today goes first)
+function lcLoad() { var d = Utilities.formatDate(new Date(), 'Europe/London', 'yyyy-MM-dd'), o = {}; try { o = JSON.parse(P('LC_LOAD') || '{}'); } catch (e) {} return o.d === d ? o : { d: d, n: {} }; }
+function lcLoadAdd(name) { var o = lcLoad(); o.n[name] = (o.n[name] || 0) + 1; PropertiesService.getScriptProperties().setProperty('LC_LOAD', JSON.stringify(o)); }
+function lcPlace(jobId, who, number) {
+  var to = String(number || '').replace(/[^\d+]/g, ''); if (to.indexOf('0') === 0) to = '+44' + to.slice(1); if (to.indexOf('+') !== 0) to = '+' + to;
+  var res = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + P('TWILIO_SID') + '/Calls.json', { method: 'post', muteHttpExceptions: true,
+    payload: { To: to, From: lcFrom(), Url: lcUrl('say', jobId, who), Method: 'POST', StatusCallback: lcUrl('status', jobId, who), StatusCallbackMethod: 'POST', Timeout: '25' },
+    headers: { Authorization: 'Basic ' + Utilities.base64Encode(P('TWILIO_SID') + ':' + P('TWILIO_TOKEN')) } });
+  var o = {}; try { o = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+  return res.getResponseCode() < 300 && o.sid ? { ok: true, sid: o.sid } : { ok: false, error: 'Twilio ' + (o.message || res.getResponseCode()) };
+}
+// ring the next online adviser for this lead (fewest calls today first); nobody left → text the customer
+function lcNext(jobId, now) {
+  now = now || Date.now();
+  var cfg = lcCfg(), online = lcOnline(cfg, now);
+  for (var attempt = 0; attempt < 4; attempt++) {
+    var pick = null, job = null;
+    rowCas(jobId, function (j) {
+      var c = j.callFlow; if (!c || /^(spoke|connecting|noanswer|nobody|done)$/.test(c.state)) return null;
+      var tried = c.tried || [], load = lcLoad().n;
+      var cands = online.filter(function (a) { return tried.indexOf(a.name) < 0; })
+        .sort(function (a, b) { return ((load[a.name] || 0) - (load[b.name] || 0)) || (a.name < b.name ? -1 : 1); });
+      if (!cands.length) { c.state = 'nobody'; c.endAt = now; lcEvent(c, tried.length ? 'No adviser picked up (' + tried.join(', ') + ')' : 'No adviser online to call'); j.callFlow = c; job = j; return j; }
+      pick = cands[0]; c.state = 'calling'; c.who = pick.name; c.callAt = now; c.tried = tried.concat([pick.name]); lcEvent(c, 'Ringing ' + pick.name);
+      j.callFlow = c; job = j; return j;
+    });
+    if (!job) return { ok: false, why: 'nothing to do' };
+    job.id = jobId;
+    if (!pick) { lcText(job, 'nobody', cfg); return { ok: true, state: 'nobody' }; }
+    var pl = lcPlace(jobId, pick.name, pick.number);
+    if (pl.ok) { lcLoadAdd(pick.name); rowCas(jobId, function (j) { if (j.callFlow) j.callFlow.sid = pl.sid; return j; }); return { ok: true, state: 'calling', who: pick.name }; }
+    rowCas(jobId, function (j) { if (j.callFlow) { lcEvent(j.callFlow, 'Could not ring ' + pick.name + ': ' + pl.error); j.callFlow.state = 'texted'; } return j; });
+  }
+  return { ok: false, why: 'could not place a call' };
+}
+function leadCall(p) {
+  if (!p || !p.lc || !p.job || !P('TWILIO_SID') || p.AccountSid !== P('TWILIO_SID')) return null;
+  var job = lcJob(p.job), who = String(p.who || '');
+  if (!job) return twiml(lcSay('Sorry, that lead is no longer on the system.') + '<Hangup/>');
+  var c = job.callFlow || {}, cfg = lcCfg();
+  if (p.lc === 'say') {
+    if (c.state !== 'calling' || c.who !== who) return twiml(lcSay('Thanks, this lead has already been taken.') + '<Hangup/>');
+    var price = job.webEstimate && job.webEstimate.lo ? (job.webEstimate.lo === job.webEstimate.hi ? Math.round(job.webEstimate.lo) + ' pounds' : Math.round(job.webEstimate.lo) + ' to ' + Math.round(job.webEstimate.hi) + ' pounds') : '';
+    var info = 'New website lead. ' + (job.name || 'No name') + '. ' + lcCar(job) + '. Wants ' + lcWants(job) + '.' + (price ? ' The website quoted ' + price + '.' : '');
+    return twiml('<Gather numDigits="1" timeout="8" action="' + xmlEsc(lcUrl('go', p.job, who)) + '" method="POST">' + lcSay(info + ' Press 1 to call them now.') + '</Gather>' +
+      lcSay('No problem, passing it on.') + '<Hangup/>');
+  }
+  if (p.lc === 'go') {
+    if (String(p.Digits || '') !== '1') return twiml(lcSay('Passing it on.') + '<Hangup/>');
+    var ok = rowCas(p.job, function (j) { var x = j.callFlow || {}; if (x.state !== 'calling' || x.who !== who) return null; x.state = 'connecting'; x.connectAt = Date.now(); lcEvent(x, who + ' pressed 1 — calling the customer'); j.callFlow = x; return j; });
+    if (!ok) return twiml(lcSay('Thanks, this lead has already been taken.') + '<Hangup/>');
+    var to = '+' + toIntl(job.phone), cid = P('CALLER_ID') || lcFrom();
+    return twiml(lcSay('Calling ' + (lcFirst(job) || 'them') + ' now.') + '<Dial callerId="' + xmlEsc(cid) + '" timeout="25" action="' + xmlEsc(lcUrl('done', p.job, who)) + '" method="POST"><Number>' + xmlEsc(to) + '</Number></Dial>');
+  }
+  if (p.lc === 'done') {
+    var spoke = String(p.DialCallStatus || '') === 'completed' && (+p.DialCallDuration || 0) >= 5;
+    var j2 = rowCas(p.job, function (j) { var x = j.callFlow || {}; x.state = spoke ? 'spoke' : 'noanswer'; x.endAt = Date.now(); x.secs = +p.DialCallDuration || 0;
+      lcEvent(x, spoke ? who + ' spoke to the customer (' + x.secs + 's)' : 'Customer didn\'t answer (' + (p.DialCallStatus || '?') + ') — texted "we tried to call you"'); j.callFlow = x;
+      j.log = (j.log || []).concat([{ t: new Date().toISOString(), s: spoke ? '📞 ' + who + ' called the customer (' + x.secs + 's)' : '📞 ' + who + ' called — no answer; customer texted' }]); return j; });
+    if (!spoke && j2) { j2.id = p.job; lcText(j2, 'tried', cfg); }
+    return twiml(lcSay(spoke ? 'Thanks.' : 'They didn\'t answer. We\'ve texted them to say we tried.') + '<Hangup/>');
+  }
+  if (p.lc === 'status') {
+    // the adviser's leg ended: if they never pressed 1, the lead goes to the next adviser
+    if (c.state === 'calling' && c.who === who) {
+      rowCas(p.job, function (j) { var x = j.callFlow || {}; if (x.state !== 'calling' || x.who !== who) return null; lcEvent(x, who + ' missed it (' + (p.CallStatus || '?') + ')'); x.missed = (x.missed || []).concat([who]); j.callFlow = x; return j; });
+      lcNext(p.job);
+    }
+    return ContentService.createTextOutput('<Response></Response>').setMimeType(ContentService.MimeType.XML);
+  }
+  return null;
 }
 
 /* ------------------------------------------------------- MISSED CALLS ----- */

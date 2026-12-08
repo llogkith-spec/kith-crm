@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — Lead calls</title>
+<script src="kith-core.js"></script>
+<style>
+  :root{--gold:#a9842a;--bg:#f6f7f9;--card:#fff;--line:#e3e5ea;--ink:#16181d;--dim:#646a75;--red:#c8372d;--green:#1f8a4c;--amber:#b7791f;--blue:#2563eb}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{margin:0;font-size:17px}
+  header .who{margin-left:auto;color:var(--dim);font-size:12px}
+  a{color:var(--blue)}
+  main{padding:14px;max-width:1100px;margin:0 auto}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+  .card h2{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:var(--dim)}
+  .kpi b{display:block;font-size:24px}
+  .kpi span{color:var(--dim);font-size:12px}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;font-size:13px;vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12px}
+  .n{text-align:right}
+  .pill{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim)}
+  .pill.green{border-color:var(--green);color:var(--green)} .pill.red{border-color:var(--red);color:var(--red)} .pill.amber{border-color:var(--amber);color:var(--amber)} .pill.blue{border-color:var(--blue);color:var(--blue)}
+  label.f{display:block;font-size:12px;color:var(--dim)}
+  label.f input,label.f select{display:block;width:100%;margin-top:3px;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:var(--ink)}
+  .btn{background:#fff;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer}
+  .btn.gold{background:var(--gold);border-color:var(--gold);color:#fff;font-weight:700}
+  .gate{max-width:340px;margin:80px auto;text-align:center}
+  .gate select,.gate input{width:100%;margin:6px 0;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+  .sub{color:var(--dim);font-size:12.5px}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:6px}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:999px;display:none}
+</style></head>
+<body>
+<div id="gate" class="gate">
+  <h1>📞 Lead calls</h1>
+  <p class="sub">New website leads ring the advisers who are signed in to the pipeline.</p>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="PIN">
+  <button class="btn gold" style="width:100%" onclick="login()">Open</button>
+  <p id="gerr" class="sub" style="color:var(--red)"></p>
+</div>
+<div id="app" style="display:none">
+<header><h1>📞 Lead calls</h1><a href="index.html">Pipeline</a><span class="who" id="me"></span></header>
+<main>
+  <div class="card"><h2>How it works</h2>
+    <div class="sub">A website quote comes in (opening hours) → the customer gets a text: <i>"one of our team will call you in the next 5 minutes"</i> → after 5 minutes the adviser who's signed in to the pipeline (and has had the fewest calls today) is rung on their number, hears the lead and <b>presses 1</b> to be put through to the customer → no answer from the adviser: the next adviser is rung → nobody picks up: the customer is texted that we'll call back shortly → the customer doesn't answer: they're texted <i>"we just tried to call you"</i>. Everything shows below and on the job.</div></div>
+  <div id="settings"></div>
+  <div class="card"><h2>Signed in now</h2><div id="online" class="sub">…</div></div>
+  <div class="card"><h2>Advisers — last 7 days</h2><div id="stats">…</div></div>
+  <div class="card"><h2>Leads called</h2><div id="list">…</div></div>
+</main></div>
+<div class="toast" id="toast"></div>
+<script>
+'use strict';
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+let ME = null, CFG = {}, CFGAT = null, STAFF = [];
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const isBoss = () => ME === KithCore.BOSS;
+async function get(p) { const r = await fetch(SB + '/rest/v1/' + p, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => { STAFF = (list || KithCore.now()).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)));
+    STAFF.filter(p => KithCore.hasRole(p, 'director') || KithCore.hasRole(p, 'adviser')).forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }); });
+  try { const sv = JSON.parse(localStorage.getItem('kith-crm-me') || 'null'); if (sv && sv.t > Date.now() - 12 * 3600e3) { ME = sv.name; setTimeout(start, 0); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, document.getElementById('pin').value)) { document.getElementById('gerr').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-crm-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {} start();
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.style.display = 'block'; setTimeout(() => el.style.display = 'none', 2500); }
+const dt = t => t ? new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+async function loadCfg() { const r = await get('jobs?id=eq.__callcfg__&select=data,updated_at'); CFG = (r[0] && r[0].data) || {}; CFGAT = r[0] ? r[0].updated_at : null; }
+function settingsH() {
+  const advisers = STAFF.filter(p => KithCore.hasRole(p, 'adviser') || KithCore.hasRole(p, 'director'));
+  const nums = CFG.numbers || {}, days = CFG.days || [1, 2, 3, 4, 5, 6], D = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  if (!isBoss()) return `<div class="card"><h2>Settings</h2><div class="sub">Calls are <b>${CFG.on ? 'ON' : 'OFF'}</b>. Your number: <b>${esc(nums[ME] || 'not set — ask Logan')}</b>. Keep the pipeline open while you're working so leads can ring you.</div></div>`;
+  return `<div class="card"><h2>Settings (Logan)</h2>
+    <div class="grid">
+      <label class="f">Lead calls<select id="c_on"><option value="1"${CFG.on ? ' selected' : ''}>ON — call website leads</option><option value=""${CFG.on ? '' : ' selected'}>OFF</option></select></label>
+      <label class="f">Call the lead after (minutes)<input id="c_delay" type="number" min="1" max="30" value="${esc(CFG.delayMin || 5)}"></label>
+      <label class="f">Opening from<input id="c_from" type="time" value="${esc(CFG.from || '08:30')}"></label>
+      <label class="f">Opening to<input id="c_to" type="time" value="${esc(CFG.to || '18:00')}"></label>
+      <label class="f">Number put in the texts<input id="c_tel" value="${esc(CFG.tel || '020 4629 9469')}"></label>
+    </div>
+    <div style="margin-top:8px" class="sub">Days: ${D.map((d, i) => `<label style="margin-right:10px"><input type="checkbox" data-day="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}> ${d}</label>`).join('')}</div>
+    <h2 style="margin-top:14px">Each adviser's number to ring</h2>
+    <div class="grid">${advisers.map(p => `<label class="f">${esc(p.name === KithCore.BOSS ? 'Logan' : p.name)}<input data-num="${esc(p.name)}" value="${esc(nums[p.name] || '')}" placeholder="e.g. 020 xxxx xxxx (their line)"></label>`).join('')}</div>
+    <div class="sub" style="margin-top:6px">Leave blank and that person is never rung. Ringing uses the Twilio number; the customer sees the KITH caller id (Twilio setting).</div>
+    <div style="margin-top:10px"><button class="btn gold" onclick="saveCfg()">💾 Save</button></div></div>`;
+}
+async function saveCfg() {
+  const next = Object.assign({}, CFG, { on: !!document.getElementById('c_on').value, delayMin: +document.getElementById('c_delay').value || 5,
+    from: document.getElementById('c_from').value || '08:30', to: document.getElementById('c_to').value || '18:00', tel: document.getElementById('c_tel').value.trim(),
+    days: [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => +x.dataset.day), numbers: {} , by: ME, at: new Date().toISOString() });
+  document.querySelectorAll('[data-num]').forEach(i => { if (i.value.trim()) next.numbers[i.dataset.num] = i.value.trim(); });
+  const body = JSON.stringify({ data: next, updated_at: new Date().toISOString() });
+  const r = CFGAT ? await fetch(SB + '/rest/v1/jobs?id=eq.__callcfg__&updated_at=eq.' + encodeURIComponent(CFGAT), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body })
+    : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify(Object.assign({ id: '__callcfg__' }, JSON.parse(body))) });
+  if (r.ok && (await r.json()).length) { toast('Saved'); await load(); } else toast('Not saved — someone else changed it, try again');
+}
+const ST = { texted: ['amber', 'Texted — call due'], calling: ['blue', 'Ringing adviser'], connecting: ['blue', 'Connecting'], spoke: ['green', 'Spoke to customer'], noanswer: ['red', 'Customer didn\'t answer — texted'], nobody: ['red', 'No adviser picked up — texted'], done: ['', 'Already being called'] };
+async function load() {
+  await loadCfg();
+  document.getElementById('settings').innerHTML = settingsH();
+  const on = await get('jobs?select=id,data&id=like.__online__*'), now = Date.now();
+  const live = on.map(x => x.data || {}).filter(o => now - (+o.t || 0) < 3 * 60e3);
+  document.getElementById('online').innerHTML = live.length ? live.map(o => `<div><span class="dot"></span>${esc(o.name === KithCore.BOSS ? 'Logan' : o.name)} ${(CFG.numbers || {})[o.name] ? '<span class="pill green">will be rung</span>' : '<span class="pill">no number set</span>'}</div>`).join('') : 'Nobody signed in to the pipeline right now — leads get the "we\'ll call you back" text.';
+  const since = new Date(now - 7 * 864e5).toISOString();
+  const rows = await get('jobs?select=id,data&id=like.web-*&data->callFlow=not.is.null&order=id.desc&limit=200');
+  const L = rows.map(x => Object.assign({ id: x.id }, x.data)).filter(j => j.callFlow && (j.callFlow.textedAt || 0) >= now - 7 * 864e5);
+  const S = {};
+  L.forEach(j => { const c = j.callFlow; (c.tried || []).forEach(n => { const s = S[n] = S[n] || { rung: 0, missed: 0, took: 0, spoke: 0 }; s.rung++; });
+    (c.missed || []).forEach(n => { (S[n] = S[n] || { rung: 0, missed: 0, took: 0, spoke: 0 }).missed++; });
+    if (c.who && /^(connecting|spoke|noanswer)$/.test(c.state)) { const s = S[c.who] = S[c.who] || { rung: 0, missed: 0, took: 0, spoke: 0 }; s.took++; if (c.state === 'spoke') s.spoke++; } });
+  const names = Object.keys(S);
+  document.getElementById('stats').innerHTML = names.length ? '<table><tr><th>Adviser</th><th class="n">Rung</th><th class="n">Picked up</th><th class="n">Missed</th><th class="n">Spoke to customer</th><th class="n">Pick-up rate</th></tr>' +
+    names.map(n => { const s = S[n], rate = s.rung ? Math.round(s.took / s.rung * 100) : 0; return `<tr><td>${esc(n === KithCore.BOSS ? 'Logan' : n)}</td><td class="n">${s.rung}</td><td class="n">${s.took}</td><td class="n" style="color:${s.missed ? 'var(--red)' : ''}">${s.missed}</td><td class="n">${s.spoke}</td><td class="n"><b style="color:${rate >= 80 ? 'var(--green)' : rate >= 50 ? 'var(--amber)' : 'var(--red)'}">${rate}%</b></td></tr>`; }).join('') + '</table>'
+    : '<div class="sub">No calls yet.</div>';
+  document.getElementById('list').innerHTML = L.length ? '<table><tr><th>When</th><th>Customer</th><th>Car / wants</th><th>Outcome</th><th>What happened</th></tr>' + L.map(j => { const c = j.callFlow, st = ST[c.state] || ['', c.state], v = j.vehicle || {};
+      return `<tr><td>${dt(c.textedAt)}</td><td>${esc(j.name || '')}<div class="sub">${esc(j.phone || '')}</div></td><td>${esc([v.year, v.make, v.model].filter(Boolean).join(' '))}<div class="sub">${esc((j.jobs || []).map(x => x.name).join(', '))}</div></td>
+        <td><span class="pill ${st[0]}">${esc(st[1])}</span>${c.who ? '<div class="sub">' + esc(c.who) + '</div>' : ''}</td><td class="sub">${(c.events || []).slice(-5).map(e => esc(dt(e.t) + ' · ' + e.s)).join('<br>')}</td></tr>`; }).join('') + '</table>'
+    : '<div class="sub">No website leads have been called yet' + (CFG.on ? '.' : ' — calls are OFF (turn them on above).') + '</div>';
+}
+function start() { document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'block'; document.getElementById('me').textContent = ME === KithCore.BOSS ? 'Logan' : ME;
+  load().catch(e => toast('Could not load: ' + e.message)); setInterval(() => { if (!document.activeElement || !/INPUT|SELECT/.test(document.activeElement.tagName)) load().catch(() => {}); }, 30000); }
+</script>
+</body></html>
