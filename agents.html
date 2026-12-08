@@ -80,7 +80,7 @@
 //   __leads__             — the customer chats: what customers sent in
 // The activity log keeps the last 1,200 actions (about 5 days), the outbox about 2,000 messages.
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
-let HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
+let JOBS = {}, HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
 const AG = {
   Sarah: { icon: '💬', role: 'Customers on WhatsApp — replies, prices, bookings, reminders' },
   Joseph: { icon: '🧭', role: 'Workshop manager — chases the team, sign-offs, reports' },
@@ -114,6 +114,10 @@ async function load() {
   try {
     const [m, o, l, hb] = await Promise.all([get('jobs?id=eq.__manager__&select=data'), get('jobs?id=eq.__outbox__&select=data'), get('jobs?id=eq.__leads__&select=data'), get('jobs?id=eq.__msgcfg__&select=data->autopilot')]);
     HB = (hb[0] && hb[0].autopilot) || null;
+    // the jobs Sarah's chats are linked to — to show how each conversation ended (booked / quoted / lost)
+    const ids = [...new Set(LEADS.filter(l => (l.messages || []).some(m => m.t > Date.now() - 8 * 864e5)).map(l => l.jobId).filter(Boolean))];
+    JOBS = {};
+    for (let i = 0; i < ids.length; i += 80) { const rows = await get('jobs?select=id,stage:data->>stage,quote:data->>quote,lost:data->>lostReason&id=in.(' + ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')'); rows.forEach(r => JOBS[r.id] = r); }
     const md = (m[0] && m[0].data) || {};
     ACT = (md.activity || []).map(a => Object.assign({}, a, { t: a.t || tms(a.at) }));
     STAFF = md.staff || [];
@@ -194,6 +198,20 @@ function timeline(act, ob, agent, max) {
   return shown.length ? '<div class="list">' + shown.map(r => `<div class="item"><span class="t">${hm(r.t)}</span><span class="pill blue">${esc(AG[r.who] ? AG[r.who].icon + ' ' + r.who : r.who)}</span> ${r.html}</div>`).join('') + '</div>' : '<div class="empty">Nothing on this day.</div>';
 }
 function statusPill(m) { const s = String(m.status || ''); return s === 'sent' ? '<span class="pill green">sent</span>' : /fail|error/.test(s) ? '<span class="pill red">' + esc(s) + (m.error ? ': ' + esc(String(m.error).slice(0, 60)) : '') + '</span>' : '<span class="pill amber">' + esc(s || 'queued') + '</span>'; }
+// 8 Dec 2026 (Logan: "make them better" — 4: how each chat ended, 5: speed to lead)
+const BOOKED_ST = /^(ready|booked|po|raised|so|soraised|checkin|authwait|inprog|done|accounts|receivable|review|followup)$/;
+function outcome(c) {
+  const j = c.l.jobId && JOBS[c.l.jobId], outs = c.items.filter(i => i.dir !== 'in'), last = c.items[c.items.length - 1];
+  if (j && j.stage === 'lost') return ['Lost', 'red', j.lost || ''];
+  if ((j && BOOKED_ST.test(j.stage || '')) || outs.some(i => i.kind === 'booking_confirm' || /booked (you )?in|you'?re booked/i.test(i.text || ''))) return ['Booked', 'green', ''];
+  if (outs.some(i => /range|quote/.test(i.kind || '') || /£\s?\d/.test(i.text || ''))) return ['Price given', 'blue', ''];
+  if (last && last.dir === 'in') return ['Waiting for us', 'red', ''];
+  return ['Talking', '', ''];
+}
+function firstReplyMins(c) {
+  const fi = c.items.find(i => i.dir === 'in'); if (!fi) return null;
+  const fo = c.items.find(i => i.dir !== 'in' && i.t >= fi.t); return fo ? Math.round((fo.t - fi.t) / 60e3) : null;
+}
 function sarah(ob, inbound, act) {
   let h = '<div class="kpis">' + stats('Sarah', act, ob, inbound).map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('') + '</div>';
   // one card per customer conversation that day: what they sent + what Sarah / the team sent back
@@ -202,12 +220,19 @@ function sarah(ob, inbound, act) {
   ob.filter(m => CUST_KINDS.test(m.kind || '')).forEach(m => { const l = leadFor(m); if (!l) return; const k = l.id;
     (byLead[k] = byLead[k] || { l, items: [] }).items.push({ t: m.t, dir: agentOf(m) === 'Sarah' ? 'out' : 'team', text: m.text, kind: m.kind, status: m.status, by: m.by }); });
   const convs = Object.values(byLead).filter(c => match(c.l.name, c.l.reg, c.l.phone, c.items.map(i => i.text).join(' '))).sort((a, b) => Math.max(...b.items.map(i => i.t)) - Math.max(...a.items.map(i => i.t)));
+  convs.forEach(c => { c.items.sort((a, b) => a.t - b.t); c.out = outcome(c); c.fr = firstReplyMins(c); });
+  const cnt = k => convs.filter(c => c.out[0] === k).length, frs = convs.map(c => c.fr).filter(x => x != null).sort((a, b) => a - b);
+  const med = frs.length ? frs[Math.floor(frs.length / 2)] : null, slow = frs.filter(x => x > 5).length;
+  h += '<h2>How the chats ended</h2><div class="kpis">' + [['Booked', cnt('Booked')], ['Price given, not booked yet', cnt('Price given')], ['Still talking', cnt('Talking')], ['Waiting for us', cnt('Waiting for us')], ['Lost', cnt('Lost')]]
+    .map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('') +
+    `<div class="kpi"><b>${convs.length ? Math.round(cnt('Booked') / convs.length * 100) : 0}%</b><span>booked from today's chats</span></div></div>`;
+  h += '<h2>Speed to lead</h2><div class="kpis">' + `<div class="kpi"><b>${med == null ? '—' : med + ' min'}</b><span>typical first reply</span></div><div class="kpi"><b style="color:${slow ? 'var(--red)' : 'var(--gold)'}">${slow}</b><span>first replies slower than 5 min</span></div>` + '</div>';
   h += '<h2>Conversations (' + convs.length + ')</h2>';
   h += convs.length ? '<div class="list">' + convs.map(c => { c.items.sort((a, b) => a.t - b.t);
     const ins = c.items.filter(i => i.dir === 'in').length, outs = c.items.filter(i => i.dir === 'out').length, lastIn = c.items.filter(i => i.dir === 'in').slice(-1)[0], lastAny = c.items[c.items.length - 1];
-    const waiting = lastAny && lastAny.dir === 'in' && Date.now() - lastAny.t > 30 * 60e3;
+    const waiting = lastAny && lastAny.dir === 'in' && Date.now() - lastAny.t > 30 * 60e3, oc = c.out;
     return `<details class="item"><summary><b>${esc(c.l.name || 'New customer')}</b>${c.l.reg ? ' <span class="pill">' + esc(c.l.reg) + '</span>' : ''} <span class="sub">${esc(c.l.what || '')}</span>
-      <span class="pill">${ins} in · ${outs} from Sarah</span>${waiting ? '<span class="pill red">waiting for a reply</span>' : ''}<div class="sub">${lastIn ? hm(lastIn.t) + ' — “' + esc(String(lastIn.text || '').slice(0, 120)) + '”' : ''}</div></summary>
+      <span class="pill ${oc[1]}">${oc[0]}</span><span class="pill">${ins} in · ${outs} from Sarah</span>${c.fr != null ? '<span class="pill' + (c.fr > 5 ? ' red' : '') + '">first reply ' + c.fr + ' min</span>' : ''}${waiting ? '<span class="pill red">waiting for a reply</span>' : ''}${oc[2] ? '<span class="sub"> — ' + esc(oc[2]) + '</span>' : ''}<div class="sub">${lastIn ? hm(lastIn.t) + ' — “' + esc(String(lastIn.text || '').slice(0, 120)) + '”' : ''}</div></summary>
       <div class="chat">${c.items.map(i => `<div class="bub ${i.dir}">${esc(String(i.text || '').slice(0, 1200))}<small>${hm(i.t)} · ${i.dir === 'in' ? 'customer' : i.dir === 'out' ? 'Sarah' : esc(i.by || 'team')}${i.kind && i.dir !== 'in' ? ' · ' + esc(i.kind) : ''}${i.status && i.status !== 'sent' && i.dir !== 'in' ? ' · ' + esc(i.status) : ''}</small></div>`).join('')}</div></details>`; }).join('') + '</div>' : '<div class="empty">No customer conversations on this day.</div>';
   h += '<h2>Passed to the team</h2>' + listMsgs(ob.filter(m => m.kind === 'staff_ping' && SARAH_PING.test(m.text || '')));
   return h;
