@@ -1199,5 +1199,37 @@ console.log('Quota: Sarah\'s minute run (8 Dec)');
   ok(n < 15, 'a quiet minute stays under 15 calls (got ' + n + ')');
 }
 
+
+// 8 Dec 2026: website duplicates merge only when they really are duplicates
+{
+  const w = world(); const D = w.ctx.apDupeOf;
+  const web = (id, o) => Object.assign({ id, stage: 'intake', phone: '07437564523', reg: 'FD64 YXN', work: 'Starlight headliner · 2014 Audi A1 · £425' }, o || {});
+  const a = web('web-mxf451mw'), b = web('web-mxf46zzw');
+  ok(D(b, [a, b]) && D(b, [a, b]).id === 'web-mxf451mw', 'same phone + reg + work, sent twice → the later one merges into the first');
+  ok(!D(a, [a, b]), 'the first one is never merged into the later one');
+  ok(!D(web('web-mxf46zzx', { work: 'Bodywork · rear bumper scuff · £200' }), [a]), 'same car, different work → NOT a duplicate');
+  ok(!D(web('web-mxf46zzy', { reg: 'AB12CDE' }), [a]), 'different car → NOT a duplicate');
+  ok(!D(web('web-mxf46zzz', { phone: '07700900123' }), [a]), 'different phone → NOT a duplicate');
+  ok(!D(web('web-mxf47000', { reg: '' }), [a]), 'no reg → left alone');
+  ok(!D(web('web-mxf47001', { stageHistory: [{}, {}] }), [a]), 'a website job someone has already moved is left alone');
+  ok(!D(web('web-mxf47002'), [Object.assign(web('web-mxf451mw'), { stage: 'lost' })]), 'the other job is lost → not merged into it');
+  const real = { id: 'J573004', stage: 'labour', phone: '+447437564523', reg: 'FD64YXN', work: 'Starlight headliner 2014 Audi A1 fitted' };
+  ok(D(web('web-mxf47003', { work: 'Starlight headliner · 2014 Audi A1 · £425 · this month' }), [a, real]).id === 'J573004', 'the real job wins over another website copy');
+}
+
+
+{
+  const w = world(); const D = w.ctx.apDupeOf;
+  const mk = (id, svc, names, o) => Object.assign({ id, stage: 'intake', phone: '07443961061', reg: 'AK17XUO', service: svc, jobs: names.map(n => ({ name: n })) }, o || {});
+  const real = { id: 'J573004', stage: 'labour', phone: '07443961061', reg: 'AK17XUO', work: 'Major service (60-point)', stageHistory: [{}, {}] };
+  const s1 = mk('web-mwvcoi3p', 'Mechanical', ['Major service']), body = mk('web-mwvdi4xz', 'Bodywork', ['Front bumper: light scuff or scratch', 'Rear bumper']), s2 = mk('web-mxcbc642', 'Mechanical', ['Major service']);
+  ok(D(s1, [real, s1, body, s2]) && D(s1, [real, s1, body, s2]).id === 'J573004', 'website "Major service" → merged into the real major-service job');
+  ok(D(s2, [real, s1, body, s2]).id === 'J573004', 'the second "Major service" form → the real job too');
+  ok(!D(body, [real, s1, body, s2]), 'the bodywork form for the same car is different work → left alone');
+  const d1 = mk('web-mxf451mw', 'Starlight headliner', ['Starlight headliner — Standard'], { phone: '07437564523', reg: 'FD64YXN' });
+  const d2 = mk('web-mxf46zzw', 'Starlight headliner', ['Starlight headliner — Standard'], { phone: '07437564523', reg: 'FD64YXN' });
+  ok(D(d2, [d1, d2]) && D(d2, [d1, d2]).id === 'web-mxf451mw' && !D(d1, [d1, d2]), 'starlight headliner sent twice → second merges into the first');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

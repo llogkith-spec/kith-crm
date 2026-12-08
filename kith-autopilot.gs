@@ -247,6 +247,7 @@ function autopilotRun() {
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
+    apSafe(function () { apStepWebDupes(out, now); });     // 8 Dec: website form sent twice → merged (strict: same phone + reg + work)
     apSafe(function () { apStepLoganFeed(out, now); });     // 6 Dec: every 30 min, Logan gets what Sarah's customers want      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
     apSafe(function () { apStepSupplierJobs(out, now); });  // 5 Dec: a job Sarah made from a supplier's auto-greeting → Lost (not a job)   // 5 Dec: missed call → Sarah texts the caller within a minute, team told
     apSafe(function () { apStepSpinWins(out, now); });   // 5 Dec: "WIN K3F9QX" from the spin-the-wheel → Logan sends the voucher   // 4 Dec: "I've paid / sent £150" → accounts told + customer thanked   // 4 Dec: a booking agreed in a chat a person is having → on the calendar + confirmed
@@ -2285,6 +2286,91 @@ function apSendSms(to, text, doc) {
 }
 function apFn(name) { return apProp('SB_URL').replace(/\/$/, '') + '/functions/v1/' + name; }
 function apHeaders() { var k = apProp('SB_KEY'); return { apikey: k, Authorization: 'Bearer ' + k }; }
+
+// ---- 8 Dec 2026 (Logan: "just merge duplicates from now on — but they must be duplicates") ----
+// The website quote form makes a new job every time it's sent, so a customer who presses send twice (or fills it in
+// again later) ends up on the pipeline more than once. A website job is merged into the customer's other job ONLY when
+// all of these are true: same mobile (last 10 digits), same reg, same work asked for, the other job is still live
+// (not lost / merged / deleted), and the website job hasn't been touched (still at Intake, never moved, nothing booked,
+// no money, no quote approved). Different work on the same car, or a different car, is NOT a duplicate and is left alone.
+var AP_DUPE_EVERY_MS = 10 * 60e3, AP_DUPE_PER_RUN = 12;
+function apDupeNorm(j) {
+  var ph = String(j.phone || j.waNumber || '').replace(/\D/g, ''); if (ph.indexOf('44') === 0) ph = '0' + ph.slice(2);
+  var reg = String(j.reg || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  // website jobs carry what was asked for in jobs[].name (service as a fallback); other jobs in work
+  var asked = (j.jobs || []).map(function (x) { return x && x.name ? String(x.name) : ''; }).filter(String).sort().join(' + ');
+  var work = String(j.work || asked || j.service || '').toLowerCase().replace(/£\s?[\d,.]+(\s*[–-]\s*£?\s?[\d,.]+)?/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return { ph: ph.slice(-10), reg: reg, work: work.slice(0, 120) };
+}
+function apJobTime(j) {
+  var t = Date.parse(j.createdAt || j.enquiredAt || '') || 0;
+  if (!t && /^web-/.test(String(j.id))) t = parseInt(String(j.id).slice(4), 36) || 0;
+  if (!t) { var m = String(j.id || '').match(/(\d{13})/); if (m) t = +m[1]; }
+  return t;
+}
+function apUntouchedWebJob(j) {
+  if (!j || !/^web-/.test(String(j.id || ''))) return false;
+  if (j.mergedInto || j.deleted || j.stage !== 'intake') return false;
+  if ((j.stageHistory || []).length > 1 || j.bookedFor || j.quoteAccepted || j.approved || (j.payments || []).length || j.paid) return false;
+  return true;
+}
+function apSameWork(a, b) {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  var short = a.length < b.length ? a : b, long = a.length < b.length ? b : a;
+  return short.length >= 12 && long.indexOf(short) === 0;
+}
+// the job `dup` duplicates, or null
+function apDupeOf(dup, others) {
+  if (!apUntouchedWebJob(dup)) return null;
+  var d = apDupeNorm(dup); if (d.ph.length < 10 || d.reg.length < 5 || !d.work) return null;
+  var td = apJobTime(dup);
+  var c = (others || []).filter(function (o) {
+    if (!o || o.id === dup.id || o.mergedInto || o.deleted || o.stage === 'lost' || String(o.id).indexOf('__') === 0) return false;
+    var n = apDupeNorm(o);
+    if (n.ph !== d.ph || n.reg !== d.reg) return false;
+    // a website job only merges into an OLDER job; the older real job (not a web form) wins
+    if (apJobTime(o) && td && apJobTime(o) > td) return false;
+    // same work — or the other job is a real job already being dealt with for this car (the form was filled again)
+    return apSameWork(n.work, d.work) || (!/^web-/.test(String(o.id)) && o.stage !== 'intake' && apSameWork(n.work.slice(0, 24), d.work.slice(0, 24)));
+  });
+  if (!c.length) return null;
+  c.sort(function (a, b) { var wa = /^web-/.test(String(a.id)) ? 1 : 0, wb = /^web-/.test(String(b.id)) ? 1 : 0; return wa - wb || apJobTime(a) - apJobTime(b); });
+  return c[0];
+}
+function apStepWebDupes(out, now) {
+  var last = +apProp('AP_DUPE_LAST', '0') || 0;
+  if (now - last < AP_DUPE_EVERY_MS) return;
+  PropertiesService.getScriptProperties().setProperty('AP_DUPE_LAST', String(now));
+  var seen = {}; String(apProp('AP_DUPE_SEEN', '')).split(',').forEach(function (x) { if (x) seen[x] = 1; });
+  var r = apSb('jobs?select=id,data&id=like.web-*&data->>stage=eq.intake&order=id.desc&limit=200');
+  var web = ((r && r.data) || []).map(function (x) { var j = x.data || {}; j.id = x.id; return j; }).filter(function (j) { return !seen[j.id] && apUntouchedWebJob(j); });
+  var merged = 0, checked = 0;
+  web.slice(0, AP_DUPE_PER_RUN).forEach(function (dup) {
+    checked++; seen[dup.id] = 1;
+    var d = apDupeNorm(dup); if (d.ph.length < 10 || d.reg.length < 5) return;
+    var q = apSb('jobs?select=id,data&or=(data->>phone.ilike.*' + d.ph.slice(-9) + '*,data->>waNumber.ilike.*' + d.ph.slice(-9) + '*)&limit=50');
+    var others = ((q && q.data) || []).map(function (x) { var j = x.data || {}; j.id = x.id; return j; });
+    var keep = apDupeOf(dup, others); if (!keep) return;
+    var when = apTs(new Date()), what = String(dup.work || '').slice(0, 140);
+    var ok = apCasJob(dup.id, function (j) {
+      if (!apUntouchedWebJob(j)) return null;
+      j.mergedInto = keep.id; j.stage = 'lost'; j.lostReason = 'Duplicate record'; j.noCustomerMsg = true; j.stageAt = Date.now();
+      j.log = (j.log || []).concat([{ t: when, s: '✕ Merged automatically — same customer, same car, same work as ' + (keep.jobNo || keep.id) }]);
+      return j;
+    });
+    if (!ok) return;
+    apCasJob(keep.id, function (k) {
+      k.log = (k.log || []).concat([{ t: when, s: 'ℹ Same customer sent the website form again (' + dup.id + (what ? ': ' + what : '') + ') — merged into this job' }]);
+      return k;
+    });
+    merged++;
+  });
+  var ids = Object.keys(seen).slice(-600);
+  PropertiesService.getScriptProperties().setProperty('AP_DUPE_SEEN', ids.join(','));
+  if (merged) out.notes.push('website duplicates merged: ' + merged + ' (' + checked + ' checked)');
+}
+
 function apSb(path, opt) {
   opt = opt || {};
   var h = apHeaders(); h['Content-Type'] = 'application/json';
