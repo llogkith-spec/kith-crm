@@ -127,9 +127,14 @@ function leadFor(m) { const n = num(m.to); return LEADS.find(l => (m.leadId && l
 // which agent sent an outbox message
 function agentOf(m) {
   if (CUST_KINDS.test(m.kind || '') && !/logkith|joel|elvis|paul|ali|sudha/i.test(m.by || '')) return 'Sarah';
-  if (m.kind === 'manager' || m.kind === 'staff_ping') return /^(💷|🏦|📒|💸)/.test(m.text || '') || /\bAisha\b/.test(m.text || '') ? 'Aisha' : 'Joseph';
+  if (m.kind === 'manager' || m.kind === 'staff_ping') {
+    if (/^(💷|🏦|📒|💸)/.test(m.text || '') || /\bAisha\b/.test(m.text || '')) return 'Aisha';
+    if (m.kind === 'staff_ping' && SARAH_PING.test(m.text || '')) return 'Sarah';     // Sarah handing a customer to the team
+    return 'Joseph';
+  }
   return '';
 }
+const SARAH_PING = /AI handover|Needs you|HIRE CAR|Booked in|Sarah booked|Sarah's chats|Voicemail|answered a call|Courtesy car|KITH inbox ·/;
 const match = (...xs) => !Q || xs.join(' ').toLowerCase().includes(Q);
 function render() {
   document.getElementById('dayname').textContent = new Date(DAY + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) + (DAY === today() ? ' (today)' : '');
@@ -150,8 +155,8 @@ function stats(name, act, ob, inbound) {
   if (name === 'Sarah') {
     const chats = new Set(inbound.map(x => x.l.id)), cust = mine.length, failed = mine.filter(m => /fail|error/i.test(m.status || '')).length;
     const booked = mine.filter(m => m.kind === 'booking_confirm' || /booked (you )?in|you'?re booked/i.test(m.text || '')).length;
-    const hand = ob.filter(m => m.kind === 'staff_ping' && /Needs you|HIRE CAR|Booked in|Sarah booked/.test(m.text || '')).length;
-    return [['Customers who wrote in', chats.size], ['Messages she sent', cust], ['Bookings made', booked], ['Passed to the team', hand], ['Failed to send', failed]];
+    const hand = ob.filter(m => m.kind === 'staff_ping' && SARAH_PING.test(m.text || '')).length;
+    return [['Customers who wrote in', chats.size], ['Messages she sent', mine.filter(m => CUST_KINDS.test(m.kind)).length], ['Bookings made', booked], ['Passed to the team', hand], ['Failed to send', failed]];
   }
   const people = new Set(a.map(x => x.name).filter(Boolean));
   return [['Actions', a.length], ['Chases', a.filter(x => /^chase/.test(x.kind)).length], ['Escalations', a.filter(x => x.kind === 'escalate').length],
@@ -188,7 +193,7 @@ function sarah(ob, inbound, act) {
     return `<details class="item"><summary><b>${esc(c.l.name || 'New customer')}</b>${c.l.reg ? ' <span class="pill">' + esc(c.l.reg) + '</span>' : ''} <span class="sub">${esc(c.l.what || '')}</span>
       <span class="pill">${ins} in · ${outs} from Sarah</span>${waiting ? '<span class="pill red">waiting for a reply</span>' : ''}<div class="sub">${lastIn ? hm(lastIn.t) + ' — “' + esc(String(lastIn.text || '').slice(0, 120)) + '”' : ''}</div></summary>
       <div class="chat">${c.items.map(i => `<div class="bub ${i.dir}">${esc(String(i.text || '').slice(0, 1200))}<small>${hm(i.t)} · ${i.dir === 'in' ? 'customer' : i.dir === 'out' ? 'Sarah' : esc(i.by || 'team')}${i.kind && i.dir !== 'in' ? ' · ' + esc(i.kind) : ''}${i.status && i.status !== 'sent' && i.dir !== 'in' ? ' · ' + esc(i.status) : ''}</small></div>`).join('')}</div></details>`; }).join('') + '</div>' : '<div class="empty">No customer conversations on this day.</div>';
-  h += '<h2>Passed to the team</h2>' + listMsgs(ob.filter(m => m.kind === 'staff_ping' && /Needs you|HIRE CAR|Booked in|Sarah booked|Sarah's chats|Voicemail|answered a call/.test(m.text || '')));
+  h += '<h2>Passed to the team</h2>' + listMsgs(ob.filter(m => m.kind === 'staff_ping' && SARAH_PING.test(m.text || '')));
   return h;
 }
 function listMsgs(ms) { ms = ms.filter(m => match(m.text, staffName(m.to))).sort((a, b) => b.t - a.t);
