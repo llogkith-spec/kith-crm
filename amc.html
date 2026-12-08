@@ -88,8 +88,8 @@
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const ROW = '__amc__', DAY = 864e5, PROMISE_H = 24, PROMISE_GBP = 50;
 const STAGES = [
-  ['new', 'New claim'], ['partner', 'Sent to Qdos'], ['liability', 'Liability check'], ['insurer', 'Insurer notified'],
-  ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Claim submitted'],
+  ['new', 'Form in'], ['acked', '"We\'ve got it" sent'], ['ownins', 'Their insurer told'], ['partner', 'Sent to Qdos'], ['liability', 'Liability check'],
+  ['hire', 'Courtesy car (Kindertons)'], ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Claim submitted'],
   ['partpaid', 'Part paid'], ['paid', 'Paid'], ['closed', 'Closed'], ['rejected', 'Rejected / fault']];
 const SLABEL = Object.fromEntries(STAGES);
 const OPEN = STAGES.map(s => s[0]).filter(k => !['paid', 'closed', 'rejected'].includes(k));
@@ -196,7 +196,7 @@ function card(c) {
     ${NEXT[c.stage] ? `<div style="display:flex;gap:6px;margin-top:7px"><button class="btn sm gold" style="flex:1" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${NEXT[c.stage]}')">Next → ${esc(SLABEL[NEXT[c.stage]])}</button>${c.stage !== 'new' ? `<button class="btn sm" title="Back a stage" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${PREV[c.stage]}')">←</button>` : ''}</div>` : ''}</div>`;
 }
 // 7 Dec (Logan: "how do I move this"): one tap on the card moves the claim to the next stage (← goes back one)
-const FLOW = ['new', 'partner', 'liability', 'insurer', 'approved', 'repair', 'repaired', 'submitted', 'paid', 'closed'];
+const FLOW = ['new', 'acked', 'ownins', 'partner', 'liability', 'hire', 'approved', 'repair', 'repaired', 'submitted', 'paid', 'closed'];
 const NEXT = {}, PREV = {}; FLOW.forEach((k, i) => { if (FLOW[i + 1]) NEXT[k] = FLOW[i + 1]; if (i) PREV[k] = FLOW[i - 1]; }); NEXT.partpaid = 'paid'; PREV.partpaid = 'submitted';
 async function moveClaim(id, to) {
   try { await saveClaim(id, c => { const from = c.stage; c.stage = to; c.log = (c.log || []).concat([{ t: stamp(), s: (SLABEL[from] || from) + ' → ' + (SLABEL[to] || to) + ' — ' + myName() }]); });
@@ -481,7 +481,7 @@ async function qdosSend() {
     await saveClaim(CUR.id, c => {
       c.qdosSent = rec; c.qdosHistory = (c.qdosHistory || []).concat([rec]); c.qdos = { to, cc, subject, text }; c.qdosPick = pick;
       c.partner = Object.assign({}, c.partner, { name: (c.partner && c.partner.name) || 'Qdos', sent: new Date().toISOString().slice(0, 10) });
-      if (c.stage === 'new') c.stage = 'partner';
+      if (['new', 'acked', 'ownins'].includes(c.stage)) c.stage = 'partner';
       c.log = (c.log || []).concat([{ t: stamp(), s: 'Claim form + ' + atts.length + ' file(s) emailed to Qdos (' + to + ')' + (rec.skipped.length ? ' — not attached: ' + rec.skipped.join(', ') : '') + ' — ' + myName() }]);
     });
     toast('Sent to Qdos ✓'); CUR = JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === CUR.id))); drawPanel(); render();
@@ -498,7 +498,7 @@ const F = (path, label, type, opts) => {
 };
 function openClaim(id) {
   const c = DATA.claims.find(x => x.id === id); if (!c) return;
-  CUR = JSON.parse(JSON.stringify(c)); drawPanel();
+  CUR = JSON.parse(JSON.stringify(c)); if (CUR.stage === 'hire') { CUR.hire = CUR.hire || {}; if (!CUR.hire.company) CUR.hire.company = 'Kindertons'; } drawPanel();
   document.getElementById('ov').classList.add('open');
 }
 function closePanel() { document.getElementById('ov').classList.remove('open'); CUR = null; }
@@ -511,7 +511,7 @@ function drawPanel() {
     <button class="btn" onclick="closePanel()">✕</button></div>
   <div class="sec"><h4>Stage</h4><div class="grid">${F('stage', 'Where the claim is', 'select', STAGES)}
     <div><div class="sub">Next step</div><div style="font-weight:700">${esc(nextStep(c))}</div></div></div>
-    <div style="margin-top:6px">${flags(c)}</div></div>
+    <div style="margin-top:6px">${flags(c)}</div>${stepH(c)}</div>
   ${formH(job || JOBS.find(j => j.id === c.jobId), c)}
   ${qdosH(c)}
   <div class="sec"><h4>Claimant (our customer)</h4><div class="grid">
@@ -555,13 +555,41 @@ function drawPanel() {
   <div class="sticky"><button class="btn gold" onclick="saveCur()">💾 Save</button><button class="btn" style="border-color:var(--gold);color:var(--gold)" onclick="document.getElementById('q_send').scrollIntoView({behavior:'smooth',block:'center'});qdosSend()">📨 Send to Qdos</button><button class="btn" onclick="closePanel()">Close</button>
     ${c.claimant && c.claimant.phone ? `<a class="btn" href="https://wa.me/${esc(String(c.claimant.phone).replace(/\D/g, '').replace(/^0/, '44'))}" target="_blank">WhatsApp claimant</a>` : ''}</div>`;
   setTimeout(qdosFilesDraw, 0);
-  document.querySelectorAll('#panel [data-p]').forEach(el => el.addEventListener('change', () => { readInputs(); if (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'checkbox' || el.type === 'number') drawPanel(); }));
+  document.querySelectorAll('#panel [data-p]').forEach(el => el.addEventListener('change', () => { document.querySelectorAll('#panel [data-p="' + el.getAttribute('data-p') + '"]').forEach(o => { if (o !== el) { if (o.type === 'checkbox') o.checked = el.checked; else o.value = el.value; } }); readInputs(); if (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'checkbox' || el.type === 'number') drawPanel(); }));
 }
 const sameReg = (j, c) => (j.reg && c.vehicle && c.vehicle.reg && String(j.reg).replace(/\s/g, '').toUpperCase() === String(c.vehicle.reg).replace(/\s/g, '').toUpperCase()) ? 1 : 0;
+
+// ---- 8 Dec (Logan): the flow — form in → tell them we've got it → make sure they've told their own insurer → send to
+// Qdos → Qdos checks liability → courtesy car through Kindertons accident management → repair approval → … Each step
+// shows what to do here, in the claim, with the message ready to send on WhatsApp.
+const first = c => String((c.claimant || {}).name || '').trim().split(/\s+/)[0] || 'there';
+const waLink = (c, text) => { let d = String((c.claimant || {}).phone || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '44' + d.slice(1); return d ? 'https://wa.me/' + d + '?text=' + encodeURIComponent(text) : ''; };
+const MSG = {
+  ack: c => `Hi ${first(c)}, thanks — we've received your accident claim for ${String((c.vehicle || {}).reg || 'your car').toUpperCase()}. KITH Cars Accident Management will deal with the other driver's insurer for you, at no cost to you.\n\nNext step: please let your own insurer${(c.claimant || {}).insurer ? ' (' + c.claimant.insurer + ')' : ''} know about the accident — just report it, don't make a claim with them — and send us the reference number they give you.\n\nWe'll be in touch about your courtesy car shortly.\nKITH Cars Accident Management`,
+  ins: c => `Hi ${first(c)}, quick one — have you told your own insurer${(c.claimant || {}).insurer ? ' (' + c.claimant.insurer + ')' : ''} about the accident yet? Just report it as non-fault, don't claim with them. Please send us the reference they give you so we can move your claim on.\nKITH Cars Accident Management`,
+  car: c => `Hi ${first(c)}, good news — your claim has been accepted and we're arranging your courtesy car through our accident management partner, Kindertons. They'll contact you to book it in; please have your driving licence ready.\nKITH Cars Accident Management`,
+  approved: c => `Hi ${first(c)}, your repair has been approved. We'll be in touch to book your car in at KITH Cars, Unit 1 Soho Mills, Hackbridge SM6 7HN.\nKITH Cars Accident Management`
+};
+function waBtn(c, key, label) { const u = waLink(c, MSG[key](c)); return u ? `<a class="btn sm gold" href="${esc(u)}" target="_blank" rel="noopener" onclick="markMsg('${esc(c.id)}','${key}')">💬 ${label}</a>` : '<span class="sub">No mobile number on the claim.</span>'; }
+async function markMsg(id, key) { try { await saveClaim(id, c => { c.msgs = Object.assign({}, c.msgs, { [key]: stamp() }); c.log = (c.log || []).concat([{ t: stamp(), s: 'WhatsApp opened: ' + key + ' — ' + myName() }]); }); } catch (e) {} }
+function stepH(c) {
+  const sent = k => c.msgs && c.msgs[k] ? ` <span class="pill green">sent ${esc(c.msgs[k])}</span>` : '';
+  const box = inner => `<div style="margin-top:10px;padding:10px;border:1px dashed var(--gold);border-radius:10px">${inner}</div>`;
+  switch (c.stage) {
+    case 'new': return box(`<b>1 · Tell them we've got their claim</b>${sent('ack')}<div class="sub" style="margin:4px 0 8px">Opens WhatsApp with the message ready — it also asks them to tell their own insurer.</div>${waBtn(c, 'ack', 'Send "we\'ve received your claim"')}`);
+    case 'acked': return box(`<b>2 · Have they told their own insurer?</b>${sent('ins')}<div class="grid" style="margin-top:6px">${F('claimant.insurerTold', 'Told their insurer?', 'select', [['', '—'], ['yes', 'Yes'], ['no', 'Not yet']])}${F('claimant.insurer', 'Their insurer')}${F('claimant.insurerRef', 'Their insurer\'s reference')}</div><div style="margin-top:8px">${waBtn(c, 'ins', 'Remind them')}</div>`);
+    case 'ownins': return box(`<b>3 · Send the claim to Qdos</b><div class="sub" style="margin-top:4px">Use 📨 Send to Qdos below — the filled Qdos form goes with the photos.</div>`);
+    case 'partner': case 'liability': return box(`<b>${c.stage === 'partner' ? '4' : '5'} · Qdos checks liability</b><div class="grid" style="margin-top:6px">${F('liability', 'Liability', 'select', [['', 'Not known yet'], ['admitted', 'Admitted'], ['disputed', 'Disputed'], ['split', 'Split'], ['denied', 'Denied — fault']])}${F('partner.ref', 'Qdos reference')}${F('partner.handler', 'Qdos handler')}</div>`);
+    case 'hire': return box(`<b>6 · Courtesy car through Kindertons</b>${sent('car')}<div class="grid" style="margin-top:6px">${F('hire.company', 'Hire company')}${F('hire.ref', 'Kindertons reference')}${F('hire.car', 'Car given (reg / model)')}${F('hire.start', 'Out', 'date')}</div><div style="margin-top:8px">${waBtn(c, 'car', 'Tell them Kindertons will call')}</div>`);
+    case 'approved': return box(`<b>7 · Repair approved</b>${sent('approved')}<div class="grid" style="margin-top:6px">${F('repair.assessor', 'Engineer / assessor')}${F('repair.approved', 'Approved on', 'date')}</div><div style="margin-top:8px">${waBtn(c, 'approved', 'Tell them it\'s approved')}</div>`);
+    default: return '';
+  }
+}
 function nextStep(c) {
   const s = c.stage, p = promise(c);
-  if (p.state === 'open') return 'Get them in a courtesy car — promise runs out in ' + Math.round(p.left / 3600e3) + 'h';
-  return ({ new: 'Check it\'s non-fault, then send the claim to Qdos (📨 below)', partner: 'Qdos to confirm liability with the third party insurer', liability: 'Liability agreed? Notify the insurer', insurer: 'Get the repair approved / engineer booked',
+  if (p.state === 'open' && ['liability', 'hire'].includes(s)) return 'Get them in a courtesy car (Kindertons) — promise runs out in ' + Math.round(p.left / 3600e3) + 'h';
+  return ({ new: 'Message the customer: we\'ve got your claim', acked: 'Make sure they\'ve told their own insurer (and got a reference)', ownins: 'Send the claim to Qdos (📨 below)',
+    partner: 'Qdos checks liability with the other driver\'s insurer', liability: 'Liability agreed → book the courtesy car with Kindertons', hire: 'Courtesy car out → get the repair approved',
     approved: 'Book the repair (link the pipeline job)', repair: 'Finish the repair', repaired: 'Car back to the customer, stop hire + storage, submit the claim', submitted: 'Chase payment',
     partpaid: 'Chase the rest', paid: 'Close it', closed: '—', rejected: '—' })[s] || '';
 }
