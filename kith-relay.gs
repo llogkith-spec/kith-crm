@@ -687,8 +687,31 @@ function sendEmail(b) {
       blob.setName(b.pdfName || 'KITH Cars estimate.pdf');
       opts.attachments = [blob];
     }
+    // 8 Dec 2026 (Logan: send Qdos the claim form "straight away" with the documents attached) — cc, plus any number
+    // of attachments: files built in the CRM (b.files: {name, mime, b64}) and stored photos/documents (b.urls: {url,
+    // name}). Gmail's limit is 25 MB a message, so attachments stop at 20 MB and the rest are listed in `skipped`.
+    var cc = String(b.cc || '').split(/[,;\s]+/).filter(function (x) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x); });
+    if (cc.length) opts.cc = cc.join(',');
+    var att = opts.attachments || [], bytes = 0, skipped = [], LIMIT = 20 * 1024 * 1024;
+    (b.files || []).forEach(function (f) {
+      if (!f || !f.b64) return;
+      var bl = Utilities.newBlob(Utilities.base64Decode(String(f.b64)), f.mime || 'application/octet-stream', f.name || 'file');
+      var n = bl.getBytes().length; if (bytes + n > LIMIT) { skipped.push(f.name || 'file'); return; }
+      bytes += n; att.push(bl);
+    });
+    (b.urls || []).forEach(function (u) {
+      if (!u || !/^https:\/\//.test(String(u.url || ''))) return;
+      try {
+        var r = UrlFetchApp.fetch(u.url, { muteHttpExceptions: true });
+        if (r.getResponseCode() >= 300) { skipped.push(u.name || u.url); return; }
+        var bl = r.getBlob(); if (u.name) bl.setName(u.name);
+        var n = bl.getBytes().length; if (bytes + n > LIMIT) { skipped.push(u.name || u.url); return; }
+        bytes += n; att.push(bl);
+      } catch (e) { skipped.push(u.name || u.url); }
+    });
+    if (att.length) opts.attachments = att;
     GmailApp.sendEmail(to, b.subject || 'Your estimate — KITH Cars', b.text || '', opts);
-    return { ok: true, via: 'gmail', from: Session.getEffectiveUser().getEmail() };
+    return { ok: true, via: 'gmail', from: Session.getEffectiveUser().getEmail(), attached: att.length, skipped: skipped };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }

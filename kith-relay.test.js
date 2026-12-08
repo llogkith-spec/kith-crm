@@ -125,5 +125,19 @@ console.log('5. Sarah answers a call nobody picked up (Logan 7 Dec)');
  const r2=H.ctx.voiceCall({voice:'rec',CallSid:'CA4',AccountSid:'AC1',From:'+447700900556',RecordingDuration:'0'});
  R('no words → normal missed-call text',/447700900556/.test(H.db.props.MISSED_CALLS||'')&&/send you a message now/.test(r2));}
 
+
+// 8 Dec 2026: email with cc + several attachments (Accident Management → Qdos)
+{const H=make();const sent=[];H.ctx.GmailApp={sendEmail:(to,sub,text,o)=>sent.push({to,sub,text,o})};H.ctx.Session={getEffectiveUser:()=>({getEmail:()=>'me@x'})};
+ H.ctx.Utilities.base64Decode=x=>Array.from(Buffer.from(x,'base64'));
+ H.ctx.Utilities.newBlob=(bytes,mime,name)=>({getBytes:()=>bytes,name,mime,setName(n){this.name=n;return this}});
+ const f0=H.ctx.UrlFetchApp.fetch;
+ H.ctx.UrlFetchApp.fetch=(u)=>/bad/.test(u)?{getResponseCode:()=>404}:{getResponseCode:()=>200,getBlob:()=>({getBytes:()=>[1,2,3],name:'x',setName(n){this.name=n;return this}})};
+ const r=H.ctx.sendEmail({to:'claims@example.co.uk',cc:'a@example.co.uk; nope, b@example.co.uk',subject:'New claim',text:'hi',
+   files:[{name:'Qdos claim form AB12.pdf',mime:'application/pdf',b64:Buffer.from('PDF').toString('base64')}],
+   urls:[{url:'https://store/p1.jpg',name:'photo 1.jpg'},{url:'https://store/bad.jpg',name:'missing.jpg'},{url:'http://insecure/x.jpg'}]});
+ R('email: sent with cc',r.ok&&sent[0]&&sent[0].o.cc==='a@example.co.uk,b@example.co.uk',JSON.stringify(r));
+ R('email: PDF + photo attached, missing one listed',sent[0]&&sent[0].o.attachments.length===2&&sent[0].o.attachments[0].name==='Qdos claim form AB12.pdf'&&sent[0].o.attachments[1].name==='photo 1.jpg'&&r.skipped.join()==='missing.jpg',JSON.stringify(r));
+ H.ctx.UrlFetchApp.fetch=f0;}
+
 console.log('\n'+(FAILN?'✗ ':'✓ ')+PASSN+' passed, '+FAILN+' failed');
 if(FAILN)process.exitCode=1;

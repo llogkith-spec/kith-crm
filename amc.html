@@ -343,6 +343,139 @@ async function fillAllFromForms() {   // claims already on the board get their b
   for (const c of need) { const j = JOBS.find(x => x.id === c.jobId); try { await saveClaim(c.id, cc => fillFromForm(cc, j) ? undefined : false); } catch (e) {} }
 }
 
+
+// ---- 8 Dec (Logan: "send Qdos the form in their format by email straight away, with the documents attached") ----
+// The claim builds the filled Qdos "Vehicle Collision Claim Form" PDF (kith-qdos.js, the same PDF the website's claims
+// desk makes) and emails it through the relay (Gmail) with the photos/documents ticked. Qdos contacts default to the
+// ones Logan already emails (Mason Hughes, cc S. Rombach) and can be changed per claim; the change is remembered.
+const QDOS_TO = 'mhughes@qdosassist.co.uk', QDOS_CC = 'srombach@qdosassist.co.uk';
+const BUCKET = 'job-sheets';
+let QS = { files: null, sending: 0, confirm: 0 };
+function loadScript(src) { return new Promise((ok, no) => { if (document.querySelector('script[src="' + src + '"]')) return ok(); const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = () => no(new Error('could not load ' + src)); document.head.appendChild(t); }); }
+async function qdosLibs() { if (!window.PDFLib) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js'); if (!window.KithQdos) await loadScript('kith-qdos.js'); }
+// the form answers, with anything typed into the claim on top (the claim is the latest word)
+function qdosAnswers(c, j) {
+  const f = formOf(j, c), a = Object.assign({}, f ? f.answers : {});
+  const set = (k, v) => { if (v != null && String(v).trim() !== '') a[k] = String(v).trim(); };
+  const cl = c.claimant || {}, v = c.vehicle || {}, ac = c.accident || {}, tp = c.tp || {};
+  set('ownName', a.ownName || cl.name); set('ownTel', cl.phone); set('ownEmail', cl.email); set('dob', cl.dob); set('insurer', cl.insurer); set('policyNo', cl.policy);
+  if (!a.own1 && cl.address) a.own1 = cl.address;
+  set('reg', v.reg); if (!a.make && v.make) a.make = v.make; if (!a.vehLoc) set('vehLoc', v.where);
+  if (ac.date) a.when = ac.date + 'T' + (ac.time || '00:00'); set('loc', ac.place); set('desc', ac.what); if (ac.police) a.police = ac.police;
+  set('tpName', tp.name); set('tpTel', tp.phone); set('tpReg', tp.reg); set('tpIns', tp.insurer); set('tpPol', tp.policy);
+  if (c.liability === 'admitted') a.tpAdmit = 'Yes';
+  if (!a.nonfault) a.nonfault = 'Yes';
+  return a;
+}
+// photos / documents for this claim: uploaded here, plus the customer's WhatsApp photos (stored by the relay)
+async function claimFiles(c) {
+  const out = (c.files || []).map(f => Object.assign({ from: 'Uploaded' }, f));
+  try {
+    const r = await get('jobs?id=eq.__leads__&select=data'), leads = (r[0] && r[0].data && r[0].data.leads) || [];
+    const ph = String((c.claimant || {}).phone || '').replace(/\D/g, '').replace(/^0/, '44').slice(-10);
+    leads.filter(l => (c.jobId && (l.jobId === c.jobId || (l.jobIds || []).includes(c.jobId))) || (ph && String(l.phone || l.handle || '').replace(/\D/g, '').slice(-10) === ph))
+      .forEach(l => (l.messages || []).forEach(m => { const md = m.media; if (md && md.url && !out.some(o => o.url === md.url) && /image|document|video/.test(md.type || ''))
+        out.push({ url: md.url, name: md.filename || ((md.type === 'image' ? 'photo' : md.type) + ' ' + new Date(m.t || Date.now()).toISOString().slice(0, 16).replace('T', ' ') + '.' + (String(md.url).split('.').pop() || 'jpg')), type: md.type, from: 'WhatsApp', video: md.type === 'video' }); }));
+  } catch (e) {}
+  return out;
+}
+function qdosBodyText(c) {
+  const cl = c.claimant || {}, v = c.vehicle || {}, ac = c.accident || {}, tp = c.tp || {};
+  return `Hi Mason,
+
+Please find attached a new non-fault claim from KITH Cars Accident Management, with the completed Qdos claim form and the photos.
+
+Client: ${cl.name || ''}${cl.phone ? ' · ' + cl.phone : ''}${cl.email ? ' · ' + cl.email : ''}
+Vehicle: ${v.reg || ''} ${v.make || ''}
+Accident: ${[ac.date, ac.time].filter(Boolean).join(' ')}${ac.place ? ' · ' + ac.place : ''}
+Third party: ${[tp.name, tp.reg, tp.insurer].filter(Boolean).join(' · ')}${c.liability === 'admitted' ? ' · admitted fault' : ''}
+Our ref: ${c.id}
+
+Any questions, just let me know.
+
+Kind regards
+Logan
+KITH Cars Accident Management`;
+}
+function qdosH(c) {
+  const sent = c.qdosSent;
+  return `<div class="sec"><h4>📨 Send to Qdos ${sent ? `<span class="pill green" style="text-transform:none;letter-spacing:0">sent ${esc(sent.at)} by ${esc(sent.by || '')}</span>` : ''}</h4>
+    <div class="grid"><label class="f">To<input id="q_to" value="${esc((c.qdos && c.qdos.to) || DATA.qdosTo || QDOS_TO)}"></label>
+      <label class="f">Copy (cc)<input id="q_cc" value="${esc((c.qdos && c.qdos.cc) || DATA.qdosCc || QDOS_CC)}"></label>
+      <label class="f" style="grid-column:1/-1">Subject<input id="q_sub" value="${esc((c.qdos && c.qdos.subject) || ('New non-fault claim – ' + ((c.claimant || {}).name || '') + ' ' + String((c.vehicle || {}).reg || '').toUpperCase() + ' (' + c.id + ')'))}"></label>
+      <label class="f" style="grid-column:1/-1">Message<textarea id="q_text" style="min-height:170px">${esc((c.qdos && c.qdos.text) || qdosBodyText(c))}</textarea></label></div>
+    <div style="margin-top:8px"><b>Attachments</b>
+      <div><label style="font-size:13px"><input type="checkbox" checked disabled> 📄 Qdos claim form (filled in from this claim)</label> <button class="btn sm" onclick="qdosPreview()">⬇ Check the PDF</button></div>
+      <div id="q_files" class="sub">Looking for photos…</div>
+      <div style="margin-top:6px"><label class="btn sm" style="cursor:pointer">📎 Add photos / documents<input type="file" multiple accept="image/*,application/pdf,.doc,.docx" style="display:none" onchange="qdosUpload(this.files)"></label> <span class="sub">licence, NI, photos, estimates…</span></div></div>
+    ${sent && sent.files ? `<div class="sub" style="margin-top:6px">Last sent to ${esc(sent.to)}${sent.cc ? ' (cc ' + esc(sent.cc) + ')' : ''}: ${esc(sent.files.join(', '))}${sent.skipped && sent.skipped.length ? ' — not attached (too big / missing): ' + esc(sent.skipped.join(', ')) : ''}</div>` : ''}
+    <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn gold" id="q_send" onclick="qdosSend()">${sent ? 'Send to Qdos again' : '📨 Send to Qdos now'}</button><span id="q_st" class="sub"></span></div></div>`;
+}
+async function qdosFilesDraw() {
+  if (!CUR) return; const el = document.getElementById('q_files'); if (!el) return;
+  const fs = QS.files = await claimFiles(CUR); const pick = CUR.qdosPick || {};
+  el.innerHTML = fs.length ? fs.map((f, i) => `<div><label style="font-size:13px;color:var(--ink)"><input type="checkbox" data-qf="${i}" ${pick[f.url] === false || f.video ? '' : 'checked'}> ${f.type === 'image' || /\.(jpe?g|png|webp|heic)$/i.test(f.url) ? '🖼' : f.video ? '🎬' : '📄'} <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a> <span class="sub">· ${esc(f.from)}${f.video ? ' · videos are sent as a link in the message' : ''}</span></label></div>`).join('')
+    : '<div>No photos yet — the customer\'s WhatsApp photos show here once they send them, or add them with 📎 below.</div>';
+}
+async function qdosUpload(list) {
+  readInputs(); const st = document.getElementById('q_st'); const files = [...(list || [])]; if (!files.length) return;
+  CUR.files = CUR.files || [];
+  for (const f of files) {
+    st.textContent = 'Uploading ' + f.name + '…';
+    const path = 'amc/' + CUR.id + '/' + Date.now() + '-' + f.name.replace(/[^\w.\-]+/g, '_');
+    const r = await fetch(SB + '/storage/v1/object/' + BUCKET + '/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': f.type || 'application/octet-stream', 'x-upsert': 'true' }, body: f });
+    if (!r.ok) { st.textContent = 'Could not upload ' + f.name + ' (' + r.status + ')'; continue; }
+    CUR.files.push({ url: SB + '/storage/v1/object/public/' + BUCKET + '/' + path, name: f.name, type: /^image\//.test(f.type) ? 'image' : 'document', at: stamp(), by: myName() });
+  }
+  try { const keep = CUR.files; await saveClaim(CUR.id, c => { c.files = keep; c.log = (c.log || []).concat([{ t: stamp(), s: files.length + ' file(s) added — ' + myName() }]); }); st.textContent = 'Added ✓'; } catch (e) { st.textContent = 'Uploaded but not saved: ' + e.message; }
+  qdosFilesDraw();
+}
+async function qdosPdf() {
+  await qdosLibs(); const j = JOBS.find(x => x.id === CUR.jobId), a = qdosAnswers(CUR, j);
+  return { blob: await KithQdos.makePdf(a), name: KithQdos.fileName(a) };
+}
+async function qdosPreview() {
+  readInputs(); const st = document.getElementById('q_st'); st.textContent = 'Making the PDF…';
+  try { const p = await qdosPdf(), u = URL.createObjectURL(p.blob), a = document.createElement('a'); a.href = u; a.download = p.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); st.textContent = 'Downloaded ' + p.name; }
+  catch (e) { st.textContent = 'Could not make the PDF: ' + e.message; }
+}
+async function relayInfo() {
+  let secret = ''; try { secret = localStorage.getItem('kith_relay_secret') || ''; } catch (e) {}
+  let url = ''; try { const c = JSON.parse(localStorage.getItem('kith_channels') || 'null'); url = (c && c.relay) || ''; } catch (e) {}
+  try { const r = await get('jobs?id=eq.__channels__&select=data'); const ch = r[0] && r[0].data && r[0].data.channels; if (ch && ch.relay) url = ch.relay; if (!secret && ch && ch.secret) secret = String(ch.secret); } catch (e) {}
+  return { url, secret };
+}
+const b64 = async blob => { const buf = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); return btoa(s); };
+async function qdosSend() {
+  readInputs(); const st = document.getElementById('q_st'), btn = document.getElementById('q_send');
+  const to = document.getElementById('q_to').value.trim(), cc = document.getElementById('q_cc').value.trim(), subject = document.getElementById('q_sub').value.trim(), text = document.getElementById('q_text').value;
+  if (!/@/.test(to)) return (st.textContent = 'Put Qdos\'s email address in "To"');
+  const picked = (QS.files || []).filter((f, i) => { const cb = document.querySelector('[data-qf="' + i + '"]'); return cb && cb.checked; });
+  if (!QS.confirm) { QS.confirm = 1; btn.textContent = 'Tap again to send to ' + to + ' (PDF + ' + picked.length + ' file' + (picked.length === 1 ? '' : 's') + ')'; st.textContent = ''; setTimeout(() => { QS.confirm = 0; if (btn.isConnected) btn.textContent = '📨 Send to Qdos now'; }, 8000); return; }
+  QS.confirm = 0; if (QS.sending) return; QS.sending = 1; btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    const rl = await relayInfo(); if (!rl.url || !rl.secret) throw new Error('the email link isn\'t set up on this device — open the pipeline once on this device (Settings → Channels) and try again');
+    st.textContent = 'Making the PDF…'; const p = await qdosPdf();
+    const videos = picked.filter(f => f.video), atts = picked.filter(f => !f.video);
+    const body = text + (videos.length ? '\n\nVideos:\n' + videos.map(v => v.name + ': ' + v.url).join('\n') : '');
+    st.textContent = 'Sending…';
+    const res = await fetch(rl.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'email', secret: rl.secret, to, cc, subject, text: body, fromName: 'KITH Cars Accident Management',
+      files: [{ name: p.name, mime: 'application/pdf', b64: await b64(p.blob) }], urls: atts.map(f => ({ url: f.url, name: f.name })) }) });
+    const out = await res.json().catch(() => ({}));
+    if (!out.ok) throw new Error(out.error || ('relay ' + res.status));
+    const rec = { at: stamp(), by: myName(), to, cc, subject, files: [p.name].concat(atts.map(f => f.name)), skipped: out.skipped || [], from: out.from || '' };
+    const pick = {}; (QS.files || []).forEach((f, i) => { const cb = document.querySelector('[data-qf="' + i + '"]'); if (cb && !cb.checked) pick[f.url] = false; });
+    await saveClaim(CUR.id, c => {
+      c.qdosSent = rec; c.qdosHistory = (c.qdosHistory || []).concat([rec]); c.qdos = { to, cc, subject, text }; c.qdosPick = pick;
+      c.partner = Object.assign({}, c.partner, { name: (c.partner && c.partner.name) || 'Qdos', sent: new Date().toISOString().slice(0, 10) });
+      if (['new', 'liability'].includes(c.stage)) c.stage = 'partner';
+      c.log = (c.log || []).concat([{ t: stamp(), s: 'Claim form + ' + atts.length + ' file(s) emailed to Qdos (' + to + ')' + (rec.skipped.length ? ' — not attached: ' + rec.skipped.join(', ') : '') + ' — ' + myName() }]);
+    });
+    toast('Sent to Qdos ✓'); CUR = JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === CUR.id))); drawPanel(); render();
+  } catch (e) { st.textContent = 'Not sent: ' + e.message; btn.disabled = false; btn.textContent = '📨 Send to Qdos now'; }
+  finally { QS.sending = 0; }
+}
+
 // ---- claim panel ------------------------------------------------------------------------------------------------
 const F = (path, label, type, opts) => {
   const v = path.split('.').reduce((o, k) => o && o[k], CUR) ?? '';
@@ -367,6 +500,7 @@ function drawPanel() {
     <div><div class="sub">Next step</div><div style="font-weight:700">${esc(nextStep(c))}</div></div></div>
     <div style="margin-top:6px">${flags(c)}</div></div>
   ${formH(job || JOBS.find(j => j.id === c.jobId), c)}
+  ${qdosH(c)}
   <div class="sec"><h4>Claimant (our customer)</h4><div class="grid">
     ${F('claimant.name', 'Name')}${F('claimant.phone', 'Mobile', 'tel')}${F('claimant.email', 'Email', 'email')}${F('claimant.address', 'Address')}
     ${F('claimant.insurer', 'Their insurer')}${F('claimant.policy', 'Their policy no.')}${F('claimant.dob', 'Date of birth', 'date')}${F('claimant.injured', 'Injured?', 'select', yn)}</div></div>
@@ -407,6 +541,7 @@ function drawPanel() {
     <div style="margin-top:8px">${(c.log || []).slice().reverse().slice(0, 30).map(l => `<div class="sub">${esc(l.t)} — ${esc(l.s)}</div>`).join('')}</div></div>
   <div class="sticky"><button class="btn gold" onclick="saveCur()">💾 Save</button><button class="btn" onclick="closePanel()">Close</button>
     ${c.claimant && c.claimant.phone ? `<a class="btn" href="https://wa.me/${esc(String(c.claimant.phone).replace(/\D/g, '').replace(/^0/, '44'))}" target="_blank">WhatsApp claimant</a>` : ''}</div>`;
+  setTimeout(qdosFilesDraw, 0);
   document.querySelectorAll('#panel [data-p]').forEach(el => el.addEventListener('change', () => { readInputs(); if (el.tagName === 'SELECT' || el.type === 'date' || el.type === 'checkbox' || el.type === 'number') drawPanel(); }));
 }
 const sameReg = (j, c) => (j.reg && c.vehicle && c.vehicle.reg && String(j.reg).replace(/\s/g, '').toUpperCase() === String(c.vehicle.reg).replace(/\s/g, '').toUpperCase()) ? 1 : 0;
