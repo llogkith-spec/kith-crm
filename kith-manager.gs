@@ -372,7 +372,8 @@ function mgrStep(out, now, fast) {
   mgReviewAsk(R);                                       // 2i2.
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
-  apSafe(function () { mgSetupCheck(R); });             // 8 Dec: what's still not set up — to Logan, at most every 3 days                    // 7 Dec: fleet & dealer email sequences (b2b.html), replies → Logan            // 7 Dec: past happy customers who were never asked + one reminder
+  apSafe(function () { mgSetupCheck(R); });
+  apSafe(function () { mgSignoffDigest(R); });          // 8 Dec: long-waiting sign-offs in one list, 3× a day             // 8 Dec: what's still not set up — to Logan, at most every 3 days                    // 7 Dec: fleet & dealer email sequences (b2b.html), replies → Logan            // 7 Dec: past happy customers who were never asked + one reminder
   apSafe(function () { mgSpinAsk(R); });
   apSafe(function () { mgReferralCredits(R); });
   if (R.live) apSafe(function () { mgSeedDirectory(); });   // 5 Dec: Logan — add subcontractor "Ahmed MOTs" (once)
@@ -532,8 +533,10 @@ function mgJob(R, j, rule, limit) {
   }
   if (!changed && rule.signoff && R.logan && soDay) {
     if (!cur.length && !j.approvedAwaitingPdf && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
-    else if (cur.length >= 1 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
+    else if (cur.length >= 1 && cur.length < 3 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
              now - last.t >= soGap) { changed = mgSignoffPack(R, j, st, cur.length + 1) !== false; }
+    // 8 Dec 2026 (live: 13 separate "still waiting for your sign-off" messages to Logan in a day): after 3 messages for
+    // one job, it stops being chased on its own and goes in the sign-off digest instead (mgSignoffDigest, 3× a day).
   }
   if (!changed) return;
   var key = R.key, lines = (R.jobLog[j.id] || []).slice(logFrom);
@@ -671,6 +674,21 @@ function mgAskConfirm(R, j, who, said) {
   var sent = boss && boss.wa ? R.say(boss, text, j) : false;
   R.pending.push({ type: 'done', jobId: j.id, reg: reg, to: boss ? boss.name : '', wa: boss ? boss.wa : '', t: R.now, at: apTs(new Date(R.now)), who: who, said: apOneLine(said, 200), unsent: !sent });
   mgAct(R, 'ask', j, boss ? boss.name : 'Logan', mgT(R) + 'Asked ' + (boss ? boss.name : 'Logan') + ' "is this job done?" after ' + who + ' said: "' + apOneLine(said, 80) + '"');
+}
+function mgSignoffDigest(R) {
+  if (!R.logan || !R.logan.wa || apLondon(new Date(R.now), 'u') === '7') return;
+  var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd');
+  var slot = ['08:30', '13:00', '17:30'].filter(function (t) { var m = mgMins(t); return mins >= m && mins < m + 90; })[0];
+  if (!slot || R.items['sodig:' + day + slot]) return;
+  R.items['sodig:' + day + slot] = R.now;
+  var list = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) {
+    if (!MG_STAGE_RULES[j.stage] || !MG_STAGE_RULES[j.stage].signoff || j.approvedAwaitingPdf) return false;
+    var st = j[R.key] || {}; return (st.chases || []).filter(function (c) { return c && c.round === st.round && c.name === R.logan.name; }).length >= 3; });
+  if (!list.length) return;
+  list.sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); });
+  R.say(R.logan, '🧭 ' + list.length + ' quote' + (list.length > 1 ? 's' : '') + ' still waiting for your sign-off (one list instead of a message each):\n' +
+    list.slice(0, 15).map(function (j) { var q = parseFloat(j.quote) || parseFloat(j.finalEst) || 0; return '• ' + (mgKc(R, j) || '') + ' ' + mgVehLine(j) + (q ? ' · £' + q.toFixed(2) : '') + ' · ' + mgAge(R.now - mgStageSince(j)); }).join('\n') +
+    '\nApprove or send back in the pipeline (Sign-off). Anything you\'ll never do, move it to Lost so it stops showing here.', null);
 }
 function mgSignoffPack(R, j, st, n, ask) {
   var reg = mgReg(j), L = [];

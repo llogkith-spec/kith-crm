@@ -2346,5 +2346,15 @@ console.log('114. Setup reminder + mechanics from the workshop app (Logan 8 Dec)
   w.run('2026-12-10T09:20:00Z'); ok(to(w, L).filter(x => /Still to set up/.test(x.text)).length === 1, 'not every day');
 }
 
+console.log('115. Long-waiting sign-offs: one list, not a message each (Logan 8 Dec)');
+{
+  const w = world({ jobs: [{ id: 'SG1', reg: 'SG19AAA', name: 'A', stage: 'signoff', stageAt: T('2026-12-07T09:00:00Z'), quote: 900, work: 'clutch' }] });
+  ['2026-12-07T09:05:00Z', '2026-12-07T09:40:00Z', '2026-12-07T10:45:00Z', '2026-12-07T13:00:00Z', '2026-12-07T17:10:00Z', '2026-12-08T08:10:00Z', '2026-12-08T12:00:00Z'].forEach(t => w.run(t));
+  const each = to(w, L).filter(m => /^🧭 (Sign-off|Still waiting)/.test(m.text) && /SG19AAA/.test(m.text));
+  ok(each.length === 3, 'at most 3 messages for the one job (got ' + each.length + ')');
+  w.run('2026-12-08T13:05:00Z');
+  ok(to(w, L).some(m => /1 quote still waiting for your sign-off \(one list/.test(m.text) && /SG19AAA/.test(m.text)), 'then it is in the 13:00 list');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
