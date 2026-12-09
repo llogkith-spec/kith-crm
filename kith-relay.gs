@@ -118,7 +118,7 @@ function doPost(e) {
   if (body.action === 'ping') {
     return json({ ok: true, version: 9, voice: !!P('OPENAI_API_KEY'), echoes: true, tplLangs: true, media: true, email: true, sms: smsReady(), stripe: !!P('STRIPE_KEY'),
       ready: { token: !!P('META_TOKEN'), phoneId: !!P('PHONE_ID'), key: !!(P('SB_URL') && P('SB_KEY')), webhook: !!P('VERIFY_TOKEN'), sms: smsReady() },
-      sentThisHour: countThisHour(false) });
+      sentThisHour: countThisHour(false), paused: waPaused(), hourCap: waHourCap() });
   }
   if (body.action === 'send') return json(sendMessage(body));
   if (body.action === 'email') return json(sendEmail(body));
@@ -404,8 +404,46 @@ function toIntl(n) {
   if (n.indexOf('0') === 0) n = '44' + n.slice(1);
   return n;
 }
+/* ------------------------------------------------- WHATSAPP PAUSE ------- */
+// 9 Dec 2026 (Logan): WhatsApp put the KITH number "in review" (Business Terms). While paused, NOTHING goes out on
+// WhatsApp from this number — Sarah, Joseph, Aisha, reminders, campaigns, and sends from the CRM. Queued messages wait
+// in the outbox and drop off after 24 h (AP_MAX_AGE_HOURS), so there's no flood when it's switched back on.
+//   • WA_HOLD below = paused in code (a Claude chat sets it to '' once WhatsApp clears the account).
+//   • Script Property WA_PAUSE = 'off' → sending allowed whatever WA_HOLD says; any other text → paused with that reason.
+//   • Meta flags the number (quality / account webhook) → WA_PAUSE is set automatically and Logan is emailed.
+var WA_HOLD = 'WhatsApp account in review (9 Dec 2026)';
+function waPaused() {
+  var p = String(P('WA_PAUSE') || '').trim();
+  if (/^off$/i.test(p)) return '';
+  return p || WA_HOLD || '';
+}
+// Brake: at most WA_HOUR_CAP WhatsApps an hour (default 120). Past it, the rest wait for the next hour.
+function waHourCap() { return parseInt(P('WA_HOUR_CAP'), 10) || 120; }
+function waAutoPause(why) {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('WA_PAUSE') === why) return;
+  props.setProperty('WA_PAUSE', why);
+  try {
+    MailApp.sendEmail(P('ALERT_EMAIL') || 'llogkith@gmail.com', '⚠️ KITH WhatsApp paused — ' + why,
+      'Meta flagged the KITH WhatsApp number: ' + why + '\n\nAll automatic WhatsApps (Sarah, Joseph, Aisha, reminders, campaigns) are paused so it does not get worse. ' +
+      'Messages wait in the outbox for up to 24 hours.\n\nCheck WhatsApp Manager (business.facebook.com → WhatsApp Manager → Phone numbers) for the quality rating. ' +
+      'When it is green again, tell Claude "turn WhatsApp back on".');
+  } catch (e) { console.error(e); }
+}
+// Meta webhook fields phone_number_quality_update / account_update (tick them in the Meta app's webhook settings)
+function waFlagCheck(field, v) {
+  var ev = String((v && (v.event || v.ban_info && v.ban_info.waba_ban_state)) || '').toUpperCase();
+  if (field === 'phone_number_quality_update' && (/FLAGGED|DOWNGRADE/.test(ev) && !/UNFLAGGED/.test(ev)))
+    waAutoPause('Meta quality ' + ev + (v.current_limit ? ' (limit ' + v.current_limit + ')' : ''));
+  else if (field === 'account_update' && /VIOLATION|RESTRICT|DISABLE|BAN|SUSPEND/.test(ev))
+    waAutoPause('Meta account ' + ev + (v.violation_info && v.violation_info.violation_type ? ' — ' + v.violation_info.violation_type : ''));
+}
+
 function sendMessage(b) {
   if (!P('META_TOKEN') || !P('PHONE_ID')) return { ok: false, error: 'Relay not set up — META_TOKEN / PHONE_ID missing' };
+  var held = waPaused();
+  if (held) return { ok: false, paused: true, error: 'WhatsApp paused — ' + held };
+  if (countThisHour(false) >= waHourCap()) return { ok: false, capped: true, error: 'WhatsApp hourly limit (' + waHourCap() + ') reached — waits for the next hour' };
   var to = toIntl(b.to);
   if (!to) return { ok: false, error: 'No number' };
   var payload;
@@ -470,6 +508,7 @@ function handleWebhook(body) {
   (body.entry || []).forEach(function (en) {
     (en.changes || []).forEach(function (ch) {
       var v = ch.value || {};
+      try { waFlagCheck(ch.field, v); } catch (e) { console.error(e); }
       (v.statuses || []).forEach(function (s) {
         saveStatus(s.id, s.status, parseInt(s.timestamp, 10) * 1000, s.recipient_id,
           s.errors && s.errors[0] ? (s.errors[0].title || s.errors[0].message || '') : '');
