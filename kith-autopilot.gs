@@ -2106,6 +2106,7 @@ function apIsBizAutoReply(l) {
   var first = ((l && l.messages) || []).filter(function (m) { return m && m.dir === 'in' && m.text; })[0];
   return !!first && AP_BIZ_GREETING_RE.test(String(first.text));
 }
+var AP_TEAM_KINDS = ['staff_ping', 'manager'];   // 9 Dec: internal team messages — go from the team number if there is one
 var AP_STAFF_KINDS = ['staff_ping', 'manager', 'message', 'quote', 'estimate', 'invoice', 'receipt'];   // team messages and ones a person sends — repeats can be on purpose
 var AP_CX_KINDS = ['booking_reminder', 'on_way', 'late', 'follow_up', 'range', 'triage_rapid_fire'];   // automatic messages that make no sense after a cancellation
 function apStepSend(out, now) {
@@ -2121,7 +2122,9 @@ function apStepSend(out, now) {
   // 24 h, so nothing floods out when it's back on); email-first messages still go.
   var waHeld = typeof waPaused === 'function' ? waPaused() : '';
   if (waHeld) {
-    var kept = due.filter(function (m) { return (m.route || [])[0] === 'email'; });
+    // 9 Dec: with a separate team number (STAFF_PHONE_ID) the team's messages still go while the customer number is paused
+    var staffOk = typeof waStaffNumber === 'function' && waStaffNumber() && !(typeof waPausedFor === 'function' && waPausedFor(true));
+    var kept = due.filter(function (m) { return (m.route || [])[0] === 'email' || (staffOk && AP_TEAM_KINDS.indexOf(m.kind) >= 0); });
     out.waPaused = waHeld; out.wouldSend += due.length - kept.length;
     if (due.length > kept.length) out.notes.push('WhatsApp paused (' + waHeld + ') — ' + (due.length - kept.length) + ' message(s) held');
     due = kept; if (!due.length) return;
@@ -2174,7 +2177,7 @@ function apStepSend(out, now) {
       r = apSendEmail(m.email, m.subject || 'Your estimate from KITH Cars', m.text, doc);
     } else if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady()) {
       if (tpl && tplDead[tpl[0]]) tpl = null;
-      r = apSendWA(m.to, m.text, tpl, doc, apWindowOpen(m.to, now, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); }));
+      r = apSendWA(m.to, m.text, tpl, doc, apWindowOpen(m.to, now, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); }), AP_TEAM_KINDS.indexOf(m.kind) >= 0);
       if (r.tplError && tpl) tplDead[tpl[0]] = r.tplError;
       if (!r.ok && route.indexOf('sms') >= 0 && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
         var rs = apSendSms(m.to, m.smsText || m.text, doc);
@@ -2274,20 +2277,21 @@ function apWindowOpen(to, now, getLeads) {
   }
   return (_apLastIn[apIntl(to)] || 0) > now - 23 * 3600e3;
 }
-function apSendWA(to, text, tpl, doc, windowOpen) {
+function apSendWA(to, text, tpl, doc, windowOpen, staff) {
   if (typeof sendMessage !== 'function') return { ok: false, error: 'kith-relay.gs is not in this project', permanent: true };
+  staff = !!staff;   // 9 Dec: team message → the team number (STAFF_PHONE_ID) when there is one
   if (windowOpen === false && tpl) {
     var p0 = (tpl[1] || []).map(function (p) { return apOneLine(p, 250); });
-    var r0 = sendMessage({ to: to, useTemplate: true, template: tpl[0], params: p0, document: tpl[2] || doc || undefined });
+    var r0 = sendMessage({ to: to, staff: staff, useTemplate: true, template: tpl[0], params: p0, document: tpl[2] || doc || undefined });
     if (r0.ok) return { ok: true, id: r0.id, viaTemplate: true };
     var tplError = 'template ' + tpl[0] + ' refused: ' + apOneLine(r0.error || '?', 200);
   }
-  var r = sendMessage(doc ? { to: to, text: text, document: doc } : { to: to, text: text });
+  var r = sendMessage(doc ? { to: to, staff: staff, text: text, document: doc } : { to: to, staff: staff, text: text });
   if (r.ok) return { ok: true, id: r.id, tplError: tplError || '' };
   if (r.needsTemplate) {
     if (!tpl) return { ok: false, error: 'outside the 24-hour window and there is no template for this message', permanent: true };
     var params = (tpl[1] || []).map(function (p) { return apOneLine(p, 250); });
-    var r2 = sendMessage({ to: to, useTemplate: true, template: tpl[0], params: params, document: tpl[2] || undefined });
+    var r2 = sendMessage({ to: to, staff: staff, useTemplate: true, template: tpl[0], params: params, document: tpl[2] || undefined });
     if (r2.ok) return { ok: true, id: r2.id, viaTemplate: true };
     return { ok: false, error: 'template ' + tpl[0] + ': ' + (r2.error || 'refused') };
   }

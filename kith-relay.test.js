@@ -181,6 +181,15 @@ console.log('5. Sarah answers a call nobody picked up (Logan 7 Dec)');
 
 console.log('\n9 Dec 2026 — WhatsApp pause (number in review)');
 const okMeta=H=>{const f0=H.ctx.UrlFetchApp.fetch;H.ctx.UrlFetchApp.fetch=(u,o={})=>/\/messages$/.test(u)?{getResponseCode:()=>200,getContentText:()=>JSON.stringify({messages:[{id:'wamid.'+(++id)}]})}:f0(u,o);H.ctx.saveStatus=()=>{};return H;};
+
+console.log('\n9 Dec 2026 — separate team number (STAFF_PHONE_ID)');
+{const H=okMeta(make({props:{META_TOKEN:'t',PHONE_ID:'1',STAFF_PHONE_ID:'2',WA_PAUSE:'Account in review'}}));const urls=[];const f1=H.ctx.UrlFetchApp.fetch;H.ctx.UrlFetchApp.fetch=(u,o)=>{urls.push(u);return f1(u,o);};
+ const a=H.ctx.sendMessage({to:'07700900001',text:'team',staff:true}), b=H.ctx.sendMessage({to:'07700900002',text:'customer'});
+ R('team message goes from the team number while the customer number is paused',a.ok===true&&urls.some(u=>/\/2\/messages$/.test(u)),JSON.stringify(a)+' '+urls.join(','));
+ R('customer message still paused',b.ok===false&&b.paused===true,JSON.stringify(b));}
+{const H=okMeta(make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'off'}}));const urls=[];const f1=H.ctx.UrlFetchApp.fetch;H.ctx.UrlFetchApp.fetch=(u,o)=>{urls.push(u);return f1(u,o);};
+ H.ctx.sendMessage({to:'07700900001',text:'team',staff:true});
+ R('no team number set → the usual number',urls.some(u=>/\/1\/messages$/.test(u)),urls.join(','));}
 {const H=make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:''}});const g0=H.db.graph||0;const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
  R('paused in code: nothing sent to Meta',r.ok===false&&r.paused===true&&(H.db.graph||0)===g0,JSON.stringify(r));}
 {const H=okMeta(make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'off'}}));const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
