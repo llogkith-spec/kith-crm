@@ -2124,7 +2124,10 @@ function apStepSend(out, now) {
   if (waHeld) {
     // 9 Dec: with a separate team number (STAFF_PHONE_ID) the team's messages still go while the customer number is paused
     var staffOk = typeof waStaffNumber === 'function' && waStaffNumber() && !(typeof waPausedFor === 'function' && waPausedFor(true));
-    var kept = due.filter(function (m) { return (m.route || [])[0] === 'email' || (staffOk && AP_TEAM_KINDS.indexOf(m.kind) >= 0); });
+    // 9 Dec (Logan: "how can I talk to customers while WhatsApp is banned?"): customer messages that may go by text go by SMS
+    var smsOk = apSmsReady();
+    var kept = due.filter(function (m) { var rt = m.route || []; if (smsOk && rt.indexOf('sms') >= 0 && AP_TEAM_KINDS.indexOf(m.kind) < 0) { m._smsOnly = true; return true; }
+      return rt[0] === 'email' || (staffOk && AP_TEAM_KINDS.indexOf(m.kind) >= 0); });
     out.waPaused = waHeld; out.wouldSend += due.length - kept.length;
     if (due.length > kept.length) out.notes.push('WhatsApp paused (' + waHeld + ') — ' + (due.length - kept.length) + ' message(s) held');
     due = kept; if (!due.length) return;
@@ -2175,7 +2178,7 @@ function apStepSend(out, now) {
     // 3 Dec 2026 (Logan): customers set to get estimates by email — Sarah emails it, PDF attached
     if (route[0] === 'email') {
       r = apSendEmail(m.email, m.subject || 'Your estimate from KITH Cars', m.text, doc);
-    } else if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady()) {
+    } else if (route.indexOf('whatsapp') >= 0 && apWhatsAppReady() && !m._smsOnly) {
       if (tpl && tplDead[tpl[0]]) tpl = null;
       r = apSendWA(m.to, m.text, tpl, doc, apWindowOpen(m.to, now, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); }), AP_TEAM_KINDS.indexOf(m.kind) >= 0);
       if (r.tplError && tpl) tplDead[tpl[0]] = r.tplError;
