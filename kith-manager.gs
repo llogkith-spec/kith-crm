@@ -1757,7 +1757,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiFileCommand(R, p, m.text) || mgQcCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (mgInvDateCommand(R, p, m.text) || mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiFileCommand(R, p, m.text) || mgQcCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -4715,6 +4715,46 @@ function mgRepliedSince(R, wa, t) {
 }
 // 2 Dec 2026 (Logan): the CRM shows KC-1674 on every card — Joseph knows those numbers too, and a
 // KC number (or the job id, J400001) in a message picks that exact job, even when the reg has several.
+// 9 Dec 2026 (Logan, from Sudha's WhatsApp: "KC-1993 - please change the invoice date to 24th November 2026" got
+// "didn't get…"). Changing the invoice DATE now works: "KC-1993 change the invoice date to 24/11/2026" (any order: date
+// first, "24th Nov", "24 November 2026", "2026-11-24", "yesterday"). Sets the date printed on the invoice (invDocAt) and
+// the date the accounts count it on (invoicedAt), logs it, and tells them to Make PDF again if one was already made.
+var MG_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function mgParseDate(t, now) {
+  t = String(t || '').toLowerCase(); var y0 = +apLondon(new Date(now), 'yyyy');
+  var m = t.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/); if (m) return [+m[1], +m[2], +m[3]];
+  m = t.match(/\b(\d{1,2})[\/.](\d{1,2})(?:[\/.](\d{2,4}))?\b/); if (m) { var yy = m[3] ? +m[3] : y0; if (yy < 100) yy += 2000; return [yy, +m[2], +m[1]]; }
+  m = t.match(/\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+of)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:,?\s+(\d{4}))?/);
+  if (m) return [m[3] ? +m[3] : y0, MG_MONTHS.indexOf(m[2]) + 1, +m[1]];
+  m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?/);
+  if (m) return [m[3] ? +m[3] : y0, MG_MONTHS.indexOf(m[1]) + 1, +m[2]];
+  if (/\byesterday\b/.test(t)) { var d = apLondon(new Date(now - 864e5), 'yyyy-MM-dd').split('-'); return [+d[0], +d[1], +d[2]]; }
+  if (/\btoday\b/.test(t)) { var e = apLondon(new Date(now), 'yyyy-MM-dd').split('-'); return [+e[0], +e[1], +e[2]]; }
+  return null;
+}
+function mgInvDateCommand(R, p, text) {
+  var t = String(text || '');
+  if (!/\b(invoice|inv)\b[\s\S]{0,40}\bdate\b|\bdate\b[\s\S]{0,30}\b(invoice|inv)\b|\bre-?date\b|\bback-?date\b/i.test(t)) return false;
+  if (!p || !(mgHas(p, 'director') || mgHas(p, 'accounts') || mgHas(p, 'workshop') || mgHas(p, 'adviser'))) return false;
+  var js = mgKcJobs(R, t);
+  if (!js.length) { var regs = (t.toUpperCase().match(/\b[A-Z]{2}\d{2}\s?[A-Z]{3}\b/g) || []).map(function (r) { return r.replace(/\s/g, ''); });
+    js = R.jobs.filter(function (j) { return regs.indexOf(mgReg(j)) >= 0; }); }
+  var dt = mgParseDate(t.replace(/\bKC\s*[-–#]?\s*\d{3,6}\b/gi, ' '), R.now);
+  if (!js.length) { R.sayNow(p, '🧾 Which job? Send the KC number with the new date, e.g. "KC-1993 invoice date 24/11/2026".', null, 'Joseph'); return true; }
+  if (js.length > 1) { R.sayNow(p, '🧾 That matches ' + js.length + ' jobs — send one KC number at a time.', null, 'Joseph'); return true; }
+  var j = R.jobsById[js[0].id] || js[0];
+  if (!dt || dt[1] < 1 || dt[1] > 12 || dt[2] < 1 || dt[2] > 31) { R.sayNow(p, '🧾 ' + mgVehLine(j) + ' — what date? e.g. "' + (mgKc(R, j) || mgReg(j)) + ' invoice date 24/11/2026".', j, 'Joseph'); return true; }
+  var iso = dt[0] + '-' + ('0' + dt[1]).slice(-2) + '-' + ('0' + dt[2]).slice(-2), ms = Date.parse(iso + 'T12:00:00Z');
+  if (isNaN(ms) || ms > R.now + 31 * 864e5 || ms < R.now - 400 * 864e5) { R.sayNow(p, '🧾 ' + iso + ' looks wrong for an invoice date — send it again as DD/MM/YYYY.', j, 'Joseph'); return true; }
+  var nice = apLondon(new Date(ms), 'd MMM yyyy'), had = !!(j.invoicePdf || j.invoicePdfUrl || j.invoiceSentAt || j.invoiceNo), was = j.invDocAt ? apLondon(new Date(j.invDocAt), 'd MMM yyyy') : '';
+  if (R.live) apCasJob(j.id, function (x) { x.invDocAt = ms; x.invoicedAt = apTs(new Date(ms)); x.invDateBy = p.name;
+    x.log = (x.log || []).concat([{ t: apTs(), s: '🧾 Invoice date set to ' + nice + (was ? ' (was ' + was + ')' : '') + ' — ' + p.name + ' on WhatsApp (Joseph)' }]); return x; });
+  j.invDocAt = ms;
+  R.sayNow(p, '✅ ' + mgVehLine(j) + ' — invoice date is now ' + nice + (was && was !== nice ? ' (was ' + was + ')' : '') + '.' +
+    (had ? '\nThe PDF needs making again to show it: ' + MG_CRM_URL + encodeURIComponent(j.id) + ' → Make PDF.' : ''), j, 'Joseph');
+  mgAct(R, 'invoice', j, p.name, mgT(R) + 'Invoice date set to ' + nice + ' for ' + p.name, null, null, 'Joseph');
+  return true;
+}
 function mgKc(R, j) { var n = R && R.jobNos && j && R.jobNos[j.id]; return n ? 'KC-' + n : ''; }
 // The invoice number a job has (or will have when the CRM makes the PDF): its own, or KI + the job id's digits
 function mgInvNoOf(j) { return (j && (j.invoiceNo || ('KI' + String(j.id || '').replace(/^J/, '')))) || ''; }

@@ -2555,5 +2555,17 @@ console.log('130. Reg in the chat → DVLA details saved; MOT due soon → Sarah
   w.run('2026-12-08T10:10:00Z'); ok(calls === 1 && w.outbox().filter(x => x.kind === 'mot_check').length === 1, 'looked up once, told once');
 }
 
+console.log('131. "KC-1993 - please change the invoice date to 24th November 2026" works (Sudha, live 9 Dec)');
+{
+  const w = world({ jobs: [{ id: 'J419930', reg: 'KD14AAA', name: 'X', stage: 'receivable', stageAt: T('2026-12-01T10:00:00Z'), quote: 100, invoiceNo: 'KI1', invDocAt: T('2026-12-03T10:00:00Z') }] });
+  w.rows.__jobnos__ = { data: { map: { J419930: 1993 }, next: 2000 }, updated_at: 'x' };
+  w.run('2026-12-09T09:45:00Z');
+  w.staffSays(SU, '2026-12-09T09:50:00Z', 'Hi joseph\n\nKC-1993 - please change the invoice date to 24th November 2026');
+  w.run('2026-12-09T09:51:00Z');
+  const j = w.job('J419930');
+  ok(j.invDocAt === T('2026-11-24T12:00:00Z') && /24 Nov 2026|Nov/.test(j.invoicedAt || ''), 'date changed on the job (' + j.invoicedAt + ')');
+  ok(to(w, SU).some(m => /invoice date is now .*24.*Nov.*2026/.test(m.text) && /Make PDF/.test(m.text)) && !to(w, SU).some(m => /didn't get/.test(m.text)), 'Sudha told, no "didn\'t get"');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
