@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', marketing: '', customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', marketing: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2565,6 +2565,18 @@ console.log('131. "KC-1993 - please change the invoice date to 24th November 202
   const j = w.job('J419930');
   ok(j.invDocAt === T('2026-11-24T12:00:00Z') && /24 Nov 2026|Nov/.test(j.invoicedAt || ''), 'date changed on the job (' + j.invoicedAt + ')');
   ok(to(w, SU).some(m => /invoice date is now .*24.*Nov.*2026/.test(m.text) && /Make PDF/.test(m.text)) && !to(w, SU).some(m => /didn't get/.test(m.text)), 'Sudha told, no "didn\'t get"');
+}
+
+console.log('132. Live defaults (9 Dec): no per-job sign-off reminders — the list instead; Aisha asks Logan');
+{
+  const w = world({ settings: { signoffReminders: undefined, aishaAsks: undefined }, jobs: [
+    { id: 'SO9', reg: 'SO19AAA', name: 'S', stage: 'signoff', stageAt: T('2026-12-09T08:00:00Z'), quote: 300 },
+    { id: 'RC9', reg: 'RC19AAA', name: 'R', phone: '07700900819', stage: 'receivable', stageAt: T('2026-12-08T08:00:00Z'), quote: 200 }] });
+  ['09:00', '09:30', '10:00', '10:30', '11:00', '12:00', '13:05'].forEach(t => w.run('2026-12-09T' + t + ':00Z'));
+  const so = to(w, L).filter(m => /sign-off/i.test(m.text));
+  ok(so.filter(m => /^🧭 Sign-off:/.test(m.text)).length === 1 && !so.some(m => /Still waiting for your sign-off \(/.test(m.text)), 'one sign-off message, no per-job reminders');
+  ok(so.some(m => /still waiting for your sign-off \(one list/.test(m.text)), 'then it is on the 13:00 list');
+  ok(to(w, L).some(m => /^💷 .*RC19AAA|^💷 Hi Logan/.test(m.text)) && !to(w, SU).some(m => /^💷/.test(m.text)), 'Aisha asks Logan, not Sudha');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

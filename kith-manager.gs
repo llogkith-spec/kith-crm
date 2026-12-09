@@ -107,6 +107,8 @@ var MG_SETTINGS_DEFAULT = {
   capacityHours: 24,          // mechanical labour hours a day
   scorecard: '09:00',         // Monday scorecards
   cashForecast: '09:40',
+  aishaAsks: 'Logan',         // 9 Dec: who Aisha asks her questions ('' = the accounts role)
+  signoffReminders: false,    // 9 Dec: per-job sign-off reminders off — the 3×-a-day list carries them
   marketing: '10:00',         // 8 Dec: Tue + Fri — marketing ideas from finished jobs ('' = off)      // 8 Dec: Monday — Aisha's 2-week cash forecast ('' = off)
   returnDays: 3,              // Aisha: refund / credit expected within this many days of a return
   payList: '09:00',           // Aisha: suppliers-to-pay list
@@ -548,13 +550,14 @@ function mgJob(R, j, rule, limit) {
     var touch = !cur.length && now - anchor >= limit ? mgMoving(R, j, anchor) : 0;      // 7 Dec: someone's already on it → wait
     if (touch && (st.waited || 0) < 2) { st.anchor = touch; st.waited = (st.waited || 0) + 1; changed = true; mgAct(R, 'note', j, 'Joseph', mgT(R) + 'Not chasing — ' + touch.who + ' worked on it ' + Math.round((now - touch) / 60e3) + ' min ago'); }
     else if (!cur.length && now - anchor >= limit) {
-      var who = mgPick(mgByReply(R, mgOwners(j, rule, R.staff)), now, rule.role);
+      var who = mgAishaTo(R, rule) || mgPick(mgByReply(R, mgOwners(j, rule, R.staff)), now, rule.role);
       if (who) changed = mgChase(R, j, st, who, 1, rule);
       else if (!st.noOneAt) { st.noOneAt = now; changed = true; }
     } else if (cur.length === 1 && now - last.t >= (rule.again || R.S.chaseAgainMin) * 60e3) {
       var same = R.staff.filter(function (p) { return p.name === last.name; })[0];
       var slow = same && mgRespRate(R, same.name), alt = slow && slow.n >= 10 && slow.rate < 0.3 && mgPick(mgByReply(R, mgOwners(j, rule, R.staff).filter(function (p) { return p.name !== last.name; })), now, rule.role);
-      if (alt) changed = mgChase(R, j, st, alt, 2, rule);                                 // 7 Dec: they rarely answer → ask someone else
+      if (same && mgAishaTo(R, rule) === same) changed = mgChase(R, j, st, same, 2, rule);   // 9 Dec: Aisha's questions stay with Logan
+      else if (alt) changed = mgChase(R, j, st, alt, 2, rule);                                 // 7 Dec: they rarely answer → ask someone else
       else if (same && mgOnShift(same, now, rule.role)) changed = mgChase(R, j, st, same, 2, rule);
       else {                                                         // their shift ended — whoever's on now (Sudha → Logan)
         var next = mgPick(mgOwners(j, rule, R.staff).filter(function (p) { return p.name !== last.name; }), now, rule.role);
@@ -587,7 +590,9 @@ function mgJob(R, j, rule, limit) {
   }
   if (!changed && rule.signoff && R.logan && soDay) {
     if (!cur.length && !j.approvedAwaitingPdf && now - anchor >= limit) { changed = mgSignoffPack(R, j, st, 1) !== false; }
-    else if (cur.length >= 1 && cur.length < 3 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
+    // 9 Dec 2026 (live: ~40 "Still waiting for your sign-off" messages to Logan in a day): no per-job reminders at all
+    // now — one message per job, then it's in the sign-off list (08:30 / 13:00 / 17:30) until he answers.
+    else if (R.S.signoffReminders === true && cur.length >= 1 && cur.length < 3 && !j.approvedAwaitingPdf && !(R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && q.answer; })) &&
              now - last.t >= soGap) { changed = mgSignoffPack(R, j, st, cur.length + 1) !== false; }
     // 8 Dec 2026 (live: 13 separate "still waiting for your sign-off" messages to Logan in a day): after 3 messages for
     // one job, it stops being chased on its own and goes in the sign-off digest instead (mgSignoffDigest, 3× a day).
@@ -1027,7 +1032,8 @@ function mgSignoffDigest(R) {
   R.items['sodig:' + day + slot] = R.now;
   var list = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) {
     if (!MG_STAGE_RULES[j.stage] || !MG_STAGE_RULES[j.stage].signoff || j.approvedAwaitingPdf) return false;
-    var st = j[R.key] || {}; return (st.chases || []).filter(function (c) { return c && c.round === st.round && c.name === R.logan.name; }).length >= 3; });
+    var st = j[R.key] || {}, mine = (st.chases || []).filter(function (c) { return c && c.round === st.round && c.name === R.logan.name; });
+    return mine.length >= 3 || (mine.length >= 1 && R.now - mine[0].t >= 2 * 3600e3); });   // 9 Dec: sent once, 2 h+ ago → on the list
   if (!list.length) return;
   list.sort(function (a, b) { return mgStageSince(a) - mgStageSince(b); });
   list.slice(0, 15).forEach(function (j) { if (!R.pending.some(function (q) { return q.jobId === j.id && q.type === 'signoff' && !q.answer; }))
@@ -3293,7 +3299,17 @@ function aiBankTx(R) {
 // KITH itself are skipped; a reply that just says "check with Sudha" is passed on, never saved as the reason.
 var AI_BANK_OWN_RE = /\bkith\b/i;
 var AI_BANK_DELEGATE_RE = /^\W*(?:can you |could you |please |pls )?(?:check|ask|chase|confirm)(?: with| this with)? (?:sudha|her|accounts)\b|\b(?:ask|check with) (?:sudha|her)\b|^\W*sudha\W*$/i;
+// 9 Dec 2026 (Logan: "and Aisha to ask me all questions"). Aisha's questions — has the customer paid, has it been
+// invoiced, unexplained bank lines, suppliers to pay — go to Logan instead of Sudha. Setting aishaAsks: '' sends them
+// back to whoever has the accounts role; or a name ('Sudha') to send them to that person.
+function mgAishaTo(R, rule) {
+  if (!rule || rule.agent !== 'Aisha') return null;
+  var name = R.S.aishaAsks == null ? 'Logan' : String(R.S.aishaAsks || ''); if (!name) return null;
+  var p = /^logan$/i.test(name) ? R.logan : R.staff.filter(function (x) { return String(x.name).toLowerCase() === name.toLowerCase(); })[0];
+  return p && p.wa ? p : null;
+}
 function aiBankPerson(R) {
+  var ask = mgAishaTo(R, { agent: 'Aisha' }); if (ask) return ask;   // 9 Dec: Aisha asks Logan
   var c = R.staff.filter(function (p) { return mgHas(p, 'accounts') && !mgHas(p, 'director') && p !== R.logan && p.wa; });
   return c.filter(function (p) { return mgOnShift(p, R.now, 'accounts'); })[0] || null;
 }
