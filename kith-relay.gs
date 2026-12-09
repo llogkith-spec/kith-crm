@@ -439,11 +439,23 @@ function waFlagCheck(field, v) {
     waAutoPause('Meta account ' + ev + (v.violation_info && v.violation_info.violation_type ? ' — ' + v.violation_info.violation_type : ''));
 }
 
+// 9 Dec 2026 (Logan: "maybe we get them a separate number as my main WhatsApp is banned"). Team messages (Joseph /
+// Aisha / Sarah's pings to staff) can go from a SECOND WhatsApp number: put its phone number ID in Script Property
+// STAFF_PHONE_ID (same Meta app + token, same WhatsApp Business Account so the templates work). Then b.staff messages
+// use it, with their own pause (STAFF_WA_PAUSE) and their own hourly count, so a pause or flag on the customer number
+// never stops the team — and the team's volume never counts against the customer number.
+function waPhoneId(staff) { return staff && P('STAFF_PHONE_ID') ? P('STAFF_PHONE_ID') : P('PHONE_ID'); }
+function waStaffNumber() { return !!P('STAFF_PHONE_ID'); }
+function waPausedFor(staff) {
+  if (!(staff && P('STAFF_PHONE_ID'))) return waPaused();
+  var p = String(P('STAFF_WA_PAUSE') || '').trim(); return /^off$/i.test(p) ? '' : p;
+}
 function sendMessage(b) {
-  if (!P('META_TOKEN') || !P('PHONE_ID')) return { ok: false, error: 'Relay not set up — META_TOKEN / PHONE_ID missing' };
-  var held = waPaused();
+  var STAFF = !!(b && b.staff && P('STAFF_PHONE_ID'));
+  if (!P('META_TOKEN') || !waPhoneId(STAFF)) return { ok: false, error: 'Relay not set up — META_TOKEN / PHONE_ID missing' };
+  var held = waPausedFor(STAFF);
   if (held) return { ok: false, paused: true, error: 'WhatsApp paused — ' + held };
-  if (countThisHour(false) >= waHourCap()) return { ok: false, capped: true, error: 'WhatsApp hourly limit (' + waHourCap() + ') reached — waits for the next hour' };
+  if (!STAFF && countThisHour(false) >= waHourCap()) return { ok: false, capped: true, error: 'WhatsApp hourly limit (' + waHourCap() + ') reached — waits for the next hour' };
   var to = toIntl(b.to);
   if (!to) return { ok: false, error: 'No number' };
   var payload;
@@ -459,13 +471,13 @@ function sendMessage(b) {
     for (var li = 0; li < langs.length; li++) {
       var tp = { messaging_product: 'whatsapp', to: to, type: 'template',
         template: { name: b.template, language: { code: langs[li] }, components: comps } };
-      var tr = UrlFetchApp.fetch(GRAPH + P('PHONE_ID') + '/messages', {
+      var tr = UrlFetchApp.fetch(GRAPH + waPhoneId(STAFF) + '/messages', {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true,
         headers: { Authorization: 'Bearer ' + P('META_TOKEN') }, payload: JSON.stringify(tp) });
       var to2 = {}; try { to2 = JSON.parse(tr.getContentText()); } catch (err) {}
       if (tr.getResponseCode() < 300 && to2.messages && to2.messages[0]) {
         if (langs[li] !== known) PropertiesService.getScriptProperties().setProperty('TPL_LANG_' + b.template, langs[li]);
-        countThisHour(true); saveStatus(to2.messages[0].id, 'accepted', Date.now(), to);
+        if (!STAFF) countThisHour(true); saveStatus(to2.messages[0].id, 'accepted', Date.now(), to);
         return { ok: true, id: to2.messages[0].id, lang: langs[li] };
       }
       var te = to2.error || {};
@@ -480,14 +492,14 @@ function sendMessage(b) {
   } else {
     payload = { messaging_product: 'whatsapp', to: to, type: 'text', text: { body: String(b.text || ''), preview_url: true } };
   }
-  var res = UrlFetchApp.fetch(GRAPH + P('PHONE_ID') + '/messages', {
+  var res = UrlFetchApp.fetch(GRAPH + waPhoneId(STAFF) + '/messages', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + P('META_TOKEN') }, payload: JSON.stringify(payload) });
   var out = {};
   try { out = JSON.parse(res.getContentText()); } catch (err) {}
   if (res.getResponseCode() < 300 && out.messages && out.messages[0]) {
     var id = out.messages[0].id;
-    countThisHour(true);
+    if (!STAFF) countThisHour(true);
     saveStatus(id, 'accepted', Date.now(), to);
     return { ok: true, id: id };
   }
