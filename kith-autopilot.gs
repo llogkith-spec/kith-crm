@@ -2117,6 +2117,15 @@ function apStepSend(out, now) {
   if (!due.length) return;
   if (apMode() !== 'on') { out.wouldSend += due.length; return; }
   if (!apWhatsAppReady() && !apSmsReady()) { out.wouldSend += due.length; out.notes.push('META_TOKEN / PHONE_ID (and Twilio) not set — nothing sent'); return; }
+  // 9 Dec 2026 (Logan, KITH number "in review"): WhatsApp paused → WhatsApp messages stay queued (they drop off after
+  // 24 h, so nothing floods out when it's back on); email-first messages still go.
+  var waHeld = typeof waPaused === 'function' ? waPaused() : '';
+  if (waHeld) {
+    var kept = due.filter(function (m) { return (m.route || [])[0] === 'email'; });
+    out.waPaused = waHeld; out.wouldSend += due.length - kept.length;
+    if (due.length > kept.length) out.notes.push('WhatsApp paused (' + waHeld + ') — ' + (due.length - kept.length) + ' message(s) held');
+    due = kept; if (!due.length) return;
+  }
 
   var leads = null, jobsById = {};
   var results = {};   // msg id → {ok, id, via, error}

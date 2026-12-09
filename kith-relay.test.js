@@ -6,7 +6,7 @@ function make(opts={}){
   const db={props:{},row:null,writes:0,conflicts:0,failNext:0,kith_leads:[],ingest:[]};
   const cache={};
   const ctx={console:{log(){},error(...a){ctx._errs.push(a.join(' '))}},_errs:[],JSON,Math,Date,parseInt,String,Array,Object,isNaN,
-    PropertiesService:{getScriptProperties:()=>({getProperty:k=>(Object.assign({SB_URL:'https://x.supabase.co',SB_KEY:'k'},opts.props||{},db.props))[k]||'',setProperty:(k,v)=>{db.props[k]=v},getProperties:()=>Object.assign({},db.props),deleteProperty:k=>{delete db.props[k]}})},
+    PropertiesService:{getScriptProperties:()=>({getProperty:k=>(Object.assign({SB_URL:'https://x.supabase.co',SB_KEY:'k',WA_PAUSE:'off'},opts.props||{},db.props))[k]||'',setProperty:(k,v)=>{db.props[k]=v},getProperties:()=>Object.assign({},db.props),deleteProperty:k=>{delete db.props[k]}})},
     CacheService:{getScriptCache:()=>({get:k=>cache[k]||null,put:(k,v)=>{cache[k]=v},remove:k=>{delete cache[k]}})},
     LockService:{getScriptLock:()=>({waitLock(){},tryLock(){return true},releaseLock(){}})},
     Utilities:{sleep(){},formatDate:(d)=>d.toISOString()},
@@ -178,6 +178,21 @@ console.log('5. Sarah answers a call nobody picked up (Logan 7 Dec)');
  const r2=H.ctx.lcNext('web-x',now);
  R('lead calls: nobody online → customer texted "we\'ll call you back shortly"',r2.state==='nobody'&&/all on calls/.test(texts[texts.length-1].text));
 }
+
+console.log('\n9 Dec 2026 — WhatsApp pause (number in review)');
+const okMeta=H=>{const f0=H.ctx.UrlFetchApp.fetch;H.ctx.UrlFetchApp.fetch=(u,o={})=>/\/messages$/.test(u)?{getResponseCode:()=>200,getContentText:()=>JSON.stringify({messages:[{id:'wamid.'+(++id)}]})}:f0(u,o);H.ctx.saveStatus=()=>{};return H;};
+{const H=make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:''}});const g0=H.db.graph||0;const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
+ R('paused in code: nothing sent to Meta',r.ok===false&&r.paused===true&&(H.db.graph||0)===g0,JSON.stringify(r));}
+{const H=okMeta(make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'off'}}));const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
+ R('WA_PAUSE=off: sends again',r.ok===true,JSON.stringify(r));}
+{const H=okMeta(make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'off',WA_HOUR_CAP:'2'}}));H.ctx.sendMessage({to:'07700900001',text:'a'});H.ctx.sendMessage({to:'07700900001',text:'b'});const r=H.ctx.sendMessage({to:'07700900001',text:'c'});
+ R('hourly brake: 3rd message over a cap of 2 waits',r.ok===false&&r.capped===true,JSON.stringify(r));}
+{const H=make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'off'}});let mails=0;H.ctx.MailApp={sendEmail(){mails++}};
+ H.post({object:'whatsapp_business_account',entry:[{changes:[{field:'phone_number_quality_update',value:{event:'FLAGGED',current_limit:'TIER_1K'}}]}]});
+ const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
+ R('Meta flags the number → auto-paused + Logan emailed',r.paused===true&&/FLAGGED/.test(H.db.props.WA_PAUSE)&&mails===1,JSON.stringify(r)+' mails '+mails);
+ H.post({object:'whatsapp_business_account',entry:[{changes:[{field:'phone_number_quality_update',value:{event:'UNFLAGGED'}}]}]});
+ R('unflagged does not unpause by itself (a person decides)',/FLAGGED/.test(H.db.props.WA_PAUSE));}
 
 console.log('\n'+(FAILN?'✗ ':'✓ ')+PASSN+' passed, '+FAILN+' failed');
 if(FAILN)process.exitCode=1;
