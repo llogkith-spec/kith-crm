@@ -198,7 +198,7 @@ function card(c) {
     <div>${esc((c.claimant && c.claimant.name) || 'No name yet')}</div>
     <div class="sm">${esc((c.tp && c.tp.insurer) ? 'TP: ' + c.tp.insurer : 'TP insurer not known')} · ${age}d</div>
     <div class="sm">${m.total ? 'Claim ' + gbp(m.total) + (m.paid ? ' · paid ' + gbp(m.paid) : '') : ''}</div>
-    <div>${flags(c)}</div>
+    <div>${flags(c)}${OPEN.includes(c.stage) && photosHave(c) < 6 ? ` <span class="pill red">📷 ${photosHave(c)}/6</span>` : ''}</div>
     ${NEXT[c.stage] ? `<div style="display:flex;gap:6px;margin-top:7px"><button class="btn sm gold" style="flex:1" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${NEXT[c.stage]}')">Next → ${esc(SLABEL[NEXT[c.stage]])}</button>${c.stage !== 'new' ? `<button class="btn sm" title="Back a stage" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${PREV[c.stage]}')">←</button>` : ''}</div>` : ''}</div>`;
 }
 // 7 Dec (Logan: "how do I move this"): one tap on the card moves the claim to the next stage (← goes back one)
@@ -380,7 +380,8 @@ function qdosAnswers(c, j) {
 }
 // photos / documents for this claim: uploaded here, plus the customer's WhatsApp photos (stored by the relay)
 async function claimFiles(c) {
-  const out = (c.files || []).map(f => Object.assign({ from: 'Uploaded' }, f));
+  const out = PHOTO_SLOTS.filter(([k]) => c.photos && c.photos[k] && c.photos[k].url).map(([k, label]) => ({ url: c.photos[k].url, name: label + ' — ' + String((c.vehicle || {}).reg || '').toUpperCase() + '.' + ((String(c.photos[k].url).split('?')[0].split('.').pop()) || 'jpg'), type: 'image', from: 'Required photo', slot: k }));
+  (c.files || []).forEach(f => { if (!out.some(o => o.url === f.url)) out.push(Object.assign({ from: 'Uploaded' }, f)); });
   try {
     const r = await get('jobs?id=eq.__leads__&select=data'), leads = (r[0] && r[0].data && r[0].data.leads) || [];
     const ph = String((c.claimant || {}).phone || '').replace(/\D/g, '').replace(/^0/, '44').slice(-10);
@@ -389,6 +390,49 @@ async function claimFiles(c) {
         out.push({ url: md.url, name: md.filename || ((md.type === 'image' ? 'photo' : md.type) + ' ' + new Date(m.t || Date.now()).toISOString().slice(0, 16).replace('T', ' ') + '.' + (String(md.url).split('.').pop() || 'jpg')), type: md.type, from: 'WhatsApp', video: md.type === 'video' }); }));
   } catch (e) {}
   return out;
+}
+// ---- 9 Dec (Logan: "photos must be attached, including the VIN number and odometer, and all four sides") ----
+// Six required photos per claim. Each can be taken/uploaded here or picked from the customer's WhatsApp photos.
+// They go to Qdos with the claim form; Send to Qdos is held until all six are on.
+const PHOTO_SLOTS = [['vin', 'VIN number', 'bottom of the windscreen or the driver\'s door pillar'], ['odo', 'Odometer (mileage)', 'dashboard with the ignition on'],
+  ['front', 'Front', 'whole front of the car'], ['back', 'Back', 'whole back of the car'], ['left', 'Left side', 'whole passenger side'], ['right', 'Right side', 'whole driver\'s side']];
+function photosHave(c) { const p = c.photos || {}; return PHOTO_SLOTS.filter(([k]) => p[k] && p[k].url).length; }
+function photosMissing(c) { const p = c.photos || {}; return PHOTO_SLOTS.filter(([k]) => !(p[k] && p[k].url)).map(x => x[1]); }
+function photosH(c) {
+  const p = c.photos || {}, n = photosHave(c);
+  return `<div class="sec"><h4>📷 Required photos <span class="pill ${n === 6 ? 'green' : 'red'}" style="text-transform:none;letter-spacing:0">${n} of 6</span></h4>
+    <div class="sub" style="margin-bottom:8px">VIN, odometer and all four sides. These go to Qdos with the claim form — Send to Qdos waits until all six are on.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">${PHOTO_SLOTS.map(([k, label, hint]) => { const f = p[k];
+      return `<div style="border:1px solid ${f ? 'var(--green)' : 'var(--line)'};border-radius:10px;padding:8px;background:#fff">
+        <div style="font-weight:700;font-size:13px">${f ? '✓' : '○'} ${esc(label)}</div>
+        ${f ? `<a href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.url)}" style="width:100%;height:90px;object-fit:cover;border-radius:6px;margin:6px 0"></a><div class="sub">${esc(f.from || '')} ${esc(f.at || '')}</div>`
+            : `<div class="sub" style="margin:4px 0 6px">${esc(hint)}</div>`}
+        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><label class="btn sm ${f ? '' : 'gold'}" style="cursor:pointer">📷 ${f ? 'Replace' : 'Add'}<input type="file" accept="image/*" capture="environment" style="display:none" onchange="photoUpload('${k}',this.files)"></label>
+          <button class="btn sm" onclick="photoPick('${k}')">From chat</button>${f ? `<button class="btn sm" title="Remove" onclick="photoSet('${k}',null)">✕</button>` : ''}</div>
+        <div id="pp_${k}"></div></div>`; }).join('')}</div><div id="p_st" class="sub" style="margin-top:6px"></div></div>`;
+}
+async function photoSet(slot, f) {
+  readInputs(); CUR.photos = CUR.photos || {}; if (f) CUR.photos[slot] = f; else delete CUR.photos[slot];
+  const label = (PHOTO_SLOTS.find(x => x[0] === slot) || [])[1] || slot, keep = CUR.photos;
+  try { await saveClaim(CUR.id, c => { c.photos = keep; c.log = (c.log || []).concat([{ t: stamp(), s: 'Photo ' + (f ? 'added' : 'removed') + ': ' + label + ' — ' + myName() }]); });
+    CUR = Object.assign(JSON.parse(JSON.stringify(DATA.claims.find(x => x.id === CUR.id))), {}); drawPanel(); render(); }
+  catch (e) { toast('Not saved: ' + e.message); }
+}
+async function photoUpload(slot, list) {
+  const f = (list || [])[0]; if (!f) return; const st = document.getElementById('p_st'); st.textContent = 'Uploading…';
+  const path = 'amc/' + CUR.id + '/' + slot + '-' + Date.now() + '.' + ((f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg');
+  const r = await fetch(SB + '/storage/v1/object/' + BUCKET + '/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': f.type || 'image/jpeg', 'x-upsert': 'true' }, body: f });
+  if (!r.ok) { st.textContent = 'Could not upload (' + r.status + ')'; return; }
+  st.textContent = '';
+  await photoSet(slot, { url: SB + '/storage/v1/object/public/' + BUCKET + '/' + path, from: 'Uploaded', at: stamp(), by: myName() });
+}
+async function photoPick(slot) {
+  const box = document.getElementById('pp_' + slot); if (box.innerHTML) { box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="sub">Looking…</div>';
+  const imgs = (await claimFiles(CUR)).filter(f => f.type === 'image' || /\.(jpe?g|png|webp|heic)(\?|$)/i.test(f.url));
+  QS.pick = imgs;
+  box.innerHTML = imgs.length ? `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px">${imgs.map((f, i) => `<img src="${esc(f.url)}" title="${esc(f.name)}" style="width:100%;height:50px;object-fit:cover;border-radius:4px;cursor:pointer" onclick="photoSet('${slot}',Object.assign({},{url:QS.pick[${i}].url,from:QS.pick[${i}].from,at:stamp(),by:myName()}))">`).join('')}</div><div class="sub">Tap the right one</div>`
+    : '<div class="sub">No photos from the customer yet.</div>';
 }
 function qdosBodyText(c) {
   const cl = c.claimant || {}, v = c.vehicle || {}, ac = c.accident || {}, tp = c.tp || {};
@@ -427,7 +471,7 @@ function qdosH(c) {
 async function qdosFilesDraw() {
   if (!CUR) return; const el = document.getElementById('q_files'); if (!el) return;
   const fs = QS.files = await claimFiles(CUR); const pick = CUR.qdosPick || {};
-  el.innerHTML = fs.length ? fs.map((f, i) => `<div><label style="font-size:13px;color:var(--ink)"><input type="checkbox" data-qf="${i}" ${pick[f.url] === false || f.video ? '' : 'checked'}> ${f.type === 'image' || /\.(jpe?g|png|webp|heic)$/i.test(f.url) ? '🖼' : f.video ? '🎬' : '📄'} <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a> <span class="sub">· ${esc(f.from)}${f.video ? ' · videos are sent as a link in the message' : ''}</span></label></div>`).join('')
+  el.innerHTML = fs.length ? fs.map((f, i) => `<div><label style="font-size:13px;color:var(--ink)"><input type="checkbox" data-qf="${i}" ${f.slot ? 'checked disabled' : pick[f.url] === false || f.video ? '' : 'checked'}> ${f.type === 'image' || /\.(jpe?g|png|webp|heic)$/i.test(f.url) ? '🖼' : f.video ? '🎬' : '📄'} <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a> <span class="sub">· ${esc(f.from)}${f.video ? ' · videos are sent as a link in the message' : ''}</span></label></div>`).join('')
     : '<div>No photos yet — the customer\'s WhatsApp photos show here once they send them, or add them with 📎 below.</div>';
 }
 async function qdosUpload(list) {
@@ -474,7 +518,8 @@ async function qdosSend() {
   readInputs(); const st = document.getElementById('q_st'), btn = document.getElementById('q_send');
   const to = document.getElementById('q_to').value.trim(), cc = document.getElementById('q_cc').value.trim(), subject = document.getElementById('q_sub').value.trim(), text = document.getElementById('q_text').value;
   if (!/@/.test(to)) return (st.textContent = 'Put Qdos\'s email address in "To"');
-  const picked = (QS.files || []).filter((f, i) => { const cb = document.querySelector('[data-qf="' + i + '"]'); return cb && cb.checked; });
+  const miss = photosMissing(CUR); if (miss.length) return (st.textContent = 'Photos still needed before it goes to Qdos: ' + miss.join(', ') + ' (see 📷 Required photos).');
+  const picked = (QS.files || []).filter((f, i) => { if (f.slot) return true; const cb = document.querySelector('[data-qf="' + i + '"]'); return cb && cb.checked; });
   if (!QS.confirm) { QS.confirm = 1; btn.textContent = 'Tap again to send to ' + to + ' (PDF + ' + picked.length + ' file' + (picked.length === 1 ? '' : 's') + ')'; st.textContent = ''; setTimeout(() => { QS.confirm = 0; if (btn.isConnected) btn.textContent = '📨 Send to Qdos now'; }, 8000); btn.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   QS.confirm = 0; if (QS.sending) return; QS.sending = 1; btn.disabled = true; btn.textContent = 'Sending…';
   try {
@@ -524,6 +569,7 @@ function drawPanel() {
     <div><div class="sub">Next step</div><div style="font-weight:700">${esc(nextStep(c))}</div></div></div>
     <div style="margin-top:6px">${flags(c)}</div>${stepH(c)}</div>
   ${formH(job || JOBS.find(j => j.id === c.jobId), c)}
+  ${photosH(c)}
   ${qdosH(c)}
   <div class="sec"><h4>Claimant (our customer)</h4><div class="grid">
     ${F('claimant.name', 'Name')}${F('claimant.phone', 'Mobile', 'tel')}${F('claimant.email', 'Email', 'email')}${F('claimant.address', 'Address')}
@@ -582,7 +628,7 @@ function jobLineH(c, what) {
 const first = c => String((c.claimant || {}).name || '').trim().split(/\s+/)[0] || 'there';
 const waLink = (c, text) => { let d = String((c.claimant || {}).phone || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '44' + d.slice(1); return d ? 'https://wa.me/' + d + '?text=' + encodeURIComponent(text) : ''; };
 const MSG = {
-  ack: c => `Hi ${first(c)}, thanks — we've received your accident claim for ${String((c.vehicle || {}).reg || 'your car').toUpperCase()}. KITH Cars Accident Management will deal with the other driver's insurer for you, at no cost to you.\n\nNext step: please let your own insurer${(c.claimant || {}).insurer ? ' (' + c.claimant.insurer + ')' : ''} know about the accident — just report it, don't make a claim with them — and send us the reference number they give you.\n\nWe'll be in touch about your courtesy car shortly.\nKITH Cars Accident Management`,
+  ack: c => `Hi ${first(c)}, thanks — we've received your accident claim for ${String((c.vehicle || {}).reg || 'your car').toUpperCase()}. KITH Cars Accident Management will deal with the other driver's insurer for you, at no cost to you.\n\nNext step: please let your own insurer${(c.claimant || {}).insurer ? ' (' + c.claimant.insurer + ')' : ''} know about the accident — just report it, don't make a claim with them — and send us the reference number they give you.\n\nPlease also send us these photos on here:\n1. The VIN number (bottom of the windscreen or the driver's door pillar)\n2. The mileage on the dashboard (ignition on)\n3. All four sides of the car — front, back, left and right\n\nWe'll be in touch about your courtesy car shortly.\nKITH Cars Accident Management`,
   ins: c => `Hi ${first(c)}, quick one — have you told your own insurer${(c.claimant || {}).insurer ? ' (' + c.claimant.insurer + ')' : ''} about the accident yet? Just report it as non-fault, don't claim with them. Please send us the reference they give you so we can move your claim on.\nKITH Cars Accident Management`,
   car: c => `Hi ${first(c)}, good news — your claim has been accepted and we're arranging your courtesy car through our accident management partner, Kindertons. They'll contact you to book it in; please have your driving licence ready.\nKITH Cars Accident Management`,
   approved: c => `Hi ${first(c)}, your repair has been approved. We'll be in touch to book your car in at KITH Cars, Unit 1 Soho Mills, Hackbridge SM6 7HN.\nKITH Cars Accident Management`
