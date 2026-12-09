@@ -332,6 +332,17 @@ function crmJobToSale(j) {
     fleetAccount: !!j.fleetAccount,
     division:  j.division || '',
     work:      j.work || '',
+    service:   j.service || '',
+    accident:  !!j.accident || /^acc-/.test(j.id || '') || /accident management/i.test(j.service || ''),
+    jobType:   j.jobType || '',
+    labourDesc: j.labourDesc || '',
+    // how long the car was with us: arrived (or work started / booked day) → first time it reached "done"
+    inDay:     (function(){ var v = j.arrivedAt || j.startedAt || j.bookedFor; return v ? localDay(isNaN(+v) ? v : +v) : ''; })(),
+    doneDay:   (function(){
+      var h = Array.isArray(j.stageHistory) ? j.stageHistory.filter(function(x){ return x && /^(done|accounts|receivable|review|followup)$/.test(x.stage); }) : [];
+      var t = h.length ? h[0].at : (j.completedAt || '');
+      return t ? localDay(t) : '';
+    })(),
     _crm:      true
   };
 }
@@ -594,6 +605,8 @@ function showTab(tab) {
   if(tab==='payroll') rPayroll();
   if(tab==='reports') rReports();
   if(tab==='search') rSearch();
+  if(tab==='everything') rEverything();
+  if(tab==='cars') rCars();
   if(tab==='cash') rCashFlow(_tabWas === 'cash');
   if(tab==='cashbook') rCashBook(_tabWas === 'cashbook');
   if(tab==='sales') rSales();
@@ -649,7 +662,8 @@ function _rDash() {
   if (!supAcctsLoaded) loadSupAccts().then(function(){ if (_curTab() === 'dash') rDash(); });
   document.getElementById('v-dash').innerHTML =
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px">'+
-      '<h2 style="font-size:20px;font-weight:800">Accounts Overview</h2>'+
+      '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="font-size:20px;font-weight:800">Accounts Overview</h2>'+
+        '<button onclick="showTab(\'everything\')" style="'+btnStyle('#1a1a2e','#fff')+'padding:6px 12px;font-size:12px">📒 See everything</button></div>'+
       '<div style="display:flex;gap:8px;flex-wrap:wrap">'+
         '<button onclick="openOv(\'ov-inv\')" style="'+btnStyle('#1a1a2e','#fff')+'">+ Expense</button>'+
         '<button onclick="document.getElementById(\'dash-techman-file\').click()" style="'+btnStyle('#fff','#1a1a2e',true)+'">📥 Upload Techman sales</button>'+
@@ -2612,7 +2626,7 @@ function _reportChip(v, label) {
 // the same share of sales as recently, your overheads list, wages from the
 // clock-ins, and anything already billed that covers future months.
 var FC_VAR_CATS = ['Parts','Paint & materials','Consumables','Subcontractor','Tyres'];
-var FC_SKIP_CATS = ['Vehicle stock purchases','Loan / finance repayment','Customer refunds'];   // not running costs
+var FC_SKIP_CATS = ['Vehicle stock purchases','Loan / finance repayment','Customer refunds','VAT paid to HMRC','Corporation tax'];   // not running costs
 var fcSet = null;      // {sales, growth, wages} — shared, kept in kith_bank_tx
 async function _fcLoadSet() {
   if (fcSet) return fcSet;
@@ -4128,7 +4142,8 @@ var BILL_CATS = [
   'Rent','Utilities','Insurance','Vehicle & fuel','Tools & equipment',
   'Software & subscriptions','Marketing','Professional fees',
   'Bank & finance charges','Business rates','Loan / finance repayment',
-  'Vehicle stock purchases','Customer refunds','Other'
+  'Vehicle stock purchases','Customer refunds',
+  'VAT paid to HMRC','PAYE / NI (HMRC)','Pension','Corporation tax','Other'
 ];
 var BILL_DIVS = ['Bodywork','Mechanical','Tyres','Tuning','Exhaust','Recovery','Overheads'];
 
@@ -4144,7 +4159,12 @@ var SORT_RULES = [
   [/\bbt\b|british telecom|vodafone|\bee\b|virgin media|\bedf\b|british gas|octopus|thames water|sutton.*water|waste managed|eco rubber|scrap tyre|biffa|veolia/i, 'Utilities', 'Overheads'],
   [/godad|go ?daddy|lexcom|web seller pro|createpay|techman|haynes|autodata|google|microsoft|adobe|zoho|jotform|canva|openai|anthropic|github|supabase|apple\.com|subscription/i, 'Software & subscriptions', 'Overheads'],
   [/motorists organisation|bookmygarage|book my garage|\bbmg\b|facebook|meta platforms|instagram|tiktok|google ads|yell\b|checkatrade/i, 'Marketing', 'Overheads'],
-  [/accountant|solicitor|legal|companies house|\bhmrc\b/i,                       'Professional fees', 'Overheads'],
+  // Tax first, so an HMRC payment isn't filed as a professional fee
+  [/ccs ?collect|hmrc.{0,12}vat|vat.{0,12}hmrc|\bvat return\b/i,                'VAT paid to HMRC', 'Overheads'],
+  [/corporation tax|\bct600\b|hmrc.{0,12}\bct\b/i,                            'Corporation tax', 'Overheads'],
+  [/\bpaye\b|\bnics?\b|national insurance|hmrc/i,                              'PAYE / NI (HMRC)', 'Overheads'],
+  [/nest pensions?|\bnest\b|peoples pension|the people.s pension|smart pension|royal london pension|pension/i, 'Pension', 'Overheads'],
+  [/accountant|solicitor|legal|companies house/i,                                'Professional fees', 'Overheads'],
   [/close brother|funding circle|iwoca|capital on tap|finance plan/i,           'Loan / finance repayment', 'Overheads'],
   [/british car auctions|britishcarauctions|\bbca\b|copart|manheim|aston barclay|vehicle purchase/i, 'Vehicle stock purchases', ''],
   [/auto ?colou?rs|car colou?rs|autocolour|refinish|paint ?supplies|lacquer|thinner/i, 'Paint & materials', 'Bodywork'],
@@ -5285,6 +5305,10 @@ var BANK_IN_RULES = [
 // Starting rules, from your August statement. Your own choices override these.
 var BANK_DEFAULT_RULES = [
   [/^money added from kith cars|^to kith cars\b|^kith cars ltd$|^account to account transfer kith cars/i, 'Transfer (own account)'],
+  [/ccs ?collect|hmrc.{0,12}vat|vat.{0,12}hmrc/i, 'VAT paid to HMRC'],
+  [/corporation tax|hmrc.{0,12}\bct\b/i, 'Corporation tax'],
+  [/\bpaye\b|\bnics?\b|national insurance|hmrc/i, 'PAYE / NI (HMRC)'],
+  [/nest pensions?|\bnest\b|people.s pension|smart pension|pension/i, 'Pension'],
   [/jemca|parts ?panel|partspanel|properkeys|\bgsf\b|euro ?car ?parts|\becp\b|jayar|parts plus|alliance automotive|andrew page|mgp\*bumper|bumper|s v a car lamps|car lamps|autodoc|\bebay\b/i, 'Parts'],
   [/auto colou?rs|autocolour|paint|refinish|\bpnt\b/i, 'Paint & materials'],
   [/\bmfg\b|motor fuel|apcoa|\bncp\b|\btps\b|parking|\bpfs\b|rontec|\bshell\b|\besso\b|texaco|\bbp\b|jet |fuel|petrol/i, 'Vehicle & fuel'],
@@ -7406,7 +7430,7 @@ async function fetchStaff() {
   try {
     var got = await Promise.all([fetch(SB+'/rest/v1/kith_staff?select=*&order=name.asc', {headers:SH}).then(function(r){ return r.ok ? r.json() : []; }), fetchRates()]);
     var staff = Array.isArray(got[0]) ? got[0] : [], rates = got[1] || {};
-    staff.forEach(function(s){ var r = rates[s.id]; if (r) { s.hourly_rate = +r.rate || 0; s.day_rate = +r.dayRate || 0; s.pay_by = r.payBy === 'day' ? 'day' : 'hour'; } });
+    staff.forEach(function(s){ var r = rates[s.id]; if (r) { s.hourly_rate = +r.rate || 0; s.day_rate = +r.dayRate || 0; s.pay_by = r.payBy === 'day' ? 'day' : 'hour'; if (r.holidayDays != null) s.holiday_days = +r.holidayDays; } });
     return staff;
   } catch(e) { console.warn('fetchStaff:',e); return []; }
 }
@@ -7464,7 +7488,10 @@ function _bankWagesFor(staff, month) {
 
 async function _payrollData(month) {
   var got = await Promise.all([fetchStaff(), fetchShifts(month), fetchPayrollPaid(month), fetchWagePays(month),
-                               loadCash(), bankLoaded ? null : loadBank()]);
+                               loadCash(), bankLoaded ? null : loadBank(),
+                               typeof evLoadExtra === 'function' ? evLoadExtra(true) : null,
+                               typeof evAvgHours === 'function' ? evAvgHours() : null]);
+  var avgHrs = got[7] || {};
   var staff = got[0] || [], shifts = got[1] || [], paidRecs = got[2] || [], wagePays = got[3] || [];
   var byStaff = {};
   staff.forEach(function(s){
@@ -7495,6 +7522,9 @@ async function _payrollData(month) {
     p.days = Object.keys(p.dayset).length;
     p.hasRate = p.payBy === 'day' ? p.dayRate > 0 : p.rate > 0;
     p.calcGross = +(p.payBy === 'day' ? p.days * p.dayRate : p.hours * p.rate).toFixed(2);
+    // paid holiday in this month goes on top of the hours worked
+    p.hol = typeof evHolidayFor === 'function' ? evHolidayFor(p.id, month, _holDayPay(p._staff, avgHrs[p.id])) : {days:0, pay:0};
+    p.calcGross = +(p.calcGross + p.hol.pay).toFixed(2);
     // what the other rate works out at, so both can be compared
     p.dayEquiv = p.days ? p.hours / p.days * p.rate : 8 * p.rate;
     p.hourEquiv = p.hours ? p.days * p.dayRate / p.hours : p.dayRate / 8;
@@ -7541,7 +7571,7 @@ async function rPayroll() {
 
   var rows = list.map(function(p){
     var h = Math.floor(p.mins/60), m = p.mins%60;
-    var noRate = !p.hasRate, noWork = p.mins === 0 && !p.advances && !p.paid;
+    var noRate = !p.hasRate, noWork = p.mins === 0 && !p.advances && !p.paid && !(p.hol && p.hol.days);
     var paidCell = '';
     if (p.paid) {
       paidCell = '<span style="background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700">PAID</span>'+
@@ -7562,7 +7592,8 @@ async function rPayroll() {
     return '<tr style="'+(noRate && p.mins?'background:#fff5f5':'')+(noWork?'opacity:.55':'')+'">'+
       td('<strong onclick="openShifts(\''+escapeHtml(String(p.id))+'\')" style="cursor:pointer;color:#1565c0;text-decoration:underline">'+escapeHtml(p.name)+'</strong><div style="font-size:11px;color:#888">'+escapeHtml(p.role)+'</div>'+
          (p.flagged ? '<div style="font-size:10px;color:#e65100;font-weight:700">⚠ '+p.flagged+' shift'+(p.flagged>1?'s':'')+' to check</div>' : '')+(p.open?'<div style="font-size:10px;color:#e65100">'+p.open+' shift still clocked in</div>':''))+
-      td(p.mins?('<strong>'+h+'h '+m+'m</strong><div style="font-size:10px;color:#888">'+p.days+' day'+(p.days===1?'':'s')+' · '+p.shifts+' shift'+(p.shifts>1?'s':'')+'</div>'):'<span style="color:#ccc">—</span>')+
+      td((p.mins?('<strong>'+h+'h '+m+'m</strong><div style="font-size:10px;color:#888">'+p.days+' day'+(p.days===1?'':'s')+' · '+p.shifts+' shift'+(p.shifts>1?'s':'')+'</div>'):'<span style="color:#ccc">—</span>')+
+         (p.hol && p.hol.days ? '<div style="font-size:10px;color:#1565c0;font-weight:700">+ '+_fmtDays(p.hol.days)+' holiday ('+_gbp(p.hol.pay)+')</div>' : ''))+
       (payShow !== 'day' ? td(_rateCell(p, 'hour', noRate)) : '')+
       (payShow !== 'hour' ? td(_rateCell(p, 'day', noRate)) : '')+
       td(noRate||!p.mins&&!p.paid?'<span style="color:#ccc">—</span>':('<strong>'+_gbp(p.gross)+'</strong>'))+
@@ -7584,6 +7615,7 @@ async function rPayroll() {
         '<button onclick="document.getElementById(\'sheet-in\').click()" style="'+btnStyle('#1a1a2e','#fff')+'">📄 Scan sign-in sheet</button>'+
         '<button onclick="openShiftForm(\'\')" style="'+btnStyle('#fff','#1a1a2e',true)+'">+ Add hours</button>'+
         '<button onclick="openStaffAdmin()" style="'+btnStyle('#fff','#1a1a2e',true)+'">👥 Staff</button>'+
+        '<button onclick="openHolidays()" style="'+btnStyle('#fff','#1a1a2e',true)+'">🏖 Holidays</button>'+
         '<input type="file" id="sheet-in" accept="image/*,application/pdf" capture="environment" style="display:none" onchange="scanSignSheet(this.files[0]);this.value=\'\'">'+
         '<button onclick="expPayrollCSV()" style="'+btnStyle('#fff','#1a1a2e',true)+'">⬇ CSV</button>'+
       '</div>'+
@@ -8098,6 +8130,8 @@ html,body{max-width:100%}
     <button class="tab" id="tab-bank" onclick="showTab('bank')">🏦 Bank</button>
     <button class="tab" id="tab-payroll" onclick="showTab('payroll')">💷 Payroll</button>
     <button class="tab" id="tab-reports" onclick="showTab('reports')">📊 Reports</button>
+    <button class="tab" id="tab-everything" onclick="showTab('everything')">📒 Everything</button>
+    <button class="tab" id="tab-cars" onclick="showTab('cars')">🚗 Cars bought & sold</button>
     <button class="tab" id="tab-search" onclick="showTab('search')">🔍 Search</button>
     <button class="tab" id="tab-sales" onclick="showTab('sales')">📈 Sales</button>
   </div>
@@ -8114,6 +8148,8 @@ html,body{max-width:100%}
     <div id="v-bank" style="display:none"></div>
     <div id="v-payroll" style="display:none"></div>
     <div id="v-reports" style="display:none"></div>
+    <div id="v-everything" style="display:none"></div>
+    <div id="v-cars" style="display:none"></div>
     <div id="v-search" style="display:none"></div>
     <div id="v-cash" style="display:none"></div>
     <div id="v-cashbook" style="display:none"></div>
@@ -8322,6 +8358,7 @@ html,body{max-width:100%}
 }
 </style>
 
+<script src="accounts-everything.js"></script>
 <script>
 // 6 Dec 2026 (Logan: "simplify — can't be too many buttons", picked 5 + a More menu). 5 tabs show; the other 11 are in
 // "⋯ More" (the real tab buttons stay in the page, hidden, so showTab and everything else works the same).
