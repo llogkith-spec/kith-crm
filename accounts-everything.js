@@ -586,7 +586,7 @@ async function rEverything() {
   // --- ways to save money and free up cash, from your own figures ---
   var tips = evMoneyTips(R, M, D, cats, stTot, co);
 
-  var cov = _stmtCoverage(), covTxt = Object.keys(cov).sort().map(function(a){ return escapeHtml(a)+' to '+escapeHtml(prettyYmd(cov[a].to)); }).join(' · ');
+  var cov = _stmtCoverage(), covTxt = Object.keys(cov).sort().map(function(a){ var to = typeof cov[a] === 'string' ? cov[a] : (cov[a] && (cov[a].to || cov[a].last)) || ''; return escapeHtml(a)+(to ? ' to '+escapeHtml(prettyYmd(to)) : ''); }).join(' · ');
   var chip = function(p, l){ return _periodChip(evPeriod === p, l, 'evSet(\''+p+'\')'); };
   var sec = function(t){ return '<div style="font-size:15px;font-weight:800;margin:22px 0 10px;color:#1a1a2e">'+t+'</div>'; };
 
