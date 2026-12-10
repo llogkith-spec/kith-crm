@@ -336,7 +336,7 @@ function openCarForm(id, fromBill) {
   var c = id ? evCars.filter(function(x){ return x.id === id; })[0] : null;
   var bill = fromBill ? invs.filter(function(i){ return i.id === fromBill; })[0] : null;
   c = c || {reg:'', makeModel:'', boughtOn: bill ? (bill.date||'') : _bkToday(), boughtFrom: bill ? (bill.supplier||'') : '', buyPrice: bill ? +(((+bill.net||0)+(+bill.vat||0)).toFixed(2)) : '',
-            buyFees:'', prepCost:'', soldOn:'', soldTo:'', soldPrice:'', note:'', billIds: bill ? [bill.id] : []};
+            buyFees:'', prepCost:'', soldOn:'', soldTo:'', soldPrice:'', note:'', financeDays:'', financePaidOn:'', billIds: bill ? [bill.id] : []};
   var f = function(k, label, type, ph){ return _fLabel(label) + '<input id="car-'+k+'" '+(type?'type="'+type+'" ':'')+(type==='number'||/Price|Fees|Cost/.test(k)?'inputmode="decimal" ':'')+'value="'+escapeHtml(c[k]==null?'':String(c[k]))+'" placeholder="'+(ph||'')+'" style="'+_fIn+'">'; };
   _cashModal('<div style="display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:17px;font-weight:800">🚗 '+(id?'Edit car':'Add a car')+'</h3>'+
     '<button onclick="closeCashForm()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#888">✕</button></div>'+
@@ -344,6 +344,7 @@ function openCarForm(id, fromBill) {
     '<div style="font-weight:800;margin-top:14px">Bought</div>'+
     f('boughtOn','Date bought','date')+f('boughtFrom','Bought from','', 'BCA, Copart, a customer…')+
     f('buyPrice','Price paid £')+f('buyFees','Auction fees + transport £','', '0')+f('prepCost','Prep cost — parts, labour, MOT £','', '0')+
+    f('financeDays','On finance? Days to pay it back (e.g. 90 for BCA finance — blank if paid outright)','number','')+f('financePaidOn','Finance paid off on','date')+
     '<div style="font-weight:800;margin-top:14px">Sold <span style="font-weight:400;color:#888;font-size:12px">(leave blank while it\'s in stock)</span></div>'+
     f('soldOn','Date sold','date')+f('soldTo','Sold to','', 'name / trade')+f('soldPrice','Sold for £')+
     f('note','Note')+
@@ -358,7 +359,7 @@ async function saveCar(id) {
   var money = function(k){ var v = g(k); if (!v) return 0; var n = parseMoney(v); return isNaN(n) ? NaN : n; };
   var d = {kind:'car', id: id || ('CAR-' + Date.now().toString(36)), reg: g('reg').toUpperCase(), makeModel:g('makeModel'),
     boughtOn:g('boughtOn'), boughtFrom:g('boughtFrom'), buyPrice:money('buyPrice'), buyFees:money('buyFees'), prepCost:money('prepCost'),
-    soldOn:g('soldOn'), soldTo:g('soldTo'), soldPrice:money('soldPrice'), note:g('note'), billIds: window._carBillIds || [], by:user||'', at:ts()};
+    soldOn:g('soldOn'), soldTo:g('soldTo'), soldPrice:money('soldPrice'), note:g('note'), financeDays: parseInt(g('financeDays'), 10) || 0, financePaidOn: g('financePaidOn'), billIds: window._carBillIds || [], by:user||'', at:ts()};
   if (!d.reg && !d.makeModel) return err('Enter the reg or the make and model.');
   if ([d.buyPrice, d.buyFees, d.prepCost, d.soldPrice].some(isNaN)) return err('Money boxes must be numbers, e.g. 4500 or 4,500.00');
   if (d.soldPrice && !d.soldOn) d.soldOn = _bkToday();
