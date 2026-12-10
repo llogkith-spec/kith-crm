@@ -106,6 +106,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 10 Dec: Bodywork deposits are non-refundable on cancellation; say so when the deposit is asked for (before they pay).
 - 10 Dec: Kith Cars Ltd (company 15013598) year end **31 July** — accounts to 31 Jul 2026 due 30 Apr 2027 (Companies House). Accountant Ramesh & Co (Tooting) asks each quarter for the till/sales report, all invoices and bank statements; their Aug email confirms the "July quarter (May, June, July)".
 - 10 Dec: Everything is one company, Kith Cars Ltd. VAT quarters end Jan/Apr/Jul/Oct (accounts.html `VAT_STAGGER` + kith-manager.gs `AI_VAT_STAGGER` must match). Accountant: Ramesh.
 - 9 Dec: Aisha asks Logan, not Sudha (`aishaAsks: 'Logan'`). Sign-offs: one message per job + the 3×-a-day list, never per-job reminders.
@@ -286,6 +287,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 10 Dec (Logan: "for bodywork we must keep it as non-refundable"): Aisha's deposit request now tells bodywork customers the deposit is non-refundable if they cancel (paint and parts are ordered); mechanical deposits still "move with you". Till count asks which reg each cash payment / deposit was for.
 - 10 Dec (Logan: weekly cash pay "probably Friday"): Fridays 10:00 Aisha reminds Sudha to check there's enough cash in the till and to log each payment in the till count (setting `weeklyPayDay`, '5' = Friday, '' = off).
 - 10 Dec (Logan: pay days, recurring bills — "we usually pay late … Aisha can remind us and we can forecast"): **Aisha learns the regular bills from the bank statements** (`aiBills`: same payee out in 2+ months over 6 months → monthly / quarterly / weekly, usual amount + day). Monday 09:50 (setting `billsDigest`): bills due in the next 2 weeks, ones that look overdue, pay days, rent. Pay nudges to Logan: 8th (split-payroll part due by the 10th), 13th (monthly payroll due the 15th). 1st of the month: put a third of the quarterly rent aside. Bills due also go in the Monday cash forecast. Facts added to `AI_FACTS` (no names). Needs up-to-date bank statements. Test 134.
 - 10 Dec (Logan: Sudha counts the till at the end of the day and sends Ramesh the paperwork; "sure" to Aisha asking): **Aisha's till count** — Mon–Sat 17:15 she asks Sudha for cash taken / paid out (who, what for) / left; her answer goes in the private cash book row `__cashbook__` (`days[YYYY-MM-DD]`); asked once more at 18:30 (setting `tillCount`). **VAT pack** — on the first working day after a VAT quarter ends (Jan/Apr/Jul/Oct), Sudha gets Ramesh's checklist (till report, all invoices, Metro + Revolut statements, cash book) with the system's sales/VAT estimate and the due date (quarter end + 1 month + 7 days); reply "VAT SENT"; reminded on the 10th, Logan told (setting `vatPack`). First one 1 Feb 2027. `aiTillCount` / `aiVatPack`. Test 133.

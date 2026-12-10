@@ -1858,7 +1858,7 @@ var MG_HANDBOOK = { joseph: "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 20
 // 10 Dec 2026 (Logan, answering Aisha's set-up questions): the standing facts of KITH's accounts. Aisha uses these in
 // every answer; add to it as Logan answers more.
 var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
-  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut. Plan (10 Dec): two Metro accounts — one for money coming IN, one for money going OUT — and Revolut to be closed soon. Moves between KITH\'s own accounts are transfers, not income or costs. No business loans besides the ramp lease. Customer deposits go either into Metro (card link / transfer) or cash in the till — a cash deposit must be put on the job (Sudha lists them in the till count), or the job will look unpaid.\n' +
+  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut. Plan (10 Dec): two Metro accounts — one for money coming IN, one for money going OUT — and Revolut to be closed soon. Moves between KITH\'s own accounts are transfers, not income or costs. No business loans besides the ramp lease. Bodywork deposits are NON-REFUNDABLE (Logan 10 Dec) — paint and parts are ordered for the car; mechanical deposits move with the booking. Customer deposits go into Metro if they pay by card / transfer, or the till if they pay cash — a cash deposit must be put on the job (Sudha lists them in the till count), or the job will look unpaid.\n' +
   '- Year end 31 July. Accounts to 31 Jul 2026 due at Companies House by 30 Apr 2027.\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
@@ -4438,7 +4438,7 @@ function mgDepositStep(R) {
         if (!st.noLink) { st.noLink = R.now; R.items['dep:' + j.id] = st; tellTeam('💳 Deposit due: ' + mgVehLine(j) + ' · ' + (j.name || '') + ' booked ' + when + ' — £' + amt.toFixed(2) + ' (50%). I couldn\'t make a card link (' + ((link && link.error) || 'Stripe') + ') — please take it by phone or bank transfer and record it on the job.'); }
         return;
       }
-      if (mgCustomer(R, j, 'deposit_request', 'Hi ' + apFirst(j.name) + ', to hold your booking on ' + when + ' we take a 50% deposit of £' + amt.toFixed(2) + ' — it comes off your final bill, and moves with you if you need to change the day. You can pay securely by card here: ' + link.url + ' — Sarah, KITH Cars', 'deposit link £' + amt.toFixed(2))) {
+      if (mgCustomer(R, j, 'deposit_request', 'Hi ' + apFirst(j.name) + ', to hold your booking on ' + when + ' we take a 50% deposit of £' + amt.toFixed(2) + ' — it comes off your final bill, and moves with you if you need to change the day.' + (apIsBodywork(j) ? ' For bodywork the deposit is non-refundable if you cancel, as we order paint and parts for your car.' : '') + ' You can pay securely by card here: ' + link.url + ' — Sarah, KITH Cars', 'deposit link £' + amt.toFixed(2))) {
         st.sentAt = R.now; st.url = link.url; R.items['dep:' + j.id] = st;
         if (R.live) apCasJob(j.id, function (x) { x.payLinks = (x.payLinks || []).concat([{ kind: 'deposit', url: link.url, amount: amt, at: apTs(new Date(R.now)), by: 'Aisha' }]); return x; });
       }
