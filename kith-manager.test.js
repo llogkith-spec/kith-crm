@@ -2513,7 +2513,7 @@ console.log('127. Supplier invoice emails → matched to the PO → FILE puts it
   w.ctx.GmailApp = { search: () => [{ getId: () => 't1', getMessages: () => [msg], addLabel: () => { labelled++; } }], getUserLabelByName: () => ({}), createLabel: () => ({}) };
   w.run('2026-12-08T10:00:00Z');
   const m = w.outbox().filter(x => /Supplier invoice in the inbox/.test(x.text))[0];
-  ok(m && /#1 GSF Car Parts £120\.00/.test(m.text) && /looks like PO KP-88 for/.test(m.text) && labelled === 1, 'found, matched to KP-88, labelled');
+  ok(m && /#1 GSF Car Parts £120\.00/.test(m.text) && /→ PO KP-88 for/.test(m.text) && labelled === 1, 'found, matched to KP-88, labelled');
   const n0 = w.outbox().filter(x => /Supplier invoice in the inbox/.test(x.text)).length;
   w.run('2026-12-08T11:00:00Z'); ok(w.outbox().filter(x => /Supplier invoice in the inbox/.test(x.text)).length === n0, 'same email not raised again');
   w.staffSays(L, '2026-12-08T11:05:00Z', 'FILE 1'); w.run('2026-12-08T11:06:00Z');
@@ -2635,6 +2635,26 @@ console.log('135. Weekly / monthly supplier statement emails read invoice by inv
   const pos = w.rows.__pos__.data.pos;
   ok(pos[0].invoices && pos[0].invoices[0].gross === 48 && pos[1].invoices && pos[1].invoices[0].gross === 12 && pos[0].pay.state === 'to-pay', 'both filed, Accounts to pay');
   ok(to(w, L).some(x => /2 invoices filed on their POs.*1 still need a PO/.test(x.text)), 'one confirmation, says what is left');
+}
+
+console.log('136. GSF emails one invoice: PDF read, order number = reg finds the PO, total cross-checked with the PO / scanned invoice (Logan 10 Dec)');
+{
+  const w = world({ props: { ANTHROPIC_API_KEY: 'k' }, jobs: [{ id: 'GX1', reg: 'GX66ODV', name: 'G', stage: 'inprog', stageAt: T('2026-12-09T09:00:00Z') }],
+    pos: [{ id: 'POG', num: 'KP-300', jobId: 'GX1', supplier: 'GSF Car Parts', status: 'Ordered', items: [{ name: 'Pulley', price: 100, qty: 1 }] },
+          { id: 'POH', num: 'KP-301', supplier: 'GSF Car Parts', status: 'Received', items: [{ name: 'Belt', price: 20, qty: 1 }], invoices: [{ no: '2131658032', gross: 24 }] }] });
+  w.put('__directory__', { DIRECTORY: [{ id: 'd2', name: 'GSF Car Parts', type: 'supplier', email: '' }] });
+  const pdf = { getContentType: () => 'application/pdf', getSize: () => 1000, getBytes: () => [1] };
+  const mk = (id, subj) => ({ getId: () => id, getFrom: () => 'AutomailTPA2 <automail@tpa.test>', getSubject: () => subj, getPlainBody: () => 'The following are attached to this email: X.PDF', getDate: () => new Date(T('2026-12-10T14:02:00Z')), getAttachments: () => [pdf] });
+  const msgs = [mk('g1', 'Invoice from GSF Invoice: 2131658031 Order Number: GX66ODV'), mk('g2', 'Invoice from GSF Invoice: 2131658032 Order Number: KP-301')];
+  w.ctx.GmailApp = { search: () => [{ getId: () => 'tg', getMessages: () => msgs, addLabel: () => {} }], getUserLabelByName: () => ({}), createLabel: () => ({}) };
+  w.ctx.Utilities.base64Encode = w.ctx.Utilities.base64Encode || (() => 'AAA');
+  let call = 0; const tot = [126, 30];
+  const f0 = w.ctx.UrlFetchApp.fetch.bind(w.ctx.UrlFetchApp);
+  w.ctx.UrlFetchApp.fetch = (u, o) => /anthropic/.test(u) ? { getResponseCode: () => 200, getContentText: () => JSON.stringify({ content: [{ text: JSON.stringify({ invoices: [{ no: call ? '2131658032' : '2131658031', total: tot[call++] }] }) }] }) } : f0(u, o);
+  w.run('2026-12-10T14:10:00Z');
+  const m = w.outbox().filter(x => /Supplier invoices in the inbox/.test(x.text))[0];
+  ok(m && /GSF Car Parts £126\.00/.test(m.text) && /→ PO KP-300 for/.test(m.text) && /£6\.00 MORE than ordered/.test(m.text), 'reg finds the PO; £126 vs £120 flagged');
+  ok(m && /scanned on this PO at £24\.00 but the emailed copy says £30\.00/.test(m.text), 'already-scanned invoice cross-checked');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
