@@ -105,6 +105,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- 10 Dec: Kith Cars Ltd (company 15013598) year end **31 July** — accounts to 31 Jul 2026 due 30 Apr 2027 (Companies House). Accountant Ramesh & Co (Tooting) asks each quarter for the till/sales report, all invoices and bank statements; their Aug email confirms the "July quarter (May, June, July)".
 - 10 Dec: Everything is one company, Kith Cars Ltd. VAT quarters end Jan/Apr/Jul/Oct (accounts.html `VAT_STAGGER` + kith-manager.gs `AI_VAT_STAGGER` must match). Accountant: Ramesh.
 - 9 Dec: Aisha asks Logan, not Sudha (`aishaAsks: 'Logan'`). Sign-offs: one message per job + the 3×-a-day list, never per-job reminders.
 - **WhatsApp safety (9 Dec, Logan, after the number went into review):** one pause switch in the relay's `sendMessage` stops every WhatsApp (Sarah, Joseph, Aisha, reminders, campaigns, CRM sends). Paused messages stay queued and drop off after 24 h — no flood when it's back on; email-first messages still go. Hourly brake `WA_HOUR_CAP` (default 120/hour). Meta quality FLAGGED/DOWNGRADE or an account violation/restriction → auto-pause + email; only a person turns it back on. Any new code that sends WhatsApp must go through `sendMessage`.
