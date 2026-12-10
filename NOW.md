@@ -106,7 +106,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
-- 10 Dec: Bodywork deposits are non-refundable on cancellation; say so when the deposit is asked for (before they pay).
+- 10 Dec: Bodywork deposits aren't refunded on cancellation but are kept as credit towards the customer's next job; say so when the deposit is asked for (before they pay).
 - 10 Dec: Kith Cars Ltd (company 15013598) year end **31 July** — accounts to 31 Jul 2026 due 30 Apr 2027 (Companies House). Accountant Ramesh & Co (Tooting) asks each quarter for the till/sales report, all invoices and bank statements; their Aug email confirms the "July quarter (May, June, July)".
 - 10 Dec: Everything is one company, Kith Cars Ltd. VAT quarters end Jan/Apr/Jul/Oct (accounts.html `VAT_STAGGER` + kith-manager.gs `AI_VAT_STAGGER` must match). Accountant: Ramesh.
 - 9 Dec: Aisha asks Logan, not Sudha (`aishaAsks: 'Logan'`). Sign-offs: one message per job + the 3×-a-day list, never per-job reminders.
