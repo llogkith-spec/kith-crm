@@ -2584,7 +2584,7 @@ function cashChip(period, label) {
 }
 
 // ========== REPORTS: P&L, VAT, CASH FLOW FORECAST ==========
-var reportView = 'breakdown';                                  // 'breakdown' | 'pnl' | 'vat' | 'forecast' | 'jobs'
+var reportView = 'lines';                                  // 'breakdown' | 'pnl' | 'vat' | 'forecast' | 'jobs'
 var reportMonth = (function(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");})(new Date());         // for P&L (YYYY-MM)
 var reportQuarter = _currentQuarter();                          // for VAT (YYYY-Qn)
 
@@ -2597,6 +2597,7 @@ function rReports() {
 
     // Sub-nav
     '<div style="display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap">'+
+      _reportChip('lines',    '🏁 By service line')+
       _reportChip('breakdown','📅 Day / Week / Month')+
       _reportChip('pnl',      '💷 P&L Monthly')+
       _reportChip('vat',      '📋 VAT Return')+
@@ -2611,6 +2612,74 @@ function rReports() {
   if (reportView === 'forecast') _renderForecast();
   if (reportView === 'plforecast') _renderPLForecast();
   if (reportView === 'jobs')     _renderJobProfit();
+  if (reportView === 'lines')    _renderLines();
+}
+
+// ---- BY SERVICE LINE (10 Dec 2026, Logan: "a dashboard … what's the margin on tyres, on bodywork … every detail") ----
+// For the month: each job goes in ONE line (bodywork, tyres, MOT, servicing, exhaust, tuning, mechanical repairs —
+// the first that matches its work / area), with revenue ex VAT, parts cost (supplier POs on the job, else the parts'
+// cost prices), labour cost (book hours × the labour cost per hour you set — wages ÷ hours worked), subcontractors,
+// gross profit and margin. Plus: average job, share of the month, worst jobs, money still to collect per line.
+var SL_LINES = [
+  ['bodywork',  '🎨 Bodywork',          function (j, t) { return j.area === 'bodywork' || /\b(body|paint|respray|bumper|panel|dent|scratch|wing|smart repair|polish|alloy|wheel refurb)\b/.test(t); }],
+  ['tyres',     '🛞 Tyres',             function (j, t) { return /\btyres?\b|\bpuncture\b|\btracking\b|\balignment\b|\bbalanc/.test(t); }],
+  ['mot',       '📋 MOT',               function (j, t) { return /\bmot\b/.test(t) && !/\bservice\b/.test(t); }],
+  ['service',   '🛢 Servicing',         function (j, t) { return /\bservice\b|\boil change\b|\binterim\b|\bfull service\b/.test(t); }],
+  ['exhaust',   '💨 Exhaust',           function (j, t) { return /\bexhaust|\bdpf\b|\bcat(alytic)?\b|\bsilencer|\bflexi/.test(t); }],
+  ['tuning',    '⚡ Tuning',            function (j, t) { return /\bremap|\btuning\b|\bstage [12]\b|\becu\b/.test(t); }],
+  ['repairs',   '🔧 Mechanical repairs', function () { return true; }]
+];
+function slLineOf(j) {
+  var t = [j.work, j.desc, j.notes, (j.srtLines || []).map(function (l) { return l && (l.op || l.name); }).join(' ')].join(' ').toLowerCase();
+  for (var i = 0; i < SL_LINES.length; i++) if (SL_LINES[i][2](j, t)) return SL_LINES[i];
+  return SL_LINES[SL_LINES.length - 1];
+}
+async function _renderLines() {
+  var el = document.getElementById('report-view');
+  el.innerHTML = '<div style="padding:40px;text-align:center;color:#888">Working out the margins…</div>';
+  var set = await _fcLoadSet(), costHr = parseFloat(set.labourCostHr) || 18;
+  var allJobs = await fetchCRMJobsFull(), allPOs = await fetchCRMPos(), range = monthRange(reportMonth + '-15');
+  var poByJob = {}; allPOs.forEach(function (p) { if (p.jobId) (poByJob[p.jobId] = poByJob[p.jobId] || []).push(p); });
+  var jobs = allJobs.filter(function (j) {
+    if (j.stage === 'lost' || /^own|kith cars/i.test(j.name || '')) return false;
+    var d = _bkDay(j.completedAt) || _bkDay(j.paidAt) || _bkDay(j.bookedFor) || _bkDay(j.stageAt);
+    return d && d >= range.start && d <= range.end && (parseFloat(j.quote) || 0) > 0 && ['accounts', 'receivable', 'review', 'followup', 'done', 'paid', 'archived'].indexOf(j.stage) >= 0 || (d && d >= range.start && d <= range.end && j.paid);
+  });
+  var L = {}; SL_LINES.forEach(function (x) { L[x[0]] = { key: x[0], label: x[1], n: 0, rev: 0, parts: 0, labour: 0, sub: 0, hrs: 0, owed: 0, jobs: [] }; });
+  jobs.forEach(function (j) {
+    var line = slLineOf(j), b = L[line[0]], inc = parseFloat(j.quote) || 0, ex = jobOutsideVat(j) + (inc - jobOutsideVat(j)) / 1.2;
+    var pos = poByJob[j.id] || [], parts = pos.reduce(function (t, p) { return t + (p.items || []).reduce(function (s2, i) { return s2 + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1); }, 0); }, 0);
+    if (!parts) parts = (j.parts || []).filter(function (p) { return p && p.name && !p.maybe; }).reduce(function (t, p) { return t + (parseFloat(p.price) || parseFloat(p.cost) || 0) * (parseFloat(p.qty) || 1); }, 0);
+    var hrs = (j.srtLines || []).filter(function (l) { return l && !l.fixed; }).reduce(function (t, l) { return t + (parseFloat(l.book) || parseFloat(l.charged) || 0); }, 0);
+    var sub = (typeof SOs !== 'undefined' ? SOs : []).filter(function (x) { return x.jobId === j.id && x.status !== 'Cancelled'; }).reduce(function (t, x) { return t + (x.net || 0); }, 0);
+    var lab = hrs * costHr, gp = ex - parts - lab - sub, paidSoFar = (j.payments || []).reduce(function (t, p) { return t + (parseFloat(p.amount || p.amt) || 0); }, 0);
+    b.n++; b.rev += ex; b.parts += parts; b.labour += lab; b.sub += sub; b.hrs += hrs; if (!j.paid) b.owed += Math.max(0, inc - paidSoFar);
+    b.jobs.push({ j: j, ex: ex, gp: gp, m: ex > 0 ? gp / ex * 100 : 0, noParts: !parts && !(j.parts || []).length });
+  });
+  var lines = SL_LINES.map(function (x) { return L[x[0]]; }).filter(function (b) { return b.n; });
+  var T = lines.reduce(function (a, b) { ['n', 'rev', 'parts', 'labour', 'sub', 'hrs', 'owed'].forEach(function (k) { a[k] += b[k]; }); return a; }, { n: 0, rev: 0, parts: 0, labour: 0, sub: 0, hrs: 0, owed: 0 });
+  var gp = function (b) { return b.rev - b.parts - b.labour - b.sub; }, pc = function (a, b) { return b > 0 ? Math.round(a / b * 100) : 0; }, g = function (n) { return '£' + Math.round(n).toLocaleString('en-GB'); };
+  var prev = shiftMonth(reportMonth, -1), next = shiftMonth(reportMonth, +1);
+  var all = [].concat.apply([], lines.map(function (b) { return b.jobs; })).sort(function (a, b) { return a.m - b.m; });
+  el.innerHTML =
+    '<div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-bottom:16px;flex-wrap:wrap">' +
+      '<button onclick="_shiftReportMonth(-1)" style="' + btnStyle('#fff', '#1a1a2e', true) + 'padding:8px 12px;font-size:12px">← ' + monthLabel(prev) + '</button>' +
+      '<div style="font-size:18px;font-weight:800;padding:0 12px;min-width:180px;text-align:center">' + monthLabel(reportMonth) + '</div>' +
+      '<button onclick="_shiftReportMonth(+1)" style="' + btnStyle('#fff', '#1a1a2e', true) + 'padding:8px 12px;font-size:12px">' + monthLabel(next) + ' →</button></div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px">' +
+      sc('Sales ex VAT', g(T.rev), '#2e7d32') + sc('Gross profit', g(gp(T)) + ' (' + pc(gp(T), T.rev) + '%)', _marginColor(pc(gp(T), T.rev))) +
+      sc('Jobs', String(T.n), '#1565c0') + sc('Average job', g(T.n ? T.rev / T.n : 0), '#1565c0') +
+      sc('Parts % of sales', pc(T.parts, T.rev) + '%', '#6a1b9a') + sc('Still to collect', g(T.owed), T.owed ? '#c62828' : '#2e7d32') + '</div>' +
+    '<div style="' + cardStyle() + 'overflow-x:auto;margin-bottom:14px"><table style="width:100%;border-collapse:collapse;font-size:13px">' +
+      '<tr style="text-align:right;color:#888;font-size:11px;text-transform:uppercase"><th style="text-align:left;padding:6px">Line</th><th>Jobs</th><th>Sales ex VAT</th><th>Share</th><th>Avg job</th><th>Parts</th><th>Labour</th><th>Subcon</th><th>Gross profit</th><th>Margin</th><th>Parts markup</th><th>To collect</th></tr>' +
+      lines.map(function (b) { var m = pc(gp(b), b.rev);
+        return '<tr style="border-top:1px solid #eee;text-align:right"><td style="text-align:left;padding:8px 6px;font-weight:700">' + b.label + '</td><td>' + b.n + '</td><td>' + g(b.rev) + '</td><td>' + pc(b.rev, T.rev) + '%</td><td>' + g(b.rev / b.n) + '</td><td>' + g(b.parts) + '</td><td>' + g(b.labour) + '</td><td>' + g(b.sub) + '</td><td style="font-weight:700">' + g(gp(b)) + '</td><td style="font-weight:800;color:' + _marginColor(m) + '">' + m + '%</td><td>' + (b.parts ? pc(b.rev - b.labour - b.sub - b.parts, b.parts) + '%' : '—') + '</td><td style="color:' + (b.owed ? '#c62828' : '#888') + '">' + g(b.owed) + '</td></tr>'; }).join('') +
+    '</table></div>' +
+    '<div style="' + cardStyle() + 'margin-bottom:14px"><div style="' + stitle() + '">⚠️ Lowest-margin jobs this month</div>' +
+      (all.slice(0, 8).map(function (x) { return '<div style="display:flex;justify-content:space-between;border-top:1px solid #f0f0f0;padding:6px 0;font-size:13px"><span>' + (x.j.reg || '') + ' · ' + String(x.j.work || '').slice(0, 50) + (x.noParts ? ' <span style="color:#e65100">(no parts cost recorded)</span>' : '') + '</span><span style="font-weight:800;color:' + _marginColor(x.m) + '">' + Math.round(x.m) + '% · ' + g(x.gp) + '</span></div>'; }).join('') || '<div style="color:#888">No finished jobs this month.</div>') + '</div>' +
+    '<div style="' + cardStyle() + 'font-size:12px;color:#666">Labour cost per hour (what an hour of a mechanic costs you — wages ÷ hours): £<input type="number" step="0.5" value="' + costHr + '" style="width:70px" onchange="fcSave(\'labourCostHr\', this.value); _renderLines()"> · ' +
+      'Each job goes in one line (the first that fits its work). Parts cost comes from the supplier POs on the job, otherwise the parts\' cost prices. Labour cost uses book hours. ' +
+      'Margins are only as good as the data: jobs with no parts cost recorded look better than they are.</div>';
 }
 function _reportChip(v, label) {
   var active = reportView === v;
