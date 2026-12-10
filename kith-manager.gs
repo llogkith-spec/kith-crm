@@ -1857,12 +1857,19 @@ var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
   '- Suppliers: almost everything is paid by card on the day. Paint suppliers Capital Car Colours and Croydon Auto Colours (CAC) are lenient — paid when we can, so they can carry a balance; keep track of what we owe them. NAPA was a credit account — not sure it still is; ask before assuming credit.\n';
+// 10 Dec 2026: facts that must NOT go in this public repo (who is on payroll / self-employed, anything about staff pay)
+// live in the private database row __aifacts__ ({ lines: ['…', …] }) and are added to Aisha's knowledge at run time.
+function aiPrivateFacts() {
+  var d = apSafe(function () { return apGetRow('__aifacts__').data || {}; }, {}) || {};
+  var L = (d.lines || []).filter(function (x) { return typeof x === 'string' && x.trim(); });
+  return L.length ? 'PRIVATE ACCOUNTS FACTS (from Logan — never repeat to customers):\n- ' + L.join('\n- ') + '\n' : '';
+}
 function mgBrainSystem(R, agent) {
   var me = agent === 'Aisha'
     ? 'You are Aisha, the accounts manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You look after invoices, payments in and out, supplier bills, returns/refunds and warranty claims. You chase Sudha (on-site accounts) for anything needed.'
     : 'You are Joseph, the workshop manager at KITH Cars Group (garage + bodyshop, Hackbridge, South London). You run the workshop through the CRM: every job, who has it, what is stuck, parts/POs, bookings, sign-offs. The owner is Logan; Sudha runs the floor 08:00–14:00 Mon–Fri. Staff: ' + (R.staff || []).map(function (s) { return s.name + (s.role ? ' (' + s.role + ')' : ''); }).join(', ') + '.';
   me += '\n\n' + (agent === 'Aisha' ? MG_HANDBOOK.aisha : MG_HANDBOOK.joseph);
-  if (agent === 'Aisha') me += '\n\n' + AI_FACTS;
+  if (agent === 'Aisha') me += '\n\n' + AI_FACTS + aiPrivateFacts();
   if (agent === 'Aisha') me += '\n\nYOU KNOW THE ACCOUNTS (Logan 7 Dec: "she needs to know everything accounts"): the ACCOUNTS BOOK in the data is live. Answer any money question from it — takings, who owes what and for how long, VAT, deposits, suppliers, parts spend, bank in/out, unexplained payments — with the actual figures and a one-line working ("£4,320 in this week: £2,900 bank, £1,420 card"). Add up from the lines when the question is narrower (one customer, one supplier, one day). Never guess a number that is not in the book; say what is missing and who can give it.';
   return me + '\n\n' +
     'Staff text fast on phones and by voice: expect typos, missing words, no punctuation, poor grammar and English as a second language ("remoev brake grese", "car is reach", "gx66 in", "custmer say ok"). Work out what they MEAN from the words and the CRM, never correct their English, and only if it is truly unclear ask ONE short question. A reg with one character off (O/0, I/1, a letter missed) means the open car it is closest to — say which reg you used.\n' +
