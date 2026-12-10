@@ -1863,6 +1863,7 @@ var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
   '- Cash: customer cash stays in the till; Sudha counts the till at the end of each day. Some payments are made in cash from the till — every cash in and out must be written down (cash sales count for VAT; Ramesh needs a record of each cash payment).\n' +
+  '- Weekly cash pay goes out on Fridays, from the till.\n' +
   '- Pay days: monthly payroll for a month is paid on the 15th of the next month (November pay on 15 December); split payroll/self-employed staff get their payroll part within the first 10 days of the month; some self-employed staff are paid weekly in cash.\n' +
   '- Regular bills (Logan): rent is QUARTERLY — he wants to put a third aside every month; monthly: insurances, software, waste/bins, landline, Wi-Fi, electricity, water, business rates, ramp lease, card machine. They are often paid late — remind before they are due and keep them in the cash forecast.\n' +
   '- Sudha sends Ramesh the paperwork each VAT quarter; Aisha prepares the pack and reminds her.\n' +
@@ -3481,6 +3482,12 @@ function aiBillsStep(R) {
   [[8, 'paysplit', '💷 Pay reminder: the payroll part for split payroll / self-employed staff is due by the 10th.'],
    [13, 'paymonth', '💷 Pay reminder: last month\'s payroll is due on the 15th.']].forEach(function (x) {
     var k = x[1] + ':' + today.slice(0, 7); if (dd === x[0] && mins >= 9 * 60 && mins < 13 * 60 && !R.items[k]) { R.items[k] = R.now; R.say(R.logan, x[2], null); } });
+  // weekly cash pay — Fridays (Logan 10 Dec: "probably Friday"): Sudha checks there's enough cash in the till by 10:00
+  var wpd = R.S.weeklyPayDay == null ? '5' : String(R.S.weeklyPayDay);
+  if (wpd && apLondon(new Date(R.now), 'u') === wpd && mins >= 10 * 60 && mins < 14 * 60 && !R.items['wkpay:' + today]) {
+    R.items['wkpay:' + today] = R.now;
+    var sp = R.staff.filter(function (x) { return x.wa && /^sudha$/i.test(x.name); })[0] || R.logan;
+    R.sayNow(sp, '💷 Weekly cash pay is today — please check there\'s enough cash in the till, and put each payment (who, how much) in tonight\'s till count.', null, 'Aisha'); }
   // rent: a third set aside on the 1st
   var bills = aiBills(R), rent = bills.filter(function (b) { return b.every === 'quarterly' && /rent|landlord|estate|property/i.test(b.key + ' ' + b.why); })[0];
   if (dd === 1 && mins >= 9 * 60 && mins < 13 * 60 && !R.items['rentsave:' + today.slice(0, 7)]) { R.items['rentsave:' + today.slice(0, 7)] = R.now;
