@@ -1769,7 +1769,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (mgInvDateCommand(R, p, m.text) || mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiFileCommand(R, p, m.text) || mgQcCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (aiTillReply(R, p, m) || mgInvDateCommand(R, p, m.text) || mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiFileCommand(R, p, m.text) || mgQcCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -1858,7 +1858,7 @@ var MG_HANDBOOK = { joseph: "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 20
 // 10 Dec 2026 (Logan, answering Aisha's set-up questions): the standing facts of KITH's accounts. Aisha uses these in
 // every answer; add to it as Logan answers more.
 var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
-  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut. Plan (10 Dec): two Metro accounts — one for money coming IN, one for money going OUT — and Revolut to be closed soon. Moves between KITH\'s own accounts are transfers, not income or costs. No business loans besides the ramp lease. Bodywork deposits are NON-REFUNDABLE (Logan 10 Dec) — paint and parts are ordered for the car — but kept as CREDIT towards the customer\'s next job (note it on their record); mechanical deposits move with the booking. Customer deposits go into Metro if they pay by card / transfer, or the till if they pay cash — a cash deposit must be put on the job (Sudha lists them in the till count), or the job will look unpaid.\n' +
+  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut. Plan (10 Dec): two Metro accounts — one for money coming IN, one for money going OUT — and Revolut to be closed soon. Moves between KITH\'s own accounts are transfers, not income or costs. No business loans besides the ramp lease. Bodywork: a £20 booking fee holds the slot; a bigger deposit (50%) only when parts are ordered. Bodywork deposits are NON-REFUNDABLE (Logan 10 Dec) — paint and parts are ordered for the car — but kept as CREDIT towards the customer\'s next job (note it on their record); mechanical deposits move with the booking. Customer deposits go into Metro if they pay by card / transfer, or the till if they pay cash — a cash deposit must be put on the job (Sudha lists them in the till count — Aisha then puts each one on its job as a CASH payment), or the job will look unpaid. Every cash payment must be recorded as cash.\n' +
   '- Year end 31 July. Accounts to 31 Jul 2026 due at Companies House by 30 Apr 2027.\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
@@ -3512,6 +3512,38 @@ function aiBillsStep(R) {
   mgAct(R, 'note', null, 'Logan', mgT(R) + 'Aisha sent the bills for the next 2 weeks (' + due.length + ')', null, text, 'Aisha');
 }
 function apOrd(n) { n = +n; return (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'; }
+// A till count reply is caught before anything else reads it (it names regs, which other handlers would take as notes)
+function aiTillReply(R, p, m) {
+  if (!p || !/^sudha$/i.test(p.name) || !m || !m.text) return false;
+  var day = apLondon(new Date(m.t || R.now), 'yyyy-MM-dd'), st = R.items['till:' + day];
+  if (!st || st.got || (m.t || 0) < st.t) return false;
+  if (!(/\b(in|taken|cash|till)\b[\s\S]*\d/i.test(m.text) && /\b(out|left|paid out|remaining|float)\b/i.test(m.text))) return false;
+  m.used = true; st.got = m.t || R.now;
+  if (R.live) apCasRow('__cashbook__', function (d) { d = d || {}; d.days = d.days || {}; d.days[day] = { text: apOneLine(m.text, 600), at: apTs(new Date(st.got)), by: p.name }; return d; });
+  var put = []; apSafe(function () { put = aiTillPayments(R, m.text, st.got); });
+  R.sayNow(p, '💷 Thanks ' + p.name + ' — today\'s till is in the cash book.' + (put.length ? '\nCash put on the jobs: ' + put.join(', ') + '.' : ''), null, 'Aisha');
+  mgAct(R, 'answer', null, p.name, mgT(R) + 'Till count saved for ' + day + (put.length ? ' — cash on ' + put.join(', ') : ''), null, m.text, 'Aisha');
+  return true;
+}
+function aiTillPayments(R, text, t) {
+  var out = [], at = apTs(new Date(t || R.now)), re = /\b([A-Z]{2}\d{2}\s?[A-Z]{3}|KC\s*-?\s*\d{3,6})\b[^£\d]{0,25}£?\s?(\d{1,5}(?:\.\d\d)?)|£?\s?(\d{1,5}(?:\.\d\d)?)\s+(?:for|from)\s+([A-Z]{2}\d{2}\s?[A-Z]{3})\b/gi, m;
+  var T = String(text || '').toUpperCase();
+  while ((m = re.exec(T))) {
+    var ref = (m[1] || m[4] || '').replace(/\s/g, ''), amt = parseFloat(m[2] || m[3]); if (!ref || !(amt > 0)) continue;
+    var deposit = /DEPOSIT|DEP\b/.test(T.slice(Math.max(0, m.index - 5), re.lastIndex + 12));
+    var js = /^KC/.test(ref) ? mgKcJobs(R, ref) : R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; }).filter(function (j) { return mgReg(j) === ref && j.stage !== 'lost' && !(j.paid && !deposit); });
+    if (js.length !== 1) continue;
+    var j = js[0]; if ((j.payments || []).some(function (x) { return x && /cash/i.test(x.method || '') && Math.abs((parseFloat(x.amount || x.amt) || 0) - amt) < 0.01; })) continue;
+    var pay = { amount: amt, amt: amt, method: 'cash', at: at, by: 'Sudha (till count)', deposit: deposit || undefined };
+    if (R.live) apCasJob(j.id, function (x) { if ((x.payments || []).some(function (y) { return y && /cash/i.test(y.method || '') && Math.abs((parseFloat(y.amount || y.amt) || 0) - amt) < 0.01; })) return null;
+      x.payments = (x.payments || []).concat([pay]); if (deposit) { x.depositConfirmed = x.depositConfirmed || at; x.depositMethod = 'cash'; } else x.payMethod = x.payMethod || 'Cash';
+      if (aiTotal(x) && aiPaidSoFar(x) >= aiTotal(x) - 0.5) { x.payStatus = 'Paid'; x.paid = true; x.paidAt = x.paidAt || at; x.payBalance = 0; }
+      x.log = (x.log || []).concat([{ t: apTs(), s: '💷 £' + amt.toFixed(2) + ' cash' + (deposit ? ' deposit' : '') + ' — from Sudha\'s till count (Aisha)' }]); return x; });
+    j.payments = (j.payments || []).concat([pay]);
+    out.push(mgReg(j) + ' £' + amt.toFixed(2) + (deposit ? ' deposit' : ''));
+  }
+  return out;
+}
 function aiTillCount(R) {
   var at = R.S.tillCount == null ? '17:15' : R.S.tillCount, dow = apLondon(new Date(R.now), 'u'); if (!at || dow === '7') return;
   var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now), k = 'till:' + day, st = R.items[k];
@@ -3520,7 +3552,10 @@ function aiTillCount(R) {
     var rep = mgReplyAfter(R, 'Aisha', p.wa, st.t) || mgReplyAfter(R, 'Joseph', p.wa, st.t);
     if (rep && /\d/.test(rep.text)) { rep.used = true; st.got = rep.t;
       if (R.live) apCasRow('__cashbook__', function (d) { d = d || {}; d.days = d.days || {}; d.days[day] = { text: apOneLine(rep.text, 600), at: apTs(new Date(rep.t)), by: p.name }; return d; });
-      R.sayNow(p, '💷 Thanks ' + p.name + ' — today\'s till is in the cash book.', null, 'Aisha');
+      // 10 Dec (Logan: "if they pay cash, it must be noted down it was paid by cash"): each "REG amount" in the count is
+      // put on that job as a CASH payment (once — skipped if a cash payment of that amount is already on it)
+      var put = []; apSafe(function () { put = aiTillPayments(R, rep.text, rep.t); });
+      R.sayNow(p, '💷 Thanks ' + p.name + ' — today\'s till is in the cash book.' + (put.length ? '\nCash put on the jobs: ' + put.join(', ') + '.' : ''), null, 'Aisha');
       mgAct(R, 'answer', null, p.name, mgT(R) + 'Till count saved for ' + day, null, rep.text, 'Aisha'); return; }
     if (!st.again && mins >= 18 * 60 + 30) { st.again = R.now; R.sayNow(p, '💷 ' + p.name + ', just the till count for today please — cash taken, cash paid out (who / what for) and what\'s left.', null, 'Aisha'); }
     return;
@@ -4413,11 +4448,13 @@ function mgCustJobs(R, j) {
   var ph = String(j.phone || j.waNumber || '').replace(/\D/g, '').slice(-10), rg = mgReg(j);
   return apSafe(function () { return aiPastJobs(R).filter(function (x) { return x.id !== j.id && ((ph.length >= 9 && String(x.phone || x.waNumber || '').replace(/\D/g, '').slice(-10) === ph) || (rg && mgReg(x) === rg)); }); }, []) || [];
 }
+var AI_BW_SLOT_FEE = 20;   // 10 Dec 2026 (Logan): bodywork slot reservation fee
 function mgDepositNeeded(j, R) {
   if (j.fleetAccount || j.comebackNoCharge || j.depositMode === 'off') return false;
   if (j.depositMode === 'on') return true;
   if (R && apCustFlags(mgCustJobs(R, j), R.now).slow) return true;
-  if (apSideOf(j) === 'bodywork') return (j.parts || []).some(function (p) { return p && String(p.name || '').trim() && !p.fromStock && !p.stock; });
+  // 10 Dec 2026 (Logan): bodywork always takes a £20 booking fee to hold the slot; more (50%) when parts are being ordered
+  if (apSideOf(j) === 'bodywork') return true;
   return aiTotal(j) >= 200;
 }
 function mgDepositStep(R) {
@@ -4429,7 +4466,8 @@ function mgDepositStep(R) {
     var j = R.jobsById[j0.id];
     if (!j || j.stage !== 'booked' || j.depositConfirmed || !j.bookedFor || j.bookedFor < today || !mgRetail(j) || mgOwnCompany(j)) return;
     var since = mgStageSince(j); if (!since || since < MG_DEP_FROM || !mgDepositNeeded(j, R)) return;
-    var amt = Math.round(aiTotal(j) * 50) / 100; if (amt < 1) return;
+    var bwParts = apSideOf(j) === 'bodywork' && (j.parts || []).some(function (p) { return p && String(p.name || '').trim() && !p.fromStock && !p.stock; });
+    var amt = apSideOf(j) === 'bodywork' && !bwParts ? AI_BW_SLOT_FEE : Math.round(aiTotal(j) * 50) / 100; if (amt < 1) return;
     var st = R.items['dep:' + j.id] || {}, when = apLondon(new Date(Date.parse(j.bookedFor + 'T12:00:00Z')), 'EEE d MMM') + (j.bookedTime ? ' at ' + j.bookedTime : '');
     var tellTeam = function (text) { var seen = {}; R.staff.filter(function (p) { return p.wa && (mgHas(p, 'adviser') || p === R.logan) && !seen[p.wa] && (seen[p.wa] = 1); }).forEach(function (p) { R.sayNow(p, text, j, 'Aisha'); }); };
     if (!st.sentAt) {
@@ -4438,7 +4476,7 @@ function mgDepositStep(R) {
         if (!st.noLink) { st.noLink = R.now; R.items['dep:' + j.id] = st; tellTeam('💳 Deposit due: ' + mgVehLine(j) + ' · ' + (j.name || '') + ' booked ' + when + ' — £' + amt.toFixed(2) + ' (50%). I couldn\'t make a card link (' + ((link && link.error) || 'Stripe') + ') — please take it by phone or bank transfer and record it on the job.'); }
         return;
       }
-      if (mgCustomer(R, j, 'deposit_request', 'Hi ' + apFirst(j.name) + ', to hold your booking on ' + when + ' we take a 50% deposit of £' + amt.toFixed(2) + ' — it comes off your final bill, and moves with you if you need to change the day.' + (apIsBodywork(j) ? ' For bodywork the deposit isn\'t refunded if you cancel, as we order paint and parts for your car — but we keep it as credit towards your next job with us.' : '') + ' You can pay securely by card here: ' + link.url + ' — Sarah, KITH Cars', 'deposit link £' + amt.toFixed(2))) {
+      if (mgCustomer(R, j, 'deposit_request', 'Hi ' + apFirst(j.name) + ', to hold your booking on ' + when + ' we take ' + (amt === AI_BW_SLOT_FEE && apSideOf(j) === 'bodywork' ? 'a £' + amt.toFixed(2) + ' booking fee to reserve your slot' : 'a 50% deposit of £' + amt.toFixed(2)) + ' — it comes off your final bill, and moves with you if you need to change the day.' + (apIsBodywork(j) ? ' For bodywork the deposit isn\'t refunded if you cancel, as we order paint and parts for your car — but we keep it as credit towards your next job with us.' : '') + ' You can pay securely by card here: ' + link.url + ' — Sarah, KITH Cars', 'deposit link £' + amt.toFixed(2))) {
         st.sentAt = R.now; st.url = link.url; R.items['dep:' + j.id] = st;
         if (R.live) apCasJob(j.id, function (x) { x.payLinks = (x.payLinks || []).concat([{ kind: 'deposit', url: link.url, amount: amt, at: apTs(new Date(R.now)), by: 'Aisha' }]); return x; });
       }
