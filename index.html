@@ -10049,7 +10049,53 @@ function tagPartsOrdered(po){
   save(j);
   window._poFromParts=null;
 }
-function partsPOButtons(j){
+// 10 Dec 2026 (Logan: "parts brain to send for parts for bodywork to our suppliers" — Part Panel, SVA, Panel Direct;
+// one tap, by WhatsApp). On a bodywork job: one button per bodywork supplier opens WhatsApp Business with the order
+// written out (car, VIN, colour, every part still to order, qty, part no.). Staff press send. Logged on the job.
+const BW_SUPPLIERS=[{k:'partpanel',name:'Part Panel',rx:/part[s]?\s*panel/i},{k:'sva',name:'SVA',rx:/\bsva\b/i},{k:'paneldirect',name:'Panel Direct',rx:/panel\s*direct/i}];
+function bwSupplier(k){const b=BW_SUPPLIERS.find(x=>x.k===k);if(!b)return null;
+  const d=(DIRECTORY||[]).find(x=>x&&x.active!==false&&b.rx.test(x.name||''));
+  return {b,d,num:d?String(d.wa||d.whatsapp||d.mobile||d.phone||'').replace(/\D/g,''):''};}
+function bwToOrder(j){return (j.parts||[]).map((p,i)=>({p,i})).filter(x=>x.p&&(x.p.name||x.p.num)&&!x.p.poNum&&x.p.stockStatus!=='stock'&&!(isConsumable(x.p)&&x.p.stockStatus!=='buy'));}
+function bwOrderH(j){
+  if(!j||!(typeof isBodyJob==='function'&&isBodyJob(j)))return '';
+  const list=bwToOrder(j),last=(j.bwOrders||[]).slice(-1)[0];
+  return '<div style="margin-top:10px;padding:10px;border:1px solid var(--gold);border-radius:8px">'+
+    '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--gold);margin-bottom:6px">📲 Order bodywork parts on WhatsApp</div>'+
+    (list.length?'<div style="font-size:11px;color:var(--dim);margin-bottom:6px">'+list.length+' part'+(list.length===1?'':'s')+' still to order — tap a supplier, WhatsApp opens with the order written, you press send.</div>'+
+      BW_SUPPLIERS.map(b=>'<button class="btn btn-gold btn-sm" style="margin:0 6px 6px 0" onclick="bwOrder(\''+j.id+'\',\''+b.k+'\')">'+escHtml(b.name)+'</button>').join('')
+      :'<div style="font-size:11px;color:var(--dim)">Add the parts above first (or they are all on an order already).</div>')+
+    (last?'<div style="font-size:11px;color:var(--green);margin-top:4px">✓ Last sent to '+escHtml(last.to)+' '+escHtml(last.at)+' by '+escHtml(last.by)+' ('+last.n+' part'+(last.n===1?'':'s')+')</div>':'')+
+  '</div>';
+}
+function bwOrderText(j,list){
+  const car=[j.year,j.make,j.model].filter(Boolean).join(' ');
+  return 'Hi, parts order from KITH Cars (Unit 1 Soho Mills, Hackbridge SM6 7HN) please:\n\n'+
+    'Reg: '+String(j.reg||'').toUpperCase()+(car?'\nCar: '+car:'')+(j.vin?'\nVIN: '+j.vin:'')+((j.paintCode||j.colourCode||j.colour)?'\nColour: '+(j.paintCode||j.colourCode||j.colour):'')+'\n\n'+
+    list.map((x,n)=>(n+1)+'. '+(x.p.name||'')+((parseInt(x.p.qty)||1)>1?' x'+parseInt(x.p.qty):'')+(x.p.num?' — part no. '+x.p.num:'')+(x.p.side?' ('+x.p.side+')':'')).join('\n')+
+    '\n\nPlease send the price and delivery time for each. Our ref: '+(j.jobNo||j.kc||j.id)+'.\nThanks — KITH Cars';
+}
+function bwOrder(jobId,k){
+  const j=jobs.find(x=>x.id===jobId);if(!j)return;
+  const list=bwToOrder(j);if(!list.length){toast('Nothing left to order on this job');return;}
+  let s=bwSupplier(k);if(!s)return;
+  if(!s.num){
+    const n=prompt(s.b.name+' has no WhatsApp number on the supplier list yet.\n\nType their WhatsApp number (saved for everyone):','');
+    if(!n||String(n).replace(/\D/g,'').length<10)return;
+    let num=String(n).replace(/\D/g,'');if(/^0/.test(num))num='44'+num.slice(1);
+    if(s.d){s.d.wa=num;}else{DIRECTORY.push({id:'d'+Date.now(),name:s.b.name,type:'supplier',phone:n,wa:num,email:'',account:'',notes:'Bodywork panels (Logan 10 Dec 2026)',cat:'Bodywork',active:true});}
+    try{saveDirectory();}catch(e){}
+    s=bwSupplier(k);if(!s.num)s.num=num;
+  }else if(/^0/.test(s.num))s.num='44'+s.num.slice(1);
+  const msg=bwOrderText(j,list);
+  j.bwOrders=(j.bwOrders||[]).concat([{to:s.b.name,at:ts(),by:brainWho(),n:list.length,items:list.map(x=>x.p.name||x.p.num)}]);
+  list.forEach(x=>{x.p.askedSupplier=s.b.name;x.p.askedAt=ts();if(!x.p.supplier)x.p.supplier=s.b.name;});
+  j.log=j.log||[];j.log.push({t:ts(),s:'📲 Bodywork parts order sent to '+s.b.name+' on WhatsApp ('+list.length+' part'+(list.length===1?'':'s')+') ['+brainWho()+']'});
+  save(j);try{renderDetail();}catch(e){}
+  openWa(waLink(s.num,msg));
+}
+function partsPOButtons(j){return bwOrderH(j)+_partsPOButtons(j);}
+function _partsPOButtons(j){
   const g=partsBySupplier(j);
   const keys=Object.keys(g);
   const done=partsOrderedNote(j);
@@ -12643,13 +12689,23 @@ function _brainCustType(j){
 function _brainVeh(j){
   return [j.year, j.make, j.model, j.engine||j.engineVariant].filter(Boolean).join(' ').trim() || j.reg || '';
 }
+// 10 Dec (Logan: the Brain is "slow or fails"): never hang — 50 s limit, one automatic retry on a timeout / 5xx / no answer
+async function brainFetch(opts){
+  for(let a=0;a<2;a++){
+    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),50000);
+    try{const r=await fetch(BRAIN_URL,Object.assign({},opts,{signal:ctl.signal}));clearTimeout(t);
+      if(r.status>=500&&a===0){await new Promise(z=>setTimeout(z,1500));continue;}return r;}
+    catch(e){clearTimeout(t);if(a===0){await new Promise(z=>setTimeout(z,1500));continue;}
+      if(e&&e.name==='AbortError')throw new Error('the Brain took over 50 seconds twice (it is overloaded on Supabase) — press Try again in a minute, or price by hand');throw e;}
+  }
+}
 async function brainSupabase(j){
   if(!j||!j.id)return null;
   if(j._brainAIPending||j.brainAI)return j.brainAI||null;
   if(!String(brainComplaint(j)||'').trim())return null;
   j._brainAIPending = true;
   try{
-    const res = await fetch(BRAIN_URL, {
+    const res = await brainFetch({
       method:'POST',
       headers:{...SB_HDR, 'x-caller':'crm'},
       body:JSON.stringify({
@@ -12705,7 +12761,7 @@ async function brainSupabase(j){
   }
 }
 // 2 Dec 2026: 'Failed to fetch' = the Brain didn't answer at all (Supabase function down), not this computer
-function brainDownMsg(e){const m=String(e&&e.message||'network error');
+function brainDownMsg(e){const m=String(e&&e.message||'network error');if(/took over 50 seconds/.test(m))return m;
   return /failed to fetch|load failed|networkerror/i.test(m)&&navigator.onLine!==false
     ?'the Brain is not answering (it is down on Supabase, not your internet) \u2014 tell Logan; price this job by hand for now'
     :'could not reach it ('+m+')';}
@@ -13610,7 +13666,7 @@ async function brainAskLine(j,desc){
   const st=document.getElementById('bal-st-'+j.id);
   if(st){st.textContent='\ud83e\udde0 Asking the Brain to price \u201c'+desc+'\u201d\u2026';st.style.color='var(--amber)';}
   try{
-    const res=await fetch(BRAIN_URL,{method:'POST',headers:{...SB_HDR,'x-caller':'crm'},
+    const res=await brainFetch({method:'POST',headers:{...SB_HDR,'x-caller':'crm'},
       body:JSON.stringify({customer_type:_brainCustType(j),vehicle:_brainVeh(j),reg:j.reg||'',complaint:desc,ramp_exempt:!!(j.judgement&&j.judgement.ramp_exempt)})});
     const d=await res.json();
     if(!res.ok||d.error||!Array.isArray(d.jobs)||!d.jobs.length)throw new Error((d&&d.error)||'no answer');
@@ -19914,6 +19970,9 @@ let DIRECTORY=JSON.parse(localStorage.getItem('kith_directory')||'null')||[
   {id:'d26',name:'Head Skimming',       type:'subcontractor',  phone:'',      email:'',    account:'', notes:'',                             cat:'Machining', active:true},
   {id:'d27',name:'Deep Coding',         type:'subcontractor',  phone:'',      email:'',    account:'', notes:'',                             cat:'Diagnostics', active:true},
   {id:'d28',name:'UMA Bodyworks',       type:'subcontractor',  phone:'',      email:'',    account:'', notes:'',                             cat:'Bodywork', active:true},
+  {id:'d41',name:'Part Panel',          type:'supplier',      phone:'',      email:'',    account:'', notes:'Bodywork panels',              cat:'Bodywork', active:true},
+  {id:'d42',name:'SVA',                 type:'supplier',      phone:'',      email:'',    account:'', notes:'Bodywork panels',              cat:'Bodywork', active:true},
+  {id:'d43',name:'Panel Direct',        type:'supplier',      phone:'',      email:'',    account:'', notes:'Bodywork panels',              cat:'Bodywork', active:true},
   {id:'d29',name:'Certified Plates',    type:'subcontractor',  phone:'',      email:'',    account:'', notes:'',                             cat:'Other', active:true},
 ];
 // ── SHARED SUPPLIER / SUBCONTRACTOR LIST (2 Nov 2026) ─────────────
