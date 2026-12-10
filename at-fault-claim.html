@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — Accident claim (at fault)</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff">
+<script src="kith-core.js"></script>
+<!-- 10 Dec 2026 (Logan: "make me a link with all of these questions so they can fill it out and send it back to me").
+     At-fault claim form for customers. Sends straight into the pipeline as an acc- job, so the Accident Management CRM
+     picks it up as a claim (marked AT FAULT) with the answers and the six required photos already on it. -->
+<style>
+  :root{--gold:#a9842a;--ink:#16181d;--dim:#5f6672;--line:#dfe2e7;--bg:#f6f7f9;--red:#c8372d;--green:#1f8a4c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{background:#fff;border-bottom:1px solid var(--line);padding:16px;text-align:center}
+  header b{display:block;font-size:22px;letter-spacing:3px}
+  header span{font-size:11px;letter-spacing:3px;color:var(--dim)}
+  main{max-width:640px;margin:0 auto;padding:14px}
+  .intro{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  .intro h1{font-size:20px;margin:0 0 6px}
+  fieldset{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px 6px;margin:0 0 12px}
+  legend{font-weight:800;color:var(--gold);padding:0 6px;font-size:15px}
+  label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}
+  label i{font-weight:400;color:var(--dim);font-style:normal}
+  input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid #cfd4db;border-radius:8px;background:#fff;color:var(--ink)}
+  textarea{min-height:96px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .hint{font-size:13px;color:var(--dim);margin:2px 0 6px}
+  .ph{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:8px 0}
+  .slot{border:1px dashed #cfd4db;border-radius:10px;padding:8px;text-align:center;font-size:13px;background:#fafbfc;cursor:pointer;position:relative;min-height:96px}
+  .slot.ok{border:1px solid var(--green);background:#f0faf3}
+  .slot img{width:100%;height:80px;object-fit:cover;border-radius:6px;display:block;margin-top:4px}
+  .slot input{position:absolute;inset:0;opacity:0;cursor:pointer}
+  .req{color:var(--red)}
+  .check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+  .check input{width:auto;margin-top:4px}
+  button{width:100%;font:inherit;font-weight:800;font-size:17px;padding:14px;border:0;border-radius:10px;background:var(--gold);color:#fff;cursor:pointer}
+  button:disabled{opacity:.6}
+  #err{color:var(--red);font-weight:600;margin:8px 0}
+  .done{background:#fff;border:1px solid var(--green);border-radius:12px;padding:20px;text-align:center}
+  @media(max-width:480px){.row{grid-template-columns:1fr}}
+</style></head><body>
+<header><b>KITH CARS</b><span>GARAGE &amp; BODYSHOP</span></header>
+<main id="main">
+  <div class="intro">
+    <h1>Accident claim — at fault</h1>
+    <div class="hint">Fill this in and press Send at the bottom. It comes straight to us and we'll deal with your insurer for you. Takes about 10 minutes. Questions? Call 020 4629 9469.</div>
+  </div>
+  <form id="f" autocomplete="on" onsubmit="send(event)">
+  <fieldset><legend>1. Policyholder</legend>
+    <label>Full name <span class="req">*</span></label><input name="ownName" required autocomplete="name">
+    <label>Address <span class="req">*</span></label><input name="own1" required autocomplete="street-address">
+    <div class="row"><div><label>Town</label><input name="own3" autocomplete="address-level2"></div><div><label>Postcode <span class="req">*</span></label><input name="ownPC" required autocomplete="postal-code"></div></div>
+    <div class="row"><div><label>Mobile <span class="req">*</span></label><input name="ownTel" type="tel" required autocomplete="tel"></div><div><label>Email</label><input name="ownEmail" type="email" autocomplete="email"></div></div>
+    <label>Date of birth</label><input name="dob" type="date">
+  </fieldset>
+  <fieldset><legend>2. Driver at the time</legend>
+    <label>Was the driver the policyholder?</label><select name="drvSame" onchange="document.getElementById('drv').style.display=this.value==='No'?'block':'none'"><option>Yes</option><option>No</option></select>
+    <div id="drv" style="display:none">
+      <label>Driver's full name</label><input name="drvName">
+      <label>Driver's mobile</label><input name="drvTel" type="tel">
+      <label>Driver's date of birth</label><input name="drvDob" type="date">
+      <label>Is the driver a named driver on the policy?</label><select name="drvNamed"><option></option><option>Yes</option><option>No</option><option>Not sure</option></select>
+    </div>
+    <label>Driving licence number <i>(the driver's)</i></label><input name="licence">
+    <label>Licence type</label><select name="licType"><option></option><option>Full UK</option><option>Provisional</option><option>EU / international</option></select>
+  </fieldset>
+  <fieldset><legend>3. Your insurance</legend>
+    <label>Insurance company <span class="req">*</span></label><input name="insurer" required>
+    <label>Policy number <span class="req">*</span></label><input name="policyNo" required>
+    <div class="row"><div><label>Cover</label><select name="cover"><option></option><option>Fully comprehensive</option><option>Third party, fire &amp; theft</option><option>Third party only</option></select></div>
+    <div><label>Excess <i>(£, if you know)</i></label><input name="excess" inputmode="decimal"></div></div>
+    <label>Broker <i>(if you used one)</i></label><input name="broker">
+    <label>Have you already told your insurer?</label><select name="insTold"><option></option><option>Yes</option><option>No</option></select>
+    <label>Claim reference <i>(if they gave you one)</i></label><input name="insRef">
+  </fieldset>
+  <fieldset><legend>4. Your car</legend>
+    <div class="row"><div><label>Reg <span class="req">*</span></label><input name="reg" required style="text-transform:uppercase"></div><div><label>Mileage</label><input name="mileage" inputmode="numeric"></div></div>
+    <div class="row"><div><label>Make</label><input name="make"></div><div><label>Model</label><input name="model"></div></div>
+    <label>Colour</label><input name="colour">
+    <label>Any modifications? <i>(wheels, tints, remap…)</i></label><input name="mods">
+    <label>Can it be driven?</label><select name="status"><option></option><option>Roadworthy — can be driven</option><option>Not roadworthy</option></select>
+    <label>Where is the car now?</label><input name="vehLoc">
+  </fieldset>
+  <fieldset><legend>5. The accident</legend>
+    <label>Date and time <span class="req">*</span></label><input name="when" type="datetime-local" required>
+    <label>Exact place <span class="req">*</span> <i>(road, town, near what)</i></label><input name="loc" required>
+    <div class="row"><div><label>Weather</label><select name="weather"><option></option><option>Dry / clear</option><option>Rain</option><option>Fog</option><option>Snow / ice</option></select></div>
+    <div><label>Road</label><select name="road"><option></option><option>Dry</option><option>Wet</option><option>Icy</option><option>Roadworks</option></select></div></div>
+    <label>What happened? <span class="req">*</span> <i>(in your own words — speed, which way each car was going, what hit what)</i></label><textarea name="desc" required></textarea>
+    <label>Dashcam or CCTV?</label><select name="cctv"><option></option><option>Yes</option><option>No</option></select>
+  </fieldset>
+  <fieldset><legend>6. The other party</legend>
+    <label>Was another vehicle involved?</label><select name="tpAny" onchange="document.getElementById('tp').style.display=this.value==='No'?'none':'block'"><option>Yes</option><option>No</option></select>
+    <div id="tp">
+      <label>Their name</label><input name="tpName">
+      <div class="row"><div><label>Their phone</label><input name="tpTel" type="tel"></div><div><label>Their reg</label><input name="tpReg" style="text-transform:uppercase"></div></div>
+      <div class="row"><div><label>Their car make</label><input name="tpMake"></div><div><label>Model</label><input name="tpModel"></div></div>
+      <label>Their insurer</label><input name="tpIns">
+      <label>Their policy number <i>(if known)</i></label><input name="tpPol">
+      <label>Damage to their vehicle</label><input name="tpDamage">
+    </div>
+  </fieldset>
+  <fieldset><legend>7. Injuries, witnesses, police</legend>
+    <label>Was anyone hurt?</label><select name="injured" onchange="document.getElementById('inj').style.display=this.value==='Yes'?'block':'none'"><option></option><option>No</option><option>Yes</option></select>
+    <div id="inj" style="display:none"><label>Who, and how?</label><textarea name="injDetail" style="min-height:60px"></textarea></div>
+    <label>Witnesses <i>(names and phone numbers)</i></label><textarea name="witness" style="min-height:60px"></textarea>
+    <label>Did the police attend? <i>(give the reference if so)</i></label><input name="police" placeholder="No, or the police reference">
+  </fieldset>
+  <fieldset><legend>8. Photos</legend>
+    <div class="hint">Take these on your phone. The six marked <span class="req">*</span> are needed for every claim.</div>
+    <div class="ph" id="ph"></div>
+    <label>More damage photos <i>(close up, as many as you like)</i></label><input type="file" id="more" accept="image/*" multiple>
+    <div class="hint" id="moreN"></div>
+  </fieldset>
+  <fieldset><legend>9. Sign off</legend>
+    <label class="check"><input type="checkbox" name="consent" required> <span>I confirm these details are true, and I authorise KITH Cars Ltd to deal with my insurer about this claim on my behalf. <span class="req">*</span></span></label>
+    <label>Type your full name as your signature <span class="req">*</span></label><input name="signed" required>
+  </fieldset>
+  <div id="err"></div>
+  <button id="go" type="submit">Send to KITH Cars</button>
+  <div class="hint" style="text-align:center;margin:10px 0 30px">Kith Cars Ltd · Unit 1, Soho Mills, London Road, Hackbridge SM6 7HN · 020 4629 9469</div>
+  </form>
+</main>
+<script>
+const SB = KithCore.URL, KEY = KithCore.KEY, BUCKET = 'job-sheets';
+const SLOTS = [['vin', 'VIN number', 'bottom of the windscreen or the driver\'s door pillar'], ['odo', 'Mileage', 'dashboard, ignition on'],
+  ['front', 'Front', 'whole front of the car'], ['back', 'Back', 'whole back'], ['left', 'Left side', 'whole passenger side'], ['right', 'Right side', 'whole driver\'s side']];
+const PICK = {};
+document.getElementById('ph').innerHTML = SLOTS.map(([k, l, h]) => `<div class="slot" id="s_${k}"><b>${l} <span class="req">*</span></b><div class="hint" style="margin:2px 0">${h}</div><div id="v_${k}">📷 Tap to add</div>
+  <input type="file" accept="image/*" capture="environment" onchange="pick('${k}',this.files[0])"></div>`).join('');
+function pick(k, f) { if (!f) return; PICK[k] = f; document.getElementById('s_' + k).classList.add('ok');
+  document.getElementById('v_' + k).innerHTML = '<img src="' + URL.createObjectURL(f) + '">'; }
+document.getElementById('more').onchange = e => { document.getElementById('moreN').textContent = e.target.files.length ? e.target.files.length + ' photo(s) added' : ''; };
+// shrink big phone photos before upload
+function shrink(f) { return new Promise(res => { if (!/^image\//.test(f.type) || f.size < 900000) return res(f);
+  const img = new Image(); img.onload = () => { const s = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = img.width * s; c.height = img.height * s; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => res(b || f), 'image/jpeg', 0.82); };
+  img.onerror = () => res(f); img.src = URL.createObjectURL(f); }); }
+async function up(id, name, f) { const b = await shrink(f), path = 'amc/' + id + '/' + name + '-' + Date.now() + '.jpg';
+  const r = await fetch(SB + '/storage/v1/object/' + BUCKET + '/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': b.type || 'image/jpeg', 'x-upsert': 'true' }, body: b });
+  if (!r.ok) throw new Error('photo upload failed (' + r.status + ')'); return SB + '/storage/v1/object/public/' + BUCKET + '/' + path; }
+async function send(e) {
+  e.preventDefault(); const err = document.getElementById('err'), btn = document.getElementById('go'); err.textContent = '';
+  const miss = SLOTS.filter(([k]) => !PICK[k]).map(x => x[1]);
+  if (miss.length) { err.textContent = 'Please add these photos: ' + miss.join(', ') + '.'; document.getElementById('ph').scrollIntoView({ behavior: 'smooth' }); return; }
+  btn.disabled = true; btn.textContent = 'Sending… (uploading photos)';
+  const fd = new FormData(document.getElementById('f')), a = {}; fd.forEach((v, k) => { if (k !== 'consent' && String(v).trim()) a[k] = String(v).trim(); });
+  a.reg = String(a.reg || '').toUpperCase().replace(/\s+/g, ''); if (a.tpReg) a.tpReg = a.tpReg.toUpperCase().replace(/\s+/g, '');
+  if (a.injDetail) a.injured = 'Yes — ' + a.injDetail;
+  if (a.witness) a.witN = String((a.witness.match(/\d{10,}/g) || [1]).length);
+  const id = 'acc-af-' + Date.now().toString(36);
+  try {
+    const photos = {}, damage = [];
+    for (const [k] of SLOTS) photos[k] = await up(id, k, PICK[k]);
+    for (const f of Array.from(document.getElementById('more').files).slice(0, 20)) damage.push(await up(id, 'damage', f));
+    const now = new Date().toISOString();
+    const job = { name: a.ownName, phone: a.ownTel, email: a.ownEmail || '', reg: a.reg, make: a.make || '', model: a.model || '', mileage: a.mileage || '',
+      stage: 'intake', source: 'Accident claim (at fault)', jobType: 'accident', createdAt: now, by: 'At-fault claim form',
+      work: 'Submitted an accident claim — AT FAULT (claiming on own insurer ' + (a.insurer || '') + '). ' + String(a.desc || '').slice(0, 400),
+      photos: [photos.front, photos.back, photos.left, photos.right].concat(damage).join(' '),
+      accidentClaim: { type: 'at-fault', answers: a, photos, damage, submittedAt: now, signed: a.signed, consent: true } };
+    const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify({ id, data: job, updated_at: now }) });
+    if (!r.ok) throw new Error('could not save (' + r.status + ')');
+    document.getElementById('main').innerHTML = '<div class="done"><h2 style="margin-top:0">✓ Sent — thank you</h2><p>We\'ve got your claim and all the photos. We\'ll be in touch shortly about the next steps with your insurer.</p><p class="hint">Your reference: ' + id.toUpperCase() + '<br>Questions? Call 020 4629 9469.</p></div>';
+    window.scrollTo(0, 0);
+  } catch (x) { err.textContent = 'Something went wrong: ' + x.message + '. Please try again, or call 020 4629 9469.'; btn.disabled = false; btn.textContent = 'Send to KITH Cars'; }
+}
+</script>
+</body></html>
