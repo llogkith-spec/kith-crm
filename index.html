@@ -1202,7 +1202,7 @@ const SB_HDR = {'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':
 // Range header is sent — there are 2000+ rows, so every load was missing
 // jobs. Fetch in 1000-row pages (in parallel) until the count is reached.
 // Big system rows nobody needs on the board are skipped.
-const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__,__waref__,__amc__,__customers__,__callcfg__)';
+const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__,__waref__,__amc__,__customers__,__callcfg__,__brain_memo__)';
 async function sbPaged(q){
   const P=1000;
   const url=o=>SB_URL+'/rest/v1/jobs?select=id,data,updated_at&'+q+'&order=id.asc&limit='+P+'&offset='+o;
@@ -13812,7 +13812,7 @@ function brainPrefillH(j){
         '<div style="text-align:right;font-size:12px;color:var(--gold);font-weight:700">\u00a3<input type="number" step="any" inputmode="decimal" min="0" value="'+(Math.round((+bj.labour_ex_vat||0)*100)/100)+'" title="Labour \u00a3 ex VAT \u2014 type a price to override" onchange="brainSetLabour(\''+j.id+'\','+i+',this.value)" style="width:72px;background:var(--surface);border:1px solid '+(bj.labourManual?'var(--gold)':'var(--border)')+';border-radius:3px;padding:3px 5px;font-family:ui-monospace,monospace;font-size:13px;font-weight:700;color:var(--gold);text-align:right"/>'+(bj.labourManual?'<div style="font-size:9px;color:var(--faint)">set by hand \u00b7 <a href="#" style="color:var(--gold)" onclick="brainSetLabour(\''+j.id+'\','+i+',null);return false">undo</a></div>':'')+'</div>')+
       '<div style="display:flex;gap:4px;justify-content:flex-end;align-items:center">'+
         chip +
-        (!bj.fixedTyre&&!bj.fixedDiag&&!bj.fixedMot&&!bj.fixedBody&&!bj.fixedAlloy&&!firm&&!verified&&!applied?' <button onclick="brainVerifySrt(\''+j.id+'\','+i+')" style="background:var(--gold);color:#000;border:none;padding:3px 8px;border-radius:3px;font-size:10px;font-weight:700;cursor:pointer">✓</button>':'')+
+        (!bj.fixedTyre&&!bj.fixedDiag&&!bj.fixedMot&&!bj.fixedBody&&!bj.fixedAlloy&&!firm&&!verified&&!applied?' <button onclick="brainVerifySrt(\''+j.id+'\','+i+')" title="Type the Autodata time in the hours box, then tap: saved for this car and job, and every future quote uses it" style="background:var(--gold);color:#000;border:none;padding:3px 8px;border-radius:3px;font-size:10px;font-weight:700;cursor:pointer">✓ Autodata</button>':'')+
       '</div>'+
     '</div>';
   }).join('');

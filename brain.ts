@@ -375,24 +375,69 @@ Return ONLY JSON, no fences:
   ]
 }`;
 
+// ─── SAME JOB, SAME HOURS (10 Dec 2026, Logan: "even if we do 10, 15 jobs the same thing, the AI estimator gives
+// the exact same labour hours") ─────────────────────────────────────────────────────────────────────────────
+// 1. The car is keyed the same way every time (make upper-case, model = its base name), not however the AI wrote it.
+// 2. The AI picks the operation from the list of operations we already know, so the same job gets the same key.
+// 3. Hours come from real data first (Autodata times the estimators confirm → kith_srt_cache). If there is none,
+//    the AI's first answer for that car + operation is remembered (jobs row __brain_memo__) and reused for ever,
+//    until an estimator confirms the Autodata time — which then wins every time. Parts net costs the same way.
+const TWO_WORD_MODELS = /^(RANGE ROVER|GRAND C4|GRAND SCENIC|TRANSIT (CUSTOM|CONNECT|COURIER)|C4 (PICASSO|CACTUS)|LAND CRUISER|MODEL [3SXY]|ID\.?\s?\d|ALFA ROMEO|SANTA FE|C-?MAX|S-?MAX|B-?MAX|CX-?\d+|X-?TRAIL|GRAND VITARA)\b/;
+function carKey(make: any, model: any) {
+  const mk = String(make || "").toUpperCase().replace(/[^A-Z0-9 -]/g, "").replace(/\s+/g, " ").trim()
+    .replace(/^MERCEDES(-| )BENZ$/, "MERCEDES").replace(/^VW$/, "VOLKSWAGEN").replace(/^OPEL$/, "VAUXHALL");
+  const m = String(model || "").toUpperCase().replace(/[^A-Z0-9 .-]/g, "").replace(/\s+/g, " ").trim();
+  const two = m.match(TWO_WORD_MODELS);
+  return { make: mk, model: two ? two[0] : (m.split(" ")[0] || "") };
+}
+const MEMO_ROW = "__brain_memo__";
+let _memo: any = null, _memoAt = 0;
+async function memoLoad() {
+  if (_memo && Date.now() - _memoAt < 60_000) return _memo;
+  try { const { data } = await sb.from("jobs").select("data").eq("id", MEMO_ROW).limit(1); _memo = (data && data[0] && data[0].data) || {}; }
+  catch { _memo = _memo || {}; }
+  _memo.srt = _memo.srt || {}; _memo.parts = _memo.parts || {}; _memo.ops = _memo.ops || {}; _memoAt = Date.now();
+  return _memo;
+}
+async function memoSave(add: { srt?: any; parts?: any; ops?: any }) {
+  try {
+    const { data } = await sb.from("jobs").select("data").eq("id", MEMO_ROW).limit(1);
+    const cur: any = (data && data[0] && data[0].data) || {};
+    for (const k of ["srt", "parts", "ops"]) cur[k] = Object.assign({}, cur[k] || {}, (add as any)[k] || {});
+    await sb.from("jobs").upsert({ id: MEMO_ROW, data: cur, updated_at: new Date().toISOString() });
+    _memo = cur; _memoAt = Date.now();
+  } catch (e) { console.error("memo save", (e as Error).message); }
+}
+// engine keyed by its size only ("2.0 TDI 150 BlueMotion" and "2.0 TDI" are the same engine for book time)
+const engKey = (variant: any) => ((String(variant || "").match(/\d\.\d/) || [""])[0]);
+const memoKey = (car: any, variant: any, key: string) => [car.make, car.model, engKey(variant), key].join("|");
+async function knownOps(): Promise<string> {
+  const ops: Record<string, string> = {};
+  try { const { data } = await sb.from("kith_srt_cache").select("job_normalised,job_label").limit(2000);
+    (data || []).forEach((r: any) => { if (r.job_normalised && !ops[r.job_normalised]) ops[r.job_normalised] = r.job_label || ""; }); } catch { /* none */ }
+  const m = await memoLoad(); Object.keys(m.ops || {}).forEach((k) => { if (!ops[k]) ops[k] = m.ops[k]; });
+  const keys = Object.keys(ops).sort().slice(0, 400);
+  return keys.length ? `\n\nKNOWN OPERATIONS — if the job is one of these, use EXACTLY this job_normalised (same work = same key, every time). Only make a new key if none of these is the same work:\n${keys.map((k) => `- ${k}${ops[k] ? ": " + String(ops[k]).slice(0, 60) : ""}`).join("\n")}` : "";
+}
+
 // ─── CACHE LOOKUPS ────────────────────────────────────────────────────────────
 
 async function lookupSrt(make: string, model: string, variant: string | null, jobNormalised: string) {
   let { data } = await sb
     .from("kith_srt_latest")
     .select("*")
-    .eq("make", make)
-    .eq("model", model)
+    .ilike("make", carKey(make, model).make)
+    .ilike("model", carKey(make, model).model + "%")
     .eq("job_normalised", jobNormalised)
-    .eq("engine_variant", variant)
+    .ilike("engine_variant", String(variant || ""))
     .limit(1);
   if (data && data.length) return { ...data[0], match: "exact" };
 
   ({ data } = await sb
     .from("kith_srt_latest")
     .select("*")
-    .eq("make", make)
-    .eq("model", model)
+    .ilike("make", carKey(make, model).make)
+    .ilike("model", carKey(make, model).model + "%")
     .eq("job_normalised", jobNormalised)
     .limit(1));
   if (data && data.length) return { ...data[0], match: "model_only" };
@@ -404,18 +449,18 @@ async function lookupPart(make: string, model: string, variant: string | null, p
   let { data } = await sb
     .from("kith_parts_latest")
     .select("*")
-    .eq("make", make)
-    .eq("model", model)
+    .ilike("make", carKey(make, model).make)
+    .ilike("model", carKey(make, model).model + "%")
     .eq("part_normalised", partNormalised)
-    .eq("engine_variant", variant)
+    .ilike("engine_variant", String(variant || ""))
     .limit(1);
   if (data && data.length) return { ...data[0], match: "exact" };
 
   ({ data } = await sb
     .from("kith_parts_latest")
     .select("*")
-    .eq("make", make)
-    .eq("model", model)
+    .ilike("make", carKey(make, model).make)
+    .ilike("model", carKey(make, model).model + "%")
     .eq("part_normalised", partNormalised)
     .limit(1));
   if (data && data.length) return { ...data[0], match: "model_only" };
@@ -434,6 +479,7 @@ async function callClaude(prompt: string, maxTokens = 1500): Promise<string> {
     body: JSON.stringify({
       model: MODEL,
       max_tokens: maxTokens,
+      temperature: 0,   // 10 Dec: same question → same answer
       messages: [{ role: "user", content: prompt }]
     })
   });
@@ -704,8 +750,9 @@ Deno.serve(async (req) => {
   // ─── Step 1: identify jobs from the complaint ───────────────────────────────
   let identified: any;
   try {
-    try { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type), 3000)); }
-    catch { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type) + "\n\nReturn ONE JSON object only, nothing after it.", 3000)); }
+    const ops = await knownOps();
+    try { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type) + ops, 3000)); }
+    catch { identified = parseJson(await callClaude(IDENTIFY_PROMPT(vehicle, complaint, customer_type) + ops + "\n\nReturn ONE JSON object only, nothing after it.", 3000)); }
   } catch (e) {
     return json({ error: `identify failed: ${(e as Error).message}` }, 502);
   }
@@ -753,6 +800,8 @@ Deno.serve(async (req) => {
       srtFromCache = true;
       srtHits++;
     } else {
+      const mm = (await memoLoad()).srt[memoKey(carKey(make, model), variant, job.job_normalised)];
+      if (mm && Number(mm.h) > 0) { srtHours = Number(mm.h); srtSource = `same as last time for this car (${mm.at}) — confirm the Autodata time to make it firm`; }
       srtMisses++;
     }
 
@@ -771,12 +820,15 @@ Deno.serve(async (req) => {
         });
         partsHits++;
       } else {
+        const pm = (await memoLoad()).parts[memoKey(carKey(make, model), variant, p.part_normalised)];
         partsLines.push({
           part_normalised: p.part_normalised,
           part_label: p.part_label,
           qty: partQty(p),
-          net: null,
-          source: "no_data_available",
+          net: pm && Number(pm.net) > 0 ? Number(pm.net) : null,
+          _memo: !!(pm && Number(pm.net) > 0),
+          source: pm && Number(pm.net) > 0 ? `same as last time (${pm.at}) — confirm with the supplier` : "no_data_available",
+          brand: pm && Number(pm.net) > 0 ? (pm.brand || "") : undefined,
           from_cache: false,
         });
         partsMisses++;
@@ -800,11 +852,11 @@ Deno.serve(async (req) => {
   const missedSrts: any[] = [];
   const missedParts: any[] = [];
   pricedJobs.forEach((j) => {
-    if (!j._srt_from_cache) {
+    if (!j._srt_from_cache && !(j.srt_hours > 0)) {
       missedSrts.push({ job_normalised: j.job_normalised, job_label: j.job_label });
     }
     j.parts_lines.forEach((p: any) => {
-      if (!p.from_cache) {
+      if (!p.from_cache && !p._memo) {
         missedParts.push({ part_normalised: p.part_normalised, part_label: p.part_label });
       }
     });
@@ -836,6 +888,14 @@ Deno.serve(async (req) => {
           }
         }
       }
+      // remember the AI's answers for this car so the next quote for the same job is identical
+      const ck = carKey(make, model), today = new Date().toISOString().slice(0, 10), add: any = { srt: {}, parts: {}, ops: {} };
+      for (const j of pricedJobs) {
+        if (missedSrts.some((m) => m.job_normalised === j.job_normalised) && j.srt_hours > 0) add.srt[memoKey(ck, variant, j.job_normalised)] = { h: j.srt_hours, at: today };
+        if (j.job_normalised) add.ops[j.job_normalised] = j.job_label || "";
+        for (const p of j.parts_lines) if (!p.from_cache && !p._memo && p.net > 0) add.parts[memoKey(ck, variant, p.part_normalised)] = { net: p.net, brand: p.brand || "", at: today };
+      }
+      if (ck.make && ck.model) await memoSave(add);
     } catch (e) {
       console.error("AI fallback failed:", (e as Error).message);
     }
@@ -863,7 +923,7 @@ Deno.serve(async (req) => {
     delete j._tier_raw;
     delete j._is_always_double;
     delete j._srt_from_cache;
-    j.parts_lines.forEach((p: any) => delete p.from_cache);
+    j.parts_lines.forEach((p: any) => { delete p.from_cache; delete p._memo; });
   }
 
   // ─── Step 5: totals + logging ───────────────────────────────────────────────
