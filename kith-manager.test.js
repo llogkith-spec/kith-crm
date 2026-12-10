@@ -2613,5 +2613,29 @@ console.log('134. Regular bills learned from the bank → Monday list, overdue f
   w.run('2027-01-01T10:00:00Z'); ok(to(w, L).some(x => /Rent saving: put £1,500/.test(x.text)), 'rent saving nudge on the 1st');
 }
 
+console.log('135. Weekly / monthly supplier statement emails read invoice by invoice; FILE ALL files the matched ones (Logan 10 Dec)');
+{
+  const w = world({ props: { ANTHROPIC_API_KEY: 'k' }, jobs: [{ id: 'ST1', reg: 'ST19AAA', name: 'S', stage: 'raised', stageAt: T('2026-12-07T09:00:00Z') }],
+    pos: [{ id: 'POA', num: 'KP-101', jobId: 'ST1', supplier: 'Euro Car Parts', status: 'Ordered', items: [{ name: 'Pads', price: 40, qty: 1 }] },
+          { id: 'POB', num: 'KP-102', supplier: 'Euro Car Parts', status: 'Ordered', items: [{ name: 'Filter', price: 10, qty: 1 }] }] });
+  w.put('__directory__', { DIRECTORY: [{ id: 'd1', name: 'Euro Car Parts', type: 'supplier', email: 'accounts@ecp.test' }] });
+  const pdf = { getContentType: () => 'application/pdf', getSize: () => 1000, getBytes: () => [1, 2, 3] };
+  const msg = { getId: () => 'm9', getFrom: () => 'Euro Car Parts <docs@ecp.test>', getSubject: () => 'Your weekly statement', getPlainBody: () => 'Please find attached.', getDate: () => new Date(T('2026-12-10T08:00:00Z')), getAttachments: () => [pdf] };
+  let q = '';
+  w.ctx.GmailApp = { search: x => { q = x; return [{ getId: () => 't9', getMessages: () => [msg], addLabel: () => {} }]; }, getUserLabelByName: () => ({}), createLabel: () => ({}) };
+  w.ctx.Utilities.base64Encode = w.ctx.Utilities.base64Encode || (() => 'AAA');
+  const f0 = w.ctx.UrlFetchApp.fetch.bind(w.ctx.UrlFetchApp);
+  w.ctx.UrlFetchApp.fetch = (u, o) => /anthropic/.test(u) ? { getResponseCode: () => 200, getContentText: () => JSON.stringify({ content: [{ text: JSON.stringify({ supplier: 'Euro Car Parts', invoices: [
+    { no: 'INV1', date: '2026-12-08', ref: 'KP-101', total: 48 }, { no: 'INV2', date: '2026-12-09', reg: '', ref: 'KP-102', total: 12 }, { no: 'INV3', date: '2026-12-09', ref: 'phone order', total: 30 }] }) }] }) } : f0(u, o);
+  w.run('2026-12-10T10:00:00Z');
+  ok(/from:\(ecp\.test\)/.test(q), 'searches anything from the supplier\'s domain');
+  const m = w.outbox().filter(x => /Euro Car Parts — "Your weekly statement": 3 invoices, £90\.00/.test(x.text))[0];
+  ok(m && /2 matched to POs/.test(m.text) && /→ PO KP-101/.test(m.text) && /1 with no PO/.test(m.text) && /FILE ALL 1/.test(m.text), 'batch summary with matches + FILE ALL');
+  w.staffSays(L, '2026-12-10T10:05:00Z', 'FILE ALL 1'); w.run('2026-12-10T10:06:00Z');
+  const pos = w.rows.__pos__.data.pos;
+  ok(pos[0].invoices && pos[0].invoices[0].gross === 48 && pos[1].invoices && pos[1].invoices[0].gross === 12 && pos[0].pay.state === 'to-pay', 'both filed, Accounts to pay');
+  ok(to(w, L).some(x => /2 invoices filed on their POs.*1 still need a PO/.test(x.text)), 'one confirmation, says what is left');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
