@@ -296,6 +296,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 10 Dec (Logan: GSF emails each invoice — "Invoice from GSF Invoice: … Order Number: <reg>" — "cross-check it with the PO raised section"): Aisha reads the single PDF too, uses the subject's Order Number (often the car's reg) to find the PO, and cross-checks: same invoice number already scanned on the PO → ✓ (or ⚠ if the totals differ, nothing filed twice); otherwise the total vs the PO lines inc VAT → ✓ within £1, else ⚠ £x more/less than ordered. Supplier recognised from the first word of its name in the subject (GSF). Test 136.
 - 10 Dec (Logan: "talk to the AI through our chat box … so I can see who's messaging who"): kith-team.html — Logan gets **👀 Everyone's chats**: every team member's chat with Joseph / Aisha / Sarah (last 4 days), newest first, with "hasn't answered" in red after 2 h; tap one to read it (read only, doesn't mark their messages seen). Page made white like the rest.
 - 10 Dec: Brain gives the same hours for the same job on the same car (see Decision); ✓ on the labour pre-fill is now "✓ Autodata". Needs the brain.ts deploy (Waiting on Logan). Tests: `node brain-mech.test.mjs` (18).
 - 10 Dec: intake form typing was white-on-white after the white theme (the page uses `--dark` as its text colour) — kept dark on that page; header now white.

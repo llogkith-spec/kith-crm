@@ -2920,6 +2920,18 @@ function aiReadInvoicePdfs(pdfs) {
   var t = (JSON.parse(res.getContentText()).content || []).map(function (c) { return c.text || ''; }).join('');
   var a = t.indexOf('{'), z = t.lastIndexOf('}'); return JSON.parse(t.slice(a, z + 1));
 }
+function aiInvCheck(po, no, amt) {
+  var nn = function (v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  var have = (po.invoices || []).filter(function (v) { return no && nn(v.no) && nn(v.no) === nn(no); })[0];
+  if (have) { var g = Math.abs(parseFloat(have.gross) || 0);
+    return amt && g && Math.abs(g - amt) > 0.5 ? '⚠ Invoice ' + no + ' was scanned on this PO at £' + g.toFixed(2) + ' but the emailed copy says £' + amt.toFixed(2) + ' — check it.'
+      : '✓ Same as the invoice already scanned on this PO' + (g ? ' (£' + g.toFixed(2) + ')' : '') + ' — already on this PO, nothing to file.'; }
+  var est = (po.items || []).reduce(function (a, i) { return a + (parseFloat(i.price) || 0) * (parseInt(i.qty, 10) || 1); }, 0) * 1.2;
+  if (!amt) return 'No total found on the email.';
+  if (!est) return 'The PO has no prices to check against.';
+  var d = amt - est; return Math.abs(d) <= 1 ? '✓ £' + amt.toFixed(2) + ' matches the PO (£' + est.toFixed(2) + ' inc VAT).'
+    : '⚠ £' + amt.toFixed(2) + ' vs the PO\'s £' + est.toFixed(2) + ' inc VAT — £' + Math.abs(d).toFixed(2) + (d > 0 ? ' MORE' : ' less') + ' than ordered. Check before paying.';
+}
 function aiMatchPo(R, openPos, sup, inv) {
   var norm = function (x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
   var ref = norm(inv.ref), reg = norm(inv.reg);
@@ -2966,13 +2978,22 @@ function aiInvoiceMail(R) {
           return;
         }
       }
-      var amt = aiInvAmount(subj + '\n' + body), text = subj + ' ' + body;
+      // 10 Dec (Logan: GSF emails each invoice — "Invoice from GSF Invoice: 2131658031 Order Number: GX66ODV" — cross-check it
+      // against the PO raised section): the PDF is read, the order number (often the car's reg) finds the PO, and the total is
+      // checked against what's on the PO (a scanned invoice with the same number, or the PO's own lines).
+      if (!sup) sup = dir.filter(function (x) { var w = norm(String(x.name).split(/\s+/)[0]); return w.length >= 3 && new RegExp('\\b' + w + '\\b', 'i').test(subj); })[0];
+      var one = null;
+      if (pdfs.length === 1) { var rd = apSafe(function () { return aiReadInvoicePdfs(pdfs); }, null); one = rd && Array.isArray(rd.invoices) && rd.invoices.length === 1 ? rd.invoices[0] : null; }
+      var subjOrder = (subj.match(/order\s*(?:number|no\.?)\s*:?\s*([A-Z0-9-]{3,20})/i) || [])[1] || '', subjInv = (subj.match(/invoice\s*(?:number|no\.?)?\s*:\s*([A-Z0-9-]{3,20})/i) || [])[1] || '';
+      var amt = aiInvAmount(subj + '\n' + body) || (one && Number(one.total) ? Math.abs(Number(one.total)) : null), text = subj + ' ' + body;
+      var invNo = (one && one.no) || subjInv, refX = [subjOrder, one && one.ref].filter(Boolean).join(' '), regX = (one && one.reg) || (/^[A-Z]{2}\d{2}[A-Z]{3}$/i.test(subjOrder) ? subjOrder : '');
       var po = openPos.filter(function (p) { var n = String(p.num || '').trim(); return n.length >= 3 && new RegExp('\\b' + n.replace(/[^\w-]/g, '') + '\\b', 'i').test(text); })[0];
       if (!po && sup) { var cands = openPos.filter(function (p) { var a = norm(p.supplier), b = norm(sup.name); return a && b && (a.indexOf(b) === 0 || b.indexOf(a) === 0); });
         if (amt) { var near = cands.filter(function (p) { var est = (p.items || []).reduce(function (a, i) { return a + (parseFloat(i.price) || 0) * (parseInt(i.qty, 10) || 1); }, 0) * 1.2; return est && Math.abs(est - amt) / amt < 0.1; }); if (near.length === 1) po = near[0]; }
         else if (cands.length === 1) po = cands[0]; }
+      if (refX || regX) { var pm = aiMatchPo(R, R.pos.filter(function (x) { return x && x.id && x.status !== 'Cancelled'; }), sup ? sup.name : '', { ref: refX, reg: regX, total: amt }); if (pm && (!po || pm.id !== po.id)) po = pm; }
       var n = (R.items.invN = (R.items.invN || 0) + 1);
-      var rec = { n: n, msgId: id, threadId: th.getId(), from: from.replace(/<.*>/, '').trim().slice(0, 60), subj: apOneLine(subj, 80), amt: amt, sup: sup ? sup.name : '', poId: po ? po.id : '', t: R.now, credit: /credit note/i.test(subj) };
+      var rec = { n: n, msgId: id, threadId: th.getId(), from: from.replace(/<.*>/, '').trim().slice(0, 60), subj: apOneLine(subj, 80), amt: amt, sup: sup ? sup.name : '', poId: po ? po.id : '', t: R.now, credit: /credit note/i.test(subj) || !!(one && one.credit), no: invNo, check: po ? aiInvCheck(po, invNo, amt) : '' };
       q.push(rec); found.push(rec);
     });
     if (label) apSafe(function () { th.addLabel(label); });
@@ -2991,7 +3012,7 @@ function aiInvoiceMail(R) {
   if (!found.length) return;
   var lines = found.map(function (x) { var po = x.poId ? R.pos.filter(function (p) { return p.id === x.poId; })[0] : null, j = po && po.jobId ? R.jobsById[po.jobId] : null;
     return '#' + x.n + ' ' + (x.credit ? 'CREDIT NOTE ' : '') + (x.sup || x.from) + (x.amt ? ' £' + x.amt.toFixed(2) : ' (no total found)') + ' — "' + x.subj + '"' +
-      (po ? '\n   → looks like PO ' + (po.num || po.id) + (j ? ' for ' + mgVehLine(j) : '') + '. FILE ' + x.n + ' to put it on that PO.' : '\n   → no PO matched. FILE ' + x.n + ' <PO number>, or SKIP ' + x.n + '.'); });
+      (po ? '\n   → PO ' + (po.num || po.id) + (j ? ' for ' + mgVehLine(j) : '') + (x.check ? '\n   ' + x.check : '') + (/already on this PO/.test(x.check) ? '' : '\n   FILE ' + x.n + ' to put it on that PO.') : '\n   → no PO matched. FILE ' + x.n + ' <PO number>, or SKIP ' + x.n + '.'); });
   var text = '📄 Supplier ' + (found.length > 1 ? 'invoices' : 'invoice') + ' in the inbox:\n' + lines.join('\n') + '\nFiling marks the PO "Accounts to pay" with the invoice total.';
   toWho().forEach(function (p) { R.sayNow(p, text, null, 'Aisha'); });
   mgAct(R, 'note', null, 'accounts', mgT(R) + 'Aisha found ' + found.length + ' supplier invoice email' + (found.length > 1 ? 's' : ''), null, text, 'Aisha');
@@ -3013,7 +3034,7 @@ function aiFileCommand(R, p, text) {
   if (/skip/i.test(m[1])) { rec.done = 'skipped by ' + p.name; R.sayNow(p, '📄 #' + rec.n + ' skipped.', null, 'Aisha'); return true; }
   var po = m[3] ? R.pos.filter(function (x) { return x && (String(x.num || '').toUpperCase() === m[3].toUpperCase() || String(x.id).toUpperCase() === m[3].toUpperCase()); })[0] : R.pos.filter(function (x) { return x && x.id === rec.poId; })[0];
   if (!po) { R.sayNow(p, '📄 #' + rec.n + ': ' + (m[3] ? 'no PO ' + m[3] + '.' : 'which PO? Reply FILE ' + rec.n + ' <PO number>.'), null, 'Aisha'); return true; }
-  var inv = { gross: rec.credit ? -(rec.amt || 0) : (rec.amt || 0), from: rec.from, subj: rec.subj, at: apTs(new Date(R.now)), by: p.name + ' (via Aisha)', link: 'https://mail.google.com/mail/u/0/#all/' + rec.threadId, email: true };
+  var inv = { no: rec.no || '', gross: rec.credit ? -(rec.amt || 0) : (rec.amt || 0), from: rec.from, subj: rec.subj, at: apTs(new Date(R.now)), by: p.name + ' (via Aisha)', link: 'https://mail.google.com/mail/u/0/#all/' + rec.threadId, email: true };
   if (R.live) apCasRow('__pos__', function (d) { d = d || {}; d.pos = (d.pos || []).map(function (x) { if (!x || x.id !== po.id) return x;
     x.invoices = (x.invoices || []).concat([inv]); if (!rec.credit) x.pay = Object.assign({}, x.pay || {}, { state: x.pay && x.pay.state === 'paid' ? 'paid' : 'to-pay', at: apTs(), by: p.name });
     if (rec.credit) x.creditReceived = x.creditReceived || apTs(); return x; }); return d; });
