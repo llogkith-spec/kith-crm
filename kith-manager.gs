@@ -107,6 +107,8 @@ var MG_SETTINGS_DEFAULT = {
   capacityHours: 24,          // mechanical labour hours a day
   scorecard: '09:00',         // Monday scorecards
   cashForecast: '09:40',
+  tillCount: '17:15',
+  vatPack: true,              // 10 Dec: VAT pack checklist to Sudha after each quarter (false = off)         // 10 Dec: Aisha asks Sudha for the end-of-day till count ('' = off)
   aishaAsks: 'Logan',         // 9 Dec: who Aisha asks her questions ('' = the accounts role)
   signoffReminders: false,    // 9 Dec: per-job sign-off reminders off — the 3×-a-day list carries them
   marketing: '10:00',         // 8 Dec: Tue + Fri — marketing ideas from finished jobs ('' = off)      // 8 Dec: Monday — Aisha's 2-week cash forecast ('' = off)
@@ -376,7 +378,9 @@ function mgrStep(out, now, fast) {
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
-  apSafe(function () { aiCashForecast(R); });          // 8 Dec: Monday 09:40 — next 2 weeks' money in vs out (item 19)
+  apSafe(function () { aiCashForecast(R); });
+  apSafe(function () { aiTillCount(R); });              // 10 Dec: Sudha's end-of-day till count → the cash book
+  apSafe(function () { aiVatPack(R); });                // 10 Dec: after each VAT quarter, Sudha gets the pack for Ramesh          // 8 Dec: Monday 09:40 — next 2 weeks' money in vs out (item 19)
   apSafe(function () { aiMonthEnd(R); });               // 7 Dec: 1st of the month 09:30 — last month's P&L, VAT, wages, supplier credits
   apSafe(function () { aiBankMatch(R); });
   apSafe(function () { aiClaimCheck(R); });             // 8 Dec: "I've paid" claims closed within 24 h — accounts asked, then Logan              // 7 Dec: Aisha matches money in on the bank to the jobs it pays; 17:30 what doesn't add up
@@ -1857,6 +1861,7 @@ var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
   '- Cash: customer cash stays in the till; Sudha counts the till at the end of each day. Some payments are made in cash from the till — every cash in and out must be written down (cash sales count for VAT; Ramesh needs a record of each cash payment).\n' +
+  '- Sudha sends Ramesh the paperwork each VAT quarter; Aisha prepares the pack and reminds her.\n' +
   '- Suppliers: almost everything is paid by card on the day. Paint suppliers Capital Car Colours and Croydon Auto Colours (CAC) are lenient — paid when we can, so they can carry a balance; keep track of what we owe them. NAPA was a credit account — not sure it still is; ask before assuming credit.\n';
 // 10 Dec 2026: facts that must NOT go in this public repo (who is on payroll / self-employed, anything about staff pay)
 // live in the private database row __aifacts__ ({ lines: ['…', …] }) and are added to Aisha's knowledge at run time.
@@ -3430,6 +3435,59 @@ var AI_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
 // weeks: money we expect in (what customers owe now + the balance on work booked or in the workshop in the next 14
 // days) against money going out (supplier POs marked to pay + two weeks' wages from last month's clock-ins + other money
 // out at the bank's last-4-weeks rate, if statements are uploaded). Rough, and it says what it's missing.
+// 10 Dec 2026 (Logan: Sudha counts the till at the end of the day; "sure" to Aisha asking her each evening). Mon–Sat
+// at 17:15 Aisha asks Sudha for tonight's count: cash taken, cash paid out (who / what for), cash left. Her answer is
+// saved in the private cash book row __cashbook__ ({ days: { 'YYYY-MM-DD': { text, at, by } } }) — the cash record
+// Ramesh needs. No answer by 18:30 → asked once more. Setting tillCount: '' turns it off.
+function aiTillCount(R) {
+  var at = R.S.tillCount == null ? '17:15' : R.S.tillCount, dow = apLondon(new Date(R.now), 'u'); if (!at || dow === '7') return;
+  var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now), k = 'till:' + day, st = R.items[k];
+  var p = R.staff.filter(function (x) { return x.wa && /^sudha$/i.test(x.name); })[0]; if (!p) return;
+  if (st && !st.got) {
+    var rep = mgReplyAfter(R, 'Aisha', p.wa, st.t) || mgReplyAfter(R, 'Joseph', p.wa, st.t);
+    if (rep && /\d/.test(rep.text)) { rep.used = true; st.got = rep.t;
+      if (R.live) apCasRow('__cashbook__', function (d) { d = d || {}; d.days = d.days || {}; d.days[day] = { text: apOneLine(rep.text, 600), at: apTs(new Date(rep.t)), by: p.name }; return d; });
+      R.sayNow(p, '💷 Thanks ' + p.name + ' — today\'s till is in the cash book.', null, 'Aisha');
+      mgAct(R, 'answer', null, p.name, mgT(R) + 'Till count saved for ' + day, null, rep.text, 'Aisha'); return; }
+    if (!st.again && mins >= 18 * 60 + 30) { st.again = R.now; R.sayNow(p, '💷 ' + p.name + ', just the till count for today please — cash taken, cash paid out (who / what for) and what\'s left.', null, 'Aisha'); }
+    return;
+  }
+  if (st || mins < mgMins(at) || mins >= mgMins(at) + 180) return;
+  R.items[k] = { t: R.now };
+  R.sayNow(p, '💷 Hi ' + p.name + ', end-of-day till count please:\n• cash taken today\n• cash paid out — to who and what for\n• cash left in the till\ne.g. "in 240, out 100 Dave painting, 20 milk, left 320". It goes in the cash book for Ramesh.', null, 'Aisha');
+  mgAct(R, 'ask', null, p.name, mgT(R) + 'Asked Sudha for the till count', null, null, 'Aisha');
+}
+// After each VAT quarter (quarters end Jan/Apr/Jul/Oct), on the 1st working day Aisha sends Sudha the pack Ramesh asks
+// for: the quarter's sales and invoice totals from the system, plus the checklist (till/sales report, all invoices —
+// sales and supplier bills — bank statements for every account, the cash book). Reminded on the 10th if not marked sent
+// ("VAT SENT"). Due date for the return: 1 month + 7 days after the quarter ends.
+function aiVatPack(R) {
+  if (R.S.vatPack === false || R.S.vatPack === '') return;
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), mo = +today.slice(5, 7), yr = +today.slice(0, 4), dd = +today.slice(8, 10);
+  var endMo = mo - 1 < 1 ? 12 : mo - 1, endYr = mo - 1 < 1 ? yr - 1 : yr;
+  if (((endMo - (AI_VAT_STAGGER === 0 ? 3 : AI_VAT_STAGGER)) % 3 + 3) % 3 !== 0) return;     // last month wasn't a quarter end
+  var dow = apLondon(new Date(R.now), 'u'), mins = mgLondonMins(R.now); if (dow === '6' || dow === '7' || mins < 9 * 60 || mins >= 17 * 60) return;
+  var key = 'vatpack:' + endYr + '-' + ('0' + endMo).slice(-2), st = R.items[key];
+  var p = R.staff.filter(function (x) { return x.wa && /^sudha$/i.test(x.name); })[0] || R.logan; if (!p || !p.wa) return;
+  var months = [0, 1, 2].map(function (i) { var m = endMo - 2 + i, y = endYr; if (m < 1) { m += 12; y--; } return y + '-' + ('0' + m).slice(-2); });
+  var nice = function (ym) { return apLondon(new Date(ym + '-15T12:00:00Z'), 'MMM yyyy'); };
+  var dueD = new Date(Date.UTC(endYr, endMo, 0, 12) + 0); dueD = new Date(Date.UTC(dueD.getUTCFullYear(), dueD.getUTCMonth() + 2, 7, 12)); var due = apLondon(dueD, 'd MMM yyyy');   // quarter end + 1 month + 7 days
+  if (!st) {
+    var f = months.map(function (ym) { return apSafe(function () { return aiMonthFigures(R, ym); }, null); }).filter(Boolean);
+    var sum = function (k) { return f.reduce(function (a, x) { return a + (parseFloat(x[k]) || 0); }, 0); };
+    R.items[key] = { t: R.now, to: p.name };
+    R.sayNow(p, '💷 ' + p.name + ', the VAT quarter ' + nice(months[0]) + ' – ' + nice(months[2]) + ' has ended. Ramesh needs the pack (return due ' + due + '):\n' +
+      '• Till / sales report for the 3 months\n• All invoices — our sales invoices and supplier bills\n• Bank statements for the 3 months — Metro and Revolut\n• The cash book (till counts)\n' +
+      (f.length ? '\nFrom the system: invoiced £' + Math.round(sum('gross')).toLocaleString('en-GB') + ' inc VAT, VAT on sales ~£' + Math.round(sum('vatOut')).toLocaleString('en-GB') + ', VAT on costs ~£' + Math.round(sum('vatIn')).toLocaleString('en-GB') + ' (estimate — Ramesh does the real return).\n' : '') +
+      '\nEmail it to info@rameshandco.co.uk, then reply "VAT SENT".', null, 'Aisha');
+    mgAct(R, 'ask', null, p.name, mgT(R) + 'VAT pack checklist sent for ' + nice(months[2]), null, null, 'Aisha');
+    return;
+  }
+  if (!st.sent) { var rep = mgReplyAfter(R, 'Aisha', p.wa, st.t) || mgReplyAfter(R, 'Joseph', p.wa, st.t);
+    if (rep && /vat\s*(pack\s*)?sent|sent.*(ramesh|vat)/i.test(rep.text)) { rep.used = true; st.sent = rep.t; R.sayNow(p, '✅ Thanks — VAT pack marked as sent to Ramesh.', null, 'Aisha'); return; }
+    if (!st.again && dd >= 10) { st.again = R.now; R.sayNow(p, '💷 Reminder: has the VAT pack gone to Ramesh? The return is due ' + due + '. Reply "VAT SENT" once it has.', null, 'Aisha');
+      if (R.logan && R.logan.wa && R.logan !== p) R.say(R.logan, '💷 VAT pack for the quarter to ' + nice(months[2]) + ' not marked as sent to Ramesh yet (return due ' + due + ').', null); } }
+}
 function aiCashForecast(R, force) {
   var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now);
   var at = R.S.cashForecast == null ? '09:40' : R.S.cashForecast;

@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', marketing: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', vatPack: false, marketing: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2577,6 +2577,23 @@ console.log('132. Live defaults (9 Dec): no per-job sign-off reminders — the l
   ok(so.filter(m => /^🧭 Sign-off:/.test(m.text)).length === 1 && !so.some(m => /Still waiting for your sign-off \(/.test(m.text)), 'one sign-off message, no per-job reminders');
   ok(so.some(m => /still waiting for your sign-off \(one list/.test(m.text)), 'then it is on the 13:00 list');
   ok(to(w, L).some(m => /^💷 .*RC19AAA|^💷 Hi Logan/.test(m.text)) && !to(w, SU).some(m => /^💷/.test(m.text)), 'Aisha asks Logan, not Sudha');
+}
+
+console.log('133. Till count from Sudha → cash book; VAT pack after the quarter (Logan 10 Dec)');
+{
+  const w = world({ settings: { tillCount: '17:15' } });
+  w.run('2026-12-10T17:20:00Z');
+  ok(to(w, SU).some(m => /end-of-day till count/.test(m.text)), 'Sudha asked for the till count');
+  w.staffSays(SU, '2026-12-10T17:40:00Z', 'in 240, out 100 Dave, left 320');
+  w.run('2026-12-10T17:41:00Z');
+  ok(w.rows.__cashbook__ && /in 240/.test(w.rows.__cashbook__.data.days['2026-12-10'].text), 'saved in the cash book');
+}
+{
+  const w = world({ settings: { vatPack: true } });
+  w.run('2026-11-02T10:00:00Z');
+  const m = to(w, SU).filter(x => /VAT quarter .* has ended/.test(x.text))[0];
+  ok(m && /rameshandco/.test(m.text) && /due 0?7 Dec 2026/.test(m.text), 'VAT pack checklist after the Aug–Oct quarter, due 7 Dec (' + (m && m.text.slice(0, 80)) + ')');
+  w.run('2026-12-02T10:00:00Z'); ok(!to(w, SU).some(x => /VAT quarter [^\n]*Nov 2026[^\n]*has ended/.test(x.text)), 'nothing after November (not a quarter end)');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
