@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', vatPack: false, marketing: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', billsDigest: '', vatPack: false, marketing: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2594,6 +2594,20 @@ console.log('133. Till count from Sudha → cash book; VAT pack after the quarte
   const m = to(w, SU).filter(x => /VAT quarter .* has ended/.test(x.text))[0];
   ok(m && /rameshandco/.test(m.text) && /due 0?7 Dec 2026/.test(m.text), 'VAT pack checklist after the Aug–Oct quarter, due 7 Dec (' + (m && m.text.slice(0, 80)) + ')');
   w.run('2026-12-02T10:00:00Z'); ok(!to(w, SU).some(x => /VAT quarter [^\n]*Nov 2026[^\n]*has ended/.test(x.text)), 'nothing after November (not a quarter end)');
+}
+
+console.log('134. Regular bills learned from the bank → Monday list, overdue flagged, rent saving (Logan 10 Dec)');
+{
+  const bank = {};
+  ['2026-08-03', '2026-09-03', '2026-10-03', '2026-11-03'].forEach((d, i) => { bank['E' + i] = { dir: 'out', amount: 180, date: d, payee: 'EDF ENERGY' }; });
+  ['2026-06-25', '2026-09-25'].forEach((d, i) => { bank['R' + i] = { dir: 'out', amount: 4500, date: d, payee: 'SOHO MILLS RENT' }; });
+  bank.X = { dir: 'out', amount: 50, date: '2026-11-10', payee: 'ONE OFF SHOP' };
+  const w = world({ bank, settings: { billsDigest: '09:50' } });
+  w.run('2026-12-07T10:00:00Z');
+  const m = to(w, L).filter(x => /Bills — next 2 weeks/.test(x.text))[0];
+  ok(m && /Looks overdue[\s\S]*EDF ENERGY — ~£180 \(monthly, usually around the 3rd/.test(m.text) && !/ONE OFF/.test(m.text), 'EDF learned as monthly, overdue (' + (m && m.text.slice(0, 160)) + ')');
+  ok(m && /Rent: ~£4,500 a quarter/.test(m.text) && /£1,500 a month aside/.test(m.text), 'rent quarterly + monthly saving');
+  w.run('2027-01-01T10:00:00Z'); ok(to(w, L).some(x => /Rent saving: put £1,500/.test(x.text)), 'rent saving nudge on the 1st');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

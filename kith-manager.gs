@@ -108,6 +108,7 @@ var MG_SETTINGS_DEFAULT = {
   scorecard: '09:00',         // Monday scorecards
   cashForecast: '09:40',
   tillCount: '17:15',
+  billsDigest: '09:50',       // 10 Dec: Monday — bills & pay due in the next 2 weeks ('' = off)
   vatPack: true,              // 10 Dec: VAT pack checklist to Sudha after each quarter (false = off)         // 10 Dec: Aisha asks Sudha for the end-of-day till count ('' = off)
   aishaAsks: 'Logan',         // 9 Dec: who Aisha asks her questions ('' = the accounts role)
   signoffReminders: false,    // 9 Dec: per-job sign-off reminders off — the 3×-a-day list carries them
@@ -379,7 +380,8 @@ function mgrStep(out, now, fast) {
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
   apSafe(function () { aiCashForecast(R); });
-  apSafe(function () { aiTillCount(R); });              // 10 Dec: Sudha's end-of-day till count → the cash book
+  apSafe(function () { aiTillCount(R); });
+  apSafe(function () { aiBillsStep(R); });              // 10 Dec: regular bills + pay days — reminders before they're due              // 10 Dec: Sudha's end-of-day till count → the cash book
   apSafe(function () { aiVatPack(R); });                // 10 Dec: after each VAT quarter, Sudha gets the pack for Ramesh          // 8 Dec: Monday 09:40 — next 2 weeks' money in vs out (item 19)
   apSafe(function () { aiMonthEnd(R); });               // 7 Dec: 1st of the month 09:30 — last month's P&L, VAT, wages, supplier credits
   apSafe(function () { aiBankMatch(R); });
@@ -1861,6 +1863,8 @@ var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
   '- Cash: customer cash stays in the till; Sudha counts the till at the end of each day. Some payments are made in cash from the till — every cash in and out must be written down (cash sales count for VAT; Ramesh needs a record of each cash payment).\n' +
+  '- Pay days: monthly payroll for a month is paid on the 15th of the next month (November pay on 15 December); split payroll/self-employed staff get their payroll part within the first 10 days of the month; some self-employed staff are paid weekly in cash.\n' +
+  '- Regular bills (Logan): rent is QUARTERLY — he wants to put a third aside every month; monthly: insurances, software, waste/bins, landline, Wi-Fi, electricity, water, business rates, ramp lease, card machine. They are often paid late — remind before they are due and keep them in the cash forecast.\n' +
   '- Sudha sends Ramesh the paperwork each VAT quarter; Aisha prepares the pack and reminds her.\n' +
   '- Suppliers: almost everything is paid by card on the day. Paint suppliers Capital Car Colours and Croydon Auto Colours (CAC) are lenient — paid when we can, so they can carry a balance; keep track of what we owe them. NAPA was a credit account — not sure it still is; ask before assuming credit.\n';
 // 10 Dec 2026: facts that must NOT go in this public repo (who is on payroll / self-employed, anything about staff pay)
@@ -3439,6 +3443,67 @@ var AI_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
 // at 17:15 Aisha asks Sudha for tonight's count: cash taken, cash paid out (who / what for), cash left. Her answer is
 // saved in the private cash book row __cashbook__ ({ days: { 'YYYY-MM-DD': { text, at, by } } }) — the cash record
 // Ramesh needs. No answer by 18:30 → asked once more. Setting tillCount: '' turns it off.
+// 10 Dec 2026 (Logan: "recurring bills … we usually pay things late … Aisha can remind us, and we can forecast").
+// Aisha learns the regular bills from the bank statements (money out to the same payee in 2+ different months over the
+// last 6 months → monthly; ~every 3 months → quarterly), with the usual amount and day of the month. Every Monday she
+// sends Logan what's due in the next 2 weeks and what looks overdue (usual date passed, no payment this cycle), the pay
+// days (payroll on the 15th, the split-payroll part by the 10th) and the monthly rent saving (a third of the quarterly
+// rent). The same bills go in the cash forecast. Statements must be uploaded for this to know anything.
+var AI_BILL_SKIP_RE = /\bkith\b|hmrc|vat|paye|wages?|salary|payroll|transfer to|own account|loan repay|cash withdrawal|atm/i;
+function aiPayeeKey(t) { return String(t.payee || t.name || t.desc || t.description || '').toLowerCase().replace(/\d{3,}|ref\b.*$|[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' '); }
+function aiBills(R) {
+  if (R._bills) return R._bills;
+  var txs = (apSafe(function () { return aiBankTx(R); }, []) || []).filter(function (t) { return t && t.dir === 'out' && (parseFloat(t.amount) || 0) >= 5 && /^\d{4}-\d{2}-\d{2}/.test(String(t.date)); });
+  var cut = apLondon(new Date(R.now - 190 * 864e5), 'yyyy-MM-dd'), g = {};
+  txs.filter(function (t) { return String(t.date) >= cut; }).forEach(function (t) {
+    var k = aiPayeeKey(t); if (!k || k.length < 3 || AI_BILL_SKIP_RE.test(k + ' ' + (t.why || ''))) return; (g[k] = g[k] || []).push(t); });
+  var out = [];
+  Object.keys(g).forEach(function (k) {
+    var L = g[k].sort(function (a, b) { return String(a.date) < String(b.date) ? -1 : 1; }), months = {};
+    L.forEach(function (t) { months[String(t.date).slice(0, 7)] = 1; });
+    var nm = Object.keys(months).length; if (nm < 2) return;
+    var gaps = []; for (var i = 1; i < L.length; i++) gaps.push((Date.parse(L[i].date) - Date.parse(L[i - 1].date)) / 864e5);
+    gaps.sort(function (a, b) { return a - b; }); var gap = gaps[Math.floor(gaps.length / 2)] || 30;
+    var every = gap >= 75 ? 'quarterly' : gap >= 20 ? 'monthly' : gap >= 5 ? 'weekly' : null; if (!every) return;
+    var amts = L.map(function (t) { return parseFloat(t.amount) || 0; }).sort(function (a, b) { return a - b; });
+    var days = L.map(function (t) { return +String(t.date).slice(8, 10); }).sort(function (a, b) { return a - b; });
+    var last = L[L.length - 1], lastMs = Date.parse(last.date + 'T12:00:00Z'), step = every === 'quarterly' ? 91 : every === 'weekly' ? 7 : 30.4;
+    out.push({ key: k, name: String(last.payee || last.name || last.desc || k).slice(0, 40), every: every, amount: amts[Math.floor(amts.length / 2)], day: days[Math.floor(days.length / 2)],
+      last: String(last.date).slice(0, 10), next: lastMs + step * 864e5, n: L.length, why: last.why || last.category || '' });
+  });
+  out.sort(function (a, b) { return a.next - b.next; });
+  R._bills = out; return out;
+}
+function aiBillsStep(R) {
+  var at = R.S.billsDigest == null ? '09:50' : R.S.billsDigest, today = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now), dd = +today.slice(8, 10);
+  if (!at || !R.logan || !R.logan.wa) return;
+  // pay-day nudges (no names here — just the dates): the 8th for the split-payroll part, the 13th for monthly payroll
+  [[8, 'paysplit', '💷 Pay reminder: the payroll part for split payroll / self-employed staff is due by the 10th.'],
+   [13, 'paymonth', '💷 Pay reminder: last month\'s payroll is due on the 15th.']].forEach(function (x) {
+    var k = x[1] + ':' + today.slice(0, 7); if (dd === x[0] && mins >= 9 * 60 && mins < 13 * 60 && !R.items[k]) { R.items[k] = R.now; R.say(R.logan, x[2], null); } });
+  // rent: a third set aside on the 1st
+  var bills = aiBills(R), rent = bills.filter(function (b) { return b.every === 'quarterly' && /rent|landlord|estate|property/i.test(b.key + ' ' + b.why); })[0];
+  if (dd === 1 && mins >= 9 * 60 && mins < 13 * 60 && !R.items['rentsave:' + today.slice(0, 7)]) { R.items['rentsave:' + today.slice(0, 7)] = R.now;
+    R.say(R.logan, '💷 Rent saving: put ' + (rent ? '£' + Math.round(rent.amount / 3).toLocaleString('en-GB') + ' (a third of the quarterly £' + Math.round(rent.amount).toLocaleString('en-GB') + ')' : 'a third of the quarterly rent') + ' aside this month.' + (rent ? ' Next rent due about ' + apLondon(new Date(rent.next), 'd MMM') + '.' : ' (I can\'t see the rent in the bank statements yet — tell me the amount.)'), null); }
+  // Monday digest
+  if (apLondon(new Date(R.now), 'u') !== '1' || mins < mgMins(at) || mins >= mgMins(at) + 120 || R.items['bills:' + today]) return;
+  R.items['bills:' + today] = R.now;
+  var horizon = R.now + 14 * 864e5, txs = apSafe(function () { return aiBankTx(R); }, []) || [];
+  var latest = txs.reduce(function (a, t) { return t && String(t.date) > a ? String(t.date) : a; }, '');
+  var due = bills.filter(function (b) { return b.every !== 'weekly' && b.next <= horizon; });
+  var late = due.filter(function (b) { return b.next < R.now - 3 * 864e5; }), soon = due.filter(function (b) { return late.indexOf(b) < 0; });
+  var line = function (b) { return '• ' + b.name + ' — ~£' + Math.round(b.amount).toLocaleString('en-GB') + ' (' + b.every + ', usually around the ' + b.day + apOrd(b.day) + '; last paid ' + b.last + ')'; };
+  var tot = due.reduce(function (a, b) { return a + b.amount; }, 0);
+  var text = '💷 Bills — next 2 weeks' + (bills.length ? '' : '') + '\n' +
+    (late.length ? '\nLooks overdue (usual date passed, no payment seen):\n' + late.map(line).join('\n') + '\n' : '') +
+    (soon.length ? '\nDue soon:\n' + soon.map(line).join('\n') + '\n' : '') +
+    (due.length ? '\nAbout £' + Math.round(tot).toLocaleString('en-GB') + ' in total.' : bills.length ? 'Nothing due in the next 2 weeks from what the bank shows.' : 'I can\'t see any regular bills yet — I learn them from the bank statements.') +
+    '\nPay: payroll on the 15th; split-payroll part by the 10th.' + (rent ? '\nRent: ~£' + Math.round(rent.amount).toLocaleString('en-GB') + ' a quarter, next about ' + apLondon(new Date(rent.next), 'd MMM') + ' — £' + Math.round(rent.amount / 3).toLocaleString('en-GB') + ' a month aside.' : '') +
+    (latest && latest < apLondon(new Date(R.now - 10 * 864e5), 'yyyy-MM-dd') ? '\n⚠️ Bank statements stop at ' + latest + ' — upload the latest so this is right (anything paid since then shows as overdue).' : '');
+  R.say(R.logan, text, null);
+  mgAct(R, 'note', null, 'Logan', mgT(R) + 'Aisha sent the bills for the next 2 weeks (' + due.length + ')', null, text, 'Aisha');
+}
+function apOrd(n) { n = +n; return (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'; }
 function aiTillCount(R) {
   var at = R.S.tillCount == null ? '17:15' : R.S.tillCount, dow = apLondon(new Date(R.now), 'u'); if (!at || dow === '7') return;
   var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now), k = 'till:' + day, st = R.items[k];
@@ -3508,12 +3573,15 @@ function aiCashForecast(R, force) {
   var latest = txs.reduce(function (a, t) { return t && String(t.date) > a ? String(t.date) : a; }, '');
   var other = outs.length && latest >= apLondon(new Date(R.now - 10 * 864e5), 'yyyy-MM-dd') ? outs.reduce(function (a, t) { return a + (parseFloat(t.amount) || 0); }, 0) / 2 : null;
   if (other == null) notes.push('other bills (bank statements ' + (latest ? 'stop at ' + latest : 'not uploaded') + ')');
-  var inT = owed + work, outT = sup.total + (wages || 0) + (other || 0);
+  // 10 Dec: when the bank shows the regular bills, count those due in the next 2 weeks (instead of the rough "other money out")
+  var billsDue = (apSafe(function () { return aiBills(R); }, []) || []).filter(function (b) { return b.every !== 'weekly' && b.next <= R.now + 14 * 864e5; });
+  var billsT = billsDue.reduce(function (a, b) { return a + b.amount; }, 0); if (billsDue.length) other = null;
+  var inT = owed + work, outT = sup.total + (wages || 0) + (other || 0) + billsT;
   var text = '📈 Cash — next 2 weeks (to ' + apLondon(new Date(R.now + 14 * 864e5), 'EEE d MMM') + ')\n' +
     'IN (expected): ' + gbp(inT) + '\n• Owed to us now: ' + gbp(owed) + ' on ' + owedJ.length + (old ? ' (' + gbp(old) + ' over 30 days — least likely)' : '') +
     '\n• Work booked / in the workshop: ' + gbp(work) + ' on ' + workJ.length + ' jobs' + (noPrice ? ' (' + noPrice + ' with no price yet)' : '') +
     '\nOUT (expected): ' + gbp(outT) + '\n• Suppliers marked to pay: ' + gbp(sup.total) + ' (' + sup.list.length + ')' +
-    (wages != null ? '\n• Wages, 2 weeks: ~' + gbp(wages) : '') + (other != null ? '\n• Other money out (bank, last 4 weeks ÷ 2): ~' + gbp(other) : '') +
+    (wages != null ? '\n• Wages, 2 weeks: ~' + gbp(wages) : '') + (other != null ? '\n• Other money out (bank, last 4 weeks ÷ 2): ~' + gbp(other) : '') + (billsDue.length ? '\n• Regular bills due (' + billsDue.length + '): ~' + gbp(billsT) : '') +
     '\n\n' + (inT - outT >= 0 ? '✅ About ' + gbp(inT - outT) + ' ahead' : '⚠️ About ' + gbp(outT - inT) + ' short') + ' if customers pay on time.' +
     (old > (inT - outT) && old > 0 && inT - outT > 0 ? ' Most of that depends on old debts coming in.' : '') +
     (notes.length ? '\nNot counted: ' + notes.join('; ') + '.' : '');
