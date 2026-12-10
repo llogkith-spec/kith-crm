@@ -2091,8 +2091,10 @@ console.log('98. Deposit: card link when booked, reminder, then team rings (Loga
   w.ctx.makePayLink = b => ({ ok: true, url: 'https://buy.stripe.com/test_' + b.jobId, amount: b.amount });
   w.run('2026-12-07T11:00:00Z');
   const dep = w.outbox().filter(m => m.kind === 'deposit_request');
-  ok(dep.length === 1 && /£200\.00/.test(dep[0].text) && /test_DP1/.test(dep[0].text), '£400 mechanical → 50% link; under £200 and bodywork with no parts → none');
-  w.run('2026-12-08T12:00:00Z'); ok(w.outbox().filter(m => m.kind === 'deposit_request').length === 2, 'reminder after 24h');
+  const d1 = dep.filter(m => /test_DP1/.test(m.text)), d3 = dep.filter(m => /test_DP3/.test(m.text));
+  ok(dep.length === 2 && d1.length === 1 && /£200\.00/.test(d1[0].text) && !dep.some(m => /test_DP2/.test(m.text)), '£400 mechanical → 50% link; under £200 → none');
+  ok(d3.length === 1 && /£20\.00 booking fee to reserve your slot/.test(d3[0].text) && /credit towards your next job/.test(d3[0].text), 'bodywork, no parts → £20 slot fee, credit if cancelled (Logan 10 Dec)');
+  w.run('2026-12-08T12:00:00Z'); ok(w.outbox().filter(m => m.kind === 'deposit_request').length === 4, 'reminder after 24h');
   w.run('2026-12-09T12:00:00Z'); ok(to(w, L).some(m => /Deposit NOT paid: .*DP19ABC/.test(m.text)), 'after 48h Logan + advisers told to ring');
 }
 
@@ -2581,12 +2583,13 @@ console.log('132. Live defaults (9 Dec): no per-job sign-off reminders — the l
 
 console.log('133. Till count from Sudha → cash book; VAT pack after the quarter (Logan 10 Dec)');
 {
-  const w = world({ settings: { tillCount: '17:15' } });
+  const w = world({ settings: { tillCount: '17:15' }, jobs: [{ id: 'TC1', reg: 'TC19AAA', name: 'T', stage: 'receivable', stageAt: T('2026-12-09T10:00:00Z'), quote: 140 }] });
   w.run('2026-12-10T17:20:00Z');
   ok(to(w, SU).some(m => /end-of-day till count/.test(m.text)), 'Sudha asked for the till count');
-  w.staffSays(SU, '2026-12-10T17:40:00Z', 'in 240, out 100 Dave, left 320');
+  w.staffSays(SU, '2026-12-10T17:40:00Z', 'in 240 (TC19AAA 140), out 100 Dave, left 320');
   w.run('2026-12-10T17:41:00Z');
   ok(w.rows.__cashbook__ && /in 240/.test(w.rows.__cashbook__.data.days['2026-12-10'].text), 'saved in the cash book');
+  ok(w.job('TC1').payments && w.job('TC1').payments[0].method === 'cash' && w.job('TC1').payments[0].amount === 140 && w.job('TC1').paid, 'cash put on the job as CASH, paid');
 }
 {
   const w = world({ settings: { vatPack: true } });
