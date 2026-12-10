@@ -381,7 +381,8 @@ function mgrStep(out, now, fast) {
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
   apSafe(function () { aiCashForecast(R); });
   apSafe(function () { aiTillCount(R); });
-  apSafe(function () { aiBillsStep(R); });              // 10 Dec: regular bills + pay days — reminders before they're due              // 10 Dec: Sudha's end-of-day till count → the cash book
+  apSafe(function () { aiBillsStep(R); });
+  apSafe(function () { aiCarFinance(R); });             // 10 Dec: BCA finance — 90 days to pay each car back              // 10 Dec: regular bills + pay days — reminders before they're due              // 10 Dec: Sudha's end-of-day till count → the cash book
   apSafe(function () { aiVatPack(R); });                // 10 Dec: after each VAT quarter, Sudha gets the pack for Ramesh          // 8 Dec: Monday 09:40 — next 2 weeks' money in vs out (item 19)
   apSafe(function () { aiMonthEnd(R); });               // 7 Dec: 1st of the month 09:30 — last month's P&L, VAT, wages, supplier credits
   apSafe(function () { aiBankMatch(R); });
@@ -1868,6 +1869,8 @@ var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
   '- Regular bills (Logan): rent is QUARTERLY — he wants to put a third aside every month; monthly: insurances, software, waste/bins, landline, Wi-Fi, electricity, water, business rates, ramp lease, card machine. They are often paid late — remind before they are due and keep them in the cash forecast.\n' +
   '- Card payments go through Paymentsave (the card machine): takings land in the bank a few days later, less the card fees (a monthly bill). Customers can spread the cost with Payment Assist: it pays KITH the job (less its fee), so a Payment Assist job is paid when their payment arrives, not by the customer.\n' +
   '- Sudha sends Ramesh the paperwork each VAT quarter; Aisha prepares the pack and reminds her.\n' +
+  '- Parts: Sudha pays suppliers by card on the day. NAPA is a credit account — paid monthly on their statement. BCA (car auctions): if BCA finance is approved, cars bought on it must be paid back within 90 days — track every one.\n' +
+  '- Logan\'s biggest worry: where cash is coming IN from and going OUT to. Every job must go through the CRM.\n' +
   '- Suppliers: almost everything is paid by card on the day. Paint suppliers Capital Car Colours and Croydon Auto Colours (CAC) are lenient — paid when we can, so they can carry a balance; keep track of what we owe them. NAPA was a credit account — not sure it still is; ask before assuming credit.\n';
 // 10 Dec 2026: facts that must NOT go in this public repo (who is on payroll / self-employed, anything about staff pay)
 // live in the private database row __aifacts__ ({ lines: ['…', …] }) and are added to Aisha's knowledge at run time.
@@ -3543,6 +3546,28 @@ function aiTillPayments(R, text, t) {
     out.push(mgReg(j) + ' £' + amt.toFixed(2) + (deposit ? ' deposit' : ''));
   }
   return out;
+}
+// 10 Dec 2026 (Logan: "credit with BCA … 90 days to pay … that needs to be tracked"). Cars in Accounts → Cars bought &
+// sold with "days to pay back" set (e.g. 90) and no "paid off" date: Aisha tells Logan at 60, 75 and 85 days and on
+// the due date, and the day a financed car is marked sold ("sold — pay BCA back now"). Once a day, 9–1.
+function aiCarFinance(R) {
+  var mins = mgLondonMins(R.now), today = apLondon(new Date(R.now), 'yyyy-MM-dd'); if (mins < 9 * 60 || mins >= 13 * 60 || R.items['carfin:' + today] || !R.logan || !R.logan.wa) return;
+  R.items['carfin:' + today] = R.now;
+  var res = apSb('kith_bank_tx?select=id,data&id=like.CAR-*'), cars = (res && res.code < 300 && Array.isArray(res.data) ? res.data : []).map(function (r) { return r.data; })
+    .filter(function (c) { return c && c.kind === 'car' && (+c.financeDays > 0) && !c.financePaidOn && /^\d{4}-\d{2}-\d{2}/.test(String(c.boughtOn)); });
+  var lines = [];
+  cars.forEach(function (c) {
+    var bought = Date.parse(String(c.boughtOn).slice(0, 10) + 'T12:00:00Z'), due = bought + c.financeDays * 864e5, left = Math.round((due - R.now) / 864e5), age = Math.round((R.now - bought) / 864e5);
+    var amt = (+c.buyPrice || 0) + (+c.buyFees || 0), k = 'carfinT:' + c.id, told = R.items[k] || {};
+    var name = [c.reg, c.makeModel].filter(Boolean).join(' · '), why = null;
+    if (c.soldPrice > 0 && !told.sold) { told.sold = R.now; why = 'SOLD — pay the finance back now'; }
+    else [[60, 't60'], [75, 't75'], [85, 't85'], [c.financeDays, 'tdue']].forEach(function (x) { if (!why && age >= x[0] && !told[x[1]]) { told[x[1]] = R.now; why = left <= 0 ? 'DUE TODAY / OVERDUE' : left + ' days left'; } });
+    R.items[k] = told;
+    if (why) lines.push('• ' + name + ' — ~£' + Math.round(amt).toLocaleString('en-GB') + ' (bought ' + String(c.boughtOn).slice(0, 10) + ', due ' + apLondon(new Date(due), 'd MMM') + '): ' + why);
+  });
+  if (!lines.length) return;
+  R.sayNow(R.logan, '🚗💷 Car finance to pay back:\n' + lines.join('\n') + '\nWhen it\'s paid, put the date in "Finance paid off on" (Accounts → Cars bought & sold).', null, 'Aisha');
+  mgAct(R, 'note', null, 'Logan', mgT(R) + 'Car finance reminder (' + lines.length + ')', null, lines.join('\n'), 'Aisha');
 }
 function aiTillCount(R) {
   var at = R.S.tillCount == null ? '17:15' : R.S.tillCount, dow = apLondon(new Date(R.now), 'u'); if (!at || dow === '7') return;
