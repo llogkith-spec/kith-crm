@@ -2900,9 +2900,13 @@ var AI_INV_Q = 'newer_than:3d has:attachment (invoice OR invoices OR "tax invoic
 // 10 Dec 2026 (Logan: "I've made all the big suppliers send me their invoices at the end of each week / month … it needs to
 // understand each email that comes through is an invoice"): any email with an attachment from a supplier on the list
 // counts too, and a statement / batch email (several invoices in one PDF, or several PDFs) is read invoice by invoice.
+var AI_ACCOUNTS_EMAIL = 'kithcarsacc@gmail.com';
 function aiInvQuery(dir) {
   var doms = []; (dir || []).forEach(function (x) { var d = String(x.email || '').toLowerCase().split('@')[1]; if (d && !/gmail|hotmail|outlook|yahoo|icloud|btinternet/.test(d) && doms.indexOf(d) < 0) doms.push(d); });
-  return doms.length ? AI_INV_Q.replace(') -label', ' OR from:(' + doms.slice(0, 40).join(' OR ') + ')) -label') : AI_INV_Q;
+  // 10 Dec (Logan): the accounts inbox kithcarsacc@gmail.com is where invoices come in — anything with an attachment sent
+  // to it (it auto-forwards to the scripts' inbox; the To: stays the accounts address) counts as an invoice email
+  var acc = 'to:' + AI_ACCOUNTS_EMAIL;
+  return AI_INV_Q.replace(') -label', ' OR ' + acc + (doms.length ? ' OR from:(' + doms.slice(0, 40).join(' OR ') + ')' : '') + ') -label');
 }
 var AI_INV_BATCH_RE = /statement|weekly|monthly|invoices\b|documents|copy invoices|batch/i;
 // Claude reads the PDFs and lists every invoice / credit note in them. Script property ANTHROPIC_API_KEY.

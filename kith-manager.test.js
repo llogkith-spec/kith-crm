@@ -2628,7 +2628,7 @@ console.log('135. Weekly / monthly supplier statement emails read invoice by inv
   w.ctx.UrlFetchApp.fetch = (u, o) => /anthropic/.test(u) ? { getResponseCode: () => 200, getContentText: () => JSON.stringify({ content: [{ text: JSON.stringify({ supplier: 'Euro Car Parts', invoices: [
     { no: 'INV1', date: '2026-12-08', ref: 'KP-101', total: 48 }, { no: 'INV2', date: '2026-12-09', reg: '', ref: 'KP-102', total: 12 }, { no: 'INV3', date: '2026-12-09', ref: 'phone order', total: 30 }] }) }] }) } : f0(u, o);
   w.run('2026-12-10T10:00:00Z');
-  ok(/from:\(ecp\.test\)/.test(q), 'searches anything from the supplier\'s domain');
+  ok(/from:\(ecp\.test\)/.test(q) && /to:kithcarsacc@gmail\.com/.test(q), 'searches anything from the supplier\'s domain or sent to the accounts inbox');
   const m = w.outbox().filter(x => /Euro Car Parts — "Your weekly statement": 3 invoices, £90\.00/.test(x.text))[0];
   ok(m && /2 matched to POs/.test(m.text) && /→ PO KP-101/.test(m.text) && /1 with no PO/.test(m.text) && /FILE ALL 1/.test(m.text), 'batch summary with matches + FILE ALL');
   w.staffSays(L, '2026-12-10T10:05:00Z', 'FILE ALL 1'); w.run('2026-12-10T10:06:00Z');
