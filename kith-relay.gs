@@ -124,6 +124,9 @@ function doPost(e) {
   if (body.action === 'email') return json(sendEmail(body));
   if (body.action === 'sms') return json(sendSms(body));
   if (body.action === 'paylink') return json(makePayLink(body));
+  // 10 Dec (Logan: intake "Work out where this goes" → "Gemini: Request has empty input"): pages ask Claude through here
+  // instead of the old Gemini proxy. Same key Sarah/Joseph use; capped at 300 calls an hour.
+  if (body.action === 'ai') return json(relayAi(body));
   return json({ ok: false, error: 'unknown action' });
 }
 
@@ -889,4 +892,14 @@ function sendEmail(b) {
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };
   }
+}
+
+function relayAi(body) {
+  var prompt = String(body.prompt || '').slice(0, 30000); if (!prompt.trim()) return { ok: false, error: 'nothing to ask' };
+  var c = CacheService.getScriptCache(), k = 'aicalls:' + Utilities.formatDate(new Date(), 'Europe/London', 'yyyyMMddHH'), n = +(c.get(k) || 0);
+  if (n >= 300) return { ok: false, error: 'too many AI calls this hour — try again shortly' };
+  c.put(k, String(n + 1), 3700);
+  try { var t = mgLLM(String(body.system || 'You are the KITH Cars garage assistant. Answer exactly in the format asked.').slice(0, 8000), prompt);
+    return t ? { ok: true, text: t } : { ok: false, error: 'the AI key is not set on the relay' }; }
+  catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
 }

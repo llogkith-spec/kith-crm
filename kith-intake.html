@@ -1900,7 +1900,20 @@ function scrubBrain(r){
   if(r.verdict==='ok_to_submit')r.verdict='ok to submit';
   return r;
 }
+// 10 Dec: Claude through the KITH relay first (the old Gemini proxy started answering "Request has empty input")
+async function relayAI(prompt){
+  var secret='',url='';try{secret=localStorage.getItem('kith_relay_secret')||'';}catch(e){}
+  try{var c=JSON.parse(localStorage.getItem('kith_channels')||'null');url=(c&&c.relay)||'';}catch(e){}
+  try{var r0=await fetch(SB_URL+'/rest/v1/jobs?id=eq.__channels__&select=data',{headers:sbHdr()});var rows=await r0.json();
+    var ch=rows&&rows[0]&&rows[0].data&&rows[0].data.channels;if(ch&&ch.relay)url=ch.relay;if(!secret&&ch&&ch.secret)secret=String(ch.secret);}catch(e){}
+  if(!url||!secret)return null;
+  var r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'ai',secret:secret,prompt:prompt})});
+  var d=await r.json().catch(function(){return {};});
+  if(!d.ok)throw new Error(d.error||('relay '+r.status));
+  return parseJSONLoose(d.text);
+}
 async function callProxy(prompt){
+  var relayErr=null;try{var viaRelay=await relayAI(prompt);if(viaRelay)return viaRelay;}catch(e){relayErr=e;console.warn('relay AI',e);}
   // Claude via the proxy (what the accounts app sends) — tested working 29 Sep.
   // Falls back to the plain {prompt} shape the CRM scanners use.
   var tries=[
@@ -1921,7 +1934,7 @@ async function callProxy(prompt){
       throw new Error('Empty answer from the AI');
     }catch(e){lastErr=e;}
   }
-  throw lastErr||new Error('Could not reach the AI');
+  throw relayErr||lastErr||new Error('Could not reach the AI');
 }
 async function callAI(action,payload){
   if(AI.url){
