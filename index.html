@@ -8275,7 +8275,7 @@ function estDocHTML(j,opt){
     '<div style="display:flex;gap:30px;margin-top:18px">'+
       '<div style="flex:1"><div style="font-size:16px;margin-bottom:6px">Customer Details</div>'+
         '<div>'+escHtml(j.name||'')+'</div>'+(company?'<div>'+escHtml(company)+'</div>':'')+
-        '<table style="margin-top:14px;border-collapse:collapse;font-size:12px">'+row('Mobile:',j.phone)+row('Email:',j.email)+'</table></div>'+
+        '<table style="margin-top:14px;border-collapse:collapse;font-size:12px">'+row('Mobile:',/\d{6}/.test(String(j.phone||''))?j.phone:'')+row('Email:',/@/.test(String(j.email||''))?j.email:'')+'</table></div>'+
       '<div style="flex:1"><div style="font-size:16px;margin-bottom:6px">Vehicle Information</div>'+
         '<div style="display:inline-flex;align-items:stretch;border:2px solid #111;border-radius:5px;overflow:hidden;margin-bottom:8px">'+
           '<span style="background:#1d4fbf;color:#fff;font-size:8px;padding:12px 4px 2px">GB</span>'+
@@ -8347,6 +8347,17 @@ function invDocData(j){
   d.pays=pays;d.due=r2(d.total-d.paid);
   return d;
 }
+// 10 Dec 2026 (Logan: "invoice must have the dates on there, also the date the job was done"): date the car came in
+// and the date the work was finished, from the job's own record (check-in / stage history / completed time).
+function invUkDate(x){if(!x)return null;if(typeof x==='number')return new Date(x);const m=String(x).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m)return new Date(+m[3],+m[2]-1,+m[1]);const t=Date.parse(x);return isNaN(t)?null:new Date(t);}
+function invWorkDates(j){
+  const sh=j.stageHistory||[],at=k=>{const h=sh.filter(x=>x&&k.includes(x.stage));return h.length?new Date(h[h.length-1].at):null;};
+  const first=k=>{const h=sh.find(x=>x&&k.includes(x.stage));return h?new Date(h.at):null;};
+  const inD=invUkDate(j.arrivedAt)||first(['checkin','inprog']);
+  const doneD=invUkDate(j.completedAt)||at(['done','accounts','receivable','review']);
+  return {inD,doneD};
+}
 function invDocHTML(j){
   const d=invDocData(j), f=n=>(n<0?'-':'')+'£'+Math.abs(parseFloat(n)||0).toFixed(2), q=n=>(+n).toFixed(2);
   const at=j.invDocAt?new Date(j.invDocAt):new Date();
@@ -8367,7 +8378,7 @@ function invDocHTML(j){
       '<div style="text-align:right"><div style="font-size:30px;font-weight:900;letter-spacing:6px;line-height:1">KITH CARS</div><div style="font-size:10px;font-weight:700;letter-spacing:3px;margin-top:4px">GARAGE &amp; BODYSHOP</div>'+
         '<div style="margin-top:10px"><a href="https://'+KITH_CO.web+'" style="color:#1a4fd8">'+KITH_CO.web+'</a></div></div>'+
     '</div>'+
-    '<table style="margin-top:14px;border-collapse:collapse;font-size:12px">'+row('Invoice Date:',dt(at))+
+    '<table style="margin-top:14px;border-collapse:collapse;font-size:12px">'+row('Invoice Date:',dt(at))+(()=>{const w=invWorkDates(j);return (w.inD?row('Date In:',dt(w.inD)):'')+(w.doneD?row('Work Done:',dt(w.doneD)):'');})()+
       row('Payment Due:',days?dt(due)+' ('+days+' days)':'On collection')+row('Job Ref:',jobNo(j)||j.tmJob||'')+'</table>'+
     '<div style="display:flex;gap:30px;margin-top:18px">'+
       '<div style="flex:1"><div style="font-size:16px;margin-bottom:6px">Invoice To</div>'+
@@ -12690,6 +12701,10 @@ function _brainVeh(j){
   return [j.year, j.make, j.model, j.engine||j.engineVariant].filter(Boolean).join(' ').trim() || j.reg || '';
 }
 // 10 Dec (Logan: the Brain is "slow or fails"): never hang — 50 s limit, one automatic retry on a timeout / 5xx / no answer
+// 10 Dec (live: "Brain pre-fill loading…" for ever): the 'pending' flag got saved onto the job with it, so every
+// device thought a call was running and never asked again. Only a call running in THIS page counts.
+const BRAIN_INFLIGHT=new Set();
+function brainStale(j){if(j&&j._brainAIPending&&!BRAIN_INFLIGHT.has(j.id))delete j._brainAIPending;}
 async function brainFetch(opts){
   for(let a=0;a<2;a++){
     const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),50000);
@@ -12701,9 +12716,10 @@ async function brainFetch(opts){
 }
 async function brainSupabase(j){
   if(!j||!j.id)return null;
+  brainStale(j);
   if(j._brainAIPending||j.brainAI)return j.brainAI||null;
   if(!String(brainComplaint(j)||'').trim())return null;
-  j._brainAIPending = true;
+  j._brainAIPending = true;BRAIN_INFLIGHT.add(j.id);setTimeout(()=>BRAIN_INFLIGHT.delete(j.id),130000);
   try{
     const res = await brainFetch({
       method:'POST',
@@ -12719,7 +12735,7 @@ async function brainSupabase(j){
     let d={};try{d=await res.json();}catch(e){d={error:'no readable answer (HTTP '+res.status+')'};}
     // 21 Nov 2026: say WHY the Brain didn't price it, instead of showing nothing
     if(res.ok && !d.error && !(d.jobs&&d.jobs.length)){
-      delete j._brainAIPending;j._brainTriedMs=Date.now();
+      delete j._brainAIPending;BRAIN_INFLIGHT.delete(j.id);j._brainTriedMs=Date.now();
       j._brainErr='it found no operations it could price in “'+String(brainComplaint(j)).slice(0,80)+'”';
       try{renderDetail();}catch(e){}
       return null;
@@ -12744,17 +12760,17 @@ async function brainSupabase(j){
         at: ts(),
         ms: Date.now()
       };
-      delete j._brainAIPending;
+      delete j._brainAIPending;BRAIN_INFLIGHT.delete(j.id);
       try{ save(j); }catch(e){}
       try{ if(typeof renderDetail==='function')renderDetail(); }catch(e){}
       try{ if(typeof renderAll==='function')renderAll(); }catch(e){}
       return j.brainAI;
     }
-    delete j._brainAIPending;j._brainTriedMs=Date.now();
+    delete j._brainAIPending;BRAIN_INFLIGHT.delete(j.id);j._brainTriedMs=Date.now();
     try{renderDetail();}catch(e){}
     return null;
   }catch(e){
-    delete j._brainAIPending;j._brainTriedMs=Date.now();
+    delete j._brainAIPending;BRAIN_INFLIGHT.delete(j.id);j._brainTriedMs=Date.now();
     j._brainErr=brainDownMsg(e);
     try{renderDetail();}catch(e2){}
     return null;
@@ -12771,6 +12787,7 @@ function brainRetry(id){
   brainSupabase(j);try{renderDetail();}catch(e){}
 }
 function brainMaybeFire(j){
+  brainStale(j);
   if(!j||j.brainAI||j._brainAIPending)return;
   if(j.adblueAnswer==='topup'||j.adblueAnswer==='solution'||j.bodyKitPriced)return;
   if(j._brainTriedMs&&Date.now()-j._brainTriedMs<3*60*1000)return;   // failed just now — don't hammer it
@@ -13729,7 +13746,7 @@ function brainPrefillH(j){
   if(ensureBodyAI(j)){try{save(j);}catch(e){}}
   if(!(j.brainAI&&j.brainAI.fromDamage)&&brainStale(j)){delete j.brainAI;delete j._brainTriedMs;}
   brainMaybeFire(j);  // kick it off if it hasn't run
-  if(j._brainAIPending){
+  brainStale(j);if(j._brainAIPending){
     return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:11px 14px;margin-bottom:14px;font-size:12px;color:var(--dim)">'+
       '⚙ Brain pre-fill loading…</div>';
   }
@@ -14144,7 +14161,7 @@ function brainPartsPrefillH(j){
   if(!j||j.stage!=='parts')return '';
   if(j.brainPartsAppliedAt||j.brainPartsDismissedAt)return '';
   brainMaybeFire(j);
-  if(j._brainAIPending){
+  brainStale(j);if(j._brainAIPending){
     return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:11px 14px;margin-bottom:14px;font-size:12px;color:var(--dim)">'+
       '⚙ Brain parts pre-fill loading…</div>';
   }

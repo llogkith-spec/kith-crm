@@ -1909,7 +1909,7 @@ async function relayAI(prompt){
   if(!url||!secret)return null;
   var r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'ai',secret:secret,prompt:prompt})});
   var d=await r.json().catch(function(){return {};});
-  if(!d.ok)throw new Error(d.error||('relay '+r.status));
+  if(!d.ok){if(/unknown action/.test(d.error||''))return null;throw new Error(d.error||('relay '+r.status));}
   return parseJSONLoose(d.text);
 }
 async function callProxy(prompt){
