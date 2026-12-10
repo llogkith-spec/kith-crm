@@ -1856,6 +1856,7 @@ var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
   '- Year end 31 July. Accounts to 31 Jul 2026 due at Companies House by 30 Apr 2027.\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
+  '- Cash: customer cash stays in the till; Sudha counts the till at the end of each day. Some payments are made in cash from the till — every cash in and out must be written down (cash sales count for VAT; Ramesh needs a record of each cash payment).\n' +
   '- Suppliers: almost everything is paid by card on the day. Paint suppliers Capital Car Colours and Croydon Auto Colours (CAC) are lenient — paid when we can, so they can carry a balance; keep track of what we owe them. NAPA was a credit account — not sure it still is; ask before assuming credit.\n';
 // 10 Dec 2026: facts that must NOT go in this public repo (who is on payroll / self-employed, anything about staff pay)
 // live in the private database row __aifacts__ ({ lines: ['…', …] }) and are added to Aisha's knowledge at run time.
