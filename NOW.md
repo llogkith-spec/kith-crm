@@ -293,6 +293,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 10 Dec (Logan: "talk to the AI through our chat box … so I can see who's messaging who"): kith-team.html — Logan gets **👀 Everyone's chats**: every team member's chat with Joseph / Aisha / Sarah (last 4 days), newest first, with "hasn't answered" in red after 2 h; tap one to read it (read only, doesn't mark their messages seen). Page made white like the rest.
 - 10 Dec: Brain gives the same hours for the same job on the same car (see Decision); ✓ on the labour pre-fill is now "✓ Autodata". Needs the brain.ts deploy (Waiting on Logan). Tests: `node brain-mech.test.mjs` (18).
 - 10 Dec: intake form typing was white-on-white after the white theme (the page uses `--dark` as its text colour) — kept dark on that page; header now white.
 - 10 Dec: pipeline Brain stuck on "Brain pre-fill loading…" for ever — the pending flag was being saved onto the job; now only a call running in that page counts (`BRAIN_INFLIGHT`). Invoices show **Date In** and **Work Done** (check-in / completed, from the job) under the invoice date; Mobile/Email only print when they look real (one showed "system").
