@@ -183,6 +183,7 @@ function match(c, q) {
 }
 function flags(c) {
   const f = [], p = promise(c), m = money(c);
+  if (c.type === 'at-fault') f.push('<span class="pill red">AT FAULT — own insurer</span>');
   if (p.state === 'open') f.push(`<span class="pill amber">🚗 car due in ${Math.max(0, Math.round(p.left / 3600e3))}h</span>`);
   if (p.state === 'missed' && !c.promisePaid) f.push(`<span class="pill red">🚗 24h missed — £${PROMISE_GBP} owed</span>`);
   if (c.hire && c.hire.start && !c.hire.end) f.push(`<span class="pill blue">car out ${m.hireDays}d</span>`);
@@ -321,6 +322,9 @@ function fillFromForm(c, j) {
     const weak = last === 'what' && cur && j && j.work && String(j.work).slice(0, 60) === String(cur).slice(0, 60);
     if (cur == null || String(cur).trim() === '' || weak) { o[last] = String(v).trim(); changed = true; }
   });
+  // 10 Dec: the at-fault form (at-fault-claim.html) sends the six required photos and marks the claim type
+  if (f.type === 'at-fault' && c.type !== 'at-fault') { c.type = 'at-fault'; changed = true; }
+  if (f.photos) { c.photos = c.photos || {}; PHOTO_SLOTS.forEach(([k, label]) => { if (f.photos[k] && !(c.photos[k] && c.photos[k].url)) { c.photos[k] = { url: f.photos[k], from: 'Claim form', at: stamp() }; changed = true; } }); }
   if (changed) { c.formFilled = stamp(); c.log = (c.log || []).concat([{ t: stamp(), s: 'Details filled in from the claim form' }]); }
   return changed;
 }
