@@ -1858,7 +1858,7 @@ var MG_HANDBOOK = { joseph: "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 20
 // 10 Dec 2026 (Logan, answering Aisha's set-up questions): the standing facts of KITH's accounts. Aisha uses these in
 // every answer; add to it as Logan answers more.
 var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
-  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut.\n' +
+  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut. Plan (10 Dec): two Metro accounts — one for money coming IN, one for money going OUT — and Revolut to be closed soon. Moves between KITH\'s own accounts are transfers, not income or costs. No business loans besides the ramp lease.\n' +
   '- Year end 31 July. Accounts to 31 Jul 2026 due at Companies House by 30 Apr 2027.\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
