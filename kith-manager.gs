@@ -1866,6 +1866,7 @@ var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
   '- Weekly cash pay goes out on Fridays, from the till.\n' +
   '- Pay days: monthly payroll for a month is paid on the 15th of the next month (November pay on 15 December); split payroll/self-employed staff get their payroll part within the first 10 days of the month; some self-employed staff are paid weekly in cash.\n' +
   '- Regular bills (Logan): rent is QUARTERLY — he wants to put a third aside every month; monthly: insurances, software, waste/bins, landline, Wi-Fi, electricity, water, business rates, ramp lease, card machine. They are often paid late — remind before they are due and keep them in the cash forecast.\n' +
+  '- Card payments go through Paymentsave (the card machine): takings land in the bank a few days later, less the card fees (a monthly bill). Customers can spread the cost with Payment Assist: it pays KITH the job (less its fee), so a Payment Assist job is paid when their payment arrives, not by the customer.\n' +
   '- Sudha sends Ramesh the paperwork each VAT quarter; Aisha prepares the pack and reminds her.\n' +
   '- Suppliers: almost everything is paid by card on the day. Paint suppliers Capital Car Colours and Croydon Auto Colours (CAC) are lenient — paid when we can, so they can carry a balance; keep track of what we owe them. NAPA was a credit account — not sure it still is; ask before assuming credit.\n';
 // 10 Dec 2026: facts that must NOT go in this public repo (who is on payroll / self-employed, anything about staff pay)
