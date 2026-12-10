@@ -79,6 +79,31 @@ function buildCustomers(sop: any): Record<string, any> {
   return out;
 }
 
+
+// 10 Dec 2026 (Logan: "the pricing seems way off … much better estimates, especially mechanical").
+// Quantity per part (spark plugs x6 were one £211 part); the ladder prices ONE unit, then × qty.
+function partQty(p: any): number {
+  const q = Number(p?.qty);
+  if (Number.isFinite(q) && q > 0 && q <= 20) return Math.round(q * 10) / 10;
+  const m = String(p?.part_label || "").match(/\bx\s?(\d{1,2})\b|\b(\d{1,2})\s?x\b/i);
+  return m ? Number(m[1] || m[2]) : 1;
+}
+// LOW (£50 retail) is servicing and brakes only — anything else the AI marked LOW goes to TOP.
+const LOW_OK = /oil|filter|service|spark|plug|brake|pad|disc|shoe|caliper|fluid|wiper|bulb/i;
+function guardTier(job: any): string {
+  const t = String(job?.tier || "").toUpperCase();
+  if (t === "LOW" && !LOW_OK.test(`${job?.job_normalised || ""} ${job?.job_label || ""}`)) return "TOP";
+  return t || "TOP";
+}
+// AI book-time guesses above the normal ceiling for common jobs are capped (never cached SRTs).
+function srtCap(key: string, label: string): number | null {
+  const t = `${key} ${label}`.toLowerCase();
+  if (/oil.*filter|oil change|interim service/.test(t) && !/spark|plug|cambelt|timing/.test(t)) return 1.0;
+  if (/full service/.test(t)) return 1.5;
+  if (/air filter/.test(t) && !/service/.test(t)) return 0.4;
+  if (/cabin|pollen/.test(t)) return 0.6;
+  return null;
+}
 function tierFor(tier: string, c: string, customers: Record<string, any>) {
   const cfg = customers[c];
   if (cfg && cfg.collapseMed && tier === "MED") return "TOP";
@@ -296,6 +321,12 @@ KITH SERVICE DEFINITIONS (follow exactly — 18 Nov 2026):
 - Petrol cars never get a fuel filter. Diesels never get spark plugs. Electric cars have no engine oil, oil/air/fuel filters or spark plugs.
 - List each part once (one cabin/pollen filter, never both names).
 
+QUANTITIES (10 Dec 2026, Logan — a V6 quote had "spark plugs x6" as ONE part at £211): every part has "qty" = how many units the job uses, and is priced PER UNIT. Spark plugs: qty = number of cylinders (a V6 = 6, a 4-cyl = 4). Engine oil: qty = litres the engine takes (with filter). Brake pads / discs: qty 1 per axle set. Never write "x6" in a label — use qty.
+
+ENGINE OIL SPEC (10 Dec 2026 — a 2009 Insignia was quoted Stellantis FPW9.55535/03 oil; it needs GM dexos2): name the oil by the MAKER'S spec for that make, engine and year in part_label, e.g. "Engine oil 5W-30 GM dexos2". Vauxhall/Opel built before the PSA era (most pre-2018 models, and any GM engine) use GM dexos specs (dexos2 diesel/petrol, dexos1 Gen2/3 for some petrols); Stellantis/PSA specs (B71 2290, B71 2312, FPW9.55535) are only for PSA-based Vauxhalls (Corsa F, Mokka B, Grandland, Crossland, Astra L, Vivaro from 2019…) and Peugeot / Citroën / DS / Fiat. VW group: VW 504/507 (long-life) or 502/505; BMW LL-01/LL-04; Mercedes 229.5/229.51/229.52; Ford WSS-M2C913-D/948-B; Renault RN0700/0710/17; Toyota/Honda/Mazda 0W-20 or 5W-30 to their spec. If unsure, say "to the maker's spec — check" rather than guessing.
+
+LABOUR TIER: LOW is ONLY for servicing (oil, filters, spark plugs) and brakes. Every other mechanical job is TOP for retail (induction kits, exhaust, suspension, clutch, cooling, electrical, diagnostics…).
+
 TURBO: a turbocharger replacement ALWAYS comes with an oil and filter change — list it as its own job ("Oil and filter change", tier LOW) with engine oil, oil filter and sump plug washer.
 
 BODYWORK: bodywork is NEVER hours. It is priced per panel from the SOP (ex VAT), so for any paint / respray / dent / scratch / scuff / blend job give ONE job per panel, named by the panel ("Rear bumper respray", "Nearside rear door dent and paint", "Rear panel repaint"), tier "BODY", srt_hours 0. Never invent SRT hours for bodywork. For every BODY job also give "panel" (one of: front-bumper, rear-bumper, bonnet, roof, boot, door, sliding-door, front-wing, rear-quarter, trim) and "damage" (scratch for any scratch or scuff, dent for a dent, crack or crease, respray for a full repaint of the panel), and ALWAYS give "body_size" on the vehicle (small, medium, large for any SUV / crossover / 4x4 / 7-seater / MPV, van for any panel van or pickup). Alloy wheel refurbishment is BODY with panel "alloy" (one job per wheel, damage "scratch"). A full respray / colour change of the whole car is ONE BODY job with panel "full-car", damage "respray" — never panel by panel. A crack, split, hole or crease is damage "dent".
@@ -314,8 +345,8 @@ Return ONLY JSON, no fences:
       "tier": "LOW",
       "is_always_double": false,
       "parts_needed": [
-        { "part_normalised": "rear_brake_pads", "part_label": "Rear brake pads set" },
-        { "part_normalised": "rear_brake_discs", "part_label": "Rear brake discs pair" }
+        { "part_normalised": "rear_brake_pads", "part_label": "Rear brake pads set", "qty": 1 },
+        { "part_normalised": "rear_brake_discs", "part_label": "Rear brake discs pair", "qty": 1 }
       ]
     }
   ],
@@ -326,7 +357,7 @@ Return ONLY JSON, no fences:
 
 const ESTIMATE_PROMPT = (vehicle: any, srtMisses: any[], partMisses: any[]) => `You are estimating labour hours (SRT = Standard Repair Time from HaynesPro/Autodata) and UK trade-net parts costs for a ${vehicle.make || ''} ${vehicle.model || ''} ${vehicle.engine_variant || ''} ${vehicle.year || ''}.
 
-Give realistic UK garage estimates. Be conservative — err slightly high rather than low. These numbers will be used to price customer quotes.
+Give realistic UK garage estimates — the TRUE book time, not padded (the SOP multiplier is added afterwards, so never inflate the hours yourself). Typical book times for a car: oil and filter change 0.4–0.8 h; spark plugs 0.5–1.0 h on a 4-cylinder, 1.2–2.2 h on a V6 where the rear bank needs the plenum off; air filter 0.1–0.3 h; front pads 0.6–0.9 h. Parts net costs are PER UNIT (one plug, one litre of oil, one filter, one axle set of pads).
 
 ${srtMisses.length > 0 ? `LABOUR HOURS NEEDED (SRT estimates for this vehicle):
 ${srtMisses.map(j => `- ${j.job_normalised}: ${j.job_label}`).join('\n')}` : ''}
@@ -340,7 +371,7 @@ Return ONLY JSON, no fences:
     { "job_normalised": "rear_brake_pads_discs", "estimated_hours": 1.1, "notes": "typical for this make/model" }
   ],
   "parts": [
-    { "part_normalised": "rear_brake_pads", "estimated_net_cost": 28, "brand": "TRW", "notes": "mid-range" }
+    { "part_normalised": "rear_brake_pads", "estimated_net_cost": 28, "brand": "TRW", "notes": "mid-range, per unit" }
   ]
 }`;
 
@@ -709,7 +740,8 @@ Deno.serve(async (req) => {
         bodySize(v.body_size, `${vehicle} ${v.make || ""} ${v.model || ""}`), Number(v.year) || null, { trade: customer_type === "trade" })
     : [];
   for (const job of identified.jobs) {
-    if (String(job.tier).toUpperCase() === "BODY") continue;   // priced per panel below, never by hours
+    if (String(job.tier).toUpperCase() === "BODY") continue;
+    job.tier = guardTier(job);   // 10 Dec: LOW is servicing and brakes only   // priced per panel below, never by hours
     const srtHit = await lookupSrt(make, model, variant, job.job_normalised);
     let srtHours: number | null = null;
     let srtSource = "no_data_available";
@@ -731,6 +763,7 @@ Deno.serve(async (req) => {
         partsLines.push({
           part_normalised: p.part_normalised,
           part_label: p.part_label,
+          qty: partQty(p),
           net: Number(partHit.net_cost),
           source: `${partHit.source} (${partHit.match})`,
           brand: partHit.part_brand,
@@ -741,6 +774,7 @@ Deno.serve(async (req) => {
         partsLines.push({
           part_normalised: p.part_normalised,
           part_label: p.part_label,
+          qty: partQty(p),
           net: null,
           source: "no_data_available",
           from_cache: false,
@@ -786,8 +820,9 @@ Deno.serve(async (req) => {
       for (const est of estimates.srts || []) {
         const job = pricedJobs.find(j => j.job_normalised === est.job_normalised);
         if (job && Number.isFinite(Number(est.estimated_hours)) && est.estimated_hours > 0) {
-          job.srt_hours = Number(est.estimated_hours);
-          job.srt_source = `ai_estimate${est.notes ? ' — ' + est.notes : ''}`;
+          const cap = srtCap(job.job_normalised, job.job_label);
+          job.srt_hours = cap && Number(est.estimated_hours) > cap ? cap : Number(est.estimated_hours);
+          job.srt_source = `ai_estimate${est.notes ? ' — ' + est.notes : ''}${cap && Number(est.estimated_hours) > cap ? ` (capped at ${cap} h — typical book time)` : ''}`;
         }
       }
 
@@ -814,7 +849,7 @@ Deno.serve(async (req) => {
 
     const partsCharge = j.parts_lines
       .filter((l: any) => l.net != null && l.net > 0)
-      .reduce((s: number, l: any) => s + partsFor(l.net, customer_type, sop, customers), 0);
+      .reduce((s: number, l: any) => s + partsFor(l.net, customer_type, sop, customers) * (l.qty || 1), 0);   // 10 Dec: ladder per UNIT × qty
 
     const totalExVat = labour + partsCharge;
     const totalIncVat = totalExVat * 1.20;
