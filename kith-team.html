@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KITH Team">
+<meta name="theme-color" content="#0f0f0f">
+<title>KITH Team — Joseph &amp; Aisha</title>
+<script src="kith-core.js?v=20261208"></script>
+<style>
+  :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#1b1b1b;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--me:#2c4a35;--red:#e0645a}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column}
+  header{background:#151515;border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:10px;align-items:center}
+  header h1{margin:0;font-size:16px;color:var(--gold)}
+  header .who{margin-left:auto;color:var(--dim);font-size:13px}
+  header button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:8px;padding:4px 8px;font-size:12px}
+  #gate{max-width:360px;margin:60px auto;padding:20px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+  #gate select,#gate input{width:100%;padding:10px;margin:6px 0;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:8px;font-size:15px}
+  #gate button{width:100%;padding:11px;background:var(--gold);color:#111;border:0;border-radius:8px;font-weight:700;font-size:15px;margin-top:6px}
+  #err{color:var(--red);font-size:13px;min-height:18px}
+  #app{display:none;flex:1;flex-direction:column;min-height:0}
+  #note{background:#2a2412;color:#e8d9a8;font-size:12.5px;padding:7px 14px;border-bottom:1px solid var(--line)}
+  #thread{flex:1;overflow-y:auto;padding:12px 12px 4px}
+  .day{text-align:center;color:var(--dim);font-size:12px;margin:12px 0 6px}
+  .m{max-width:86%;margin:4px 0;padding:8px 11px;border-radius:12px;background:var(--card);border:1px solid var(--line);white-space:pre-wrap;word-wrap:break-word}
+  .m.me{margin-left:auto;background:var(--me);border-color:#3c6347}
+  .m .by{font-size:12px;color:var(--gold);font-weight:700;margin-bottom:2px}
+  .m .t{font-size:11px;color:var(--dim);text-align:right;margin-top:3px}
+  .m a{color:var(--gold)}
+  .empty{color:var(--dim);text-align:center;margin-top:40px}
+  footer{border-top:1px solid var(--line);background:#151515;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  .to{display:flex;gap:6px;margin-bottom:6px}
+  .to button{flex:1;background:none;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px;font-size:13px}
+  .to button.on{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  .send{display:flex;gap:6px}
+  .send textarea{flex:1;resize:none;height:44px;max-height:140px;padding:10px;background:#111;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:inherit}
+  .send button{background:var(--gold);color:#111;border:0;border-radius:10px;padding:0 16px;font-weight:700;font-size:15px}
+  .send button:disabled{opacity:.5}
+</style></head>
+<body>
+<header><h1>🧭 KITH Team</h1><span class="who" id="me"></span><button id="out" style="display:none" onclick="logout()">Switch</button></header>
+
+<div id="gate">
+  <div style="font-weight:700;margin-bottom:6px">Talk to Joseph &amp; Aisha</div>
+  <div style="color:var(--dim);font-size:13px;margin-bottom:8px">Their messages to you show here, and your replies go straight to them — same as WhatsApp.</div>
+  <select id="who"></select>
+  <input id="pin" type="password" inputmode="numeric" placeholder="Your PIN">
+  <div id="err"></div>
+  <button onclick="login()">Open</button>
+</div>
+
+<div id="app">
+  <div id="note">Tip: Share → <b>Add to Home Screen</b> to keep this like an app. Keep it open to get alerts.</div>
+  <div id="thread"><div class="empty">Loading…</div></div>
+  <footer>
+    <div class="to"><button id="toJ" class="on" onclick="setTo('Joseph')">🧭 Joseph</button><button id="toA" onclick="setTo('Aisha')">💷 Aisha</button></div>
+    <div class="send"><textarea id="txt" placeholder="Message Joseph…"></textarea><button id="sendb" onclick="send()">Send</button></div>
+  </footer>
+</div>
+
+<script>
+'use strict';
+// 10 Dec 2026 (Logan: "my WhatsApp is banned … can I message Joseph on the KITH page?"). The team's WhatsApp, in the
+// browser: everything Joseph / Aisha (and Sarah's pings) sent you from the outbox, and what you sent them. A message
+// typed here is saved into your chat in __leads__ exactly like a WhatsApp from you (dir 'in', channel 'app'), so Joseph
+// and Aisha read and answer it the same way. Team messages you've seen here are marked 'seen in app' in the outbox, so
+// they don't also go out on WhatsApp later.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
+const TEAM_KINDS = ['manager', 'staff_ping'];
+let ME = null, WA = '', TO = 'Joseph', LAST = 0, SEEN_MAX = 0;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const link = s => esc(s).replace(/https?:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>');
+const intl = n => { n = String(n || '').replace(/\D/g, ''); return n.indexOf('0') === 0 ? '44' + n.slice(1) : n; };
+const hm = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+const dayOf = t => new Date(t).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' });
+const tms = v => !v ? 0 : typeof v === 'number' ? v : (Date.parse(String(v).replace(',', '')) || 0);
+async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+async function casRow(id, fn) {
+  for (let i = 0; i < 5; i++) {
+    const r = await get('jobs?id=eq.' + id + '&select=data,updated_at'), row = r[0], next = fn(row ? JSON.parse(JSON.stringify(row.data || {})) : {});
+    if (!next) return true;
+    const hh = Object.assign({ 'Content-Type': 'application/json', Prefer: 'return=representation' }, H), body = JSON.stringify({ id, data: next, updated_at: new Date().toISOString() });
+    const w = row ? await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: hh, body })
+                  : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: hh, body });
+    if (w.ok && (await w.json()).length) return true;
+  }
+  return false;
+}
+
+(function () {
+  const s = document.getElementById('who');
+  Promise.resolve(KithCore.staff()).then(list => (list || []).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)))
+    .forEach(p => { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name === KithCore.BOSS ? 'Logan' : p.name; s.appendChild(o); }));
+  try { const saved = JSON.parse(localStorage.getItem('kith-team-me') || 'null'); if (saved && saved.t > Date.now() - 30 * 864e5) { ME = saved.name; setTimeout(start, 0); } } catch (e) {}
+})();
+function login() {
+  const name = document.getElementById('who').value, pin = document.getElementById('pin').value, p = KithCore.find ? KithCore.find(name) : null;
+  if (!p || !KithCore.pinOk(p, pin)) { document.getElementById('err').textContent = 'Wrong PIN'; return; }
+  ME = name; try { localStorage.setItem('kith-team-me', JSON.stringify({ name, t: Date.now() })); } catch (e) {}
+  start();
+}
+function logout() { try { localStorage.removeItem('kith-team-me'); } catch (e) {} location.reload(); }
+function setTo(a) { TO = a; document.getElementById('toJ').classList.toggle('on', a === 'Joseph'); document.getElementById('toA').classList.toggle('on', a === 'Aisha'); document.getElementById('txt').placeholder = 'Message ' + a + '…'; }
+function myName() { return ME === KithCore.BOSS ? 'Logan' : ME; }
+async function start() {
+  document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'flex';
+  document.getElementById('me').textContent = myName(); document.getElementById('out').style.display = '';
+  try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
+  await load(true); setInterval(load, 20000);
+}
+async function findWa() {
+  const m = await get('jobs?id=eq.__manager__&select=data->staff');
+  const staff = (m[0] && m[0].staff) || [], me = staff.filter(p => p && (p.name === myName() || p.name === ME))[0];
+  return me && me.wa ? intl(me.wa) : '';
+}
+async function load(first) {
+  try {
+    if (!WA) WA = await findWa();
+    if (!WA) { document.getElementById('thread').innerHTML = '<div class="empty">No WhatsApp number on your staff record — ask Logan to add it in Joseph\'s settings.</div>'; return; }
+    const [o, l] = await Promise.all([get('jobs?id=eq.__outbox__&select=data->msgs'), get('jobs?id=eq.__leads__&select=data->leads')]);
+    const since = Date.now() - 4 * 864e5, msgs = [];
+    ((o[0] && o[0].msgs) || []).forEach(m => { if (m && TEAM_KINDS.indexOf(m.kind) >= 0 && intl(m.to) === WA && (m.t || 0) > since)
+      msgs.push({ t: m.t, out: true, id: m.id, status: m.status, by: m.by || (/— Aisha/.test(m.text) || /^💷/.test(m.text) ? 'Aisha' : /^💬|Sarah/.test(m.text) && m.kind === 'staff_ping' ? 'Sarah' : 'Joseph'), text: m.text }); });
+    ((l[0] && l[0].leads) || []).forEach(x => { if (!x || intl(x.phone) !== WA) return;
+      (x.messages || []).forEach(m => { const t = m.t || tms(m.at); if (m && m.dir === 'in' && t > since && m.text) msgs.push({ t, out: false, text: m.text, app: m.channel === 'app' }); }); });
+    msgs.sort((a, b) => a.t - b.t);
+    render(msgs, first);
+    // seen here → don't also send it on WhatsApp later
+    const unseen = msgs.filter(m => m.out && m.status === 'queued').map(m => m.id);
+    if (unseen.length && document.visibilityState === 'visible') await casRow('__outbox__', d => { let hit = false; (d.msgs || []).forEach(m => { if (m && unseen.indexOf(m.id) >= 0 && m.status === 'queued') { m.status = 'seen-in-app'; m.seenAt = Date.now(); hit = true; } }); return hit ? d : null; });
+  } catch (e) { if (first) document.getElementById('thread').innerHTML = '<div class="empty">Couldn\'t load — ' + esc(e.message) + '</div>'; }
+}
+function render(msgs, first) {
+  const el = document.getElementById('thread'), atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  if (!msgs.length) { el.innerHTML = '<div class="empty">Nothing in the last 4 days. Messages from Joseph and Aisha will show here.</div>'; return; }
+  let html = '', d = '';
+  msgs.forEach(m => { const dd = dayOf(m.t); if (dd !== d) { d = dd; html += '<div class="day">' + esc(dd) + '</div>'; }
+    html += '<div class="m' + (m.out ? '' : ' me') + '">' + (m.out ? '<div class="by">' + esc(m.by) + '</div>' : '') + link(m.text) + '<div class="t">' + hm(m.t) + (m.app ? ' · app' : '') + '</div></div>'; });
+  el.innerHTML = html;
+  if (first || atEnd) el.scrollTop = el.scrollHeight;
+  const newest = msgs.filter(m => m.out).slice(-1)[0];
+  if (newest && LAST && newest.t > LAST && document.visibilityState !== 'visible') { try { new Notification(newest.by + ' — KITH', { body: String(newest.text).slice(0, 140) }); } catch (e) {} }
+  if (newest) LAST = Math.max(LAST, newest.t);
+}
+async function send() {
+  const box = document.getElementById('txt'), b = document.getElementById('sendb'); let text = box.value.trim(); if (!text || !WA) return;
+  if (!/^(hi|hey|hello|morning)?[\s,]*(joseph|aisha)\b/i.test(text)) text = TO + ', ' + text;     // so it reaches the right one
+  b.disabled = true;
+  const now = Date.now(), at = new Date(now).toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const msg = { dir: 'in', t: now, at, text, channel: 'app', msgId: 'app-' + now + '-' + Math.random().toString(36).slice(2, 6), by: myName() };
+  const ok = await casRow('__leads__', d => {
+    d.leads = d.leads || []; let l = d.leads.filter(x => x && intl(x.phone) === WA)[0];
+    if (!l) { l = { id: 'LDTEAM' + WA, phone: WA, name: myName(), channel: 'app', staff: true, t: now, messages: [] }; d.leads.push(l); }
+    l.messages = (l.messages || []).concat([msg]).slice(-250); l.lastIn = now;
+    return d;
+  });
+  b.disabled = false;
+  if (!ok) { alert('Couldn\'t send — try again'); return; }
+  box.value = ''; await load(true);
+}
+document.getElementById('txt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); send(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ME) load(); });
+</script>
+</body></html>
