@@ -3447,6 +3447,7 @@ function aiCashForecast(R, force) {
   mgAct(R, 'note', null, 'Logan', mgT(R) + 'Aisha sent the 2-week cash forecast', null, text, 'Aisha');
   return text;
 }
+var AI_VAT_STAGGER = 1;   // VAT quarters end Jan/Apr/Jul/Oct (Logan 10 Dec) — keep in step with accounts.html VAT_STAGGER
 function aiMonthFigures(R, ym) {
   var inM = function (d) { return String(d || '').slice(0, 7) === ym; }, gbpN = function (n) { return Math.round(n * 100) / 100; };
   var day = function (ts) { return ts ? apLondon(new Date(ts), 'yyyy-MM-dd') : ''; };
@@ -3481,7 +3482,10 @@ function aiMonthFigures(R, ym) {
 function aiMonthText(R, ym) {
   var g = function (n) { return '£' + Math.round(n).toLocaleString('en-GB'); }, f = aiMonthFigures(R, ym);
   var name = AI_MONTHS[+ym.slice(5, 7) - 1]; name = name.charAt(0).toUpperCase() + name.slice(1) + ' ' + ym.slice(0, 4);
-  var q0 = Math.floor((+ym.slice(5, 7) - 1) / 3) * 3 + 1, qMonths = []; for (var m = q0; m <= +ym.slice(5, 7); m++) qMonths.push(ym.slice(0, 4) + '-' + ('0' + m).slice(-2));
+  // 10 Dec 2026 (Logan): VAT quarters end Jan / Apr / Jul / Oct (AI_VAT_STAGGER 1) — the months of this quarter so far
+  var mo = +ym.slice(5, 7), yr = +ym.slice(0, 4), back = ((mo - (AI_VAT_STAGGER === 0 ? 3 : AI_VAT_STAGGER)) % 3 + 3) % 3, qMonths = [];
+  for (var k = back; k >= 1; k--) { var mm = mo - k, yy = yr; if (mm < 1) { mm += 12; yy--; } qMonths.push(yy + '-' + ('0' + mm).slice(-2)); }
+  qMonths.push(ym);
   var qv = qMonths.length > 1 ? qMonths.map(function (x) { return x === ym ? f : aiMonthFigures(R, x); }).reduce(function (a, x) { return a + x.vatDue; }, 0) : f.vatDue;
   var top = Object.keys(f.sup).sort(function (a, b) { return f.sup[b] - f.sup[a]; }).slice(0, 5);
   var L = ['📒 Month end — ' + name + ' (Aisha)',
