@@ -1858,7 +1858,7 @@ var MG_HANDBOOK = { joseph: "HOW LOGAN WANTS YOU TO WORK (his handbook, 5 Dec 20
 // 10 Dec 2026 (Logan, answering Aisha's set-up questions): the standing facts of KITH's accounts. Aisha uses these in
 // every answer; add to it as Logan answers more.
 var AI_FACTS = 'KITH ACCOUNTS FACTS (Logan, 10 Dec 2026):\n' +
-  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut. Plan (10 Dec): two Metro accounts — one for money coming IN, one for money going OUT — and Revolut to be closed soon. Moves between KITH\'s own accounts are transfers, not income or costs. No business loans besides the ramp lease.\n' +
+  '- One company for everything: Kith Cars Ltd (company 15013598). Banks: Metro Bank and Revolut. Plan (10 Dec): two Metro accounts — one for money coming IN, one for money going OUT — and Revolut to be closed soon. Moves between KITH\'s own accounts are transfers, not income or costs. No business loans besides the ramp lease. Customer deposits go either into Metro (card link / transfer) or cash in the till — a cash deposit must be put on the job (Sudha lists them in the till count), or the job will look unpaid.\n' +
   '- Year end 31 July. Accounts to 31 Jul 2026 due at Companies House by 30 Apr 2027.\n' +
   '- VAT: quarters end January, April, July, October. Return due 1 month + 7 days after the quarter ends (e.g. Nov–Jan → 7 March).\n' +
   '- Accountant: Ramesh & Co, Tooting (info@rameshandco.co.uk). Each quarter they need the till/sales report, all invoices and the bank statements for the period.\n' +
@@ -3527,7 +3527,7 @@ function aiTillCount(R) {
   }
   if (st || mins < mgMins(at) || mins >= mgMins(at) + 180) return;
   R.items[k] = { t: R.now };
-  R.sayNow(p, '💷 Hi ' + p.name + ', end-of-day till count please:\n• cash taken today\n• cash paid out — to who and what for\n• cash left in the till\ne.g. "in 240, out 100 Dave painting, 20 milk, left 320". It goes in the cash book for Ramesh.', null, 'Aisha');
+  R.sayNow(p, '💷 Hi ' + p.name + ', end-of-day till count please:\n• cash taken today — and which reg each payment or deposit was for\n• cash paid out — to who and what for\n• cash left in the till\ne.g. "in 240 (AB12CDE deposit 100, XY34ZZZ 140), out 100 painting, 20 milk, left 320". It goes in the cash book for Ramesh.', null, 'Aisha');
   mgAct(R, 'ask', null, p.name, mgT(R) + 'Asked Sudha for the till count', null, null, 'Aisha');
 }
 // After each VAT quarter (quarters end Jan/Apr/Jul/Oct), on the 1st working day Aisha sends Sudha the pack Ramesh asks
