@@ -370,7 +370,7 @@ function statusChip(j) {
 // 11 Dec 2026 (Logan: "before the job even starts, it needs to allocate which ramp / space / bay it goes into").
 // The office allocates the bay on the job card in the CRM (j.bay — j.ramp is the old "already on the ramp" flag).
 // The list shows each bay and the car in it today; Start uses the allocated bay and only asks if there isn't one.
-const RAMPS = ['Ramp 1', 'Ramp 2', 'Ramp 3', 'Ramp 4', 'Body bay', 'Paint booth'];   // same as BAYS in index.html
+const RAMPS = ['Ramp 1', 'Ramp 2', 'Body bay 1', 'Body bay 2', 'Body bay 3', 'Paint booth'];   // Logan 11 Dec: 2 ramps, 3 body bays, 1 paint booth   // same as BAYS in index.html
 const TODAY_ISO = () => new Date().toISOString().slice(0, 10);
 const onRamp = r => JOBS.filter(j => j.bay === r && j.stage !== 'done' && (j.stage === 'inprog' || String(j.bookedFor || '').slice(0, 10) === TODAY_ISO()));
 function rampStripH() {
