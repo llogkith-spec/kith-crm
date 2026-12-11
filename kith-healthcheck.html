@@ -367,14 +367,16 @@ function statusChip(j) {
   if (st === 'draft') return '<span class="chip gold">' + h.level + 'pt · ' + (s.total - s.todo) + '/' + s.total + '</span>';
   return '<span class="chip ' + (s.red ? 'stop' : s.amber ? 'warn' : 'go') + '">' + h.level + 'pt · ' + (s.red ? s.red + ' urgent' : s.amber ? s.amber + ' advisory' : 'all OK') + '</span>';
 }
-// 11 Dec 2026 (Logan's mechanical flow: parts arrived → "they know the work on the ramp"). Bay planner: on Start the
-// mechanic picks the ramp / bay; the list shows which car is on which ramp right now. Ramp list: ask Logan for the real one.
-const RAMPS = ['Ramp 1', 'Ramp 2', 'Ramp 3', 'Ramp 4', 'Body bay', 'Paint booth'];
-const onRamp = r => JOBS.filter(j => j.stage === 'inprog' && j.ramp === r);
+// 11 Dec 2026 (Logan: "before the job even starts, it needs to allocate which ramp / space / bay it goes into").
+// The office allocates the bay on the job card in the CRM (j.bay — j.ramp is the old "already on the ramp" flag).
+// The list shows each bay and the car in it today; Start uses the allocated bay and only asks if there isn't one.
+const RAMPS = ['Ramp 1', 'Ramp 2', 'Ramp 3', 'Ramp 4', 'Body bay', 'Paint booth'];   // same as BAYS in index.html
+const TODAY_ISO = () => new Date().toISOString().slice(0, 10);
+const onRamp = r => JOBS.filter(j => j.bay === r && j.stage !== 'done' && (j.stage === 'inprog' || String(j.bookedFor || '').slice(0, 10) === TODAY_ISO()));
 function rampStripH() {
   return '<div style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0 .7rem">' + RAMPS.map(r => { const js = onRamp(r);
     return '<div style="flex:1 1 30%;min-width:96px;padding:.4rem .5rem;border-radius:8px;border:1px solid ' + (js.length ? 'var(--gold,#c9a227)' : '#ddd') + ';font-size:.78rem">' +
-      '<b>' + esc(r) + '</b><br>' + (js.length ? js.map(j => '<span class="reg" style="font-size:.78rem">' + esc(j.reg || '—') + '</span>' + (j.mechanic ? ' · ' + esc(j.mechanic) : '')).join('<br>') : '<span style="color:#888">free</span>') + '</div>'; }).join('') + '</div>';
+      '<b>' + esc(r) + '</b><br>' + (js.length ? js.map(j => '<span class="reg" style="font-size:.78rem">' + esc(j.reg || '—') + '</span>' + (j.stage === 'inprog' ? ' ▶' : '') + (j.mechanic ? ' · ' + esc(j.mechanic) : '')).join('<br>') : '<span style="color:#888">free</span>') + '</div>'; }).join('') + '</div>';
 }
 async function pickRamp(cur) {
   const lines = RAMPS.map((r, i) => (i + 1) + '. ' + r + (onRamp(r).filter(j => j.id !== (JOB && JOB.id)).length ? '  (taken: ' + onRamp(r).map(j => j.reg).join(', ') + ')' : ''));
@@ -407,7 +409,7 @@ function renderList() {
   const strip = (TAB === 'todo' || TAB === 'mine') && !q ? rampStripH() : '';
   $('list').innerHTML = strip + (rows.length ? rows.map(j => '<button class="job" data-id="' + esc(j.id) + '"><span class="reg">' + esc(j.reg || '—') + '</span><span class="mid"><div class="sub">' +
     esc([[j.make, j.model].filter(Boolean).join(' '), j.name].filter(Boolean).join(' · ') || 'No vehicle details') + '</div><div class="stg">' + esc(STAGE_LABEL[j.stage] || j.stage || '') +
-    (j.bookedFor ? ' · ' + esc(String(j.bookedFor).slice(0, 10)) : '') + (j.stage === 'inprog' && j.ramp ? ' · 🔧 ' + esc(j.ramp) : '') + '</div></span>' + statusChip(j) + '</button>').join('')
+    (j.bookedFor ? ' · ' + esc(String(j.bookedFor).slice(0, 10)) : '') + (j.bay ? ' · 🔧 ' + esc(j.bay) : '') + '</div></span>' + statusChip(j) + '</button>').join('')
     : '<div class="empty">' + (q ? 'No job matches “' + esc(q) + '”.' : TAB === 'mine' ? 'No cars assigned to you yet — check “To check”, or ask the office to set you as the mechanic.' : TAB === 'todo' ? 'No cars waiting for a health check.' : 'No finished checks yet.') + '</div>');
   $('list').querySelectorAll('[data-id]').forEach(b => b.onclick = () => openJob(b.dataset.id));
 }
@@ -480,7 +482,7 @@ async function toggleWork(key, on) {
   // 11 Dec 2026 (Logan: "actual hours logged on every job, so you can see real profit"): on Finish the mechanic says how long it
   // really took — pre-filled with the time since Start (to the nearest quarter hour). Feeds job profit and the Brain's learning.
   let hrs = null, roadTested = false, bodyQc = null, tyreChk = null, ramp = '';
-  if (to === 'inprog') { ramp = await pickRamp(JOB.ramp); if (!ramp && !confirm('No ramp picked — start anyway?')) return; }
+  if (to === 'inprog' && !JOB.bay) { ramp = await pickRamp(''); if (!ramp) { toast('Pick the ramp / bay first — the office should have set it'); return; } }
   if (to === 'done') {
     // 11 Dec 2026 (Logan: tyres — "just make sure all the other tyres are fine and do a quick tyre check")
     if (/\btyres?\b|\btires?\b|puncture/i.test(String(JOB.work || ''))) {
@@ -536,10 +538,10 @@ async function workStage(to) {
       if (to === 'done' && from !== 'inprog') return d;
       d.stage = to; d.stageAt = Date.now();
       d.stageHistory = d.stageHistory || []; const _l = d.stageHistory[d.stageHistory.length - 1]; if (_l && !_l.left) _l.left = Date.now(); d.stageHistory.push({ stage: to, at: Date.now(), by: who });
-      if (to === 'inprog' && ramp) { d.ramp = ramp; d.rampAt = at; d.rampLog = (d.rampLog || []).concat([{ ramp: ramp, at: at, by: who }]).slice(-20); }
+      if (to === 'inprog' && ramp) { d.bay = ramp; d.log = d.log || []; d.log.push({ t: at, s: '🔧 Ramp / bay ' + ramp + ' picked by the mechanic (none allocated) [' + who + ']' }); }
       if (to === 'inprog') { d.workStartedAt = at; d.workStartedMs = Date.now(); d.workStartedBy = who; if (!d.mechanic) d.mechanic = who; }
       if (to === 'done') { d.workFinishedAt = at; d.workFinishedMs = Date.now(); d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); d.actualHours = hrs; d.actualHoursBy = who; d.roadTested = roadTested ? { by: who, at: at } : { skipped: true, by: who, at: at }; if (bodyQc !== null) d.bodyQc = { ok: !!bodyQc, by: who, at: at }; if (tyreChk) d.tyreCheck = Object.assign({ by: who, at: at }, tyreChk); }
-      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' + (ramp ? ' — ' + ramp : '') : '✓ Work finished on the phone' + (hrs ? ' — ' + hrs + ' h actual' : '') + (roadTested ? ' · road tested' : ' · no road test') + (bodyQc === null ? '' : bodyQc ? ' · cleaned + QC ✓' : ' · clean + QC NOT done') + (tyreChk ? (tyreChk.ok ? ' · other tyres fine' : ' · TYRE UPSELL: ' + (tyreChk.note || 'other tyres need attention')) : '')) + ' [' + who + ']' });
+      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' + ((ramp || JOB.bay) ? ' — ' + (ramp || JOB.bay) : '') : '✓ Work finished on the phone' + (hrs ? ' — ' + hrs + ' h actual' : '') + (roadTested ? ' · road tested' : ' · no road test') + (bodyQc === null ? '' : bodyQc ? ' · cleaned + QC ✓' : ' · clean + QC NOT done') + (tyreChk ? (tyreChk.ok ? ' · other tyres fine' : ' · TYRE UPSELL: ' + (tyreChk.note || 'other tyres need attention')) : '')) + ' [' + who + ']' });
       return d;
     } });
     const i = JOBS.findIndex(x => x.id === jobId);
