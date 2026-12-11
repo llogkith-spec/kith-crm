@@ -382,6 +382,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { aiCashForecast(R); });
   apSafe(function () { aiTillCount(R); });
   apSafe(function () { aiBillsStep(R); });
+  apSafe(function () { aiChaseCall(R); });              // 11 Dec: Sudha rings 5 h after Aisha's payment text
   apSafe(function () { aiCarFinance(R); });             // 10 Dec: BCA finance — 90 days to pay each car back              // 10 Dec: regular bills + pay days — reminders before they're due              // 10 Dec: Sudha's end-of-day till count → the cash book
   apSafe(function () { aiVatPack(R); });                // 10 Dec: after each VAT quarter, Sudha gets the pack for Ramesh          // 8 Dec: Monday 09:40 — next 2 weeks' money in vs out (item 19)
   apSafe(function () { aiMonthEnd(R); });               // 7 Dec: 1st of the month 09:30 — last month's P&L, VAT, wages, supplier credits
@@ -3374,9 +3375,31 @@ function aiPayReminders(R) {
       : 'Hi ' + apFirst(j.name) + ', a friendly reminder that ' + (x.amt ? '£' + x.amt.toFixed(2) : 'the invoice') + ' for the work on your ' + apVeh(j) + ' is still outstanding. Reply here and we\'ll send you the payment details — and if you\'ve already paid, thank you, just let us know.';
     if (mgCustomer(R, j, 'payrem', text, 'payment reminder' + (x.retail ? ' — step ' + (rung + 1) + ' (day ' + x.days + ')' : ' (trade — every 2 weeks)') + ' ' + (x.amt ? '£' + x.amt.toFixed(2) : ''))) {
       R.items[k] = { t: R.now }; if (x.retail) R.items[rk] = { rung: rung, t: R.now };
+      R.items['chasecall:' + j.id] = { t: R.now, amt: x.amt };   // 11 Dec: Sudha rings ~5 h after the text
       mgAct(R, 'note', j, 'Aisha', 'Aisha had Sarah send a payment reminder' + (x.retail ? ' (step ' + (rung + 1) + ', day ' + x.days + ')' : '') + ' (checked with ' + (chk.to || 'accounts') + ' first)', null, null, 'Aisha');
       if (x.retail && (rung === 3 || rung === 4) && R.logan && R.logan.wa) R.sayNow(R.logan, (rung === 3 ? '💷 Final reminder sent: ' : '💷⚠️ 30 days unpaid: ') + mgVehLine(j) + ' (' + (j.name || 'customer') + ') owes ' + (x.amt ? '£' + x.amt.toFixed(2) : 'the invoice') + '.' +
         (rung === 4 ? ' What next? Ring them, agree a plan, or a formal letter before action (then small claims). Reply "' + mgReg(j) + ' paid" if it\'s in.' : ' If nothing in 7 days it comes back to you.'), j, 'Aisha');
+    }
+  });
+}
+// 11 Dec 2026 (Logan: "everyone chases — Aisha chases by text, and Sudha calls after the text, maybe after five hours").
+// 5 hours after a payment reminder goes out, if the job still isn't paid, Sudha is asked (once) to ring the customer.
+var AI_CHASE_CALL_MS = 5 * 3600e3;
+function aiChaseCall(R) {
+  if (!mgOpen(R.now)) return;
+  var sudha = R.staff.filter(function (p) { return /^sudha\b/i.test(String(p.name || '')) && p.wa; })[0] || aiBankPerson(R);
+  if (!sudha) return;
+  Object.keys(R.items).forEach(function (k) {
+    if (k.indexOf('chasecall:') !== 0) return;
+    var it = R.items[k] || {}; if (it.done || R.now - (it.t || 0) < AI_CHASE_CALL_MS) return;
+    var j = R.jobsById[k.slice(10)];
+    if (!j || j.paid || /^paid/i.test(String(j.payStatus || '')) || aiBalance(j) < 0.5) { it.done = R.now; R.items[k] = it; return; }
+    if (R.now - (it.t || 0) > 48 * 3600e3) { it.done = R.now; R.items[k] = it; return; }   // too old — the next reminder starts a new one
+    var ph = j.phone || j.wa || '';
+    if (R.sayNow(sudha, '📞 ' + sudha.name + ', please ring ' + (j.name || 'the customer') + (ph ? ' on ' + ph : '') + ' about ' + (it.amt ? '£' + (+it.amt).toFixed(2) : 'their bill') + ' for ' + mgVehLine(j) +
+        ' — Aisha texted them 5 hours ago and it\'s still unpaid. If they pay, reply "' + (mgKc(R, j) || mgReg(j)) + ' paid".', j, 'Aisha')) {
+      it.done = R.now; R.items[k] = it;
+      mgAct(R, 'note', j, 'Aisha', 'Aisha asked ' + sudha.name + ' to ring the customer (5 h after the payment text)', null, null, 'Aisha');
     }
   });
 }
