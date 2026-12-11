@@ -115,6 +115,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Money stage (11 Dec, Logan said "all of them"):** pay on collection (card link in the ready message — already built), job profit check, insurance/Qdos payouts tracker, supplier bills matched to POs, weekly cash forecast (Aisha Monday — already built).
 - **Hire / courtesy cars (Logan 11 Dec):** non-fault claims through Qdos — hire car only if licence held 6+ months AND the car is unroadworthy. Retail customers — our own courtesy car: **manual Peugeot 208, £40 + VAT a day, driver 25+** (Logan corrected 21 → 25), first day free on bodywork. Licence held 1+ year for retail (Logan, was 2 years).
 - **Accident management flow (11 Dec, Logan):** non-fault → the claim form; at-fault → the at-fault link. Both → Qdos. **Hire car comes BEFORE liability** — only if licence held 6+ months and the car is unroadworthy. Then the car is collected to the garage → Qdos decides liability → our estimate → approved (repair) or **write-off → buy the car back for the customer if they want, our cut from the payout**. amc.html stages changed to match (hire → recovery → liability; new Write-off stage).
 - **Subcontractor jobs (11 Dec, Logan): tuning, MOT, alignment, DPF and AdBlue.** Fixed-price estimate → customer happy → they give us a time → message the subcontractor "can you take this slot?" → yes: booking stands; no: reschedule with the customer (or ring the subcontractor). Job card has a one-tap WhatsApp ask + "they said yes / no" (`subSlots`). **Every subcontractor job goes through the SO pipeline with all details filled** — an SO now needs contractor, work, cost and date; "they said yes" opens the SO pre-filled. MOT: paper scanned and sent, pass/fail, fail → repair estimate (built 23 Nov). Tuning done → customer told.
@@ -312,6 +313,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 11 Dec: accounts Job Profit — labour = mechanic's actual hours × Payroll hourly rate when the job has no labour cost; hours quoted vs actual column; red box lists jobs that lost money and jobs 25%+ over quoted hours. accounts Bills — under each matched PO: red if the bill is more than the PO, amber if the parts aren't marked Received; "no PO" in red. amc.html — write-off payout counts as money owed on the claim (and our cut shown).
 - 11 Dec: courtesy car — age 25+ (Logan corrected; form + agreement), Peugeot 208 manual named, first day free on bodywork; Sarah's offer says it too.
 - 11 Dec: ramp/bay planner — office allocates the bay on the job card before the job starts; workshop app shows bays + today's cars.
 - 11 Dec: amc.html follows Logan's order — hire (with the 6-month licence + unroadworthy check) → car collected → liability → estimate → approved or write-off (buy back, payout, our cut).
