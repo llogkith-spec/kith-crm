@@ -720,6 +720,8 @@ function mgQcMissing(j) {
   if (!((j.jobSheets || []).length || j.jobSheet || j.jobSheetOffice)) miss.push('job sheet');
   if (!String(j.photos || '').trim() && !(j.photoLinks || []).length && !((j.checkIn || {}).photos || []).length && !(j.donePhotos || []).length) miss.push('photos');
   if (j.healthCheck && j.healthCheck.items && Object.keys(j.healthCheck.items).length && j.healthCheck.status !== 'sent') miss.push('health check (started, not finished)');
+  // 11 Dec 2026 (Logan: "as soon as the paint work is done it must be cleaned … there must be a quality check")
+  if (apSideOf(j) === 'bodywork' && !(j.bodyQc && j.bodyQc.ok)) miss.push('clean + quality check (tap Finish in the workshop app)');
   return miss;
 }
 function mgQcHold(R, j, miss) {

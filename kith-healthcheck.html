@@ -464,8 +464,11 @@ async function toggleWork(key, on) {
   const jobId = JOB.id, who = (ME && (ME.name || ME)) || 'Mechanic', at = H.ts();
   // 11 Dec 2026 (Logan: "actual hours logged on every job, so you can see real profit"): on Finish the mechanic says how long it
   // really took — pre-filled with the time since Start (to the nearest quarter hour). Feeds job profit and the Brain's learning.
-  let hrs = null, roadTested = false;
+  let hrs = null, roadTested = false, bodyQc = null;
   if (to === 'done') {
+    // 11 Dec 2026 (Logan's bodywork flow: "as soon as the paint work is done it must be cleaned … quality check")
+    if (isBodyJob(JOB)) { bodyQc = confirm('Has the car been cleaned and quality checked (paint, fit, gaps, no overspray, everything okay)?\n\nOK = yes   ·   Cancel = not yet — the customer won\'t be told it\'s ready');
+      if (bodyQc && !(JOB.donePhotos || []).length) toast('Add finished photos on the job card too'); }
     // 11 Dec 2026 (Logan's mechanical flow: "… do the work … then road test it, and then we can sign it off")
     roadTested = confirm('Has the car been road tested?\n\nOK = yes, road tested   ·   Cancel = no road test needed');
     const st = +JOB.workStartedMs || 0, guess = st ? Math.max(0.25, Math.round((Date.now() - st) / 9e5) / 4) : '';
@@ -513,8 +516,8 @@ async function workStage(to) {
       d.stage = to; d.stageAt = Date.now();
       d.stageHistory = d.stageHistory || []; const _l = d.stageHistory[d.stageHistory.length - 1]; if (_l && !_l.left) _l.left = Date.now(); d.stageHistory.push({ stage: to, at: Date.now(), by: who });
       if (to === 'inprog') { d.workStartedAt = at; d.workStartedMs = Date.now(); d.workStartedBy = who; if (!d.mechanic) d.mechanic = who; }
-      if (to === 'done') { d.workFinishedAt = at; d.workFinishedMs = Date.now(); d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); d.actualHours = hrs; d.actualHoursBy = who; d.roadTested = roadTested ? { by: who, at: at } : { skipped: true, by: who, at: at }; }
-      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' : '✓ Work finished on the phone' + (hrs ? ' — ' + hrs + ' h actual' : '') + (roadTested ? ' · road tested' : ' · no road test')) + ' [' + who + ']' });
+      if (to === 'done') { d.workFinishedAt = at; d.workFinishedMs = Date.now(); d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); d.actualHours = hrs; d.actualHoursBy = who; d.roadTested = roadTested ? { by: who, at: at } : { skipped: true, by: who, at: at }; if (bodyQc !== null) d.bodyQc = { ok: !!bodyQc, by: who, at: at }; }
+      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' : '✓ Work finished on the phone' + (hrs ? ' — ' + hrs + ' h actual' : '') + (roadTested ? ' · road tested' : ' · no road test') + (bodyQc === null ? '' : bodyQc ? ' · cleaned + QC ✓' : ' · clean + QC NOT done')) + ' [' + who + ']' });
       return d;
     } });
     const i = JOBS.findIndex(x => x.id === jobId);
@@ -560,6 +563,8 @@ function carHeadH(title) {
 }
 
 /* ---- 1 · INTAKE ---- */
+const BODY_RE = /body ?work|bodywork|panel|bumper|wing|door skin|paint|respray|dent|scratch|arch|quarter|bonnet|tailgate|sill|accident|crash/i;   // same as AP_BODY_RE
+function isBodyJob(j) { if (!j) return false; const s = j.bookSide || j.calSide; if (s === 'bodywork' || s === 'mechanical') return s === 'bodywork'; return BODY_RE.test(String(j.work || '')); }
 function ciLoad() { if (!CI || CI.jobId !== JOB.id) CI = Object.assign({ jobId: JOB.id }, H.clone(JOB.checkIn || {})); return CI; }
 function ciSet(k, v) { ciLoad(); CI[k] = v; ciQueue(); render(); }
 function ciQueue() { clearTimeout(CI_TIMER); setSync('busy', 'Saving…'); CI_TIMER = setTimeout(() => ciSave(), 900); }
@@ -703,6 +708,8 @@ function renderIntake() {
     // 5 Dec 2026 (Logan): locking wheel nut + service book are Sarah's questions to the customer before the slot — not the mechanics'
     (j.lwnNote || j.serviceBookNote ? '<div class="note"><b>From the customer</b>' + esc([j.lwnNote ? 'Locking wheel nut: ' + j.lwnNote : '', j.serviceBookNote ? 'Service book: ' + j.serviceBookNote : ''].filter(Boolean).join(' · ')) + '</div>' : '') +
     walkVideoH(ci) + diagScanH(ci) +
+    // 11 Dec 2026 (Logan's bodywork flow: check-in, diagnostic, photos all round, then the paint code → PO for the paint)
+    (isBodyJob(j) ? '<label class="lbl" for="ciPaint">Paint code (from the VIN plate / door shut)</label><input class="field" id="ciPaint" placeholder="e.g. LY9B, 475, KAD" value="' + esc(ci.paintCode || j.paintCode || '') + '">' : '') +
     '<label class="lbl" for="ciDamage">Damage already on the car (scratches, dents, chips, kerbed wheels)</label><textarea class="field" id="ciDamage" rows="2" placeholder="e.g. Scuff on rear bumper n/s corner, chip in windscreen">' + esc(ci.damage || '') + '</textarea>' +
     '<label class="lbl" for="ciValuables">Valuables / items left in the car</label><input class="field" id="ciValuables" placeholder="e.g. Child seat, sat nav, nothing" value="' + esc(ci.valuables || '') + '">' +
     (j.work ? '<div class="note"><b>Booked in for</b>' + esc(String(j.work).slice(0, 400)) + '</div>' : '') +
@@ -711,6 +718,7 @@ function renderIntake() {
   const v = $('jobView');
   $('ciMiles').onchange = e => ciSet('mileage', e.target.value.replace(/[^0-9]/g, ''));
   $('ciDamage').onchange = e => ciSet('damage', e.target.value.trim());
+  if ($('ciPaint')) $('ciPaint').onchange = e => ciSet('paintCode', e.target.value.trim().toUpperCase());
   $('ciValuables').onchange = e => ciSet('valuables', e.target.value.trim());
   $('ciConcern').onchange = e => ciSet('concern', e.target.value.trim());
   v.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => ciSet(b.dataset.ci, CI[b.dataset.ci] === b.dataset.v ? '' : b.dataset.v));
@@ -731,11 +739,13 @@ function renderIntake() {
 async function ciDone() {
   ciLoad();
   // pick up anything typed but not yet blurred
-  [['ciMiles', 'mileage', v => v.replace(/[^0-9]/g, '')], ['ciDamage', 'damage'], ['ciValuables', 'valuables'], ['ciConcern', 'concern']].forEach(([id, k, f]) => { const el = $(id); if (el) CI[k] = f ? f(el.value) : el.value.trim(); });
+  [['ciMiles', 'mileage', v => v.replace(/[^0-9]/g, '')], ['ciPaint', 'paintCode', v => v.trim().toUpperCase()], ['ciDamage', 'damage'], ['ciValuables', 'valuables'], ['ciConcern', 'concern']].forEach(([id, k, f]) => { const el = $(id); if (el) CI[k] = f ? f(el.value) : el.value.trim(); });
   if (!CI.mileage) { toast('Put the mileage in first'); $('ciMiles').focus(); return; }
   if (!CI.fuel) { toast('Tap the fuel level'); return; }
   if (Object.values(CI_UP).some(n => n > 0)) { toast('Wait for the photos to finish uploading'); return; }
   if (WALK_UP.on) { toast('Wait for the walk-round video to finish uploading'); return; }
+  if (isBodyJob(JOB) && !CI.paintCode && !confirm('No paint code yet — the paint can\'t be ordered without it.\n\nOK = save without it   ·   Cancel = go back and add it')) { const pc = $('ciPaint'); if (pc) pc.focus(); return; }
+  const newPaint = CI.paintCode && CI.paintCode !== JOB.paintCode;
   const noVid = !((CI.video || []).length), noDiag = !((CI.diag || []).length) && !CI.diagEmailed;
   if ((noVid || noDiag) && !CI.done && !confirm([noVid ? '• No walk-round video of the car.' : '', noDiag ? '• No diagnostic scan (upload the report or tap "Emailed from the machine").' : ''].filter(Boolean).join('\n') + '\n\nThese protect us if the customer says something happened here. Carry on without them?')) return;
   const first = !CI.done;
@@ -745,6 +755,7 @@ async function ciDone() {
   const ok = await ciSave(d => {
     if (!d.mileage) d.mileage = CI.mileage;
     d.log = d.log || [];
+    if (newPaint) { d.paintCode = CI.paintCode; d.log.push({ t: at, s: '🎨 Paint code ' + CI.paintCode + ' — raise the PO for the paint [' + who + ']' }); }
     if (first) d.log.push({ t: at, s: '🚗 Checked in on the phone — ' + Number(CI.mileage).toLocaleString('en-GB') + ' miles, fuel ' + CI.fuel + ((CI.dash || []).filter(x => x !== 'none').length ? ', lights: ' + CI.dash.join(', ') : '') + ' [' + who + ']' });
     if (first && ['booked', 'po', 'raised', 'so', 'soraised'].includes(d.stage)) {
       const hist = d.stageHistory = d.stageHistory || []; const l = hist[hist.length - 1]; if (l && !l.left) l.left = Date.now();
@@ -753,6 +764,7 @@ async function ciDone() {
     }
   });
   if (!ok) { CI.done = !first; render(); return; }
+  if (newPaint) { try { await notify('adviser', '🎨 ' + (JOB.reg || 'Car') + ' paint code ' + CI.paintCode, 'Raise the PO for the paint now (paint code ' + CI.paintCode + ').', { jobId: JOB.id, key: 'paint|' + JOB.id }); } catch (e) {} }
   if (first) { try { await notify('adviser', '🚗 ' + (JOB.reg || 'Car') + ' checked in', who + ' has checked the car in' + (CI.damage ? ' — damage noted: ' + CI.damage.slice(0, 80) : '') + '.', { jobId: JOB.id }); } catch (e) {} }
   toast(first ? '✓ Checked in — now the job card' : '✓ Saved');
   if (first) { PART = 'card'; window.scrollTo(0, 0); }

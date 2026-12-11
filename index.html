@@ -8237,19 +8237,19 @@ function estPhotoUrls(j){
   try{const ph=String(j.phone||'').replace(/\D/g,'').replace(/^44/,'0').slice(-10);
     (UNI_LEADS||[]).filter(l=>l&&((l.jobId&&l.jobId===j.id)||(l.jobIds||[]).includes(j.id)||(ph.length===10&&String(l.phone||'').replace(/\D/g,'').replace(/^44/,'0').slice(-10)===ph)))
       .forEach(l=>(l.messages||[]).forEach(m=>{const md=m&&m.media;if(md&&md.url&&md.type==='image'&&!out.includes(md.url))out.push(md.url);}));}catch(e){}
-  return out.slice(0,12);
+  return out;   // 11 Dec (Logan: "that estimate must show all the pictures") — no cap; estDamageH draws 12, links the rest
 }
 function estDamageH(j){
   const dm=(Array.isArray(j.damage)?j.damage:[]).filter(d=>d&&(d.panel||d.label||d.type));
   const ph=estPhotoUrls(j);
   if(!dm.length&&!ph.length)return '';
   const drive=u=>{const m=String(u).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|thumbnail\?id=|uc\?id=)([\w-]+)/)||String(u).match(/\/d\/([\w-]+)/);return m?m[1]:null;};
-  const imgs=ph.filter(u=>!drive(u)), links=ph.filter(u=>drive(u));
+  const own=ph.filter(u=>!drive(u)), imgs=own.slice(0,12), extra=own.slice(12), links=ph.filter(u=>drive(u));
   return '<div style="margin-top:16px;border:1px solid #bbb;border-radius:4px;padding:8px 10px;font-size:11.5px;page-break-inside:avoid">'+
     '<strong>Damage</strong>'+
     (dm.length?'<table style="width:100%;border-collapse:collapse;margin-top:4px">'+dm.map(d=>'<tr><td style="padding:2px 8px 2px 0;width:40%">'+escHtml(d.label||String(d.panel||'').replace(/_/g,' '))+'</td><td style="padding:2px 0">'+escHtml(d.typeLabel||d.type||'')+(d.wheel?' (wheel)':'')+'</td></tr>').join('')+'</table>':'')+
     (imgs.length?'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">'+imgs.map(u=>'<img src="'+escHtml(u)+'" crossorigin="anonymous" style="width:170px;height:128px;object-fit:cover;border:1px solid #ccc;border-radius:3px"/>').join('')+'</div>':'')+
-    (links.length?'<div style="margin-top:6px;font-size:10.5px">More photos: '+links.map((u,i)=>'<a href="https://drive.google.com/file/d/'+drive(u)+'/view">photo '+(imgs.length+i+1)+'</a>').join(' · ')+'</div>':'')+
+    ((links.length||extra.length)?'<div style="margin-top:6px;font-size:10.5px">More photos: '+extra.map(u=>'<a href="'+escHtml(u)+'">').concat(links.map(u=>'<a href="https://drive.google.com/file/d/'+drive(u)+'/view">')).map((a,i)=>a+'photo '+(imgs.length+i+1)+'</a>').join(' · ')+'</div>':'')+
   '</div>';
 }
 function estDocNo(j,opt){return (j.tmJob||('KE'+String(j.id||'').replace(/^J/,'')))+(opt==='md'?'-A':opt==='af'?'-B':'');}
