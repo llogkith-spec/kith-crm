@@ -10068,11 +10068,23 @@ function tagPartsOrdered(po){
 const BW_SUPPLIERS=[{k:'partpanel',name:'Part Panel',rx:/part[s]?\s*panel/i},{k:'sva',name:'SVA',rx:/\bsva\b/i},{k:'paneldirect',name:'Panel Direct',rx:/panel\s*direct/i}];
 // 11 Dec 2026 (Logan: "we only order tyres from one supplier … Croydon Pearly Tyres … on WhatsApp"; in stock → use the stock)
 const TYRE_SUPPLIERS=[{k:'croydontyres',name:'Croydon Pearly Tyres',rx:/croydon.*tyre|pearly/i,tyre:true}];
+// 11 Dec 2026 (Logan: "even for mechanical you can get messages for estimating prices instead of being on the phone"). GSF is the main supplier.
+const MECH_SUPPLIERS=[{k:'gsf',name:'GSF Car Parts',rx:/\bgsf\b/i,mech:true}];
 const isTyrePart=p=>/\btyres?\b|\btires?\b/i.test(String((p&&p.name)||''));
-function bwSupplier(k){const b=BW_SUPPLIERS.concat(TYRE_SUPPLIERS).find(x=>x.k===k);if(!b)return null;
+function bwSupplier(k){const b=BW_SUPPLIERS.concat(TYRE_SUPPLIERS,MECH_SUPPLIERS).find(x=>x.k===k);if(!b)return null;
   const d=(DIRECTORY||[]).find(x=>x&&x.active!==false&&b.rx.test(x.name||''));
   return {b,d,num:d?String(d.wa||d.whatsapp||d.mobile||d.phone||'').replace(/\D/g,''):''};}
 function bwToOrder(j){return (j.parts||[]).map((p,i)=>({p,i})).filter(x=>x.p&&(x.p.name||x.p.num)&&!x.p.poNum&&x.p.stockStatus!=='stock'&&!(isConsumable(x.p)&&x.p.stockStatus!=='buy'));}
+function mechAskH(j){
+  const list=bwToOrder(j).filter(x=>!isTyrePart(x.p)),last=(j.bwOrders||[]).filter(o=>o.mech).slice(-1)[0];
+  if(!list.length&&!last)return '';
+  return '<div style="margin-top:10px;padding:10px;border:1px solid var(--gold);border-radius:8px">'+
+    '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--gold);margin-bottom:6px">📲 Ask for parts prices on WhatsApp</div>'+
+    (list.length?'<div style="font-size:11px;color:var(--dim);margin-bottom:6px">'+list.length+' part'+(list.length===1?'':'s')+' — tap, WhatsApp opens with the car, VIN and parts written out, asking for price and delivery. No phone call.</div>'+
+      MECH_SUPPLIERS.map(b=>'<button class="btn btn-gold btn-sm" style="margin:0 6px 6px 0" onclick="bwOrder(\''+j.id+'\',\''+b.k+'\')">'+escHtml(b.name)+'</button>').join(''):'')+
+    (last?'<div style="font-size:11px;color:var(--green);margin-top:4px">✓ Last asked '+escHtml(last.to)+' '+escHtml(last.at)+' by '+escHtml(last.by)+'</div>':'')+
+  '</div>';
+}
 function tyreOrderH(j){
   const list=bwToOrder(j).filter(x=>isTyrePart(x.p)),last=(j.bwOrders||[]).filter(o=>o.tyre).slice(-1)[0];
   if(!list.length&&!last)return '';
@@ -10084,7 +10096,7 @@ function tyreOrderH(j){
   '</div>';
 }
 function bwOrderH(j){
-  if(j&&!(typeof isBodyJob==='function'&&isBodyJob(j)))return tyreOrderH(j);
+  if(j&&!(typeof isBodyJob==='function'&&isBodyJob(j)))return mechAskH(j)+tyreOrderH(j);
   const list=bwToOrder(j),last=(j.bwOrders||[]).slice(-1)[0];
   return '<div style="margin-top:10px;padding:10px;border:1px solid var(--gold);border-radius:8px">'+
     '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--gold);margin-bottom:6px">📲 Order bodywork parts on WhatsApp</div>'+
@@ -10104,19 +10116,19 @@ function bwOrderText(j,list){
 function bwOrder(jobId,k){
   const j=jobs.find(x=>x.id===jobId);if(!j)return;
   let s=bwSupplier(k);if(!s)return;
-  const list=bwToOrder(j).filter(x=>!s.b.tyre||isTyrePart(x.p));if(!list.length){toast('Nothing left to order on this job');return;}
+  const list=bwToOrder(j).filter(x=>s.b.tyre?isTyrePart(x.p):s.b.mech?!isTyrePart(x.p):true);if(!list.length){toast('Nothing left to order on this job');return;}
   if(!s.num){
     const n=prompt(s.b.name+' has no WhatsApp number on the supplier list yet.\n\nType their WhatsApp number (saved for everyone):','');
     if(!n||String(n).replace(/\D/g,'').length<10)return;
     let num=String(n).replace(/\D/g,'');if(/^0/.test(num))num='44'+num.slice(1);
-    if(s.d){s.d.wa=num;}else{DIRECTORY.push({id:'d'+Date.now(),name:s.b.name,type:'supplier',phone:n,wa:num,email:'',account:'',notes:s.b.tyre?'Tyres (Logan 11 Dec 2026)':'Bodywork panels (Logan 10 Dec 2026)',cat:s.b.tyre?'Tyres':'Bodywork',active:true});}
+    if(s.d){s.d.wa=num;}else{DIRECTORY.push({id:'d'+Date.now(),name:s.b.name,type:'supplier',phone:n,wa:num,email:'',account:'',notes:s.b.mech?'Mechanical parts (Logan 11 Dec 2026)':s.b.tyre?'Tyres (Logan 11 Dec 2026)':'Bodywork panels (Logan 10 Dec 2026)',cat:s.b.mech?'Mechanical':s.b.tyre?'Tyres':'Bodywork',active:true});}
     try{saveDirectory();}catch(e){}
     s=bwSupplier(k);if(!s.num)s.num=num;
   }else if(/^0/.test(s.num))s.num='44'+s.num.slice(1);
   const msg=bwOrderText(j,list);
-  j.bwOrders=(j.bwOrders||[]).concat([{to:s.b.name,at:ts(),by:brainWho(),n:list.length,items:list.map(x=>x.p.name||x.p.num),tyre:!!s.b.tyre}]);
+  j.bwOrders=(j.bwOrders||[]).concat([{to:s.b.name,at:ts(),by:brainWho(),n:list.length,items:list.map(x=>x.p.name||x.p.num),tyre:!!s.b.tyre,mech:!!s.b.mech}]);
   list.forEach(x=>{x.p.askedSupplier=s.b.name;x.p.askedAt=ts();if(!x.p.supplier)x.p.supplier=s.b.name;});
-  j.log=j.log||[];j.log.push({t:ts(),s:'📲 '+(s.b.tyre?'Tyre':'Bodywork parts')+' order sent to '+s.b.name+' on WhatsApp ('+list.length+' part'+(list.length===1?'':'s')+') ['+brainWho()+']'});
+  j.log=j.log||[];j.log.push({t:ts(),s:'📲 '+(s.b.mech?'Parts price request':s.b.tyre?'Tyre order':'Bodywork parts order')+' sent to '+s.b.name+' on WhatsApp ('+list.length+' part'+(list.length===1?'':'s')+') ['+brainWho()+']'});
   save(j);try{renderDetail();}catch(e){}
   openWa(waLink(s.num,msg));
 }
