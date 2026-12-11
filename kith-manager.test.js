@@ -2668,5 +2668,17 @@ console.log('11 Dec: B2B / insurance quotes by email; retail and STJ not');
   ok(E({ custType: 'Insurance', email: '' }) === false, 'no email on the job → not email');
 }
 
+console.log('11 Dec: bodywork needs clean + quality check before the ready message; courtesy first day free');
+{
+  const w = world(), base = { mileage: '42000', jobSheet: 'x', photos: 'https://p/1.jpg' };
+  const M = j => w.ctx.mgQcMissing(Object.assign({}, base, j));
+  ok(M({ work: 'Respray front bumper', bookSide: 'bodywork' }).some(x => /clean/.test(x)), 'bodywork, no QC → held');
+  ok(!M({ work: 'Respray front bumper', bookSide: 'bodywork', bodyQc: { ok: true } }).length, 'bodywork, cleaned + QC → nothing missing');
+  ok(M({ work: 'Respray front bumper', bodyQc: { ok: false } }).some(x => /clean/.test(x)), 'QC said not yet → still held');
+  ok(!M({ work: 'Full service', bookSide: 'mechanical' }).length, 'mechanical → no clean + QC needed');
+  ok(/first day is free/.test(w.ctx.apCourtesyOffer({ work: 'Respray bonnet', bookSide: 'bodywork' })), 'bodywork courtesy offer says first day free');
+  ok(!/free/.test(w.ctx.apCourtesyOffer({ work: 'Timing belt', srtLines: [{ book: 4 }] })), 'long mechanical job: no free day');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
