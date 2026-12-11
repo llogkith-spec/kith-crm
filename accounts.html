@@ -718,6 +718,18 @@ function _rDash() {
     '</div>';
 }
 
+// 11 Dec 2026 (Logan: "supplier bills matched to POs, so you only pay for what arrived"). Under the matched PO:
+// red if the bill (ex-VAT) is more than the PO, amber if the PO's parts aren't marked Received yet.
+function billPoCheckH(inv, net){
+  var p = POs.find(function(x){ return x.num === inv.matchedPO || x.id === inv.matchedPO; });
+  if (!p) return '<div style="font-size:10px;color:#e65100">PO not found</div>';
+  var poT = (p.items||[]).reduce(function(s,i){ return s + (parseFloat(i.price)||0) * (parseInt(i.qty)||1); }, 0);
+  var out = '';
+  if (poT > 0 && net > poT * 1.02 + 1) out += '<div style="font-size:10px;color:#c62828;font-weight:700">£'+(net-poT).toFixed(2)+' more than the PO (£'+poT.toFixed(2)+')</div>';
+  var got = /^(received|paid|returned)$/i.test(String(p.status||'')) || (p.items||[]).length && (p.items||[]).every(function(i){ return /received/i.test(String(i.status||'')) || i.arrivedAt; });
+  if (!got) out += '<div style="font-size:10px;color:#e65100;font-weight:700">parts not marked arrived</div>';
+  return out || '<div style="font-size:10px;color:#2e7d32">✓ matches, arrived</div>';
+}
 function sc(l,v,c){return'<div style="background:#fff;border:1px solid #e0e0e0;border-radius:10px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.05)"><div style="font-size:26px;font-weight:900;color:'+c+'">'+v+'</div><div style="font-size:11px;color:#888;margin-top:5px">'+l+'</div></div>';}
 function cardStyle(){return'background:#fff;border:1px solid #e0e0e0;border-radius:12px;padding:18px;';}
 function stitle(){return'font-size:11px;font-weight:800;color:#aaa;text-transform:uppercase;letter-spacing:.08em;margin-bottom:12px;';}
@@ -1175,7 +1187,7 @@ function _expRow(inv) {
         td('<strong>£'+n.toFixed(2)+'</strong>')+
         td('<span style="color:#888">£'+v.toFixed(2)+'</span>')+
         td('<strong style="color:#1565c0">£'+t.toFixed(2)+'</strong>')+
-        td(inv.matchedPO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">'+escapeHtml(inv.matchedPO)+'</span>':'<span style="color:#ccc;font-size:11px">—</span>')+
+        td(inv.matchedPO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">'+escapeHtml(inv.matchedPO)+'</span>'+billPoCheckH(inv, n):'<span style="color:#c62828;font-size:11px;font-weight:700" title="No PO — check it was ordered before paying">no PO</span>')+
         td(inv.status==='paid'
            ?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700">PAID</span>'
            :'<span style="color:#c62828;font-size:11px;font-weight:700">Unpaid</span>')+
@@ -3755,6 +3767,12 @@ async function _renderJobProfit() {
   var allJobs = await fetchCRMJobsFull();
   var allPOs  = await fetchCRMPos();
   var range   = monthRange(reportMonth + '-15');
+  // 11 Dec 2026 (Logan: "job profit check — quote against actual hours and parts, flag jobs that lost money").
+  // Mechanic's actual hours (asked on Finish in the workshop app) × their hourly rate from Payroll.
+  var staffList = await fetchStaff();
+  var rateOf = function(name){ var n = String(name||'').trim().toLowerCase(); if (!n) return 0;
+    var s = staffList.find(function(x){ var sn = String(x.name||'').toLowerCase(); return sn === n || sn.split(/\s+/)[0] === n.split(/\s+/)[0]; });
+    if (!s) return 0; return s.pay_by === 'day' && s.day_rate ? s.day_rate / 8 : (+s.hourly_rate || 0); };
 
   // Bucket POs by their jobId so lookup per-job is fast
   var poByJob = {};
@@ -3788,6 +3806,8 @@ async function _renderJobProfit() {
     // Subcontractor orders on this job, at what they charge us (ex-VAT)
     var subCost = SOs.filter(function(x){ return x.jobId === j.id && x.status !== 'Cancelled'; })
                      .reduce(function(t,x){ return t + x.net; }, 0);
+    var hrsQ = parseFloat(j.srt) || 0, hrsA = parseFloat(j.actualHours) || 0, labSrc = labour > 0 ? 'job' : '';
+    if (!labour && hrsA) { var rt = rateOf(j.mechanic || j.actualHoursBy); if (rt) { labour = hrsA * rt; labSrc = hrsA + ' h × £' + rt.toFixed(2); } else labSrc = 'no rate for ' + (j.mechanic || j.actualHoursBy || 'mechanic'); }
     labour += subCost;
     var grossProfit = quoteEx - partsCost - labour;
     var margin = quoteEx > 0 ? (grossProfit / quoteEx * 100) : 0;
@@ -3795,7 +3815,8 @@ async function _renderJobProfit() {
       job: j,
       quoteInc: quoteInc, quoteEx: quoteEx,
       partsCost: partsCost, linkedPOs: linkedPOs.length,
-      labour: labour,
+      labour: labour, hrsQ: hrsQ, hrsA: hrsA, labSrc: labSrc,
+      overrun: hrsQ > 0 && hrsA > hrsQ * 1.25,
       grossProfit: grossProfit, margin: margin
     };
   });
@@ -3828,12 +3849,17 @@ async function _renderJobProfit() {
       sc('Parts, labour + SOs', '£'+(totParts+totLabour).toFixed(2), '#c62828')+
       sc('Gross profit ('+avgMargin.toFixed(0)+'%)', '£'+totProfit.toFixed(2), _marginColor(avgMargin))+
     '</div>'+
+    (function(){ var lost = rows.filter(function(r){ return r.grossProfit < 0; }), over = rows.filter(function(r){ return r.overrun; });
+      return (lost.length || over.length) ? '<div style="'+cardStyle()+'margin-bottom:14px;border-left:4px solid #c62828;font-size:13px">'+
+        (lost.length ? '<b style="color:#c62828">🔻 '+lost.length+' job'+(lost.length===1?'':'s')+' lost money</b> — '+lost.map(function(r){ return escapeHtml(r.job.reg||'?')+' ('+'£'+r.grossProfit.toFixed(0)+')'; }).join(', ')+'<br>' : '')+
+        (over.length ? '<b style="color:#e65100">⏱ '+over.length+' job'+(over.length===1?'':'s')+' took 25%+ longer than quoted</b> — '+over.map(function(r){ return escapeHtml(r.job.reg||'?')+' ('+r.hrsA+' h vs '+r.hrsQ+' h)'; }).join(', ') : '')+
+        '</div>' : ''; })()+
 
     (rows.length === 0
       ? '<div style="'+cardStyle()+'color:#888;text-align:center;padding:40px">No completed jobs with a quote in '+monthLabel(reportMonth)+' yet.</div>'
       : '<div style="'+cardStyle()+'overflow-x:auto;padding:0">'+
         '<table style="width:100%;border-collapse:collapse">'+
-          th(['Job#','Customer','Reg','Quote ex-VAT','Parts cost','Labour + SOs','Gross profit','Margin'])+
+          th(['Job#','Customer','Reg','Quote ex-VAT','Parts cost','Hours quoted / actual','Labour + SOs','Gross profit','Margin'])+
           '<tbody>'+rows.map(function(r){
             var j = r.job;
             return '<tr>'+
@@ -3843,7 +3869,8 @@ async function _renderJobProfit() {
               td('<span style="font-family:monospace;font-weight:700">'+escapeHtml(j.reg||'—')+'</span>')+
               td('<strong>£'+r.quoteEx.toFixed(2)+'</strong>')+
               td('£'+r.partsCost.toFixed(2))+
-              td(r.labour>0?'£'+r.labour.toFixed(2):'<span style="color:#ccc">—</span>')+
+              td((r.hrsQ||r.hrsA)?'<span style="'+(r.overrun?'color:#e65100;font-weight:800':'')+'">'+(r.hrsQ||'—')+' / '+(r.hrsA||'—')+' h</span>':'<span style="color:#ccc">—</span>')+
+              td((r.labour>0?'£'+r.labour.toFixed(2):'<span style="color:#ccc">—</span>')+(r.labSrc?'<div style="font-size:9px;color:#888">'+escapeHtml(r.labSrc)+'</div>':''))+
               td('<strong style="color:'+_marginColor(r.margin)+'">'+
                  (r.grossProfit>=0?'+':'')+'£'+r.grossProfit.toFixed(2)+
                  '</strong>')+
@@ -3857,7 +3884,8 @@ async function _renderJobProfit() {
       '<strong>💡 How the maths works</strong><br>'+
       '• Revenue = job quote ÷ 1.2 (strips the 20% VAT you owe HMRC)<br>'+
       '• Parts cost = sum of raw prices on POs linked to this job (jobId match)<br>'+
-      '• Labour cost = whatever the CRM stored on the job (may be zero if not tracked separately)<br>'+
+      '• Labour cost = what the CRM stored on the job; if none, the mechanic\'s actual hours (asked when they tap Finish) × their hourly rate from Payroll<br>'+
+      '• Red = the job lost money · orange hours = took 25%+ longer than quoted<br>'+
       '• Margin = gross profit ÷ revenue<br>'+
       '<br>'+
       '<strong>Colour code:</strong> '+

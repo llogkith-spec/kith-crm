@@ -124,9 +124,11 @@ function money(c) {
   const hire = c.hire || {}, st = c.storage || {}, m = c.money || {};
   const hireDays = hire.start ? daysBetween(hire.start, hire.end) : 0, hireT = hireDays * num(hire.rate);
   const stDays = st.start ? daysBetween(st.start, st.end) : 0, stT = stDays * num(st.rate);
-  const items = { repair: num(m.repair), hire: hireT, storage: stT, recovery: num((c.recovery || {}).charge), fees: num(m.fees), other: num(m.other) };
+  // 11 Dec 2026 (Logan): write-off — the insurer's payout is what's owed on the claim; our cut comes out of it
+  const wo = c.writeoff || {};
+  const items = { repair: num(m.repair), hire: hireT, storage: stT, recovery: num((c.recovery || {}).charge), fees: num(m.fees), other: num(m.other), writeoffPayout: c.stage === 'writeoff' || wo.payout ? num(wo.payout) : 0 };
   const total = Object.values(items).reduce((a, b) => a + b, 0);
-  const paid = (c.payments || []).reduce((a, p) => a + num(p.amount), 0);
+  const paid = (c.payments || []).reduce((a, p) => a + num(p.amount), 0) + (wo.payoutIn && !(c.payments || []).some(p => p.writeoff) ? num(wo.payout) : 0);
   return { items, total, paid, owed: total - paid, hireDays, stDays };
 }
 // 24-hour courtesy-car promise: £50 if no car within 24 h of the claim
@@ -608,7 +610,7 @@ function drawPanel() {
     ${F('repair.assessor', 'Engineer / assessor')}${F('repair.approved', 'Repair approved on', 'date')}${F('repair.totalLoss', 'Total loss?', 'select', yn)}</div></div>
   <div class="sec"><h4>Money — what the claim is worth</h4><div class="grid">
     ${F('money.repair', 'Repair £ (inc VAT)', 'number')}${F('money.fees', 'Admin / referral fees £', 'number')}${F('money.other', 'Other £ (valet, loss of use…)', 'number')}${F('money.submitted', 'Claim submitted on', 'date')}</div>
-    <table style="margin-top:8px"><tr><td>Repair</td><td class="n">${gbp(m.items.repair)}</td></tr><tr><td>Courtesy car (${m.hireDays} days)</td><td class="n">${gbp(m.items.hire)}</td></tr><tr><td>Storage (${m.stDays} days)</td><td class="n">${gbp(m.items.storage)}</td></tr><tr><td>Recovery</td><td class="n">${gbp(m.items.recovery)}</td></tr><tr><td>Fees + other</td><td class="n">${gbp(m.items.fees + m.items.other)}</td></tr>
+    <table style="margin-top:8px"><tr><td>Repair</td><td class="n">${gbp(m.items.repair)}</td></tr><tr><td>Courtesy car (${m.hireDays} days)</td><td class="n">${gbp(m.items.hire)}</td></tr><tr><td>Storage (${m.stDays} days)</td><td class="n">${gbp(m.items.storage)}</td></tr><tr><td>Recovery</td><td class="n">${gbp(m.items.recovery)}</td></tr><tr><td>Fees + other</td><td class="n">${gbp(m.items.fees + m.items.other)}</td></tr>${m.items.writeoffPayout ? `<tr><td>Write-off payout${num((c.writeoff || {}).ourCut) ? ' (our cut ' + gbp(num(c.writeoff.ourCut)) + ')' : ''}</td><td class="n">${gbp(m.items.writeoffPayout)}</td></tr>` : ''}
       <tr><td><b>Claim total</b></td><td class="n"><b>${gbp(m.total)}</b></td></tr><tr><td>Paid in</td><td class="n">${gbp(m.paid)}</td></tr><tr><td><b>Still owed</b></td><td class="n" style="color:${m.owed > 0.5 ? 'var(--amber)' : 'var(--green)'}"><b>${gbp(m.owed)}</b></td></tr></table>
     <div style="margin-top:8px"><b>Payments in</b>${(c.payments || []).map((pp, i) => `<div class="sub">${esc(pp.date)} · ${gbp(pp.amount)} · ${esc(pp.from || '')} ${esc(pp.ref || '')} <button class="btn sm red" onclick="CUR.payments.splice(${i},1);drawPanel()">✕</button></div>`).join('') || '<div class="sub">None yet.</div>'}
       <div class="grid" style="margin-top:6px"><label class="f">Date<input id="pdate" type="date"></label><label class="f">Amount £<input id="pamt" type="number"></label><label class="f">From<input id="pfrom" placeholder="insurer / partner"></label><label class="f">Ref<input id="pref"></label></div>
