@@ -89,8 +89,8 @@
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const ROW = '__amc__', DAY = 864e5, PROMISE_H = 24, PROMISE_GBP = 50;
 const STAGES = [
-  ['new', 'Form in'], ['acked', '"We\'ve got it" sent'], ['ownins', 'Their insurer told'], ['partner', 'Sent to Qdos'], ['liability', 'Liability check'],
-  ['hire', 'Courtesy car (Kindertons)'], ['estimate', 'Estimate → approval'], ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Invoice sent'],
+  ['new', 'Form in'], ['acked', '"We\'ve got it" sent'], ['ownins', 'Their insurer told'], ['partner', 'Sent to Qdos'],
+  ['hire', 'Hire car (if eligible)'], ['recovery', 'Car collected → garage'], ['liability', 'Qdos: liability'], ['estimate', 'Estimate → approval'], ['writeoff', 'Write-off → buy back / payout'], ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Invoice sent'],
   ['partpaid', 'Part paid'], ['paid', 'Paid'], ['closed', 'Closed'], ['rejected', 'Rejected / fault']];
 const SLABEL = Object.fromEntries(STAGES);
 const OPEN = STAGES.map(s => s[0]).filter(k => !['paid', 'closed', 'rejected'].includes(k));
@@ -203,8 +203,10 @@ function card(c) {
     ${NEXT[c.stage] ? `<div style="display:flex;gap:6px;margin-top:7px"><button class="btn sm gold" style="flex:1" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${NEXT[c.stage]}')">Next → ${esc(SLABEL[NEXT[c.stage]])}</button>${c.stage !== 'new' ? `<button class="btn sm" title="Back a stage" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${PREV[c.stage]}')">←</button>` : ''}</div>` : ''}</div>`;
 }
 // 7 Dec (Logan: "how do I move this"): one tap on the card moves the claim to the next stage (← goes back one)
-const FLOW = ['new', 'acked', 'ownins', 'partner', 'liability', 'hire', 'estimate', 'approved', 'repair', 'repaired', 'submitted', 'paid', 'closed'];
-const NEXT = {}, PREV = {}; FLOW.forEach((k, i) => { if (FLOW[i + 1]) NEXT[k] = FLOW[i + 1]; if (i) PREV[k] = FLOW[i - 1]; }); NEXT.partpaid = 'paid'; PREV.partpaid = 'submitted';
+// 11 Dec 2026 (Logan): hire car BEFORE liability (licence 6+ months and car unroadworthy), then the car is collected to the
+// garage, then Qdos decides liability, then our estimate → approved, or write-off → buy back if the customer wants, our cut from the payout.
+const FLOW = ['new', 'acked', 'ownins', 'partner', 'hire', 'recovery', 'liability', 'estimate', 'approved', 'repair', 'repaired', 'submitted', 'paid', 'closed'];
+const NEXT = {}, PREV = {}; FLOW.forEach((k, i) => { if (FLOW[i + 1]) NEXT[k] = FLOW[i + 1]; if (i) PREV[k] = FLOW[i - 1]; }); NEXT.partpaid = 'paid'; PREV.partpaid = 'submitted'; NEXT.writeoff = 'paid'; PREV.writeoff = 'estimate';
 async function moveClaim(id, to) {
   try { await saveClaim(id, c => { const from = c.stage; c.stage = to; c.log = (c.log || []).concat([{ t: stamp(), s: (SLABEL[from] || from) + ' → ' + (SLABEL[to] || to) + ' — ' + myName() }]); });
     toast('Moved to ' + SLABEL[to]); render(); } catch (e) { toast('Not moved: ' + e.message); }
@@ -652,10 +654,12 @@ function autoStage(c) {
     case 'acked': return cl.insurerTold === 'yes' || cl.insurerRef ? 'ownins' : null;
     case 'ownins': return c.qdosSent ? 'partner' : null;
     // the customer's "they admitted it" from the form isn't enough — it moves on when Qdos confirms liability
-    case 'partner': return c.qdosLiability === 'accepted' ? 'hire' : c.qdosLiability === 'checking' ? 'liability' : null;
-    case 'liability': return c.qdosLiability === 'accepted' ? 'hire' : null;
-    case 'hire': return h.start || h.ref ? 'estimate' : null;
-    case 'estimate': return r.approved ? 'approved' : null;
+    case 'partner': return 'hire';   // 11 Dec: the hire car comes before liability
+    case 'hire': return h.start || h.ref || h.eligible === 'no' ? 'recovery' : null;
+    case 'recovery': { const rc = c.recovery || {}; return rc.atGarage === 'yes' || rc.notNeeded === 'yes' ? 'liability' : null; }
+    case 'liability': return c.qdosLiability === 'accepted' ? (h.start || h.ref || h.eligible === 'no' ? 'estimate' : 'hire') : null;
+    case 'estimate': return r.approved ? 'approved' : r.totalLoss === 'yes' ? 'writeoff' : null;
+    case 'writeoff': return (c.writeoff || {}).payoutIn ? 'paid' : null;
     case 'approved': return jobDone ? 'repaired' : jobIn ? 'repair' : null;
     case 'repair': return jobDone ? 'repaired' : null;
     case 'repaired': return m.submitted || c.invoiceNo ? 'submitted' : null;
@@ -677,9 +681,12 @@ function stepH(c) {
     case 'new': return box(`<b>1 · Tell them we've got their claim</b>${sent('ack')}<div class="sub" style="margin:4px 0 8px">Opens WhatsApp with the message ready — it also asks them to tell their own insurer.</div>${waBtn(c, 'ack', 'Send "we\'ve received your claim"')}`);
     case 'acked': return box(`<b>2 · Have they told their own insurer?</b>${sent('ins')}<div class="grid" style="margin-top:6px">${F('claimant.insurerTold', 'Told their insurer?', 'select', [['', '—'], ['yes', 'Yes'], ['no', 'Not yet']])}${F('claimant.insurer', 'Their insurer')}${F('claimant.insurerRef', 'Their insurer\'s reference')}</div><div style="margin-top:8px">${waBtn(c, 'ins', 'Remind them')}</div>`);
     case 'ownins': return box(`<b>3 · Send the claim to Qdos</b><div class="sub" style="margin-top:4px">Use 📨 Send to Qdos below — the filled Qdos form goes with the photos.</div>`);
-    case 'partner': case 'liability': return box(`<b>${c.stage === 'partner' ? '4' : '5'} · Qdos checks liability</b><div class="grid" style="margin-top:6px">${F('qdosLiability', 'What Qdos says', 'select', [['', 'Waiting to hear'], ['checking', 'Checking with the insurer'], ['accepted', 'Liability accepted ✓'], ['denied', 'Liability denied ✗']])}${F('partner.ref', 'Qdos reference')}${F('partner.handler', 'Qdos handler')}</div>`);
-    case 'hire': return box(`<b>6 · Courtesy car through Kindertons</b>${sent('car')}<div class="grid" style="margin-top:6px">${F('hire.company', 'Hire company')}${F('hire.ref', 'Kindertons reference')}${F('hire.car', 'Car given (reg / model)')}${F('hire.start', 'Out', 'date')}</div><div style="margin-top:8px">${waBtn(c, 'car', 'Tell them Kindertons will call')}</div>`);
-    case 'estimate': return box(`<b>7 · Send the repair estimate</b>${jobLineH(c, 'estimate')}<div class="grid" style="margin-top:6px">${F('money.repair', 'Estimate £ (inc VAT)', 'number')}${F('estimateSent', 'Estimate sent on', 'date')}${F('estimateTo', 'Sent to (insurer / engineer / Qdos)')}${F('repair.approved', 'Repair approved on', 'date')}${F('repair.assessor', 'Approved by (engineer)')}</div><div class="sub" style="margin-top:6px">Put the approval date in when it's approved — the claim moves on by itself.</div>`);
+    case 'liability': return box(`<b>7 · Qdos decides liability (who's at fault)</b><div class="grid" style="margin-top:6px">${F('qdosLiability', 'What Qdos says', 'select', [['', 'Waiting to hear'], ['checking', 'Checking with the insurer'], ['accepted', 'Liability accepted ✓'], ['denied', 'Liability denied ✗']])}${F('partner.ref', 'Qdos reference')}${F('partner.handler', 'Qdos handler')}</div>`);
+    case 'partner': return box(`<b>4 · Sent to Qdos</b><div class="sub" style="margin-top:4px">Next: the hire car — it comes before liability.</div>`);
+    case 'recovery': { const YN = [['', '—'], ['yes', 'Yes'], ['no', 'No']]; return box(`<b>6 · Collect the car → garage</b><div class="grid" style="margin-top:6px">${F('recovery.by', 'Collected by (driver / truck)')}${F('recovery.date', 'Collected on', 'date')}${F('recovery.atGarage', 'At the garage now?', 'select', YN)}${F('recovery.notNeeded', 'Customer drove it in (no recovery)?', 'select', YN)}</div><div class="sub" style="margin-top:6px">Recovery and storage go on the claim — see Money below.</div>`); }
+    case 'writeoff': { const YN = [['', '—'], ['yes', 'Yes'], ['no', 'No']]; return box(`<b>Write-off</b><div class="sub" style="margin:4px 0 6px">If the customer wants their car back, we buy it back for them. Our cut comes out of the payout.</div><div class="grid">${F('writeoff.buyBack', 'Customer wants the car back?', 'select', YN)}${F('writeoff.payout', 'Insurer payout £', 'number')}${F('writeoff.buyBackPrice', 'Buy-back (salvage) price £', 'number')}${F('writeoff.ourCut', 'Our cut £', 'number')}${F('writeoff.payoutIn', 'Payout received on', 'date')}</div>`); }
+    case 'hire': return box(`<b>5 · Hire car through Kindertons — before liability</b>${sent('car')}<div class="sub" style="margin:4px 0">Only if the customer has held a driving licence for 6 months or more <b>and</b> their car is unroadworthy.</div><div class="grid" style="margin-top:6px">${F('hire.licence6m', 'Licence held 6+ months?', 'select', [['', '—'], ['yes', 'Yes'], ['no', 'No']])}${F('hire.unroadworthy', 'Car unroadworthy?', 'select', [['', '—'], ['yes', 'Yes'], ['no', 'No']])}${F('hire.eligible', 'Hire car?', 'select', [['', '—'], ['yes', 'Yes — book it'], ['no', 'No — not eligible / not needed']])}${F('hire.company', 'Hire company')}${F('hire.ref', 'Kindertons reference')}${F('hire.car', 'Car given (reg / model)')}${F('hire.start', 'Out', 'date')}</div><div style="margin-top:8px">${waBtn(c, 'car', 'Tell them Kindertons will call')}</div>`);
+    case 'estimate': return box(`<b>7 · Send the repair estimate</b>${jobLineH(c, 'estimate')}<div class="grid" style="margin-top:6px">${F('money.repair', 'Estimate £ (inc VAT)', 'number')}${F('estimateSent', 'Estimate sent on', 'date')}${F('estimateTo', 'Sent to (insurer / engineer / Qdos)')}${F('repair.approved', 'Repair approved on', 'date')}${F('repair.assessor', 'Approved by (engineer)')}${F('repair.totalLoss', 'Write-off?', 'select', [['', '—'], ['yes', 'Yes — write-off'], ['no', 'No']])}</div><div class="sub" style="margin-top:6px">Put the approval date in when it's approved — or mark it a write-off — and the claim moves on by itself.</div>`);
     case 'repaired': case 'submitted': return box(`<b>${c.stage === 'repaired' ? '10 · Send the invoice' : '11 · Invoice sent — chase payment'}</b>${jobLineH(c, 'invoice')}<div class="grid" style="margin-top:6px">${F('money.repair', 'Repair invoice £ (inc VAT)', 'number')}${F('invoiceNo', 'Invoice no.')}${F('money.submitted', 'Invoice sent on', 'date')}${F('invoiceTo', 'Sent to')}</div><div class="sub" style="margin-top:6px">Hire, storage and recovery go on the claim too — see Money below.</div>`);
     case 'approved': return box(`<b>8 · Repair approved</b>${sent('approved')}<div class="grid" style="margin-top:6px">${F('repair.assessor', 'Engineer / assessor')}${F('repair.approved', 'Approved on', 'date')}</div><div style="margin-top:8px">${waBtn(c, 'approved', 'Tell them it\'s approved')}</div>`);
     default: return '';
@@ -687,9 +694,9 @@ function stepH(c) {
 }
 function nextStep(c) {
   const s = c.stage, p = promise(c);
-  if (p.state === 'open' && ['liability', 'hire'].includes(s)) return 'Get them in a courtesy car (Kindertons) — promise runs out in ' + Math.round(p.left / 3600e3) + 'h';
+  if (p.state === 'open' && ['partner', 'hire'].includes(s)) return 'Get them in a courtesy car (Kindertons) — promise runs out in ' + Math.round(p.left / 3600e3) + 'h';
   return ({ new: 'Message the customer: we\'ve got your claim', acked: 'Make sure they\'ve told their own insurer (and got a reference)', ownins: 'Send the claim to Qdos (📨 below)',
-    partner: 'Qdos checks liability with the other driver\'s insurer', liability: 'Liability agreed → book the courtesy car with Kindertons', hire: 'Courtesy car out → send the repair estimate', estimate: 'Send the estimate, then wait for the repair to be approved',
+    partner: 'Sent to Qdos → hire car next (before liability)', hire: 'Hire car if licence 6+ months and car unroadworthy → then collect the car', recovery: 'Collect the car and bring it to the garage', liability: 'Qdos decides who is at fault', estimate: 'Send our estimate → approved, or write-off', writeoff: 'Write-off: buy back if they want it, take our cut from the payout',
     approved: 'Book the repair (link the pipeline job)', repair: 'Finish the repair', repaired: 'Car back to the customer, stop hire + storage, send the invoice', submitted: 'Invoice sent → chase payment',
     partpaid: 'Chase the rest', paid: 'Close it', closed: '—', rejected: '—' })[s] || '';
 }
