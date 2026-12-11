@@ -11358,7 +11358,7 @@ function mondayOf(offset){
 }
 // 11 Dec 2026: ramp / bay allocated by the office before the job starts (j.bay — j.ramp is the old "already on the ramp" flag).
 // Same list as the workshop app (kith-healthcheck.html BAYS). Ask Logan for the real ramps / bays.
-const BAYS=['Ramp 1','Ramp 2','Ramp 3','Ramp 4','Body bay','Paint booth'];
+const BAYS=['Ramp 1','Ramp 2','Body bay 1','Body bay 2','Body bay 3','Paint booth'];   // Logan 11 Dec: 2 ramps, 3 body bays, 1 paint booth
 function bayTaken(b,j){const d=String(j.bookedFor||'').slice(0,10);return jobs.filter(x=>x.id!==j.id&&x.bay===b&&!/^(done|accounts|receivable|review|followup|collect|ready|lost|closed|archived)/.test(String(x.stage||''))&&(x.stage==='inprog'||(d&&String(x.bookedFor||'').slice(0,10)===d)));}
 function setBay(id,val){
   const j=jobs.find(x=>x.id===id);if(!j)return;
