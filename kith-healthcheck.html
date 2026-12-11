@@ -464,8 +464,13 @@ async function toggleWork(key, on) {
   const jobId = JOB.id, who = (ME && (ME.name || ME)) || 'Mechanic', at = H.ts();
   // 11 Dec 2026 (Logan: "actual hours logged on every job, so you can see real profit"): on Finish the mechanic says how long it
   // really took — pre-filled with the time since Start (to the nearest quarter hour). Feeds job profit and the Brain's learning.
-  let hrs = null, roadTested = false, bodyQc = null;
+  let hrs = null, roadTested = false, bodyQc = null, tyreChk = null;
   if (to === 'done') {
+    // 11 Dec 2026 (Logan: tyres — "just make sure all the other tyres are fine and do a quick tyre check")
+    if (/\btyres?\b|\btires?\b|puncture/i.test(String(JOB.work || ''))) {
+      const fine = confirm('Quick tyre check: are ALL the other tyres fine (tread, cuts, bulges, pressures set)?\n\nOK = all fine   ·   Cancel = something needs doing');
+      tyreChk = fine ? { ok: true } : { ok: false, note: (prompt('Which tyre and what\'s wrong? (e.g. N/S rear 2mm) — goes to the adviser as an upsell', '') || '').trim() };
+    }
     // 11 Dec 2026 (Logan's bodywork flow: "as soon as the paint work is done it must be cleaned … quality check")
     if (isBodyJob(JOB)) { bodyQc = confirm('Has the car been cleaned and quality checked (paint, fit, gaps, no overspray, everything okay)?\n\nOK = yes   ·   Cancel = not yet — the customer won\'t be told it\'s ready');
       if (bodyQc && !(JOB.donePhotos || []).length) toast('Add finished photos on the job card too'); }
@@ -516,13 +521,14 @@ async function workStage(to) {
       d.stage = to; d.stageAt = Date.now();
       d.stageHistory = d.stageHistory || []; const _l = d.stageHistory[d.stageHistory.length - 1]; if (_l && !_l.left) _l.left = Date.now(); d.stageHistory.push({ stage: to, at: Date.now(), by: who });
       if (to === 'inprog') { d.workStartedAt = at; d.workStartedMs = Date.now(); d.workStartedBy = who; if (!d.mechanic) d.mechanic = who; }
-      if (to === 'done') { d.workFinishedAt = at; d.workFinishedMs = Date.now(); d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); d.actualHours = hrs; d.actualHoursBy = who; d.roadTested = roadTested ? { by: who, at: at } : { skipped: true, by: who, at: at }; if (bodyQc !== null) d.bodyQc = { ok: !!bodyQc, by: who, at: at }; }
-      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' : '✓ Work finished on the phone' + (hrs ? ' — ' + hrs + ' h actual' : '') + (roadTested ? ' · road tested' : ' · no road test') + (bodyQc === null ? '' : bodyQc ? ' · cleaned + QC ✓' : ' · clean + QC NOT done')) + ' [' + who + ']' });
+      if (to === 'done') { d.workFinishedAt = at; d.workFinishedMs = Date.now(); d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); d.actualHours = hrs; d.actualHoursBy = who; d.roadTested = roadTested ? { by: who, at: at } : { skipped: true, by: who, at: at }; if (bodyQc !== null) d.bodyQc = { ok: !!bodyQc, by: who, at: at }; if (tyreChk) d.tyreCheck = Object.assign({ by: who, at: at }, tyreChk); }
+      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' : '✓ Work finished on the phone' + (hrs ? ' — ' + hrs + ' h actual' : '') + (roadTested ? ' · road tested' : ' · no road test') + (bodyQc === null ? '' : bodyQc ? ' · cleaned + QC ✓' : ' · clean + QC NOT done') + (tyreChk ? (tyreChk.ok ? ' · other tyres fine' : ' · TYRE UPSELL: ' + (tyreChk.note || 'other tyres need attention')) : '')) + ' [' + who + ']' });
       return d;
     } });
     const i = JOBS.findIndex(x => x.id === jobId);
     if (i > -1) JOBS[i] = Object.assign({}, r.data, { id: jobId });
     JOB = JOBS[i] || JOB; render();
+    if (tyreChk && !tyreChk.ok) { try { await notify('adviser', '🛞 ' + (JOB.reg || 'Car') + ' — tyre upsell', (tyreChk.note || 'Other tyres need attention') + ' (' + who + '). Price it and offer it to the customer before they collect.', { jobId }); } catch (e) {} }
     if (to === 'done') { try { await notify('adviser', '✓ ' + (JOB.reg || 'Car') + ' — work finished', who + ' has finished the work. Check it over and let the customer know.', { jobId }); } catch (e) {} }
     toast(to === 'inprog' ? '▶ Started — the office can see it' : '✓ Finished — the office has been told');
   } catch (e) { toast('Could not save — ' + e.message, 4000); }
