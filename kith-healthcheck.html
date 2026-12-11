@@ -409,7 +409,7 @@ function renderList() {
   const strip = (TAB === 'todo' || TAB === 'mine') && !q ? rampStripH() : '';
   $('list').innerHTML = strip + (rows.length ? rows.map(j => '<button class="job" data-id="' + esc(j.id) + '"><span class="reg">' + esc(j.reg || '—') + '</span><span class="mid"><div class="sub">' +
     esc([[j.make, j.model].filter(Boolean).join(' '), j.name].filter(Boolean).join(' · ') || 'No vehicle details') + '</div><div class="stg">' + esc(STAGE_LABEL[j.stage] || j.stage || '') +
-    (j.bookedFor ? ' · ' + esc(String(j.bookedFor).slice(0, 10)) : '') + (j.bay ? ' · 🔧 ' + esc(j.bay) : '') + '</div></span>' + statusChip(j) + '</button>').join('')
+    (j.bookedFor ? ' · ' + esc(String(j.bookedFor).slice(0, 10)) : '') + (j.bay ? ' · 🔧 ' + esc(j.bay) : '') + (j.partsArrivedAt && !['inprog', 'done'].includes(j.stage) ? ' · 📦 parts here' : '') + '</div></span>' + statusChip(j) + '</button>').join('')
     : '<div class="empty">' + (q ? 'No job matches “' + esc(q) + '”.' : TAB === 'mine' ? 'No cars assigned to you yet — check “To check”, or ask the office to set you as the mechanic.' : TAB === 'todo' ? 'No cars waiting for a health check.' : 'No finished checks yet.') + '</div>');
   $('list').querySelectorAll('[data-id]').forEach(b => b.onclick = () => openJob(b.dataset.id));
 }
@@ -814,6 +814,7 @@ function renderCard() {
     '</div></div>' +
     (ci.concern ? '<div class="note"><b>Customer says</b>' + esc(ci.concern) + '</div>' : '') +
     workToDoH(j) +
+    (j.partsArrivedAt && !['inprog', 'done'].includes(j.stage) ? '<div class="note" style="border-left:4px solid var(--go,#2e7d32)"><b>📦 Parts have arrived</b> ' + esc(j.partsArrivedAt) + '</div>' : '') +
     (parts.length ? '<div class="jobhead"><div class="row"><b style="flex:1">📦 Parts for this job</b><span class="chip">' + parts.length + '</span></div>' +
       parts.map(p => '<div style="padding:.4rem 0;border-top:1px solid var(--line)"><b>' + esc(p.name) + '</b><div class="hint" style="margin:0">' + esc([((parseFloat(p.qty) || 1) !== 1 ? '× ' + p.qty : ''), p.brand, p.oilGrade, p.partNo || p.pn, p.arrived || p.received ? '✓ arrived' : ''].filter(Boolean).join(' · ')) + '</div></div>').join('') + '</div>' : '') +
     jobSheetH() +
