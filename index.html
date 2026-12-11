@@ -10143,6 +10143,7 @@ function subSlotH(j){
   const when=j.bookedFor?String(j.bookedFor).replace('T',' ').slice(0,16):'';
   const last=(j.subSlots||[]).slice(-1)[0];
   const ans=last&&last.ans;
+  const so=(typeof subs!=='undefined'?subs:[]).filter(s=>s&&s.jobId===j.id);
   return '<div style="margin-top:10px;padding:10px;border:1px solid var(--blue);border-radius:8px">'+
     '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--blue);margin-bottom:6px">🔧 '+escHtml(k[0])+' — subcontractor slot</div>'+
     (when?'<div style="font-size:11px;color:var(--dim);margin-bottom:6px">Customer wants <b>'+escHtml(when)+'</b>. Ask the subcontractor if they can take it:</div>'+
@@ -10151,6 +10152,8 @@ function subSlotH(j){
     (last?'<div style="font-size:11px;margin-top:4px">Asked '+escHtml(last.to)+' about '+escHtml(last.slot||'')+' ('+escHtml(last.at)+'): '+
       (ans==='yes'?'<b style="color:var(--green)">✓ they can take it — booking stands</b>':ans==='no'?'<b style="color:var(--red)">✗ they can\'t — reschedule with the customer</b>':
       '<button class="btn btn-sm" style="margin-left:4px;color:var(--green)" onclick="subAns(\''+j.id+'\',\'yes\')">They said yes</button><button class="btn btn-sm" style="margin-left:4px;color:var(--red)" onclick="subAns(\''+j.id+'\',\'no\')">They said no</button>')+'</div>':'')+
+    (so.length?'<div style="font-size:11px;color:var(--green);margin-top:4px">✓ SO raised — '+so.map(s=>escHtml(s.contractor)+(s.date?' '+escHtml(s.date):'')+(s.cost?' · £'+(+s.cost).toFixed(2):'')).join(', ')+'</div>'
+      :'<div style="font-size:11px;color:var(--amber);margin-top:4px">⚠ No SO yet — every subcontractor job goes through the SO pipeline. <button class="btn btn-sm" style="margin-left:4px" onclick="subRaiseSO(\''+j.id+'\')">Raise the SO</button></div>')+
   '</div>';
 }
 function subAsk(jobId,dirId){
@@ -10165,12 +10168,23 @@ function subAsk(jobId,dirId){
   save(j);try{renderDetail();}catch(e){}
   openWa(waLink(num,msg));
 }
+function subRaiseSO(jobId){
+  const j=jobs.find(x=>x.id===jobId);if(!j)return;
+  openNewSub();
+  const last=(j.subSlots||[]).slice(-1)[0];
+  const set=(id,v)=>{const el=document.getElementById(id);if(el&&v!=null&&v!=='')el.value=v;};
+  set('sub-job',j.id);set('sub-work',String(j.work||'').slice(0,400));
+  if(last&&last.to)set('sub-contractor',last.to);
+  if(j.bookedFor)set('sub-date',String(j.bookedFor).slice(0,10));
+  toast('Fill in the cost, check the rest, then Create');
+}
 function subAns(jobId,a){
   const j=jobs.find(x=>x.id===jobId);if(!j)return;const last=(j.subSlots||[]).slice(-1)[0];if(!last)return;
   last.ans=a;last.ansAt=ts();
   j.log=j.log||[];j.log.push({t:ts(),s:'🔧 '+last.to+(a==='yes'?' can take ':' can\'t take ')+last.slot+(a==='yes'?' — booking stands':' — reschedule with the customer')+' ['+brainWho()+']'});
   save(j);try{renderDetail();}catch(e){}
   toast(a==='yes'?'✓ Booking stands':'Reschedule: agree a new time with the customer, then ask again (or ring them)');
+  if(a==='yes'&&!(typeof subs!=='undefined'?subs:[]).some(s=>s&&s.jobId===j.id))setTimeout(()=>subRaiseSO(j.id),300);
 }
 function partsPOButtons(j){return subSlotH(j)+bwOrderH(j)+_partsPOButtons(j);}
 function _partsPOButtons(j){
@@ -20871,6 +20885,10 @@ function createSub(){
   const work=document.getElementById('sub-work')?.value.trim();
   if(!contractor){alert('Select a subcontractor.');return;}
   if(!work){alert('Enter work description.');return;}
+  // 11 Dec 2026 (Logan: "all the subcontractor details must be filled — it must go through the SO pipeline")
+  if(!(parseFloat(document.getElementById('sub-cost')?.value)>0)){alert('Put in what the subcontractor charges us.');return;}
+  if(!document.getElementById('sub-date')?.value){alert('Put in the date with the subcontractor.');return;}
+  if(!document.getElementById('sub-job')?.value&&!confirm('No job picked — the SO won\'t be linked to a car. Carry on?'))return;
   const jobId=document.getElementById('sub-job')?.value;
   const linkedJob=jobId?jobs.find(j=>j.id===jobId):null;
   const sub={
