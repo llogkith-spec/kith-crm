@@ -9,7 +9,7 @@ const src = readFileSync(new URL("./brain.ts", import.meta.url), "utf8");
 const cut = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); if (a < 0 || b < 0) throw new Error("marker missing: " + from); return src.slice(a, b); };
 let code = cut("// 10 Dec 2026 (Logan: \"the pricing seems way off", "function tierFor(") + cut("function partsFor(", "// ─── CLAUDE PROMPTS")
   + cut("const TWO_WORD_MODELS", "const MEMO_ROW") + cut("// engine keyed by its size", "async function knownOps");
-code += "\nexport { partQty, guardTier, srtCap, partsFor, carKey, memoKey };\n";
+code += "\nexport { partQty, guardTier, srtCap, partsFor, carKey, memoKey, lineRange, supplierAverage, basisOfSrt };\n";
 const dir = mkdtempSync(join(tmpdir(), "brainmech-"));
 const file = join(dir, "m.mjs");
 writeFileSync(file, stripTypeScriptTypes(code));
@@ -47,5 +47,19 @@ t("prompt: GM dexos for older Vauxhall", /dexos2/.test(prompt) && /Stellantis\/P
 t("prompt: qty per part", /"qty": 1/.test(prompt) && /Spark plugs: qty = number of cylinders/.test(prompt));
 t("estimate prompt: true book time, per unit", /never inflate the hours yourself/.test(src) && /PER UNIT/.test(src));
 
+
+// 11 Dec 2026: tight range — firm lines add nothing, guesses widen only their share; supplier options averaged
+{ const r = M.lineRange([{ amount: 100, basis: "firm" }, { amount: 50, basis: "firm" }]);
+  t("all firm → ±2% only", near(r.lo, 150 * 1.2 * 0.98) && near(r.hi, 150 * 1.2 * 1.02), JSON.stringify(r)); }
+{ const r = M.lineRange([{ amount: 100, basis: "firm" }, { amount: 100, basis: "ai" }]);
+  t("AI part widens only its share", near(r.lo, (100 + 90) * 1.2) && near(r.hi, (100 + 125) * 1.2), JSON.stringify(r)); }
+{ const r = M.lineRange([{ amount: 200, basis: "ai" }]);
+  t("all AI → the old −10% / +25%", near(r.lo, 200 * 1.2 * 0.9) && near(r.hi, 200 * 1.2 * 1.25), JSON.stringify(r)); }
+{ const r = M.lineRange([{ amount: 100, basis: "memo" }]);
+  t("remembered figure → −5% / +10%", near(r.lo, 114) && near(r.hi, 132), JSON.stringify(r)); }
+t("supplier options averaged top to bottom", M.supplierAverage({ options: [20, 30, 40, 50], net_cost: 20 }) === 35);
+t("supplier options as objects", M.supplierAverage({ options: [{ net: 10 }, { price: 30 }] }) === 20);
+t("one price → that price", M.supplierAverage({ net_cost: 42.5 }) === 42.5);
+t("Autodata time = firm", M.basisOfSrt(true, "autodata") === "firm" && M.basisOfSrt(false, "same as last time for this car") === "memo" && M.basisOfSrt(false, "ai_estimate") === "ai");
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
