@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>KITH Cars — terms for your booking</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+  :root{--gold:#a9842a;--bg:#f6f7f9;--card:#fff;--line:#dfe2e7;--ink:#16181d;--dim:#5f6672;--red:#c8372d;--green:#1f8a4c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:620px;margin:0 auto;padding:22px 16px 60px}
+  h1{color:var(--gold);font-size:22px;margin:0 0 4px}
+  .sub{color:var(--dim);margin:0 0 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+  h2{font-size:15px;margin:14px 0 4px}h2:first-child{margin-top:0}
+  ul{padding-left:20px;margin:4px 0}li{margin:5px 0}
+  label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
+  input[type=text]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-size:16px}
+  .tick{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:15px;color:var(--ink)}
+  .tick input{width:22px;height:22px;margin-top:2px;flex:none}
+  button{width:100%;margin-top:18px;padding:15px;border:0;border-radius:12px;background:var(--gold);color:#fff;font-weight:800;font-size:17px;cursor:pointer}
+  button:disabled{opacity:.5}
+  .ok{border-color:var(--green)} .err{color:var(--red);margin-top:10px}
+  small{color:var(--dim)}
+</style>
+</head>
+<body><main>
+  <h1>KITH Cars — terms for your booking</h1>
+  <p class="sub" id="who">Please read and sign before we start work on your car.</p>
+  <div class="card" id="terms">
+    <h2>Your quote</h2>
+    <ul>
+      <li>Your quote is an estimate for the work agreed. We won't do any extra work or charge more without asking you first.</li>
+      <li>Bodywork quotes are valid for 14 days.</li>
+      <li>Bodywork: stripping the panels down is part of the job. If we find hidden damage once it's stripped, we tell you and price it at the same rates — nothing extra is done until you say yes.</li>
+      <li>Any online booking discount comes off your final bill.</li>
+    </ul>
+    <h2>Deposits</h2>
+    <ul>
+      <li>Bodywork bookings take a £20 booking fee to hold your slot.</li>
+      <li>When parts have to be ordered for your job, we take 50% of the parts cost up front.</li>
+      <li>Bodywork deposits aren't refunded if you cancel (paint and parts are ordered for you), but we keep them as credit towards your next job.</li>
+    </ul>
+    <h2>Paying and collecting</h2>
+    <ul>
+      <li>The balance is paid when the work is done, before the car is collected — bank transfer, card or cash. Payment plans are available through Payment Assist.</li>
+      <li>We don't fit parts you bring in yourself for bodywork jobs.</li>
+    </ul>
+    <h2>Our guarantee</h2>
+    <ul>
+      <li>3 months on our workmanship for mechanical work, 1 year for bodywork.</li>
+      <li>Parts carry their own supplier or manufacturer warranty.</li>
+      <li>Recovery is a transport service and has no workmanship guarantee.</li>
+    </ul>
+    <h2>Your car</h2>
+    <ul>
+      <li>Please take valuables out of the car before you drop it off.</li>
+    </ul>
+    <small>Kith Cars Ltd · Unit 1, Soho Mills, London Road, Hackbridge, SM6 7HN · 020 4629 9469 · Company No 15013598 · VAT No 470844577</small>
+  </div>
+  <div class="card" id="form">
+    <label for="nm">Your full name</label>
+    <input type="text" id="nm" autocomplete="name" placeholder="First and last name">
+    <label class="tick"><input type="checkbox" id="agree"> I've read these terms and agree to them for this booking.</label>
+    <button id="go">Sign</button>
+    <div class="err" id="err"></div>
+  </div>
+</main>
+<script>
+'use strict';
+// 11 Dec 2026 (Logan: "as soon as the booking calendar is there … the terms and conditions need to be signed").
+// Sarah sends this link (kith-autopilot.gs apStepTerms) with the job id (j) and a check code (t). The signature goes into
+// the __terms__ row; the autopilot checks the code and puts it on the job (tcSignedAt / tcSignedName). Same pattern as
+// courtesy.html.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const q = new URLSearchParams(location.search), JOB = (q.get('j') || '').slice(0, 80), TOK = (q.get('t') || '').slice(0, 40),
+  NAME = (q.get('n') || '').replace(/[^\w' -]/g, '').slice(0, 40), REG = (q.get('r') || '').replace(/[^\w ]/g, '').slice(0, 10), DAY = (q.get('d') || '').replace(/[^\w ,:-]/g, '').slice(0, 30);
+if (NAME || REG) document.getElementById('who').textContent = (NAME ? 'Hi ' + NAME + ' — ' : '') + 'please read and sign before we start work' + (REG ? ' on ' + REG.toUpperCase() : '') + (DAY ? ' (booked ' + DAY + ')' : '') + '.';
+let busy = false;
+const err = t => { document.getElementById('err').textContent = t || ''; };
+if (!JOB || !TOK) document.getElementById('form').innerHTML = '<p>This link is missing its details. Please use the link we sent you, or call us on 020 4629 9469.</p>';
+const goBtn = document.getElementById('go');
+if (goBtn) goBtn.onclick = async () => {
+  if (busy) return; err('');
+  const nm = document.getElementById('nm').value.trim();
+  if (nm.split(/\s+/).length < 2) return err('Please put your full name.');
+  if (!document.getElementById('agree').checked) return err('Please tick to agree.');
+  busy = true; goBtn.disabled = true; goBtn.textContent = 'Signing…';
+  const entry = { j: JOB, t: TOK, name: nm.slice(0, 80), at: new Date().toISOString(), ua: navigator.userAgent.slice(0, 120) };
+  try {
+    let saved = false;
+    for (let i = 0; i < 6 && !saved; i++) {
+      const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__terms__&select=data,updated_at', { headers: H })).json();
+      const row = rows[0];
+      if (!row) {
+        const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify({ id: '__terms__', data: { list: [entry] }, updated_at: new Date().toISOString() }) });
+        if (r.ok) saved = true; continue;
+      }
+      const data = row.data || {}; data.list = (data.list || []).concat([entry]).slice(-400);
+      const r = await fetch(SB + '/rest/v1/jobs?id=eq.__terms__&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) });
+      if (r.ok && (await r.json()).length) saved = true;
+      else await new Promise(z => setTimeout(z, 150 + Math.random() * 300));
+    }
+    if (!saved) throw new Error('not saved');
+    const f = document.getElementById('form'); f.classList.add('ok');
+    f.innerHTML = '<b style="color:var(--green)">✓ Signed — thank you, ' + nm.split(/\s+/)[0].replace(/[<>&"]/g, '') + '.</b><p>You\'re all set. We\'ll see you at your booking.</p>';
+  } catch (x) { busy = false; goBtn.disabled = false; goBtn.textContent = 'Sign'; err('Something went wrong — please try again, or call us on 020 4629 9469.'); }
+};
+</script>
+</body></html>
