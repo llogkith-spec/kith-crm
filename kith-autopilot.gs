@@ -2509,6 +2509,7 @@ function apStepQuoteCalls(out, now, cfg, who) {
   ((r && r.data) || []).forEach(function (x) {
     var j = x.data || {}; j.id = x.id;
     if (!j.phone || j.deleted || j.mergedInto || !(+j.estimateSentMs >= since)) return;
+    if (/trade|b2b|fleet|account|insur|warrant|\baa\b|accident|claim/i.test([j.custType, j.customerType, j.source].join(' '))) return;   // retail only — account work gets the quote by email
     var c = j.callFlow || {};
     if (c.kind === 'quote' && (c.quoteMs || 0) >= +j.estimateSentMs) return;   // already called about this quote
     if (/^(texted|calling|connecting)$/.test(c.state || '')) return;               // another call is running on this job

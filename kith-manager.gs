@@ -1314,8 +1314,11 @@ function mgSendByEmail(j) {
   var v = String(j.sendEstimateBy || '').toLowerCase();
   if (/mail/.test(v)) return true;
   if (/whats|\bwa\b|text|sms/.test(v)) return false;
+  // 11 Dec 2026 (Logan: "after my sign-off, retail is a phone call; B2B and insurance work must be sent by email")
+  if (mgIsAccountJob(j) && apIsEmail(j.email)) return true;
   return !apJobNumber(j) && apIsEmail(j.email);
 }
+function mgIsAccountJob(j) { return /trade|b2b|fleet|account|insur|warrant/i.test([j.custType, j.customerType, j.source].join(' ')); }
 function mgSendQuote(R, j, by, said) {
   {
     var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0, num = apJobNumber(j);
