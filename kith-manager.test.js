@@ -728,20 +728,21 @@ console.log('AUTO-SEND. Small retail mechanical quotes go out without Logan');
   const n = w.outbox().length; w.run('2026-11-30T10:03:00Z'); ok(w.outbox().length === n, 'not asked again next minute');
 }
 
-console.log('REVIEW. The day after it is paid, Sarah asks for a review + gives the referral code');
+console.log('REVIEW. Within the hour of being paid (Logan 11 Dec), Sarah asks for a review + referral code + cross-sell voucher');
 {
   const w = world({ jobs: [
     { id: 'RV1', reg: 'RV1OK', make: 'VW', model: 'Golf', name: 'Jo Bloggs', phone: '07700944444', stage: 'review', stageAt: T('2026-11-30T09:00:00Z'), paid: true, paidAt: '2026-11-30T09:00:00Z', referralCode: 'JOB1234' },
-    { id: 'RV2', reg: 'RV2NEW', name: 'Al', phone: '07700955555', stage: 'review', stageAt: T('2026-12-01T09:00:00Z'), paid: true, paidAt: '2026-12-01T09:00:00Z' },
+    { id: 'RV2', reg: 'RV2NEW', name: 'Al', phone: '07700955555', stage: 'review', stageAt: T('2026-12-01T10:30:00Z'), paid: true, paidAt: '2026-12-01T10:30:00Z' },
     { id: 'RV3', reg: 'RV3BAD', name: 'Bo', phone: '07700966666', stage: 'review', stageAt: T('2026-11-30T09:00:00Z'), paid: true, paidAt: '2026-11-30T09:00:00Z', notes: 'customer unhappy, wants a refund' },
     { id: 'RV4', reg: 'RV4UNP', name: 'Cy', phone: '07700977777', stage: 'receivable', stageAt: T('2026-11-29T09:00:00Z') }
   ] });
   w.run('2026-12-01T11:00:00Z');
   const rv = w.outbox().filter(m => m.kind === 'review');
-  ok(rv.length === 1 && rv[0].jobId === 'RV1' && /Google review/.test(rv[0].text) && /JOB1234/.test(rv[0].text), 'paid yesterday: review + referral code');
+  ok(rv.length === 1 && rv[0].jobId === 'RV1' && /Google review/.test(rv[0].text) && /JOB1234/.test(rv[0].text), 'paid over an hour ago: review + referral code'); ok(/£50 off any bodywork with code BODY50-/.test(rv[0].text) && /valid for a year/.test(rv[0].text), 'mechanical job → £50 bodywork voucher, referral valid a year'); ok(w.job('RV1').crossVoucher && w.job('RV1').crossVoucher.amount === 50, 'voucher saved on the job');
   ok(w.job('RV1').reviewSentAt, 'marked on the job');
   w.run('2026-12-01T11:05:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'only once');
-  w.run('2026-12-01T19:30:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'not out of hours');
+  w.run('2026-12-01T20:30:00Z'); ok(w.outbox().filter(m => m.kind === 'review').length === 1, 'not out of hours (paid 30 min ago at 11:05, then after 8pm)');
+  w.run('2026-12-02T08:30:00Z'); ok(w.outbox().filter(m => m.kind === 'review' && m.jobId === 'RV2').length === 1, 'next morning: the one paid at 10:30 goes');
 }
 
 console.log('44. Joseph moves jobs when Logan tells him; not for others');
@@ -1887,15 +1888,16 @@ console.log('89. MOT / service reminders + win-back (Logan 5 Dec: "just all thre
 {
   const w = world({ jobs: [] }), c = w.ctx, D = 864e5, now = Date.parse('2026-12-07T11:30:00Z');
   const job = (id, num, daysAgo, work, extra) => Object.assign({ id, name: 'Sam Smith', phone: num, reg: 'AB12CDE', make: 'Ford', model: 'Focus', stage: 'followup', payStatus: 'Paid', paidAt: new Date(now - daysAgo * D).toISOString(), work }, extra || {});
-  let plan = c.mgLifePlan([job('m1', '07700900001', 340, 'MOT test')], {}, now, {}, {});
-  ok(plan.length === 1 && plan[0].kind === 'mot_reminder', 'MOT we did 340 days ago → MOT reminder');
+  let plan = c.mgLifePlan([job('m1', '07700900001', 352, 'MOT test')], {}, now, {}, {});
+  ok(plan.length === 1 && plan[0].kind === 'mot_reminder', 'MOT we did 352 days ago (2 weeks before due) → MOT reminder');
   ok(/MOT on your .*AB12CDE.* is due around/.test(c.mgLifeText(plan[0])), 'MOT text names the reg and the due date');
-  plan = c.mgLifePlan([job('s1', '07700900002', 340, 'Full service')], {}, now, {}, {});
-  ok(plan.length === 1 && plan[0].kind === 'service_reminder', 'service 340 days ago → service reminder');
-  ok(c.mgLifePlan([job('m2', '07700900003', 340, 'MOT', { motRemindedAt: 'x' })], {}, now, {}, {}).length === 0, 'once per job');
-  ok(c.mgLifePlan([job('m3', '07700900004', 340, 'MOT')], { '447700900004': 1 }, now, {}, {}).length === 0, 'not while a job is open on the number');
-  ok(c.mgLifePlan([job('m4', '07700900005', 340, 'MOT'), job('m5', '07700900005', 20, 'MOT')], {}, now, {}, {}).filter(p => p.kind === 'mot_reminder').length === 0, 'not if we did a newer MOT on that car');
-  ok(c.mgLifePlan([job('m6', '07700900006', 340, 'MOT')], {}, now, { motDue: { on: true } }, {}).length === 0, 'skipped when the Campaigns screen already does MOT reminders');
+  plan = c.mgLifePlan([job('s1', '07700900002', 352, 'Full service')], {}, now, {}, {});
+  ok(plan.length === 1 && plan[0].kind === 'service_reminder', 'service 352 days ago → service reminder');
+  ok(c.mgLifePlan([job('m2', '07700900003', 352, 'MOT', { motRemindedAt: 'x' })], {}, now, {}, {}).length === 0, 'once per job');
+  ok(c.mgLifePlan([job('m3', '07700900004', 352, 'MOT')], { '447700900004': 1 }, now, {}, {}).length === 0, 'not while a job is open on the number');
+  ok(c.mgLifePlan([job('m4', '07700900005', 352, 'MOT'), job('m5', '07700900005', 20, 'MOT')], {}, now, {}, {}).filter(p => p.kind === 'mot_reminder').length === 0, 'not if we did a newer MOT on that car');
+  ok(c.mgLifePlan([job('m6', '07700900006', 352, 'MOT')], {}, now, { motDue: { on: true } }, {}).length === 0, 'skipped when the Campaigns screen already does MOT reminders');
+  ok(c.mgLifePlan([job('m7', '07700900013', 340, 'MOT')], {}, now, {}, {}).filter(p => p.kind === 'mot_reminder').length === 0, '340 days (25 days before due) → too early now (Logan 11 Dec: 2 weeks before)');
   plan = c.mgLifePlan([job('w1', '07700900007', 200, 'Brake pads')], {}, now, {}, {});
   ok(plan.length === 1 && plan[0].kind === 'winback' && /£20 off/.test(c.mgLifeText(plan[0])), '6+ months since the last visit → win-back with the offer');
   ok(c.mgLifePlan([job('w2', '07700900008', 100, 'Brake pads')], {}, now, {}, {}).length === 0, 'not before 6 months');
@@ -2693,6 +2695,14 @@ console.log('11 Dec: Sudha rings 5 h after Aisha\'s payment text');
   ok(said.length === 1 && /ring Test Customer/.test(said[0][1]) && said[0][0] === 'Sudha', '6 h after the text → Sudha asked to ring (once)');
   ok(R.items['chasecall:J1'].done && !R.items['chasecall:J2'].done, '2 h after → not yet');
   C.aiChaseCall(R); ok(said.length === 1, 'not asked twice');
+}
+
+console.log('11 Dec: bad Google review → Logan at once');
+{
+  const w = world(), C = w.ctx;
+  ok(C.mgStarsOf('Sam left a 2 star review') === 2 && C.mgStarsOf('Rating: ★★★★★') === 5 && C.mgStarsOf('nothing here') === 0, 'star count read from the email');
+  const cv = C.mgCrossVoucher({ reg: 'AB12CDE', work: 'Respray rear bumper', bookSide: 'bodywork' }, Date.parse('2026-12-11T12:00:00Z'));
+  ok(cv && cv.amount === 30 && /OIL30-/.test(cv.code) && /Mar(ch)? 2027/.test(cv.expires), 'bodywork job → £30 oil service voucher, 3 months');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

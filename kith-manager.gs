@@ -391,6 +391,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { aiMoneySummary(R); });           // 2j. Aisha: daily money summary to Logan + Sudha (18:00, 5 Dec)
   apSafe(function () { mgScopeStep(R); });              // 2i3. Sarah: once booked, the work list + price breakdown + what's NOT included → customer confirms (Logan 4 Dec)
   mgReviewAsk(R);                                       // 2i2.
+  apSafe(function () { mgBadReviews(R); });             // 11 Dec: 1–3 star Google review → Logan at once
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
   apSafe(function () { aiInvoiceMail(R); });
@@ -4040,22 +4041,53 @@ function mgScopeStep(R) {
     j.scopeSentAt = apTs();
   });
 }
+// 11 Dec 2026 (Logan): review + referral go out on the day, within the hour of the job being done (was the day after).
+// Referral: £20 credit each, valid a year. Cross-sell voucher with it (retail): mechanical job → £50 off bodywork;
+// bodywork job → £30 off an oil service; vouchers expire in 3 months. Code + expiry saved on the job (crossVoucher).
+var MG_REVIEW_DELAY_MS = 3600e3;
+function mgCrossVoucher(j, now) {
+  if (!mgRetail(j) || apIsClaimJob(j)) return null;
+  var body = apSideOf(j) === 'bodywork', exp = apLondon(new Date(now + 91 * 864e5), 'd MMMM yyyy');
+  var code = (body ? 'OIL30-' : 'BODY50-') + String(j.reg || j.id || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-6);
+  return { kind: body ? 'oil' : 'body', amount: body ? 30 : 50, code: code, expires: exp,
+    text: body ? '£30 off an oil service' : '£50 off any bodywork' };
+}
+// 11 Dec 2026 (Logan: "bad review alert, instantaneous"). Every run, Joseph looks in the KITH inbox for Google's
+// new-review emails from the last day; 1–3 stars → Logan told at once (each review once). Anything with no star count
+// is skipped. Also: a customer whose reply to Sarah reads as a complaint is already flagged by the complaint check.
+function mgBadReviews(R) {
+  if (typeof GmailApp === 'undefined') return;
+  if (R.now - (R.items.badRevAt || 0) < 4 * 60e3) return; R.items.badRevAt = R.now;
+  var th = apSafe(function () { return GmailApp.search('from:(google.com) subject:review newer_than:1d', 0, 10); }, []) || [];
+  th.forEach(function (t) {
+    var m = t.getMessages(); m = m[m.length - 1]; var id = 'badrev:' + m.getId(); if (R.items[id]) return;
+    var body = String(m.getPlainBody() || '').slice(0, 3000), subj = String(m.getSubject() || '');
+    var stars = mgStarsOf(subj + '\n' + body); R.items[id] = { t: R.now, stars: stars };
+    if (stars && stars <= 3 && R.logan) R.sayNow(R.logan, '⚠️⭐ Bad Google review — ' + stars + ' star' + (stars === 1 ? '' : 's') + '. ' + subj + '\n' + body.replace(/\s+/g, ' ').slice(0, 300) + '\nRing them today and reply to the review.', null, 'Joseph');
+  });
+}
+function mgStarsOf(s) {
+  var m = String(s).match(/\b([1-5])\s*(?:\/\s*5|out of 5|stars?|★)/i); if (m) return +m[1];
+  var b = String(s).match(/★+/); return b ? Math.min(5, b[0].length) : 0;
+}
 function mgReviewAsk(R) {
-  if (!mgOpen(R.now) || mgLondonMins(R.now) < 10 * 60 || mgLondonMins(R.now) >= 18 * 60) return;
+  if (!mgOpen(R.now) || mgLondonMins(R.now) < 8 * 60 || mgLondonMins(R.now) >= 20 * 60) return;
   R.jobs.forEach(function (j0) {
     var j = R.jobsById[j0.id]; if (!j || j.reviewSentAt || R.items['rev:' + j.id]) return;
     if (['done', 'accounts', 'receivable', 'review', 'followup'].indexOf(j.stage) < 0) return;
     var paid = j.paid || /^paid/i.test(String(j.payStatus || ''));
     if (!paid && j.stage !== 'review') return;
     var paidAt = Date.parse(j.paidAt || '') || mgStageSince(j);
-    if (!paidAt || R.now - paidAt < 18 * 3600e3) return;            // the day after, not the minute it's paid
+    if (!paidAt || R.now - paidAt < MG_REVIEW_DELAY_MS) return;     // 11 Dec: within the hour of the job being done
     if (mgOwnCompany(j) || aiWarrantyJob(j)) return;
     var said = [j.notes, j.signOffNote, (j.log || []).slice(-15).map(function (l) { return l && l.s; }).join(' ')].join(' ');
     if (MG_COMPLAINT_RE.test(said)) { R.items['rev:' + j.id] = { t: R.now, skipped: 'complaint' }; mgAct(R, 'note', j, 'Sarah', 'No review request — the job mentions a complaint or comeback'); return; }
-    var ref = j.referralCode && mgRetail(j) ? '\n\nKnow someone who needs a garage or bodyshop? Give them your code ' + j.referralCode + ' — they get £20 off their first job, and you get £20 off your next one.' : '';
+    var ref = j.referralCode && mgRetail(j) ? '\n\nKnow someone who needs a garage or bodyshop? Give them your code ' + j.referralCode + ' — they get £20 off their first job, and you get £20 credit off your next one (valid for a year).' : '';
+    var cv = j.crossVoucher || mgCrossVoucher(j, R.now);
+    if (cv) ref += '\n\nAnd a thank-you from us: ' + cv.text + ' with code ' + cv.code + ' — valid until ' + cv.expires + '.';
     if (mgCustomer(R, j, 'review', 'Hi ' + apFirst(j.name) + ', thank you for choosing KITH Cars for your ' + apVeh(j) + '. If you\'re happy with the work, a quick Google review would really help us:\n' + MG_REVIEW_URL + ref, 'review request' + (ref ? ' + referral code' : ''))) {
       R.items['rev:' + j.id] = { t: R.now };
-      if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (auto)'; return x; });
+      if (R.live) apCasJob(j.id, function (x) { x.reviewSentAt = apTs(); x.reviewSentBy = 'Sarah (auto)'; if (cv && !x.crossVoucher) x.crossVoucher = { kind: cv.kind, amount: cv.amount, code: cv.code, expires: cv.expires, at: apTs() }; return x; });
     }
   });
 }
@@ -4254,7 +4286,8 @@ function mgLifePlan(jobs, openNums, now, auto, optedOut) {
       var seenReg = {};
       list.forEach(function (x) {
         if (pick || !x.k[k]) return; var reg = String(x.j.reg || '').toUpperCase().replace(/\s/g, ''); if (seenReg[reg]) return; seenReg[reg] = 1;   // the LAST one per car
-        var age = (now - x.t) / D, lo = k === 'mot' ? 330 : 335, hi = k === 'mot' ? 345 : 350;
+        // 11 Dec 2026 (Logan: "MOT reminders two weeks before due") — from 14 days before (day 351), catch-up to 7 days before
+        var age = (now - x.t) / D, lo = 351, hi = 358;
         if (age < lo || age > hi || x.j[k + 'RemindedAt']) return;
         if (list.some(function (y) { return y.t > x.t && y.k[k] && String(y.j.reg || '').toUpperCase().replace(/\s/g, '') === reg; })) return;
         pick = { kind: k === 'mot' ? 'mot_reminder' : 'service_reminder', j: x.j, due: x.t + 365 * D, num: n };
