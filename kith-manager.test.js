@@ -2680,5 +2680,20 @@ console.log('11 Dec: bodywork needs clean + quality check before the ready messa
   ok(!/free/.test(w.ctx.apCourtesyOffer({ work: 'Timing belt', srtLines: [{ book: 4 }] })), 'long mechanical job: no free day');
 }
 
+console.log('11 Dec: Sudha rings 5 h after Aisha\'s payment text');
+{
+  const w = world(), C = w.ctx, said = [];
+  const now = Date.parse('2026-12-14T15:00:00Z');   // Monday, open
+  const sudha = { name: 'Sudha', wa: '447000000001', roles: ['accounts'] };
+  const j = { id: 'J1', name: 'Test Customer', phone: '07000000000', reg: 'AB12CDE', stage: 'receivable', quote: 120, payments: [] };
+  const R = { now, staff: [sudha], items: { 'chasecall:J1': { t: now - 6 * 3600e3, amt: 120 }, 'chasecall:J2': { t: now - 2 * 3600e3, amt: 50 } },
+    jobsById: { J1: j, J2: Object.assign({}, j, { id: 'J2' }) }, jobs: [j], live: false, acts: [], jobLog: {}, log: [],
+    sayNow: (p, t) => { said.push([p.name, t]); return true; } };
+  C.aiChaseCall(R);
+  ok(said.length === 1 && /ring Test Customer/.test(said[0][1]) && said[0][0] === 'Sudha', '6 h after the text → Sudha asked to ring (once)');
+  ok(R.items['chasecall:J1'].done && !R.items['chasecall:J2'].done, '2 h after → not yet');
+  C.aiChaseCall(R); ok(said.length === 1, 'not asked twice');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
