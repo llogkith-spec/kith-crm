@@ -2705,5 +2705,17 @@ console.log('11 Dec: bad Google review → Logan at once');
   ok(cv && cv.amount === 30 && /OIL30-/.test(cv.code) && /Mar(ch)? 2027/.test(cv.expires), 'bodywork job → £30 oil service voucher, 3 months');
 }
 
+console.log('11 Dec: Sudha "AB12CDE link" → Aisha sends the customer a card link for the balance');
+{
+  const w = world({ jobs: [{ id: 'PL1', reg: 'PL19ABC', name: 'Ian Moss', phone: '07700900777', stage: 'done', stageAt: T('2026-12-11T10:00:00Z'), quote: 240, work: 'front pads and discs' }] });
+  w.ctx.makePayLink = b => ({ ok: true, url: 'https://buy.stripe.com/test_' + b.jobId, amount: b.amount });
+  w.run('2026-12-11T10:59:00Z');
+  w.staffSays(SU, '2026-12-11T11:00:00Z', 'PL19ABC link');
+  w.run('2026-12-11T11:00:30Z');
+  const pl = w.outbox().filter(m => m.kind === 'paylink');
+  ok(pl.length === 1 && /£240\.00/.test(pl[0].text) && /test_PL1/.test(pl[0].text), 'customer gets the card link for the balance');
+  ok(to(w, SU).some(m => /Card link for £240\.00 sent/.test(m.text)), 'Sudha told it went');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

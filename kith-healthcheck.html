@@ -549,6 +549,13 @@ async function workStage(to) {
     JOB = JOBS[i] || JOB; render();
     if (tyreChk && !tyreChk.ok) { try { await notify('adviser', '🛞 ' + (JOB.reg || 'Car') + ' — tyre upsell', (tyreChk.note || 'Other tyres need attention') + ' (' + who + '). Price it and offer it to the customer before they collect.', { jobId }); } catch (e) {} }
     if (to === 'done') { try { await notify('adviser', '✓ ' + (JOB.reg || 'Car') + ' — work finished', who + ' has finished the work. Check it over and let the customer know.', { jobId }); } catch (e) {} }
+    // 11 Dec 2026 (Logan: "the mechanic presses complete on the app — that sends a message saying the vehicle is done to
+    // Sudha; Sudha sends a payment link or gets Aisha to. They pay when the keys are handed over."). Text to Sudha.
+    if (to === 'done') { try {
+      await KithCore.staff(); const s = KithCore.find('Sudha'); let tel = String((s && (s.wa || s.phone)) || '').replace(/\D/g, ''); if (tel.startsWith('0')) tel = '44' + tel.slice(1);
+      if (tel) { const text = '✅ ' + (JOB.reg || 'Car') + ' is done — ' + who + ' pressed Complete' + (JOB.name ? ' (' + JOB.name + ')' : '') + '. Send the payment link (or reply "' + (JOB.reg || '') + ' link" and Aisha will). They pay before the keys are handed over.';
+        await H.updateRow({ url: CFG.url, key: CFG.key, rowId: '__outbox__', mutate: d => { d.msgs = [{ id: 'MSG' + Date.now() + '-done', kind: 'staff_ping', jobId, leadId: '', to: tel, email: '', route: ['whatsapp', 'sms'], text, smsText: text, status: 'queued', tries: 0, sentVia: '', error: '', by: who, at: new Date().toISOString(), t: Date.now() }].concat(d.msgs || []).slice(0, 3000); return d; } }); }
+    } catch (e) { console.warn('done text', e); } }
     toast(to === 'inprog' ? '▶ Started — the office can see it' : '✓ Finished — the office has been told');
   } catch (e) { toast('Could not save — ' + e.message, 4000); }
 }

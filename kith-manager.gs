@@ -1777,7 +1777,7 @@ function mgQuestions(R, cfg) {
       if (!batch.length) return;
       // house rules: "rule: …", "rules", "delete rule 3" (4 Dec 2026)
       batch.forEach(function (m) { apSafe(function () { mgUpsellFromText(R, p, m.text); }); });   // 5 Dec: "also needs …" → upsell for the Sales CRM (message still handled below)
-      batch = batch.filter(function (m) { if (aiTillReply(R, p, m) || mgInvDateCommand(R, p, m.text) || mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiFileCommand(R, p, m.text) || mgQcCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
+      batch = batch.filter(function (m) { if (aiTillReply(R, p, m) || mgInvDateCommand(R, p, m.text) || mgXmasCommand(R, p, m.text) || mgLostCommand(R, p, m.text) || mgMoveCommand(R, p, m.text) || aiFileCommand(R, p, m.text) || mgQcCommand(R, p, m.text) || mgBeatCommand(R, p, m.text) || aiMonthCommand(R, p, m.text) || aiBankCommand(R, p, m.text) || aiLinkCommand(R, p, m.text) || mgPaidCommand(R, p, m.text) || mgRuleCommand(R, p, m.text)) { m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now; return false; } return true; });
       if (!batch.length) return;
       // invoice changes: straight to the invoice editor, answered in this pass — no AI round trip
       var inv = batch.filter(function (m) { return mgInvMsg(R, p, m.text); });
@@ -3406,6 +3406,28 @@ function aiChaseCall(R) {
 }
 // "KC-1234 paid" / "AB12CDE paid" / "paid KC-1234 £250 bank" from accounts, Logan or Sudha → the job is marked paid
 // (payStatus Paid, paidAt, Review stage). Several at once: "KC-1234 KC-1250 paid".
+// 11 Dec 2026 (Logan: "the mechanic presses complete → message to Sudha → Sudha sends a payment link or gets Aisha to").
+// "AB12CDE link" / "KC-1234 link" / "send link AB12CDE" from Sudha, accounts or Logan → Aisha texts the customer a card
+// link for the balance (they pay before the keys are handed over) and tells the sender.
+function aiLinkCommand(R, p, text) {
+  if (!p || !(p === R.logan || mgHas(p, 'director') || mgHas(p, 'accounts') || mgHas(p, 'workshop'))) return false;
+  var t = String(text || '').trim();
+  if (!/^(?:send (?:the )?(?:payment |pay |card )?link\b[\s\S]{0,40}|[\s\S]{0,40}\b(?:pay(?:ment)? )?link)\s*[.!]?$/i.test(t) || t.length > 60) return false;
+  var jobs = mgKcJobs(R, t);
+  if (!jobs.length) { var flat = t.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    R.jobs.forEach(function (j) { var r = mgReg(j); if (r && r.length >= 5 && flat.indexOf(r) >= 0 && ['paid', 'closed'].indexOf(j.stage) < 0) jobs.push(j); }); }
+  if (!jobs.length) return false;
+  jobs.slice(0, 3).forEach(function (j) {
+    var bal = aiBalance(j);
+    if (bal < 1) { R.sayNow(p, '💷 ' + mgVehLine(j) + ' — nothing to pay on it (balance £' + bal.toFixed(2) + ').', j, 'Aisha'); return; }
+    var link = apSafe(function () { return makePayLink({ amount: bal, jobId: j.id, kind: 'balance', reg: j.reg, jobNo: mgKc(R, j) }); }, null);
+    if (!link || !link.ok) { R.sayNow(p, '💷 Couldn\'t make a card link for ' + mgVehLine(j) + ' — take card payment on the machine when they collect (£' + bal.toFixed(2) + ').', j, 'Aisha'); return; }
+    var sent = mgCustomer(R, j, 'paylink', 'Hi ' + apFirst(j.name) + ', your ' + apVeh(j) + ' is done. The balance is £' + bal.toFixed(2) + ' — you can pay by card here: ' + link.url + ' (we hand the keys over once it\'s paid). — KITH Cars', 'payment link (asked by ' + p.name + ')');
+    if (R.live) apCasJob(j.id, function (x) { x.payLinks = (x.payLinks || []).concat([{ kind: 'balance', url: link.url, amount: bal, at: apTs(), by: 'Aisha (' + p.name + ')' }]); return x; });
+    R.sayNow(p, '💷 ' + (sent ? 'Card link for £' + bal.toFixed(2) + ' sent to ' + (j.name || 'the customer') : 'Card link made but the customer message is off — send it yourself: ' + link.url) + ' · ' + mgVehLine(j), j, 'Aisha');
+  });
+  return true;
+}
 function mgPaidCommand(R, p, text) {
   if (!p || !(p === R.logan || mgHas(p, 'director') || mgHas(p, 'accounts') || mgHas(p, 'workshop'))) return false;
   var t = String(text || '').trim();
