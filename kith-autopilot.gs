@@ -247,6 +247,7 @@ function autopilotRun() {
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
+    apSafe(function () { apStepTerms(out, now); });   // 11 Dec: booked retail customers sign the T&Cs (terms.html)
     try { apStepLeadCalls(out, now); } catch (e) { out.notes.push('lead calls: ' + String(e && e.message || e).slice(0, 160)); }   // 8 Dec: website lead → text → ring an online adviser → put through
     try { apStepWebDupes(out, now); } catch (e) { out.notes.push('website duplicates: ' + String(e && e.message || e).slice(0, 160)); }     // 8 Dec: website form sent twice → merged (strict: same phone + reg + work)
     apSafe(function () { apStepLoganFeed(out, now); });     // 6 Dec: every 30 min, Logan gets what Sarah's customers want      // 6 Dec: courtesy car — customer asks → T&Cs link; signed → on the job, team told
@@ -988,6 +989,51 @@ function apCourtesyOffer(j) {
   if (apIsClaimJob(j)) return ' Need a car while yours is being repaired? On your claim the hire car is arranged by our accident management rental team — just reply "hire car" and they\'ll be in touch.';
   if (apClaimUnknown(j)) return ' Need a car while yours is with us? Just reply "courtesy car" and I\'ll sort the right one (it depends if it\'s going through insurance).';
   return ' Need a courtesy car while yours is with us? It\'s £40 + VAT a day — just reply "courtesy car".';
+}
+// 11 Dec 2026 (Logan: "as soon as it's on the booking calendar … the terms and conditions need to be signed"). Same
+// pattern as the courtesy car: every booked RETAIL job gets one text/WhatsApp with the signing link (terms.html?j=&t=);
+// the page drops the signature in __terms__; this checks the code and puts it on the job (tcSignedAt / tcSignedName).
+// Trade / fleet / B2B / insurance / warranty / AA skip it (their account agreement covers them — 30 Nov decision).
+var AP_TERMS_URL = 'https://llogkith-spec.github.io/kith-crm/terms.html';
+var AP_TERMS_STAGES = ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait'];
+function apTermsToken(jobId) {
+  var s = String(jobId) + '|terms|' + (apProp('COURTESY_SECRET') || apProp('SHARED_SECRET') || 'kith-terms'), h = 2166136261;
+  for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h.toString(36);
+}
+function apTermsLink(j) {
+  return AP_TERMS_URL + '?j=' + encodeURIComponent(j.id) + '&t=' + apTermsToken(j.id) + (j.name ? '&n=' + encodeURIComponent(apFirst(j.name)) : '') +
+    (j.reg ? '&r=' + encodeURIComponent(String(j.reg).replace(/\s/g, '').toUpperCase()) : '') + (j.bookedFor ? '&d=' + encodeURIComponent(String(j.bookedFor).slice(0, 16)) : '');
+}
+function apTermsNeeded(j) {
+  if (!j || !j.phone || j.tcSignedAt || j.tcAskedAt || j.deleted || j.mergedInto || !j.bookedFor) return false;
+  var t = [j.custType, j.customerType, j.source].join(' ');
+  if (/trade|b2b|fleet|account|insur|warrant|\baa\b|accident|claim/i.test(t)) return false;
+  return AP_TERMS_STAGES.indexOf(j.stage) >= 0;
+}
+function apStepTerms(out, now) {
+  var msgs = [];
+  // 1) ask: booked retail jobs with no signature yet, once
+  var r = apSb('jobs?select=id,data&data->>stage=in.(' + AP_TERMS_STAGES.join(',') + ')&limit=60');
+  ((r && r.data) || []).forEach(function (x) {
+    var j = x.data || {}; j.id = x.id;
+    if (!apTermsNeeded(j)) return;
+    var ok = apCasJob(j.id, function (k) { if (k.tcAskedAt || k.tcSignedAt) return null; k.tcAskedAt = apTs(); k.log = (k.log || []).concat([{ t: apTs(), s: '📝 Terms & conditions link sent to sign' }]); return k; });
+    if (!ok) return;
+    msgs.push(apMsg({ kind: 'booking_terms', jobId: j.id, leadId: j.leadId || '', phone: j.phone, route: ['whatsapp', 'sms'], idSuffix: '-tc' + String(j.id).slice(-8),
+      text: 'Hi' + (apFirst(j.name) ? ' ' + apFirst(j.name) : '') + ', you\'re booked in' + (j.reg ? ' (' + String(j.reg).toUpperCase() + ')' : '') + '. Before we start, please read and sign our terms — it takes 30 seconds: ' + apTermsLink(j) + ' – KITH Cars' }));
+    out.notes.push('terms: link sent for ' + j.id);
+  });
+  // 2) signatures in
+  var row = apGetRow('__terms__'), list = ((row && row.data) || {}).list || [], done = {};
+  list.forEach(function (e, i) {
+    if (!e || e.done || !e.j) return;
+    if (e.t !== apTermsToken(e.j)) { done[i] = 'bad code'; return; }
+    var got = apCasJob(e.j, function (k) { if (k.tcSignedAt) return null; k.tcSignedAt = e.at; k.tcSignedName = e.name; k.log = (k.log || []).concat([{ t: apTs(), s: '✍️ Terms & conditions signed by ' + e.name }]); return k; });
+    done[i] = got ? 'ok' : 'already / no job';
+  });
+  if (Object.keys(done).length) apCasRow('__terms__', function (d) { (d.list || []).forEach(function (e, i) { if (done[i]) { e.done = done[i]; e.doneAt = apTs(); } }); return d; });
+  if (msgs.length) apQueue(msgs);
 }
 function apStepCourtesy(out, now) {
   _apAmcJobs = null;

@@ -1307,5 +1307,24 @@ console.log('Item 15. Quote sent → customer texted → rings Logan only → pr
   ok(!(w.get('J201').callFlow), 'quote calls OFF on calls.html: nothing happens');
 }
 
+console.log('Item 16. Booked retail job → T&Cs link once; signed on terms.html → on the job; trade skipped (11 Dec)');
+{
+  const w = world({ props: { AUTOPILOT: 'on', WA_PAUSE: 'Account in review', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
+  w.put('J300', job({ id: 'J300', name: 'Ms Jane Test', phone: '07700 900331', stage: 'booked', bookedFor: '2026-12-15 09:00', custType: 'Retail' }));
+  w.put('J301', job({ id: 'J301', name: 'Fleet Co', phone: '07700 900332', stage: 'booked', bookedFor: '2026-12-15 10:00', custType: 'Trade' }));
+  w.run();
+  const dec = x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } };
+  const sms = w.calls.sms.map(dec);
+  ok(sms.some(x => /sign our terms/.test(x) && /terms\.html\?j=J300/.test(x)), 'retail customer got the signing link');
+  ok(!sms.some(x => /terms\.html\?j=J301/.test(x)), 'trade customer skipped');
+  ok(!!w.get('J300').tcAskedAt, 'job marked as asked');
+  const n1 = w.calls.sms.length; w.run(); ok(!w.calls.sms.slice(n1).map(dec).some(x => /terms\.html/.test(x)), 'not sent twice');
+  const tok = w.ctx.apTermsToken('J300');
+  w.put('__terms__', { list: [{ j: 'J300', t: tok, name: 'Jane Test', at: '2026-12-11T00:30:00Z' }, { j: 'J300', t: 'bad', name: 'Faker', at: 'x' }] });
+  w.run();
+  ok(w.get('J300').tcSignedAt && w.get('J300').tcSignedName === 'Jane Test', 'signature put on the job');
+  const L = w.get('__terms__').list; ok(L[0].done === 'ok' && L[1].done === 'bad code', 'wrong code refused');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
