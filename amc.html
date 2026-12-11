@@ -191,6 +191,9 @@ function flags(c) {
   if (c.hire && c.hire.start && !c.hire.end) f.push(`<span class="pill blue">car out ${m.hireDays}d</span>`);
   if (c.storage && c.storage.start && !c.storage.end) f.push(`<span class="pill blue">storage ${m.stDays}d</span>`);
   if (m.owed > 0.5 && ['submitted', 'partpaid'].includes(c.stage)) f.push(`<span class="pill amber">owed ${gbp(m.owed)}</span>`);
+  // 11 Dec 2026 (Logan): Qdos pays within 24 hours of the invoice and takes an 8% cut
+  const subAt = (c.money || {}).submitted;
+  if (subAt && m.owed > 0.5 && ['submitted', 'partpaid'].includes(c.stage) && Date.now() - Date.parse(subAt) > 2 * 864e5) f.push(`<span class="pill red">Qdos late — due within 24h of ${esc(subAt)}</span>`);
   if (!c.jobId && ['approved', 'repair', 'repaired'].includes(c.stage)) f.push('<span class="pill red">no repair job linked</span>');
   return f.join('');
 }
@@ -611,7 +614,7 @@ function drawPanel() {
   <div class="sec"><h4>Money — what the claim is worth</h4><div class="grid">
     ${F('money.repair', 'Repair £ (inc VAT)', 'number')}${F('money.fees', 'Admin / referral fees £', 'number')}${F('money.other', 'Other £ (valet, loss of use…)', 'number')}${F('money.submitted', 'Claim submitted on', 'date')}</div>
     <table style="margin-top:8px"><tr><td>Repair</td><td class="n">${gbp(m.items.repair)}</td></tr><tr><td>Courtesy car (${m.hireDays} days)</td><td class="n">${gbp(m.items.hire)}</td></tr><tr><td>Storage (${m.stDays} days)</td><td class="n">${gbp(m.items.storage)}</td></tr><tr><td>Recovery</td><td class="n">${gbp(m.items.recovery)}</td></tr><tr><td>Fees + other</td><td class="n">${gbp(m.items.fees + m.items.other)}</td></tr>${m.items.writeoffPayout ? `<tr><td>Write-off payout${num((c.writeoff || {}).ourCut) ? ' (our cut ' + gbp(num(c.writeoff.ourCut)) + ')' : ''}</td><td class="n">${gbp(m.items.writeoffPayout)}</td></tr>` : ''}
-      <tr><td><b>Claim total</b></td><td class="n"><b>${gbp(m.total)}</b></td></tr><tr><td>Paid in</td><td class="n">${gbp(m.paid)}</td></tr><tr><td><b>Still owed</b></td><td class="n" style="color:${m.owed > 0.5 ? 'var(--amber)' : 'var(--green)'}"><b>${gbp(m.owed)}</b></td></tr></table>
+      <tr><td><b>Claim total</b></td><td class="n"><b>${gbp(m.total)}</b></td></tr><tr><td>Paid in</td><td class="n">${gbp(m.paid)}</td></tr><tr><td><b>Still owed</b></td><td class="n" style="color:${m.owed > 0.5 ? 'var(--amber)' : 'var(--green)'}"><b>${gbp(m.owed)}</b></td></tr><tr><td class="sub">Qdos keeps 8% — we should get</td><td class="n sub">${gbp(m.total * 0.92)}</td></tr></table><div class="sub" style="margin-top:4px">Qdos pays within 24 hours of the invoice, less their 8% cut.</div>
     <div style="margin-top:8px"><b>Payments in</b>${(c.payments || []).map((pp, i) => `<div class="sub">${esc(pp.date)} · ${gbp(pp.amount)} · ${esc(pp.from || '')} ${esc(pp.ref || '')} <button class="btn sm red" onclick="CUR.payments.splice(${i},1);drawPanel()">✕</button></div>`).join('') || '<div class="sub">None yet.</div>'}
       <div class="grid" style="margin-top:6px"><label class="f">Date<input id="pdate" type="date"></label><label class="f">Amount £<input id="pamt" type="number"></label><label class="f">From<input id="pfrom" placeholder="insurer / partner"></label><label class="f">Ref<input id="pref"></label></div>
       <button class="btn sm" style="margin-top:6px" onclick="addPay()">+ Add payment</button></div></div>
