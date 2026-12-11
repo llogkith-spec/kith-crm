@@ -15,7 +15,7 @@ function world(opts) {
   const put = (id, data) => { rows[id] = { data: JSON.parse(JSON.stringify(data)), updated_at: stamp() }; };
   const props = Object.assign({ TPL_CHECK_V2: String(Date.now()), WA_PAUSE: 'off', SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123',
     AUTOPILOT: 'test', AP_TOCRM: 'off' }, opts.props || {});
-  const calls = { meta: [], brain: [], triage: [], adviser: [], patches: 0 };
+  const calls = { meta: [], brain: [], triage: [], adviser: [], patches: 0, sms: [] };
   let conflictOnce = opts.conflictOnce || null;   // row id to bump once between read and write
   const W = {
     open: new Set(opts.window || []),          // numbers inside the 24-hour window
@@ -28,6 +28,7 @@ function world(opts) {
   const resp = (code, obj) => ({ getResponseCode: () => code, getContentText: () => obj == null ? '' : JSON.stringify(obj) });
   const UrlFetchApp = { fetch(url, o) {
     o = o || {}; const method = (o.method || 'get').toLowerCase();
+    if (url.startsWith('https://api.twilio.com')) { calls.sms.push(typeof o.payload === 'string' ? o.payload : JSON.stringify(o.payload)); return resp(201, { sid: 'SM' + calls.sms.length }); }
     const body = o.payload ? JSON.parse(o.payload) : null;
     if (url.startsWith('https://graph.facebook.com')) {
       calls.meta.push(body);
@@ -74,7 +75,7 @@ function world(opts) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
     UrlFetchApp,
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
-    Utilities: { sleep() {}, formatDate: (d, tz, f) => {
+    Utilities: { sleep() {}, base64Encode: x => Buffer.from(String(x)).toString('base64'), formatDate: (d, tz, f) => {
       const p = k => new Intl.DateTimeFormat('en-GB', Object.assign({ timeZone: 'Europe/London' }, k)).format(d);
       if (f === 'yyyy-MM-dd') return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(d);
       if (f === 'u') return String(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p({ weekday: 'short' })) + 1);
@@ -1240,6 +1241,30 @@ console.log('Item 13. Sarah answers in the customer\'s language; the team sees E
   const l = w.get('__leads__').leads[0], out = l.messages.filter(m => m.dir === 'out').slice(-1)[0], inn = l.messages.filter(m => m.dir === 'in').slice(-1)[0];
   ok(out && /Dzień dobry/.test(out.text) && out.en === 'Good morning! What is the reg?' && out.lang === 'Polish', 'reply in Polish, English kept for the team');
   ok(inn && inn.en === 'Hello, I need brakes', 'customer message translated for the team');
+}
+
+console.log('Item 14. WhatsApp paused: team messages go by text with the Team page link; customers by text (11 Dec)');
+{
+  const props = { WA_PAUSE: 'Account in review', AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' };
+  const w = world({ props });
+  w.put('__outbox__', { msgs: [
+    { id: 'T1', kind: 'staff_ping', to: '447700900111', route: ['whatsapp'], text: 'Joseph: KC-1 needs pricing', status: 'queued', t: NOW - 60e3 },
+    { id: 'C1', kind: 'message', to: '447700900222', route: ['whatsapp', 'sms'], text: 'Your car is ready', status: 'queued', t: NOW - 60e3 } ] });
+  w.run();
+  const sms = w.calls.sms.map(x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } });
+  ok(sms.some(x => /KC-1 needs pricing/.test(x) && /kith-team\.html/.test(x)), 'team message went by text with the Team page link');
+  ok(sms.some(x => /Your car is ready/.test(x)), 'customer message went by text');
+  ok(!w.calls.meta.length, 'nothing went to WhatsApp while paused');
+  const box = (w.get('__outbox__').msgs || []);
+  ok(box.every(m => m.status === 'sent'), 'both marked sent');
+  const live = (w.get('__msgcfg__') || {}).live || {};
+  ok(/review/i.test(live.waPaused || '') && live.teamSms === true, 'heartbeat tells the Chats page WhatsApp is paused and team texts are on');
+}
+{
+  const w = world({ props: { WA_PAUSE: 'Account in review', AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', AP_TEAM_SMS: 'off' } });
+  w.put('__outbox__', { msgs: [ { id: 'T2', kind: 'staff_ping', to: '447700900111', route: ['whatsapp'], text: 'Joseph: hi', status: 'queued', t: NOW - 60e3 } ] });
+  w.run();
+  ok(!w.calls.sms.length && (w.get('__outbox__').msgs[0].status === 'queued'), 'AP_TEAM_SMS=off: team message held (shows on the Team page only)');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');

@@ -2126,7 +2126,12 @@ function apStepSend(out, now) {
     var staffOk = typeof waStaffNumber === 'function' && waStaffNumber() && !(typeof waPausedFor === 'function' && waPausedFor(true));
     // 9 Dec (Logan: "how can I talk to customers while WhatsApp is banned?"): customer messages that may go by text go by SMS
     var smsOk = apSmsReady();
+    // 11 Dec 2026 (Logan: "WhatsApp is banned — how do the agents keep running and everyone keep talking?"): with no team
+    // number, Joseph / Aisha / Sarah's messages to staff go by TEXT, with a link to the Team page where staff reply.
+    // Script Property AP_TEAM_SMS = off stops it (cost).
+    var teamSms = smsOk && !staffOk && !/^off$/i.test(String(apProp('AP_TEAM_SMS', '') || ''));
     var kept = due.filter(function (m) { var rt = m.route || []; if (smsOk && rt.indexOf('sms') >= 0 && AP_TEAM_KINDS.indexOf(m.kind) < 0) { m._smsOnly = true; return true; }
+      if (teamSms && AP_TEAM_KINDS.indexOf(m.kind) >= 0 && m.to) { m._smsOnly = true; m._teamSms = true; return true; }
       return rt[0] === 'email' || (staffOk && AP_TEAM_KINDS.indexOf(m.kind) >= 0); });
     out.waPaused = waHeld; out.wouldSend += due.length - kept.length;
     if (due.length > kept.length) out.notes.push('WhatsApp paused (' + waHeld + ') — ' + (due.length - kept.length) + ' message(s) held');
@@ -2186,8 +2191,8 @@ function apStepSend(out, now) {
         var rs = apSendSms(m.to, m.smsText || m.text, doc);
         if (rs.ok) r = rs; else r.error = r.error + ' · text: ' + rs.error;
       }
-    } else if (route.indexOf('sms') >= 0 && apSmsReady()) {
-      r = apSendSms(m.to, m.smsText || m.text, doc);
+    } else if ((route.indexOf('sms') >= 0 || m._teamSms) && apSmsReady()) {
+      r = apSendSms(m.to, m._teamSms ? apTeamSmsText(m) : (m.smsText || m.text), doc);
     } else {
       r = { ok: false, error: route.indexOf('whatsapp') >= 0 ? 'WhatsApp not set up' : 'text messages not set up' };
     }
@@ -2319,6 +2324,9 @@ function apHeartbeat(out) {
     data.live = data.live || {};
     data.live.whatsapp = out.mode === 'on' && apWhatsAppReady();
     data.live.sms = out.mode === 'on' && apSmsReady();
+    // 11 Dec 2026: the Chats page shows "WhatsApp paused — replies go by text" from these
+    data.live.waPaused = apSafe(function () { return typeof waPaused === 'function' ? waPaused() : ''; }, '');
+    data.live.teamSms = !!(data.live.waPaused && data.live.sms && !(typeof waStaffNumber === 'function' && waStaffNumber()) && !/^off$/i.test(String(apProp('AP_TEAM_SMS', '') || '')));
     data.autopilot = { at: out.at, mode: out.mode, version: AP_VERSION, last: { agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges,
       sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '', managerError: mgErr.join(' | ').slice(0, 500),   // 3 Dec 2026: Joseph's error shows here
       freeDays: apSafe(function () { return apFreeDays('mechanical', 6, Date.now()).map(function (f) { return f.label; }); }, []),
@@ -2330,6 +2338,12 @@ function apHeartbeat(out) {
 /* ================================================================ helpers */
 function apWhatsAppReady() { return !!(apProp('META_TOKEN') && apProp('PHONE_ID')); }
 function apSmsReady() { return !!(apProp('TWILIO_SID') && apProp('TWILIO_TOKEN') && apProp('TWILIO_FROM')); }
+// 11 Dec 2026: a team message sent by text while WhatsApp is paused — staff reply on the Team page, not by text
+var AP_TEAM_PAGE = 'https://llogkith-spec.github.io/kith-crm/kith-team.html';
+function apTeamSmsText(m) {
+  var t = String(m.text || '').trim(); if (t.length > 1300) t = t.slice(0, 1297) + '…';
+  return t + '\n\nReply on the KITH Team page (not by text): ' + AP_TEAM_PAGE;
+}
 function apSendSms(to, text, doc) {
   if (typeof sendSms !== 'function') return { ok: false, error: 'kith-relay.gs v4 is not in this project', permanent: true };
   var r = sendSms(doc ? { to: to, text: text, document: doc } : { to: to, text: text });
