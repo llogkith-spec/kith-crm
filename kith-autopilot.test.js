@@ -55,6 +55,11 @@ function world(opts) {
         return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.bookedFor >= from)
           .map(id => { const d = rows[id].data; return { id, stage: d.stage, bookedFor: d.bookedFor, bookedUntil: d.bookedUntil || null,
             bookSide: d.bookSide || null, calSide: d.calSide || null, work: d.work || null, mergedInto: d.mergedInto || null }; })); }
+      if (q.get('data->callFlow->>state')) { const sts = q.get('data->callFlow->>state').replace(/^in\.\(|\)$/g, '').split(',');
+        return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.callFlow && sts.includes(rows[id].data.callFlow.state)).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }))); }
+      if (q.get('data->>estimateSentMs')) { const from = +q.get('data->>estimateSentMs').replace(/^gte\./, '');
+        return resp(200, Object.keys(rows).filter(id => rows[id].data && +rows[id].data.estimateSentMs >= from).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }))); }
+      if (/^like\./.test(q.get('id') || '')) return resp(200, []);
       const st = (q.get('data->>stage') || '').replace(/^in\.\(|\)$/g, '').split(',');
       return resp(200, Object.keys(rows).filter(id => rows[id].data && st.includes(rows[id].data.stage))
         .map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at })));
@@ -1265,6 +1270,41 @@ console.log('Item 14. WhatsApp paused: team messages go by text with the Team pa
   w.put('__outbox__', { msgs: [ { id: 'T2', kind: 'staff_ping', to: '447700900111', route: ['whatsapp'], text: 'Joseph: hi', status: 'queued', t: NOW - 60e3 } ] });
   w.run();
   ok(!w.calls.sms.length && (w.get('__outbox__').msgs[0].status === 'queued'), 'AP_TEAM_SMS=off: team message held (shows on the Team page only)');
+}
+
+console.log('Item 15. Quote sent → customer texted → rings Logan only → press 1 puts him through (11 Dec)');
+{
+  const props = { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', TWILIO_VOICE_FROM: '+447700900998', RELAY_URL: 'https://relay.test/exec' };
+  const w = world({ props });
+  w.put('__callcfg__', { numbers: { Logkith: '07700900500', Elvis: '07700900501' }, days: [1,2,3,4,5,6,7], from: '00:00', to: '23:59' });
+  w.put('J200', job({ id: 'J200', name: 'Mr Test Person', phone: '07700 900777', estimateSentMs: NOW - 60e3, quoteTotal: 432, stage: 'contacted' }));
+  w.run();
+  const dec = x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } };
+  const j1 = w.get('J200'), cf = j1.callFlow || {};
+  ok(cf.kind === 'quote' && cf.only === 'Logkith' && cf.state === 'texted', 'quote call started for Logan only: ' + JSON.stringify(cf).slice(0, 120));
+  ok(w.calls.sms.map(dec).some(x => /Logan from KITH Cars will call you/.test(x)), 'customer texted that Logan will call');
+  // a minute later the next run rings Logan
+  w.rows.J200.data.callFlow.textedAt = NOW - 2 * 60e3;
+  const before = w.calls.sms.length; w.run();
+  const placed = w.calls.sms.slice(before).map(dec).filter(x => /07700900500|447700900500/.test(x));
+  ok(placed.length === 1, 'rang Logan\'s number (and nobody else)');
+  ok(!w.calls.sms.slice(before).map(dec).some(x => /900501/.test(x)), 'Elvis not rung');
+  ok((w.get('J200').callFlow || {}).state === 'calling' && w.get('J200').callFlow.who === 'Logkith', 'job shows Logan being rung');
+  // the same quote is not called about twice
+  w.rows.J200.data.callFlow.state = 'spoke'; const b2 = w.calls.sms.length; w.run();
+  ok(w.calls.sms.length === b2, 'no second call for the same quote');
+  // the spoken script
+  const say = w.ctx.leadCall({ lc: 'say', job: 'J200', who: 'Logkith', AccountSid: 'AC1' });
+  w.rows.J200.data.callFlow.state = 'calling';
+  const say2 = String(w.ctx.leadCall({ lc: 'say', job: 'J200', who: 'Logkith', AccountSid: 'AC1' }));
+  ok(/Quote call/.test(say2) && /432 pounds/.test(say2) && /Press 1/.test(say2), 'Logan hears it is a quote call with the total, press 1');
+}
+{
+  const w = world({ props: { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', TWILIO_VOICE_FROM: '+447700900998' } });
+  w.put('__callcfg__', { quoteOn: false, numbers: { Logkith: '07700900500' }, days: [1,2,3,4,5,6,7], from: '00:00', to: '23:59' });
+  w.put('J201', job({ id: 'J201', phone: '07700 900778', estimateSentMs: NOW - 60e3 }));
+  w.run();
+  ok(!(w.get('J201').callFlow), 'quote calls OFF on calls.html: nothing happens');
 }
 
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
