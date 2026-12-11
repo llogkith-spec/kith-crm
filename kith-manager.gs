@@ -100,7 +100,8 @@ var MG_SETTINGS_DEFAULT = {
   noShowMin: 30,              // Sarah messages a no-show this long after their time
   progressEveryH: 3,          // Sarah's progress updates while the car is in
   collectGraceDays: 1,        // then parking applies
-  parkingPerDay: 20,          // £ a day
+  parkingPerDay: 20,          // (old — 11 Dec: now per hour, below)
+  parkingPerHour: 5,          // 11 Dec 2026 (Logan): £5 an hour, from 24 h after the customer was told it's ready
   customerMsgs: true,         // Sarah's automatic customer messages (progress, payment, collection, no-show, car ready)
   customerMsgsFrom: '2026-12-01T15:15:00Z',   // 1 Dec 2026 (Logan): only jobs that reached their stage after this —
                               // the CRM is full of old finished jobs. No-shows always go (they're today's bookings).
@@ -3167,15 +3168,17 @@ function mgProgress(R) {
 // Ready but not collected: reminder after the grace day, then a daily reminder with parking
 function mgCollection(R) {
   if (!mgOpen(R.now) || mgLondonMins(R.now) < 10 * 60) return;
-  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), grace = (parseFloat(R.S.collectGraceDays) || 1) * 864e5, fee = parseFloat(R.S.parkingPerDay) || 20;
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), grace = (parseFloat(R.S.collectGraceDays) || 1) * 864e5, fee = parseFloat(R.S.parkingPerHour) || 5;
   R.jobs.forEach(function (j0) {
     var j = R.jobsById[j0.id]; if (!j || ['done', 'accounts', 'receivable'].indexOf(j.stage) < 0 || j.collectedAt || !j.readyMsgSent) return;
     var ready = mgParseTs(j.readyMsgSent); if (!ready || R.now - ready < grace) return;
     var k = 'col:' + j.id + ':' + today; if (R.items[k]) return;
-    var from = mgNiceDate(ready + grace), days = Math.ceil((R.now - ready - grace) / 864e5);   // every started day counts
-    var txt = 'Hi ' + apFirst(j.name) + ', your ' + apVeh(j) + ' is ready and waiting for you. Please collect it as soon as you can. Parking of £' + fee + ' a day applies from ' + from +
-      (days >= 1 ? ' (£' + (days * fee) + ' so far)' : '') + '. Reply if you need to arrange a time.';
-    if (mgCustomer(R, j, 'collect', txt, 'collection reminder' + (days >= 1 ? ', £' + (days * fee) + ' parking so far' : ''))) R.items[k] = { t: R.now };
+    // 11 Dec 2026 (Logan): storage £5 an hour, from 24 hours after the customer was told — every started hour counts
+    var from = mgNiceDate(ready + grace) + ' ' + apLondon(new Date(ready + grace), 'HH:mm'), hrs = Math.ceil((R.now - ready - grace) / 3600e3), owed = hrs * fee;
+    var txt = 'Hi ' + apFirst(j.name) + ', your ' + apVeh(j) + ' is ready and waiting for you. Please collect it as soon as you can. Storage of £' + fee + ' an hour applies from ' + from +
+      (hrs >= 1 ? ' (£' + owed + ' so far)' : '') + '. Reply if you need to arrange a time.';
+    if (mgCustomer(R, j, 'collect', txt, 'collection reminder' + (hrs >= 1 ? ', £' + owed + ' storage so far' : ''))) { R.items[k] = { t: R.now };
+      if (R.live && hrs >= 1) apCasJob(j.id, function (x) { x.storageOwed = owed; x.storageFrom = ready + grace; return x; }); }
   });
 }
 // ── Payment answers (5 Dec 2026) ─────────────────────────────────────────────────────────────────────────────
