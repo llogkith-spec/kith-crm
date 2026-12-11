@@ -1307,6 +1307,14 @@ console.log('Item 15. Quote sent → customer texted → rings Logan only → pr
   ok(!(w.get('J201').callFlow), 'quote calls OFF on calls.html: nothing happens');
 }
 
+{
+  const w = world({ props: { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', TWILIO_VOICE_FROM: '+447700900998' } });
+  w.put('__callcfg__', { numbers: { Logkith: '07700900500' }, days: [1,2,3,4,5,6,7], from: '00:00', to: '23:59' });
+  w.put('J202', job({ id: 'J202', phone: '07700 900779', estimateSentMs: NOW - 60e3, custType: 'Insurance' }));
+  w.run();
+  ok(!(w.get('J202').callFlow), 'insurance / B2B quote: no quote call (they get it by email)');
+}
+
 console.log('Item 16. Booked retail job → T&Cs link once; signed on terms.html → on the job; trade skipped (11 Dec)');
 {
   const w = world({ props: { AUTOPILOT: 'on', WA_PAUSE: 'Account in review', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });

@@ -4376,6 +4376,8 @@ function sendPref(j){
   const v=String(j.sendEstimateBy||'').toLowerCase();
   if(/mail/.test(v))return 'email';
   if(/whats|wa\b/.test(v))return 'whatsapp';
+  // 11 Dec 2026 (Logan): B2B / trade / fleet / insurance / warranty quotes go by email; retail is a phone call from Logan
+  if(/trade|b2b|fleet|account|insur|warrant/i.test([j.custType,j.customerType,j.source].join(' '))&&/@/.test(String(j.email||'')))return 'email';
   return '';
 }
 function b2bDiagNoQuote(j){

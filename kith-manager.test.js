@@ -2657,5 +2657,16 @@ console.log('136. GSF emails one invoice: PDF read, order number = reg finds the
   ok(m && /scanned on this PO at £24\.00 but the emailed copy says £30\.00/.test(m.text), 'already-scanned invoice cross-checked');
 }
 
+console.log('11 Dec: B2B / insurance quotes by email; retail and STJ not');
+{
+  const w = world();
+  const E = j => w.ctx.mgSendByEmail(Object.assign({ name: 'A Person', phone: '07700900123', email: 'a@b.co' }, j));
+  ok(E({ custType: 'Insurance' }) === true, 'insurance → email');
+  ok(E({ custType: 'Trade' }) === true && E({ custType: 'B2B' }) === true && E({ custType: 'Fleet' }) === true, 'trade / B2B / fleet → email');
+  ok(E({ custType: 'Retail' }) === false, 'retail with a phone → not email (Logan calls)');
+  ok(E({ custType: 'Trade', name: 'STJ' }) === false, 'STJ keeps WhatsApp');
+  ok(E({ custType: 'Insurance', email: '' }) === false, 'no email on the job → not email');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
