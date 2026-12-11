@@ -10069,7 +10069,7 @@ const BW_SUPPLIERS=[{k:'partpanel',name:'Part Panel',rx:/part[s]?\s*panel/i},{k:
 // 11 Dec 2026 (Logan: "we only order tyres from one supplier … Croydon Pearly Tyres … on WhatsApp"; in stock → use the stock)
 const TYRE_SUPPLIERS=[{k:'croydontyres',name:'Croydon Pearly Tyres',rx:/croydon.*tyre|pearly/i,tyre:true}];
 // 11 Dec 2026 (Logan: "even for mechanical you can get messages for estimating prices instead of being on the phone"). GSF is the main supplier.
-const MECH_SUPPLIERS=[{k:'gsf',name:'GSF Car Parts',rx:/\bgsf\b/i,mech:true}];
+const MECH_SUPPLIERS=[{k:'gsf',name:'GSF Car Parts',rx:/\bgsf\b/i,mech:true},{k:'bmw',name:'BMW',rx:/^bmw\b/i,mech:true,makes:/\b(bmw|mini)\b/i}];   // BMW added 11 Dec (Logan); shown on BMW / MINI cars
 const isTyrePart=p=>/\btyres?\b|\btires?\b/i.test(String((p&&p.name)||''));
 function bwSupplier(k){const b=BW_SUPPLIERS.concat(TYRE_SUPPLIERS,MECH_SUPPLIERS).find(x=>x.k===k);if(!b)return null;
   const d=(DIRECTORY||[]).find(x=>x&&x.active!==false&&b.rx.test(x.name||''));
@@ -10081,7 +10081,7 @@ function mechAskH(j){
   return '<div style="margin-top:10px;padding:10px;border:1px solid var(--gold);border-radius:8px">'+
     '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--gold);margin-bottom:6px">📲 Ask for parts prices on WhatsApp</div>'+
     (list.length?'<div style="font-size:11px;color:var(--dim);margin-bottom:6px">'+list.length+' part'+(list.length===1?'':'s')+' — tap, WhatsApp opens with the car, VIN and parts written out, asking for price and delivery. No phone call.</div>'+
-      MECH_SUPPLIERS.map(b=>'<button class="btn btn-gold btn-sm" style="margin:0 6px 6px 0" onclick="bwOrder(\''+j.id+'\',\''+b.k+'\')">'+escHtml(b.name)+'</button>').join(''):'')+
+      MECH_SUPPLIERS.filter(b=>!b.makes||b.makes.test([j.make,j.model,j.vehicle,j.car].join(' '))).map(b=>'<button class="btn btn-gold btn-sm" style="margin:0 6px 6px 0" onclick="bwOrder(\''+j.id+'\',\''+b.k+'\')">'+escHtml(b.name)+'</button>').join(''):'')+
     (last?'<div style="font-size:11px;color:var(--green);margin-top:4px">✓ Last asked '+escHtml(last.to)+' '+escHtml(last.at)+' by '+escHtml(last.by)+'</div>':'')+
   '</div>';
 }
