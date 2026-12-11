@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — recovery jobs</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+  :root { --ink:#1a1a2e; --dim:#6b6b7b; --line:#e4e4ea; --gold:#b8860b; --green:#2e7d32; --red:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f6f8; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 16px; }
+  h1 { margin:0; font-size:19px; } .sub { color:var(--dim); font-size:13px; }
+  main { max-width:760px; margin:0 auto; padding:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:12px; font-weight:700; color:var(--dim); margin:8px 0 3px; }
+  input, select, textarea { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:10px 14px; cursor:pointer; }
+  .go { background:var(--ink); color:#fff; width:100%; margin-top:12px; }
+  .sm { padding:5px 9px; font-size:12px; background:#fff; border:1px solid var(--line); }
+  .price { font-size:22px; font-weight:800; margin-top:8px; }
+  details summary { cursor:pointer; font-weight:700; }
+  .msg { font-size:13px; margin-top:8px; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; padding:1px 8px; border-radius:20px; background:#eef; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Recovery jobs</h1>
+  <div class="sub">Price by distance → job texted to the recovery company → repair job opened → claim link if it was an accident</div>
+</header>
+<main>
+  <details class="card" id="setbox">
+    <summary>Settings — recovery company and prices</summary>
+    <div class="row">
+      <div><label for="sName">Recovery company</label><input id="sName"></div>
+      <div><label for="sPhone">Their mobile (for the job text)</label><input id="sPhone" inputmode="tel"></div>
+    </div>
+    <div class="row">
+      <div><label for="sBase">Call-out price £ (covers the first miles)</label><input id="sBase" inputmode="decimal"></div>
+      <div><label for="sInc">Miles included in the call-out</label><input id="sInc" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <div><label for="sMile">Price per extra mile £</label><input id="sMile" inputmode="decimal"></div>
+      <div><label for="sClaim">Non-fault claim form link</label><input id="sClaim" placeholder="https://…"></div>
+    </div>
+    <button class="go" id="saveSet">Save settings</button>
+    <div class="msg" id="setOut"></div>
+  </details>
+
+  <div class="card">
+    <b>New recovery</b>
+    <div class="row">
+      <div><label for="nm">Customer name</label><input id="nm" autocomplete="off"></div>
+      <div><label for="ph">Customer phone</label><input id="ph" inputmode="tel" autocomplete="off"></div>
+    </div>
+    <div class="row">
+      <div><label for="reg">Reg</label><input id="reg" style="text-transform:uppercase"></div>
+      <div><label for="car">Make / model</label><input id="car"></div>
+    </div>
+    <label for="from">Pick-up address / postcode</label><input id="from">
+    <label for="to">Drop-off</label><input id="to" value="KITH Cars, Unit 1 Soho Mills, London Road, Hackbridge SM6 7HN">
+    <div class="row">
+      <div><label for="mi">Miles (pick-up → drop-off)</label><input id="mi" inputmode="decimal"></div>
+      <div><label for="acc">Was it an accident?</label><select id="acc"><option value="no">No — breakdown</option><option value="nonfault">Yes — not their fault</option><option value="fault">Yes — their fault / not sure</option></select></div>
+    </div>
+    <label for="what">What's wrong / notes</label><textarea id="what" rows="2"></textarea>
+    <div class="price" id="price">£—</div>
+    <div class="sub" id="priceHow"></div>
+    <label for="pOver">Price to charge £ (change if needed)</label><input id="pOver" inputmode="decimal">
+    <button class="go" id="send">Send to the recovery company and open the repair job</button>
+    <div class="msg" id="out"></div>
+  </div>
+  <div id="list" class="sub">Loading…</div>
+</main>
+<script>
+// 11 Dec 2026 (Logan): recovery is subcontracted. Job details go to the recovery company by text automatically, priced by
+// distance; after a recovery the car comes to KITH with a repair job opened; an accident gets the non-fault claim link.
+// Row __recovery__ = { cfg: {...}, list: [...] }. Messages go through the outbox (__outbox__); the job is a normal CRM job.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => { const n = parseFloat(String(v || '').replace(/[£,\s]/g, '')); return isNaN(n) ? 0 : n; };
+let CFG = {}, LIST = [];
+async function casRow(id, mutate) {
+  for (let i = 0; i < 6; i++) {
+    const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H })).json();
+    const row = rows && rows[0];
+    if (!row) { const d = mutate({}); if (!d) return true;
+      const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify({ id, data: d, updated_at: new Date().toISOString() }) });
+      if (r.ok) return true; continue; }
+    const d = mutate(JSON.parse(JSON.stringify(row.data || {}))); if (!d) return true;
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data: d, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) return true;
+    await new Promise(r => setTimeout(r, 300 + Math.random() * 500));
+  }
+  return false;
+}
+const intl = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '44' + d.slice(1); return d; };
+const ts = () => new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function jobId() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', d = new Date(); let r = ''; for (let i = 0; i < 5; i++) r += A[Math.floor(Math.random() * 32)];
+  return 'J' + String(d.getFullYear() % 100).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + r; }
+function outMsg(kind, to, text, jobIdV) { return { id: 'MSG' + Date.now() + '-' + Math.floor(Math.random() * 999), kind, jobId: jobIdV || '', leadId: '', to: intl(to), email: '', route: ['whatsapp', 'sms'], text, smsText: text, status: 'queued', tries: 0, sentVia: '', error: '', by: 'Recovery page', at: new Date().toISOString(), t: Date.now() }; }
+
+function priceOf(miles) {
+  const base = num(CFG.base), inc = num(CFG.inc), per = num(CFG.mile);
+  if (!base && !per) return null;
+  return Math.round((base + Math.max(0, miles - inc) * per) * 100) / 100;
+}
+function showPrice() {
+  const p = priceOf(num($('mi').value));
+  $('price').textContent = p == null ? '£—' : '£' + p.toFixed(2);
+  $('priceHow').textContent = p == null ? 'Set the prices in Settings first — or type the price below.' : '£' + num(CFG.base).toFixed(2) + ' call-out (first ' + num(CFG.inc) + ' miles) + £' + num(CFG.mile).toFixed(2) + ' a mile after that';
+  if (p != null && !$('pOver').dataset.touched) $('pOver').value = p.toFixed(2);
+}
+$('mi').oninput = showPrice; $('pOver').oninput = () => $('pOver').dataset.touched = '1';
+
+async function load() {
+  try { const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__recovery__&select=data', { headers: H })).json(); const d = (rows[0] || {}).data || {}; CFG = d.cfg || {}; LIST = d.list || []; }
+  catch (e) { $('list').textContent = 'Could not load — check the connection.'; return; }
+  $('sName').value = CFG.name || ''; $('sPhone').value = CFG.phone || ''; $('sBase').value = CFG.base || ''; $('sInc').value = CFG.inc || ''; $('sMile').value = CFG.mile || ''; $('sClaim').value = CFG.claim || '';
+  if (!CFG.phone) $('setbox').open = true;
+  showPrice(); render();
+}
+function render() {
+  if (!LIST.length) { $('list').innerHTML = '<div class="card sub">No recoveries yet.</div>'; return; }
+  $('list').innerHTML = LIST.slice(0, 50).map(r => '<div class="card"><b>' + esc(r.reg || '—') + '</b> · ' + esc(r.name) + ' · £' + (+r.price || 0).toFixed(2) + ' · ' + esc(r.miles) + ' mi' +
+    '<div class="sub">' + esc(r.from) + ' → KITH · ' + esc(r.at) + (r.accident !== 'no' ? ' · accident (' + (r.accident === 'nonfault' ? 'non-fault' : 'fault / not sure') + ')' : '') + '</div>' +
+    '<div class="sub">' + (r.texted ? 'Recovery company texted ✓' : 'Recovery company NOT texted') + ' · ' + (r.jobId ? 'repair job ' + esc(r.jobId) + ' ✓' : 'no repair job') + (r.claimSent ? ' · claim link sent ✓' : '') + '</div>' +
+    '<div style="margin-top:6px"><span class="pill">' + esc(r.status || 'sent') + '</span> ' +
+    [['arrived', 'Car at KITH'], ['cancelled', 'Cancelled']].map(([k, l]) => '<button class="sm" onclick="setSt(\'' + r.id + '\',\'' + k + '\')">' + l + '</button>').join(' ') + '</div></div>').join('');
+}
+async function setSt(id, st) { await casRow('__recovery__', d => { const r = (d.list || []).find(x => x.id === id); if (!r) return null; r.status = st; r.statusAt = new Date().toISOString(); return d; }); load(); }
+$('saveSet').onclick = async () => {
+  const c = { name: $('sName').value.trim(), phone: $('sPhone').value.trim(), base: $('sBase').value.trim(), inc: $('sInc').value.trim(), mile: $('sMile').value.trim(), claim: $('sClaim').value.trim() };
+  const ok = await casRow('__recovery__', d => { d.cfg = c; return d; });
+  $('setOut').innerHTML = ok ? '<span style="color:var(--green)">✓ Saved</span>' : '<span style="color:var(--red)">Could not save</span>'; if (ok) { CFG = c; showPrice(); }
+};
+$('send').onclick = async () => {
+  const r = { id: 'R' + Date.now(), name: $('nm').value.trim(), phone: $('ph').value.trim(), reg: $('reg').value.trim().toUpperCase(), car: $('car').value.trim(), from: $('from').value.trim(), to: $('to').value.trim(),
+    miles: num($('mi').value), accident: $('acc').value, what: $('what').value.trim(), price: num($('pOver').value), at: ts(), status: 'sent' };
+  if (!r.name || !r.phone || !r.from || !r.reg) { $('out').innerHTML = '<span style="color:var(--red)">Put in the customer, phone, reg and pick-up.</span>'; return; }
+  if (!CFG.phone) { $('out').innerHTML = '<span style="color:var(--red)">Put the recovery company\'s mobile in Settings first.</span>'; $('setbox').open = true; return; }
+  if (!(r.price > 0)) { $('out').innerHTML = '<span style="color:var(--red)">No price — set the prices in Settings or type one.</span>'; return; }
+  $('send').disabled = true; $('out').textContent = 'Sending…';
+  // 1. the repair job on the pipeline
+  r.jobId = jobId();
+  const job = { id: r.jobId, name: r.name, phone: r.phone, reg: r.reg, make: r.car, work: 'Recovered to KITH — ' + (r.what || 'breakdown') + (r.accident !== 'no' ? ' (accident)' : ''), stage: 'intake', source: 'Recovery', jobType: 'Recovery',
+    recovery: { from: r.from, miles: r.miles, price: r.price, company: CFG.name || '', accident: r.accident }, createdAt: Date.now(), log: [{ t: ts(), s: '🚛 Recovery booked (£' + r.price.toFixed(2) + ', ' + r.miles + ' mi from ' + r.from + ') — repair job opened by the recovery page' }] };
+  const jr = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify({ id: job.id, data: job, updated_at: new Date().toISOString() }) });
+  if (!jr.ok) r.jobId = '';
+  // 2. the job text to the recovery company (+ claim link to the customer if it was an accident)
+  const msgs = [outMsg('staff_ping', CFG.phone, '🚛 KITH Cars recovery job\nPick up: ' + r.from + '\nDrop: ' + r.to + '\nCar: ' + r.reg + (r.car ? ' ' + r.car : '') + '\nCustomer: ' + r.name + ' ' + r.phone +
+    (r.what ? '\nProblem: ' + r.what : '') + '\nMiles: ' + r.miles + ' · Price: £' + r.price.toFixed(2) + '\nPlease reply to confirm and give an ETA.', r.jobId)];
+  if (r.accident !== 'no' && CFG.claim) { msgs.push(outMsg('message', r.phone, 'Hi ' + r.name.split(' ')[0] + ', sorry about the accident — your car is being recovered to KITH Cars in Hackbridge. ' +
+    (r.accident === 'nonfault' ? 'If it wasn\'t your fault, we can handle the claim for you (repairs and a hire car at no cost to you). Fill this in to start: ' + CFG.claim : 'If you think it wasn\'t your fault, we can handle the claim for you. Fill this in and we\'ll check: ' + CFG.claim) + '\nKITH Cars Accident Management', r.jobId)); r.claimSent = true; }
+  r.texted = await casRow('__outbox__', d => { d.msgs = msgs.concat(d.msgs || []).slice(0, 3000); return d; });
+  if (!r.texted) r.claimSent = false;
+  const ok = await casRow('__recovery__', d => { d.list = [r].concat(d.list || []).slice(0, 500); return d; });
+  $('send').disabled = false;
+  $('out').innerHTML = ok ? '<span style="color:var(--green)">✓ ' + (r.texted ? (CFG.name || 'Recovery company') + ' texted' : 'NOT texted — ring them') + ' · ' + (r.jobId ? 'repair job opened' : 'repair job NOT opened — add it in the CRM') + (r.accident !== 'no' ? (r.claimSent ? ' · claim link sent' : ' · no claim link set in Settings — send the claim form yourself') : '') + '</span>'
+    : '<span style="color:var(--red)">Could not save — try again.</span>';
+  if (ok) { ['nm', 'ph', 'reg', 'car', 'from', 'mi', 'what', 'pOver'].forEach(k => $(k).value = ''); $('pOver').dataset.touched = ''; $('acc').value = 'no'; load(); }
+};
+load();
+</script>
+</body>
+</html>
