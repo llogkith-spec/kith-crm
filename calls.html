@@ -82,6 +82,7 @@ function settingsH() {
   return `<div class="card"><h2>Settings (Logan)</h2>
     <div class="grid">
       <label class="f">Lead calls<select id="c_on"><option value="1"${CFG.on ? ' selected' : ''}>ON — call website leads</option><option value=""${CFG.on ? '' : ' selected'}>OFF</option></select></label>
+      <label class="f">Quote calls<select id="c_qon"><option value="1"${CFG.quoteOn === false ? '' : ' selected'}>ON — when a quote is sent, ring Logan and put him through</option><option value=""${CFG.quoteOn === false ? ' selected' : ''}>OFF</option></select></label>
       <label class="f">Call the lead after (minutes)<input id="c_delay" type="number" min="1" max="30" value="${esc(CFG.delayMin || 5)}"></label>
       <label class="f">Opening from<input id="c_from" type="time" value="${esc(CFG.from || '08:30')}"></label>
       <label class="f">Opening to<input id="c_to" type="time" value="${esc(CFG.to || '18:00')}"></label>
@@ -94,7 +95,7 @@ function settingsH() {
     <div style="margin-top:10px"><button class="btn gold" onclick="saveCfg()">💾 Save</button></div></div>`;
 }
 async function saveCfg() {
-  const next = Object.assign({}, CFG, { on: !!document.getElementById('c_on').value, delayMin: +document.getElementById('c_delay').value || 5,
+  const next = Object.assign({}, CFG, { quoteOn: !!document.getElementById('c_qon').value, quoteWho: CFG.quoteWho || KithCore.BOSS, on: !!document.getElementById('c_on').value, delayMin: +document.getElementById('c_delay').value || 5,
     from: document.getElementById('c_from').value || '08:30', to: document.getElementById('c_to').value || '18:00', tel: document.getElementById('c_tel').value.trim(),
     days: [...document.querySelectorAll('[data-day]')].filter(x => x.checked).map(x => +x.dataset.day), numbers: {} , by: ME, at: new Date().toISOString() });
   document.querySelectorAll('[data-num]').forEach(i => { if (i.value.trim()) next.numbers[i.dataset.num] = i.value.trim(); });

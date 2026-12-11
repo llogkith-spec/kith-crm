@@ -2450,23 +2450,55 @@ function apCallHoursOpen(cfg, now) {
   var days = cfg.days || [1, 2, 3, 4, 5, 6];
   return days.indexOf(day) >= 0 && hm >= (cfg.from || '08:30') && hm < (cfg.to || '18:00');
 }
+var AP_QUOTE_CALL_DELAY_MS = 60e3;   // text first, ring Logan a minute later
+// who the quote call rings: calls.html setting (quoteOn / quoteWho), Logan by default, only if he has a number to ring
+function apQuoteCallWho(cfg) {
+  if (cfg.quoteOn === false) return '';
+  var who = cfg.quoteWho || 'Logkith';
+  return (cfg.numbers || {})[who] ? who : '';
+}
+function apStepQuoteCalls(out, now, cfg, who) {
+  var since = now - 30 * 60e3;
+  var r = apSb('jobs?select=id,data&data->>estimateSentMs=gte.' + since + '&limit=20');
+  ((r && r.data) || []).forEach(function (x) {
+    var j = x.data || {}; j.id = x.id;
+    if (!j.phone || j.deleted || j.mergedInto || !(+j.estimateSentMs >= since)) return;
+    var c = j.callFlow || {};
+    if (c.kind === 'quote' && (c.quoteMs || 0) >= +j.estimateSentMs) return;   // already called about this quote
+    if (/^(texted|calling|connecting)$/.test(c.state || '')) return;               // another call is running on this job
+    var started = apCasJob(j.id, function (k) {
+      var kc = k.callFlow || {};
+      if ((kc.kind === 'quote' && (kc.quoteMs || 0) >= +k.estimateSentMs) || /^(texted|calling|connecting)$/.test(kc.state || '')) return null;
+      if (k.callFlow) k.callFlowPrev = k.callFlow;
+      k.callFlow = { kind: 'quote', only: who, quoteMs: +k.estimateSentMs, state: 'texted', textedAt: now, tried: [],
+        events: [{ t: now, s: 'Quote sent — customer texted that Logan will call' }] };
+      return k;
+    });
+    if (started) { lcText(j, 'quote_soon', Object.assign({}, cfg, { quoteName: 'Logan' })); out.notes.push('quote call: ' + j.id + ' texted, ringing ' + who + ' in a minute'); }
+  });
+}
 function apStepLeadCalls(out, now) {
   if (typeof lcCfg !== 'function') return;
-  var cfg = lcCfg(); if (!cfg.on) return;
+  var cfg = lcCfg(), quoteWho = apQuoteCallWho(cfg); if (!cfg.on && !quoteWho) return;
   if (!lcVoiceReady()) { out.notes.push('lead calls: switched on but Twilio voice isn\'t set up (TWILIO_SID / TWILIO_TOKEN / TWILIO_VOICE_FROM)'); return; }
   var delay = Math.max(1, +cfg.delayMin || 5) * 60e3;
   // 1. carry on with leads already in the flow
   var r = apSb('jobs?select=id,data&data->callFlow->>state=in.(texted,calling)&limit=30');
   ((r && r.data) || []).forEach(function (x) {
     var c = (x.data || {}).callFlow || {};
-    if (c.state === 'texted' && now - (c.textedAt || 0) >= delay) { try { lcNext(x.id, now); } catch (e) { out.notes.push('lead calls: ' + String(e).slice(0, 100)); } }
+    if (c.state === 'texted' && now - (c.textedAt || 0) >= (c.kind === 'quote' ? AP_QUOTE_CALL_DELAY_MS : delay)) { try { lcNext(x.id, now); } catch (e) { out.notes.push('lead calls: ' + String(e).slice(0, 100)); } }
     else if (c.state === 'calling' && now - (c.callAt || 0) > 3 * 60e3) {
       apCasJob(x.id, function (j) { var y = j.callFlow || {}; if (y.state !== 'calling') return null; y.missed = (y.missed || []).concat([y.who]); y.events = (y.events || []).concat([{ t: now, s: y.who + ' — no answer (timed out)' }]); j.callFlow = y; return j; });
       try { lcNext(x.id, now); } catch (e) {}
     }
   });
-  // 2. new website leads
   if (!apCallHoursOpen(cfg, now)) return;
+  // 3. 11 Dec 2026 (Logan: "once the final quote is done it should call me instantly, then put me on with the customer — before that a
+  //    message saying one of our advisers is going to call you; if they don't answer, 'we tried to call you, please call us back'";
+  //    "just calls me — I want to do all the sales"). A quote that has just gone to the customer → text them → ring Logan only → press 1.
+  if (quoteWho) apStepQuoteCalls(out, now, cfg, quoteWho);
+  if (!cfg.on) return;
+  // 2. new website leads
   var w = apSb('jobs?select=id,data&id=like.web-*&data->>stage=eq.intake&order=id.desc&limit=15');
   ((w && w.data) || []).forEach(function (x) {
     var j = x.data || {}; j.id = x.id;

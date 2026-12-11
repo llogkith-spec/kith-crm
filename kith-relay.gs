@@ -196,7 +196,8 @@ function lcWants(j) { var n = (j.jobs || []).map(function (x) { return x && x.na
 function lcFirst(j) { var n = String(j.name || '').trim().split(/\s+/)[0] || ''; return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase(); }
 function lcText(j, kind, cfg) {
   cfg = cfg || {}; var tel = cfg.tel || '020 4629 9469', car = lcCar(j), hi = 'Hi' + (lcFirst(j) ? ' ' + lcFirst(j) : '') + ', ';
-  var t = kind === 'soon' ? hi + 'thanks for your quote request for your ' + car + '. One of our team will call you in the next ' + (+cfg.delayMin || 5) + ' minutes to go through it. – KITH Cars'
+  var t = kind === 'quote_soon' ? hi + 'your quote for your ' + car + ' has just been sent. ' + (cfg.quoteName || 'Logan') + ' from KITH Cars will call you in a moment to go through it. – KITH Cars'
+    : kind === 'soon' ? hi + 'thanks for your quote request for your ' + car + '. One of our team will call you in the next ' + (+cfg.delayMin || 5) + ' minutes to go through it. – KITH Cars'
     : kind === 'tried' ? hi + 'we just tried to call you about your ' + car + ' quote. Call us on ' + tel + ' or reply here with a good time to call. – KITH Cars'
     : hi + 'sorry — our team are all on calls right now. We\'ll call you back shortly about your ' + car + ' quote, or call us on ' + tel + '. – KITH Cars';
   var res = null;
@@ -205,6 +206,11 @@ function lcText(j, kind, cfg) {
     try { apQueue([apMsg({ kind: 'lead_call_' + kind, jobId: j.id, phone: j.phone, route: ['whatsapp', 'sms'], idSuffix: '-lc' + kind + String(j.id).slice(-6), text: t })]); res = { ok: true, via: 'queued' }; } catch (e) {}
   }
   return res || { ok: false, error: 'no way to text' };
+}
+// 11 Dec 2026: the quote total read out on a quote call (whichever field the job carries)
+function lcQuoteTotal(j) {
+  var v = [j.quoteTotal, j.estimateTotal, j.total, j.quote && j.quote.total, j.quote && j.quote.totalIncVat].filter(function (x) { return +x > 0; })[0];
+  return v ? String(Math.round(+v)) : '';
 }
 function lcEvent(c, s) { c.events = (c.events || []).concat([{ t: Date.now(), s: s }]).slice(-40); }
 // advisers signed in to the pipeline in the last 3 minutes who have a number to ring
@@ -229,6 +235,9 @@ function lcPlace(jobId, who, number) {
 function lcNext(jobId, now) {
   now = now || Date.now();
   var cfg = lcCfg(), online = lcOnline(cfg, now);
+  // 11 Dec 2026 (Logan: "just call me — I want to do all the sales"): a quote call rings ONE person (c.only), signed in or not
+  var cur0 = lcJob(jobId), c0 = cur0 && cur0.callFlow;
+  if (c0 && c0.only) online = (cfg.numbers || {})[c0.only] ? [{ name: c0.only, number: cfg.numbers[c0.only] }] : [];
   for (var attempt = 0; attempt < 4; attempt++) {
     var pick = null, job = null;
     rowCas(jobId, function (j) {
@@ -242,7 +251,7 @@ function lcNext(jobId, now) {
     });
     if (!job) return { ok: false, why: 'nothing to do' };
     job.id = jobId;
-    if (!pick) { lcText(job, 'nobody', cfg); return { ok: true, state: 'nobody' }; }
+    if (!pick) { if (!(job.callFlow && job.callFlow.kind === 'quote')) lcText(job, 'nobody', cfg); return { ok: true, state: 'nobody' }; }
     var pl = lcPlace(jobId, pick.name, pick.number);
     if (pl.ok) { lcLoadAdd(pick.name); rowCas(jobId, function (j) { if (j.callFlow) j.callFlow.sid = pl.sid; return j; }); return { ok: true, state: 'calling', who: pick.name }; }
     rowCas(jobId, function (j) { if (j.callFlow) { lcEvent(j.callFlow, 'Could not ring ' + pick.name + ': ' + pl.error); j.callFlow.state = 'texted'; } return j; });
@@ -258,6 +267,7 @@ function leadCall(p) {
     if (c.state !== 'calling' || c.who !== who) return twiml(lcSay('Thanks, this lead has already been taken.') + '<Hangup/>');
     var price = job.webEstimate && job.webEstimate.lo ? (job.webEstimate.lo === job.webEstimate.hi ? Math.round(job.webEstimate.lo) + ' pounds' : Math.round(job.webEstimate.lo) + ' to ' + Math.round(job.webEstimate.hi) + ' pounds') : '';
     var info = 'New website lead. ' + (job.name || 'No name') + '. ' + lcCar(job) + '. Wants ' + lcWants(job) + '.' + (price ? ' The website quoted ' + price + '.' : '');
+    if (c.kind === 'quote') { var qt = lcQuoteTotal(job); info = 'Quote call. ' + (job.name || 'No name') + '. ' + lcCar(job) + '. ' + lcWants(job) + '.' + (qt ? ' The quote is ' + qt + ' pounds.' : '') + ' The quote has just been sent to them.'; }
     return twiml('<Gather numDigits="1" timeout="8" action="' + xmlEsc(lcUrl('go', p.job, who)) + '" method="POST">' + lcSay(info + ' Press 1 to call them now.') + '</Gather>' +
       lcSay('No problem, passing it on.') + '<Hangup/>');
   }
