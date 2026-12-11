@@ -166,7 +166,7 @@ const HDR = () => ({ apikey: CFG.key, Authorization: 'Bearer ' + CFG.key });
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
-let CALLBOX = null, ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null, TAB = 'need', Q = '', BUSY = false;
+let LIVE = {}, CALLBOX = null, ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null, TAB = 'need', Q = '', BUSY = false;
 const DAY = 864e5, STAFF_WAIT = 10 * 60e3;
 
 /* ---------- reading a chat ---------- */
@@ -441,7 +441,7 @@ function send(cid) {
     OUT = [m].concat(OUT);
     LEADS = LEADS.map(x => {
       if (x.id !== id) return x;
-      let y = B.addMessage(x, { dir: 'out', channel: m.route[0], text: m.text, status: 'queued', msgId: m.id, by: ME });
+      let y = B.addMessage(x, { dir: 'out', channel: LIVE.waPaused && LIVE.sms ? 'sms' : m.route[0], text: m.text, status: 'queued', msgId: m.id, by: ME });
       if (stop) y = Object.assign({}, y, { agent: Object.assign({}, y.agent || {}, { paused: ME, pausedAt: new Date().toISOString() }) });
       return y;
     });
@@ -738,7 +738,7 @@ function notAJob(cid) {
 /* ---------- load / render ---------- */
 async function load() {
   try {
-    const r = await fetch(REST() + 'jobs?select=id,data&id=in.(__leads__,__outbox__,__manager__)', { headers: HDR() });
+    const r = await fetch(REST() + 'jobs?select=id,data&id=in.(__leads__,__outbox__,__manager__,__msgcfg__)', { headers: HDR() });
     if (!r.ok) throw new Error('CRM returned ' + r.status);
     const rows = await r.json(), sys = k => ((rows.find(x => x.id === k) || {}).data) || {};
     LEADS = sys('__leads__').leads || []; LEADS_BASE = clone(LEADS);
@@ -746,6 +746,7 @@ async function load() {
     const want = new URLSearchParams(location.search).get('chat');
     if (want && !SEL && LEADS.some(x => x.id === want)) { SEL = want; $('app').classList.add('chat'); history.replaceState(null, '', location.pathname); }
     OUT = sys('__outbox__').msgs || []; OUT_BASE = clone(OUT);
+    LIVE = sys('__msgcfg__').live || {};   // 11 Dec: WhatsApp paused? texts on?
     (sys('__manager__').staff || []).concat(STAFF_ALL).forEach(p => { const n = digits(p && (p.wa || p.phone)); if (n.length >= 9) STAFF_WA.add(n); });
     $('sync').className = 'dot ok'; $('sync').title = 'Up to date ' + new Date().toLocaleTimeString('en-GB');
     render(false);
@@ -767,7 +768,16 @@ function relayBanner() {
   b.innerHTML = '⚠ <b>' + lost + ' photo' + (lost > 1 ? 's' : '') + ' from customers in the last 24h weren\'t saved</b> — the WhatsApp relay in Google Apps Script is out of date. ' +
     'Logan: paste <b>kith-relay.gs</b> (v6) from the kith-crm repo into the Apps Script project, Save, then Deploy → Manage deployments → ✏ → New version → Deploy.';
 }
-function render(scroll) { relayBanner(); renderTabs(); renderList(); if (SEL) renderChat(scroll); }
+// 11 Dec 2026 (Logan: "this Chats page is what the advisers use now, not WhatsApp"): while WhatsApp is paused, say how replies go
+function waBanner() {
+  let b = $('waWarn'); const held = LIVE && LIVE.waPaused;
+  if (!held) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'waWarn'; b.className = 'relaywarn'; document.querySelector('.top').after(b); }
+  b.innerHTML = LIVE.sms
+    ? '📵 <b>WhatsApp is paused</b> (' + esc(held) + '). Use this page for every customer — your replies and Sarah\'s go to their phone <b>by text</b>, and their texts come back here. Don\'t use WhatsApp on your phone.'
+    : '📵 <b>WhatsApp is paused</b> (' + esc(held) + ') and <b>texts aren\'t switched on yet</b> — replies wait here and nothing reaches the customer. Call them for now. (Logan: add the Twilio details to switch texts on.)';
+}
+function render(scroll) { relayBanner(); waBanner(); renderTabs(); renderList(); if (SEL) renderChat(scroll); }
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 3500); }
 $('q').oninput = e => { Q = e.target.value.trim(); renderList(); };
 setInterval(() => { if (ME && !BUSY && document.visibilityState !== 'hidden' && !($('txt') && $('txt').value) && !($('cnote') && $('cnote').value)) load(); }, 20000);
