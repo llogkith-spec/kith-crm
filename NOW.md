@@ -115,7 +115,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
-- **Rentals (11 Dec, Logan):** no fleet yet — target **20 vehicles in 3 months**. Hirers: trades, businesses and the public. **Day and weekly rates**, priced to the market. **No deposit**; hirer pays fuel, fines, and damage **up to a £500 excess**. Rental vehicles serviced and MOT'd in our own garage, due dates per vehicle. Not built yet.
+- **Rentals (11 Dec, Logan):** no fleet yet — target **20 vehicles in 3 months**. Hirers: trades, businesses and the public. **Day and weekly rates**, priced to the market. **No deposit**; hirer pays fuel, fines, and damage **up to a £500 excess**. Rental vehicles serviced and MOT'd in our own garage, due dates per vehicle. Not built yet. **Why rentals (Logan):** the business underneath is **couriers with KITH's own drivers**; the vans carry the rentals branding, so they advertise rentals while they drive. Fleet split about **50/50 courier vans and rental vehicles**.
 - **Recovery (11 Dec, Logan):** **subcontracted**. Job details go to the subcontractor by text automatically, **priced by distance**; after a recovery the car comes to KITH with a **repair job opened**, and an accident gets a **non-fault claim offered**. Not built yet.
 - **Mechanical (11 Dec):** the mechanic on the ramp checks the car in and does the health check; extra work → mechanic sends photos to the service adviser, who calls the customer.
 - **Daily BCA car search** (scheduled task on Logan's MacBook, Mon–Sat 07:39): shortlist with BCA, We Buy Any Car and AutoTrader prices; read-only, never bids.
