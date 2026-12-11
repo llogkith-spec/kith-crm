@@ -115,6 +115,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Subcontractor jobs (11 Dec, Logan): tuning, MOT, alignment, DPF and AdBlue.** Fixed-price estimate → customer happy → they give us a time → message the subcontractor "can you take this slot?" → yes: booking stands; no: reschedule with the customer (or ring the subcontractor). Job card has a one-tap WhatsApp ask + "they said yes / no" (`subSlots`).
 - **Tyres (11 Dec, Logan):** if the tyre is in stock, use the stock; if not, order from our one tyre supplier, Croydon Pearly Tyres, on WhatsApp. Bodywork suppliers (Part Panel, SVA, Panel Direct) are on WhatsApp too. Then fit, and a quick check that all the other tyres are fine — that's it (Logan 11 Dec). Workshop app Finish on a tyre job asks it; anything not fine goes to the adviser as an upsell (`tyreCheck`).
 - **Retail bodywork operations flow (11 Dec, Logan):** lead → estimate with ALL the photos attached → booked + refundable booking deposit (+ parts deposit when parts are expensive) + T&Cs → courtesy car offered (ours, £40 + VAT a day, **first day free** offer; retail only) → check-in, diagnostic scan, photos all round → paint code taken → PO for the paint → paint arrives → painted → **cleaned + quality check** → customer told to collect → put on the referral scheme. Bodywork parts (Logan 11 Dec): a PO per vehicle; order before the car arrives if possible, otherwise at check-in once we know what's needed; when POs are raised the supplier order goes out automatically; while estimating, ask all three bodywork suppliers at once and pick the best price + quality. Built 11 Dec: paint code, first day free, clean + QC, all photos on the estimate. Still to build: automatic supplier orders + 3-supplier price check (WhatsApp is down, so by email/text).
 - **Mechanical operations flow (11 Dec, Logan):** booked → PO raised → parts arrived (shows in the mechanic app) → car on a ramp → mechanic checks the car in → health check → upsell quote to the customer if needed → do the work → extra work found → upsell again → approved → POs again → **road test** → sign off. Road test now asked on Finish in the workshop app (`roadTested`). Still to build: ramp/bay planner. Other services' flows: ask Logan one at a time.
@@ -309,6 +310,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 11 Dec: subcontractor slot check on the job card (tuning / MOT / alignment / DPF / AdBlue).
 - 11 Dec: tyre jobs — Finish asks "all other tyres fine?"; if not, which tyre/what → adviser told to price and offer it.
 - 11 Dec: mechanical job cards get "Ask for parts prices on WhatsApp" (GSF; BMW on BMW/MINI cars) — car, VIN and parts written out, asks price + delivery; no phone call needed.
 - 11 Dec: job card shows "Order tyres on WhatsApp" (Croydon Pearly Tyres) for tyre lines not in stock — one tap, order written out; number asked once and saved.

@@ -10132,7 +10132,47 @@ function bwOrder(jobId,k){
   save(j);try{renderDetail();}catch(e){}
   openWa(waLink(s.num,msg));
 }
-function partsPOButtons(j){return bwOrderH(j)+_partsPOButtons(j);}
+// 11 Dec 2026 (Logan): tuning, MOT, alignment, DPF and AdBlue are subcontractor jobs. Fixed-price estimate → customer
+// happy → they give us a time → we message the subcontractor "can you take this slot?" → yes: booking stands; no: we
+// reschedule with the customer (or ring them). One tap opens WhatsApp with the question written; staff record the answer.
+const SUB_KINDS=[['MOT',/\bm\.?o\.?t\b/i,/\bmot\b/i],['Tuning',/remap|tun(e|ing)|stage ?[12]\b|ecu/i,/tun|remap/i],['Alignment',/alignment|tracking|geometry/i,/align|track|geometry/i],['DPF',/\bdpf\b/i,/\bdpf\b/i],['AdBlue',/ad ?blue|\bscr\b|nox/i,/ad ?blue/i]];
+function subKind(j){const w=String((j&&j.work)||'');const k=SUB_KINDS.find(x=>x[1].test(w));return k||null;}
+function subPick(k){const all=(DIRECTORY||[]).filter(d=>d&&d.active!==false&&d.type==='subcontractor');const m=all.filter(d=>k[2].test([d.name,d.notes,d.cat].join(' ')));return m.length?m:all;}
+function subSlotH(j){
+  const k=subKind(j);if(!k)return '';
+  const when=j.bookedFor?String(j.bookedFor).replace('T',' ').slice(0,16):'';
+  const last=(j.subSlots||[]).slice(-1)[0];
+  const ans=last&&last.ans;
+  return '<div style="margin-top:10px;padding:10px;border:1px solid var(--blue);border-radius:8px">'+
+    '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--blue);margin-bottom:6px">🔧 '+escHtml(k[0])+' — subcontractor slot</div>'+
+    (when?'<div style="font-size:11px;color:var(--dim);margin-bottom:6px">Customer wants <b>'+escHtml(when)+'</b>. Ask the subcontractor if they can take it:</div>'+
+      subPick(k).slice(0,6).map(d=>'<button class="btn btn-sm" style="margin:0 6px 6px 0;border:1px solid var(--blue)" onclick="subAsk(\''+j.id+'\',\''+d.id+'\')">'+escHtml(d.name)+'</button>').join('')
+      :'<div style="font-size:11px;color:var(--dim)">Fixed-price estimate first; once the customer gives a time, book it here and ask the subcontractor.</div>')+
+    (last?'<div style="font-size:11px;margin-top:4px">Asked '+escHtml(last.to)+' about '+escHtml(last.slot||'')+' ('+escHtml(last.at)+'): '+
+      (ans==='yes'?'<b style="color:var(--green)">✓ they can take it — booking stands</b>':ans==='no'?'<b style="color:var(--red)">✗ they can\'t — reschedule with the customer</b>':
+      '<button class="btn btn-sm" style="margin-left:4px;color:var(--green)" onclick="subAns(\''+j.id+'\',\'yes\')">They said yes</button><button class="btn btn-sm" style="margin-left:4px;color:var(--red)" onclick="subAns(\''+j.id+'\',\'no\')">They said no</button>')+'</div>':'')+
+  '</div>';
+}
+function subAsk(jobId,dirId){
+  const j=jobs.find(x=>x.id===jobId);const d=(DIRECTORY||[]).find(x=>x.id===dirId);if(!j||!d)return;
+  let num=String(d.wa||d.whatsapp||d.mobile||d.phone||'').replace(/\D/g,'');
+  if(num.length<10){const n=prompt(d.name+' has no WhatsApp number yet.\n\nType it (saved for everyone):','');if(!n||String(n).replace(/\D/g,'').length<10)return;num=String(n).replace(/\D/g,'');d.wa=num;try{saveDirectory();}catch(e){}}
+  if(/^0/.test(num))num='44'+num.slice(1);
+  const k=subKind(j),slot=String(j.bookedFor||'').replace('T',' ').slice(0,16),car=[j.year,j.make,j.model].filter(Boolean).join(' ');
+  const msg='Hi, KITH Cars here. Can you take a '+(k?k[0]:'job')+' on '+slot+'?\n\nReg: '+String(j.reg||'').toUpperCase()+(car?'\nCar: '+car:'')+'\nWork: '+String(j.work||'').slice(0,300)+'\n\nPlease reply yes or no (and a better time if no). Ref: '+(j.jobNo||j.kc||j.id)+'. Thanks';
+  j.subSlots=(j.subSlots||[]).concat([{to:d.name,slot:slot,at:ts(),by:brainWho()}]);
+  j.log=j.log||[];j.log.push({t:ts(),s:'🔧 Asked '+d.name+' on WhatsApp if they can take '+slot+' ['+brainWho()+']'});
+  save(j);try{renderDetail();}catch(e){}
+  openWa(waLink(num,msg));
+}
+function subAns(jobId,a){
+  const j=jobs.find(x=>x.id===jobId);if(!j)return;const last=(j.subSlots||[]).slice(-1)[0];if(!last)return;
+  last.ans=a;last.ansAt=ts();
+  j.log=j.log||[];j.log.push({t:ts(),s:'🔧 '+last.to+(a==='yes'?' can take ':' can\'t take ')+last.slot+(a==='yes'?' — booking stands':' — reschedule with the customer')+' ['+brainWho()+']'});
+  save(j);try{renderDetail();}catch(e){}
+  toast(a==='yes'?'✓ Booking stands':'Reschedule: agree a new time with the customer, then ask again (or ring them)');
+}
+function partsPOButtons(j){return subSlotH(j)+bwOrderH(j)+_partsPOButtons(j);}
 function _partsPOButtons(j){
   const g=partsBySupplier(j);
   const keys=Object.keys(g);
@@ -10539,7 +10579,7 @@ function recalcQuote(id){
   reprice(j);
 }
 function psH(j){
-  if(!j.parts||!j.parts.length) return'';
+  if(!j.parts||!j.parts.length) return subSlotH(j);   // 11 Dec: MOT / tuning etc. often have no parts — still show the subcontractor slot
   const _drift=quoteDrift(j);
   const _driftH=_drift?'<div style="background:rgba(160,120,20,.16);border:1px solid var(--amber);border-radius:var(--rs);padding:8px 10px;margin-bottom:8px">'+
     '<div style="font-size:12px;font-weight:700;color:var(--amber)">Saved quote is \u00a3'+Math.abs(_drift).toFixed(2)+(_drift>0?' lower':' higher')+' than these parts and labour add up to</div>'+
