@@ -115,6 +115,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Customer credit accounts (11 Dec, Logan):** only two, both 14 days to pay (names in Aisha's notes in kith-manager.gs). Everyone else pays on collection.
 - **Money stage (11 Dec, Logan said "all of them"):** pay on collection (card link in the ready message — already built), job profit check, insurance/Qdos payouts tracker, supplier bills matched to POs, weekly cash forecast (Aisha Monday — already built).
 - **Hire / courtesy cars (Logan 11 Dec):** non-fault claims through Qdos — hire car only if licence held 6+ months AND the car is unroadworthy. Retail customers — our own courtesy car: **manual Peugeot 208, £40 + VAT a day, driver 25+** (Logan corrected 21 → 25), first day free on bodywork. Licence held 1+ year for retail (Logan, was 2 years).
 - **Accident management flow (11 Dec, Logan):** non-fault → the claim form; at-fault → the at-fault link. Both → Qdos. **Hire car comes BEFORE liability** — only if licence held 6+ months and the car is unroadworthy. Then the car is collected to the garage → Qdos decides liability → our estimate → approved (repair) or **write-off → buy the car back for the customer if they want, our cut from the payout**. amc.html stages changed to match (hire → recovery → liability; new Write-off stage).
