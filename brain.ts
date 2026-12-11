@@ -104,6 +104,30 @@ function srtCap(key: string, label: string): number | null {
   if (/cabin|pollen/.test(t)) return 0.6;
   return null;
 }
+// 11 Dec 2026 (Logan: "the range must be very, very small — labour from Autodata / HaynesPro, parts from our suppliers; only
+// widen it where it can't get the supplier price"). The range is built line by line: a confirmed Autodata time or a supplier
+// price adds NOTHING to the range; a remembered (unconfirmed) figure adds a little; an AI guess adds most. Never wider than
+// the SOP's instant range (−10% / +25%), never narrower than ±2%.
+const SPREAD: Record<string, [number, number]> = { firm: [0, 0], memo: [-0.05, 0.10], ai: [-0.10, 0.25] };
+function basisOfSrt(fromCache: boolean, source: string): string {
+  return fromCache ? "firm" : /^same as last time/.test(String(source || "")) ? "memo" : "ai";
+}
+function basisOfPart(p: any): string { return p.from_cache ? "firm" : p._memo ? "memo" : "ai"; }
+// [{amount, basis}] ex VAT → {lo, hi} inc VAT, capped by the SOP's instant range
+function lineRange(lines: { amount: number; basis: string }[], capLo = 0.10, capHi = 0.25) {
+  let mid = 0, lo = 0, hi = 0;
+  for (const l of lines) { const s = SPREAD[l.basis] || SPREAD.ai, a = Math.max(0, Number(l.amount) || 0); mid += a; lo += a * (1 + s[0]); hi += a * (1 + s[1]); }
+  if (mid <= 0) return { lo: 0, hi: 0, mid: 0 };
+  lo = Math.max(lo, mid * (1 - capLo)); hi = Math.min(hi, mid * (1 + capHi));
+  lo = Math.min(lo, mid * 0.98); hi = Math.max(hi, mid * 1.02);
+  return { lo: Math.round(lo * 120) / 100, hi: Math.round(hi * 120) / 100, mid: Math.round(mid * 120) / 100 };
+}
+// a supplier price with several options (e.g. 4 brands listed) → the average of all of them, top to bottom
+function supplierAverage(row: any): number | null {
+  const opts = Array.isArray(row && row.options) ? row.options.map((o: any) => Number(o && typeof o === "object" ? (o.net ?? o.price) : o)).filter((n: number) => n > 0) : [];
+  if (opts.length) return Math.round(opts.reduce((s: number, n: number) => s + n, 0) / opts.length * 100) / 100;
+  const n = Number(row && row.net_cost); return n > 0 ? n : null;
+}
 function tierFor(tier: string, c: string, customers: Record<string, any>) {
   const cfg = customers[c];
   if (cfg && cfg.collapseMed && tier === "MED") return "TOP";
@@ -813,8 +837,8 @@ Deno.serve(async (req) => {
           part_normalised: p.part_normalised,
           part_label: p.part_label,
           qty: partQty(p),
-          net: Number(partHit.net_cost),
-          source: `${partHit.source} (${partHit.match})`,
+          net: supplierAverage(partHit) ?? Number(partHit.net_cost),
+          source: `${partHit.source} (${partHit.match})${Array.isArray(partHit.options) && partHit.options.length > 1 ? ` — average of ${partHit.options.length} options` : ''}`,
           brand: partHit.part_brand,
           from_cache: true,
         });
@@ -919,6 +943,9 @@ Deno.serve(async (req) => {
     j.total_ex_vat = Math.round(totalExVat * 100) / 100;
     j.total_inc_vat = Math.round(totalIncVat * 100) / 100;
     j.is_firm = j._srt_from_cache && j.parts_lines.every((p: any) => p.from_cache);
+    j._rangeLines = [{ amount: labour, basis: basisOfSrt(!!j._srt_from_cache, j.srt_source) }]
+      .concat(j.parts_lines.filter((l: any) => l.net != null && l.net > 0).map((l: any) => ({ amount: partsFor(l.net, customer_type, sop, customers) * (l.qty || 1), basis: basisOfPart(l) })));
+    j.price_basis = j.is_firm ? "firm" : j._rangeLines.some((x: any) => x.basis === "ai") ? "includes AI guesses" : "includes remembered figures";
 
     delete j._tier_raw;
     delete j._is_always_double;
@@ -938,14 +965,16 @@ Deno.serve(async (req) => {
   const isRetail = customer_type === "retail";
   let totalLo: number, totalHi: number;
   if (isRetail) {
-    totalLo = Math.round(total * (1 - retailLow)  * 100) / 100;
-    totalHi = Math.round(total * (1 + retailHigh) * 100) / 100;
+    // 11 Dec 2026: line by line — confirmed hours and supplier prices don't widen it
+    const lr = lineRange(pricedJobs.filter((j) => j.tier !== "BODY").flatMap((j) => j._rangeLines || []), retailLow, retailHigh);
+    totalLo = lr.lo; totalHi = lr.hi;
   } else {
     const spread = usedAiFallback ? 0.20 : 0.10;
     totalLo = Math.round(total * (1 - spread / 2) * 100) / 100;
     totalHi = Math.round(total * (1 + spread / 2) * 100) / 100;
   }
 
+  pricedJobs.forEach((j) => { delete j._rangeLines; });
   // Bodywork carries its own range (card price is the floor) and is added on after.
   totalLo = Math.round((totalLo + bodyR.lo) * 100) / 100;
   totalHi = Math.round((totalHi + bodyR.hi) * 100) / 100;
