@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — car viewings</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+  :root { --ink:#1a1a2e; --dim:#6b6b7b; --line:#e4e4ea; --gold:#b8860b; --green:#2e7d32; --red:#c62828; --amber:#e65100; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f6f8; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 16px; }
+  h1 { margin:0; font-size:19px; }
+  .sub { color:var(--dim); font-size:13px; }
+  main { max-width:760px; margin:0 auto; padding:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:12px; font-weight:700; color:var(--dim); margin:8px 0 3px; }
+  input, select, textarea { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:10px 14px; cursor:pointer; }
+  .go { background:var(--ink); color:#fff; width:100%; margin-top:12px; }
+  .sm { padding:5px 9px; font-size:12px; background:#fff; border:1px solid var(--line); }
+  .day { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.5px; color:var(--gold); margin:16px 0 6px; }
+  .v { display:flex; gap:10px; align-items:flex-start; }
+  .v .t { font-weight:800; min-width:52px; }
+  .v .m { flex:1; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; padding:1px 8px; border-radius:20px; background:#eef; }
+  .pill.done { background:#e8f5e9; color:var(--green); } .pill.no { background:#ffebee; color:var(--red); } .pill.sold { background:#fff8e1; color:var(--gold); }
+  .msg { font-size:13px; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Car viewings</h1>
+  <div class="sub">Sales book the viewing here · Usman gets a message for each one · the schedule below is for everyone</div>
+</header>
+<main>
+  <div class="card">
+    <b>Book a viewing</b>
+    <div class="row">
+      <div><label for="car">Car (reg or make / model)</label><input id="car" placeholder="e.g. AB12 CDE · Ford Focus"></div>
+      <div><label for="who">Customer name</label><input id="who" autocomplete="off"></div>
+    </div>
+    <div class="row">
+      <div><label for="ph">Customer phone</label><input id="ph" inputmode="tel" autocomplete="off"></div>
+      <div><label for="by">Booked by</label><input id="by" placeholder="your name"></div>
+    </div>
+    <div class="row">
+      <div><label for="d">Date</label><input id="d" type="date"></div>
+      <div><label for="tm">Time</label><input id="tm" type="time" step="900"></div>
+    </div>
+    <label for="nt">Notes (part-exchange, finance, what they asked)</label><textarea id="nt" rows="2"></textarea>
+    <button class="go" id="add">Book the viewing and tell Usman</button>
+    <div class="msg" id="out"></div>
+  </div>
+  <div id="list" class="sub">Loading…</div>
+</main>
+<script>
+// 11 Dec 2026 (Logan: "once it comes in it goes to the sales guys and they convert it for the viewings. Viewings must be
+// handled by Usman, he gets a message saying a viewing appointment. There should be an appointment viewing schedule.")
+// Stored in the jobs table row __viewings__ ({ list: [...] }). Usman is texted through the outbox (team message).
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const VIEWER = 'Usman';
+let LIST = [];
+try { $('by').value = localStorage.getItem('kith_viewings_by') || ''; } catch (e) {}
+$('d').value = new Date().toISOString().slice(0, 10);
+
+async function casRow(id, mutate) {
+  for (let i = 0; i < 6; i++) {
+    const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H })).json();
+    const row = rows && rows[0];
+    if (!row) {
+      const d = mutate({}); if (!d) return true;
+      const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify({ id, data: d, updated_at: new Date().toISOString() }) });
+      if (r.ok) return true; continue;
+    }
+    const d = mutate(JSON.parse(JSON.stringify(row.data || {}))); if (!d) return true;
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data: d, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) return true;
+    await new Promise(r => setTimeout(r, 300 + Math.random() * 500));
+  }
+  return false;
+}
+function intl(p) { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '44' + d.slice(1); return d; }
+function nice(d, t) { const x = new Date(d + 'T' + (t || '12:00') + ':00'); return x.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + (t ? ' ' + t : ''); }
+
+async function load() {
+  try {
+    const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__viewings__&select=data', { headers: H })).json();
+    LIST = ((rows[0] || {}).data || {}).list || [];
+  } catch (e) { $('list').textContent = 'Could not load the schedule — check the connection.'; return; }
+  render();
+}
+function render() {
+  const today = new Date().toISOString().slice(0, 10);
+  const up = LIST.filter(v => v.date >= today || v.status === 'booked').sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  if (!up.length) { $('list').innerHTML = '<div class="card sub">No viewings booked.</div>'; return; }
+  let out = '', last = '';
+  up.forEach(v => {
+    if (v.date !== last) { out += '<div class="day">' + esc(nice(v.date)) + (v.date === today ? ' · today' : '') + '</div>'; last = v.date; }
+    const st = v.status || 'booked';
+    out += '<div class="card v"><div class="t">' + esc(v.time || '—') + '</div><div class="m"><b>' + esc(v.car) + '</b> · ' + esc(v.name) +
+      (v.phone ? ' · <a href="tel:' + esc(v.phone) + '">' + esc(v.phone) + '</a>' : '') +
+      (v.notes ? '<div class="sub">' + esc(v.notes) + '</div>' : '') +
+      '<div class="sub">Booked by ' + esc(v.by || '?') + ' · ' + (v.told ? 'Usman told ✓' : 'Usman not told yet') + '</div>' +
+      '<div style="margin-top:6px"><span class="pill ' + (st === 'done' ? 'done' : st === 'noshow' ? 'no' : st === 'sold' ? 'sold' : '') + '">' + ({ booked: 'Booked', done: 'Viewed', noshow: 'No-show', sold: 'Sold', cancelled: 'Cancelled' }[st] || st) + '</span> ' +
+      ['done:Viewed', 'sold:Sold', 'noshow:No-show', 'cancelled:Cancel'].map(x => { const [k, l] = x.split(':'); return '<button class="sm" onclick="setSt(\'' + v.id + '\',\'' + k + '\')">' + l + '</button>'; }).join(' ') +
+      '</div></div></div>';
+  });
+  $('list').innerHTML = out;
+}
+async function setSt(id, st) {
+  const ok = await casRow('__viewings__', d => { const l = d.list || []; const v = l.find(x => x.id === id); if (!v) return null; v.status = st; v.statusAt = new Date().toISOString(); d.list = l; return d; });
+  if (!ok) alert('Could not save — try again.'); load();
+}
+$('add').onclick = async () => {
+  const v = { id: 'V' + Date.now(), car: $('car').value.trim(), name: $('who').value.trim(), phone: $('ph').value.trim(), by: $('by').value.trim(),
+    date: $('d').value, time: $('tm').value, notes: $('nt').value.trim(), status: 'booked', at: new Date().toISOString() };
+  if (!v.car || !v.name || !v.date || !v.time) { $('out').innerHTML = '<span style="color:var(--red)">Put in the car, the customer, the date and the time.</span>'; return; }
+  try { localStorage.setItem('kith_viewings_by', v.by); } catch (e) {}
+  $('add').disabled = true; $('out').textContent = 'Saving…';
+  let u = null; try { await KithCore.staff(); u = KithCore.find(VIEWER); } catch (e) {}
+  const to = intl(u && (u.wa || u.phone));
+  if (to) {
+    const text = '🚗 Viewing booked: ' + v.car + ' — ' + nice(v.date, v.time) + '\nCustomer: ' + v.name + (v.phone ? ' (' + v.phone + ')' : '') + (v.notes ? '\nNotes: ' + v.notes : '') +
+      '\nBooked by ' + (v.by || 'sales') + '. Schedule: https://llogkith-spec.github.io/kith-crm/viewings.html';
+    const m = { id: 'MSG' + Date.now() + '-view', kind: 'staff_ping', jobId: '', leadId: '', to, email: '', route: ['whatsapp', 'sms'], text, smsText: text, status: 'queued', tries: 0, sentVia: '', error: '', by: v.by || 'Viewings page', at: new Date().toISOString(), t: Date.now() };
+    v.told = await casRow('__outbox__', d => { d.msgs = [m].concat(d.msgs || []).slice(0, 3000); return d; });
+  }
+  const ok = await casRow('__viewings__', d => { d.list = [v].concat(d.list || []).slice(0, 1000); return d; });
+  $('add').disabled = false;
+  $('out').innerHTML = ok ? '<span style="color:var(--green)">✓ Booked' + (v.told ? ' — Usman has been sent a message.' : ' — but Usman has no phone number saved, so tell him yourself.') + '</span>' : '<span style="color:var(--red)">Could not save — try again.</span>';
+  if (ok) { ['car', 'who', 'ph', 'tm', 'nt'].forEach(k => $(k).value = ''); load(); }
+};
+load();
+</script>
+</body>
+</html>

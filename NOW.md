@@ -115,7 +115,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
-- **Dealership flow (11 Dec, Logan):** BCA only for now (no other platforms). The system sources the car and says the price → messages Harith to get the parts prices for it → **Usman and Harith buy it** → **photos + listing first, then prep**. Listed on the website, AutoTrader and social media; **every car gets 7 videos over its first 7 days** (one a day). Not built yet: needs BCA access (Logan's login) to source cars automatically.
+- **Car viewings (11 Dec, Logan):** enquiries go to the sales team, who book viewings; **Usman handles every viewing** and gets a message for each; viewings.html is the schedule (`__viewings__`).
+- **Dealership flow (11 Dec, Logan):** BCA only for now (no other platforms). The system sources the car and says the price → messages Harith to get the parts prices for it → **Usman and Harith buy it** → **photos + listing first, then prep**. **Buying: VW Group cars only for now** (VW, Audi, SEAT, Škoda, Cupra). Listed on the website, AutoTrader and social media; **every car gets 7 videos over its first 7 days** (one a day). Not built yet: needs BCA access (Logan's login) to source cars automatically.
 - **Retention (11 Dec, Logan):** MOT + service reminders **2 weeks before due**. Review + referral message **on the day, within the hour** of the job being done. Referral **£20 credit each, valid a year**. Cross-sell voucher with it (retail): mechanical → **£50 off bodywork**, bodywork → **£30 off an oil service** (not a free service); vouchers **expire in 3 months** (`crossVoucher` on the job — staff take it off by hand when used). **Bad Google review (1–3 stars) → Logan at once.** "We miss you" campaigns: wait — depends on each campaign.
 - **Chasing money (11 Dec, Logan):** everyone chases — Aisha by text, then Sudha rings about 5 hours after the text if it's still unpaid (`aiChaseCall`, once per reminder).
 - **Customer credit accounts (11 Dec, Logan):** only two, both 14 days to pay (names in Aisha's notes in kith-manager.gs). Everyone else pays on collection. **Qdos pays within 24 hours of our invoice and keeps 8%** — amc.html shows the net we should get and flags "Qdos late" after 2 days.
@@ -317,6 +318,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 11 Dec: viewings.html — book a car viewing (car, customer, phone, date, time, notes); Usman texted through the outbox; schedule by day with Viewed / Sold / No-show / Cancel.
 - 11 Dec: accounts Job Profit — labour = mechanic's actual hours × Payroll hourly rate when the job has no labour cost; hours quoted vs actual column; red box lists jobs that lost money and jobs 25%+ over quoted hours. accounts Bills — under each matched PO: red if the bill is more than the PO, amber if the parts aren't marked Received; "no PO" in red. amc.html — write-off payout counts as money owed on the claim (and our cut shown).
 - 11 Dec: courtesy car — age 25+ (Logan corrected; form + agreement), Peugeot 208 manual named, first day free on bodywork; Sarah's offer says it too.
 - 11 Dec: ramp/bay planner — office allocates the bay on the job card before the job starts; workshop app shows bays + today's cars.
