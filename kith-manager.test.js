@@ -416,7 +416,7 @@ console.log('23. Collection reminders and parking');
   const w = world({ jobs: [{ id: 'C9', reg: 'CL1', name: 'Bob', phone: '07700955555', stage: 'done', stageAt: T('2026-11-27T15:00:00Z'), readyMsgSent: '27 Nov 2026, 15:00' }] });
   w.run('2026-11-30T10:05:00Z');
   const c = w.outbox().find(m => m.kind === 'collect');
-  ok(c && /Parking of £20 a day applies from Sat 28 Nov \(£40 so far\)/.test(c.text), 'reminder with parking from the day after the grace day');
+  ok(c && /Storage of £5 an hour applies from Sat 28 Nov .*15:00 \(£220 so far\)/.test(c.text), 'reminder: £5 an hour storage from 24 h after the ready message (Logan 11 Dec)');
   w.run('2026-11-30T15:00:00Z'); ok(w.outbox().filter(m => m.kind === 'collect').length === 1, 'once a day');
   w.rows.C9.data.collectedAt = 'x'; w.run('2026-12-01T10:05:00Z'); ok(w.outbox().filter(m => m.kind === 'collect').length === 1, 'stops once collected');
 }
