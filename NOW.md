@@ -303,6 +303,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 11 Dec (Logan: "actual hours logged on every job, so you can see real profit"): workshop app (kith-healthcheck.html) — tapping **Finish** asks the mechanic how many hours the job really took (pre-filled from Start, nearest ¼ h); saved as `actualHours` (+ `workStartedMs` / `workFinishedMs`) and shown on the job card. Next: feed it into Accounts → margins and the Brain's learning loop.
 - 11 Dec: brain.ts tight retail range (`lineRange`, `supplierAverage`, `basisOfSrt`) — tests in `node brain-mech.test.mjs`. Needs the brain deploy (Waiting on Logan).
 - 11 Dec: quote call → Logan (see Decision): kith-autopilot.gs `apStepQuoteCalls` + relay `lcNext` one-person mode (`callFlow.only`), quote script with the total (`lcQuoteTotal`), `quote_soon` text; calls.html "Quote calls" switch. Tests: `node kith-autopilot.test.js` (Item 15).
 - 11 Dec (Logan, WhatsApp banned): autopilot sends team messages (staff_ping / manager) by Twilio text with the Team-page link while WhatsApp is paused and there's no team number; heartbeat writes `__msgcfg__.live.waPaused` + `teamSms`; kith-chats.html shows a "WhatsApp is paused" banner (texts on → replies go by text; off → call them) and records outgoing replies as `sms` while paused. Tests: `node kith-autopilot.test.js` (Item 14). Needs Twilio details + the Apps Script version clean-up (Waiting on Logan).

@@ -462,6 +462,16 @@ function workToDoH(j) {
 async function toggleWork(key, on) {
   if (!JOB) return;
   const jobId = JOB.id, who = (ME && (ME.name || ME)) || 'Mechanic', at = H.ts();
+  // 11 Dec 2026 (Logan: "actual hours logged on every job, so you can see real profit"): on Finish the mechanic says how long it
+  // really took — pre-filled with the time since Start (to the nearest quarter hour). Feeds job profit and the Brain's learning.
+  let hrs = null;
+  if (to === 'done') {
+    const st = +JOB.workStartedMs || 0, guess = st ? Math.max(0.25, Math.round((Date.now() - st) / 9e5) / 4) : '';
+    const ans = prompt('How many hours did this job actually take? (e.g. 1.5)', guess === '' ? '' : String(guess));
+    if (ans === null) return;
+    hrs = parseFloat(String(ans).replace(',', '.'));
+    if (!(hrs > 0 && hrs < 100)) { toast('Put the hours in to finish — e.g. 1.5', 3500); return; }
+  }
   try {
     const r = await H.updateRow({ url: CFG.url, key: CFG.key, rowId: jobId, mutate: d => {
       d.workDone = d.workDone || {};
@@ -483,6 +493,16 @@ async function workStage(to) {
   const left = items.filter(x => !done[x.k]);
   if (to === 'done' && left.length && !confirm(left.length + ' item' + (left.length === 1 ? ' is' : 's are') + ' not ticked off:\n\n• ' + left.map(x => x.t).join('\n• ') + '\n\nFinish anyway?')) return;
   const jobId = JOB.id, who = (ME && (ME.name || ME)) || 'Mechanic', at = H.ts();
+  // 11 Dec 2026 (Logan: "actual hours logged on every job, so you can see real profit"): on Finish the mechanic says how long it
+  // really took — pre-filled with the time since Start (to the nearest quarter hour). Feeds job profit and the Brain's learning.
+  let hrs = null;
+  if (to === 'done') {
+    const st = +JOB.workStartedMs || 0, guess = st ? Math.max(0.25, Math.round((Date.now() - st) / 9e5) / 4) : '';
+    const ans = prompt('How many hours did this job actually take? (e.g. 1.5)', guess === '' ? '' : String(guess));
+    if (ans === null) return;
+    hrs = parseFloat(String(ans).replace(',', '.'));
+    if (!(hrs > 0 && hrs < 100)) { toast('Put the hours in to finish — e.g. 1.5', 3500); return; }
+  }
   try {
     const r = await H.updateRow({ url: CFG.url, key: CFG.key, rowId: jobId, mutate: d => {
       const from = d.stage;
@@ -490,9 +510,9 @@ async function workStage(to) {
       if (to === 'done' && from !== 'inprog') return d;
       d.stage = to; d.stageAt = Date.now();
       d.stageHistory = d.stageHistory || []; const _l = d.stageHistory[d.stageHistory.length - 1]; if (_l && !_l.left) _l.left = Date.now(); d.stageHistory.push({ stage: to, at: Date.now(), by: who });
-      if (to === 'inprog') { d.workStartedAt = at; d.workStartedBy = who; if (!d.mechanic) d.mechanic = who; }
-      if (to === 'done') { d.workFinishedAt = at; d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); }
-      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' : '✓ Work finished on the phone') + ' [' + who + ']' });
+      if (to === 'inprog') { d.workStartedAt = at; d.workStartedMs = Date.now(); d.workStartedBy = who; if (!d.mechanic) d.mechanic = who; }
+      if (to === 'done') { d.workFinishedAt = at; d.workFinishedMs = Date.now(); d.workFinishedBy = who; d.completedAt = d.completedAt || Date.now(); d.actualHours = hrs; d.actualHoursBy = who; }
+      d.log = d.log || []; d.log.push({ t: at, s: (to === 'inprog' ? '▶ Work started on the phone' : '✓ Work finished on the phone' + (hrs ? ' — ' + hrs + ' h actual' : '')) + ' [' + who + ']' });
       return d;
     } });
     const i = JOBS.findIndex(x => x.id === jobId);
@@ -751,7 +771,7 @@ function renderCard() {
       ((ci.dash || []).filter(x => x !== 'none').length ? '<br>⚠ Dash lights: <b>' + esc(ci.dash.map(k => (DASH.find(x => x[0] === k) || [k, k])[1]).join(', ')) + '</b>' : '') +
       (ci.damage ? '<br>Damage noted: ' + esc(ci.damage) : '') +
       (!ci.done ? '<br><span style="color:var(--warn)">Intake not done yet — tap 1 · Intake.</span>' : '') +
-      '<br>Mechanic: <b>' + esc(j.mechanic || '— not set') + '</b>' + (j.workStartedAt ? ' · started ' + esc(j.workStartedAt) : '') + (j.workFinishedAt ? ' · finished ' + esc(j.workFinishedAt) : '') +
+      '<br>Mechanic: <b>' + esc(j.mechanic || '— not set') + '</b>' + (j.workStartedAt ? ' · started ' + esc(j.workStartedAt) : '') + (j.workFinishedAt ? ' · finished ' + esc(j.workFinishedAt) : '') + (j.actualHours ? ' · <b>' + esc(j.actualHours) + ' h actual</b>' : '') +
     '</div></div>' +
     (ci.concern ? '<div class="note"><b>Customer says</b>' + esc(ci.concern) + '</div>' : '') +
     workToDoH(j) +
