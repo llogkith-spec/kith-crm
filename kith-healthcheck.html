@@ -828,6 +828,7 @@ function renderCard() {
     '<div class="jobhead"><div class="row"><b style="flex:1">🔎 Extra work found</b>' + (extra.length ? '<span class="chip warn">' + extra.length + '</span>' : '') + '</div>' +
       (extra.length ? extra.map(x => '<div style="padding:.35rem 0;border-top:1px solid var(--line)"><b>' + esc(x.what || '') + '</b><div class="hint" style="margin:0">' + esc([x.by, x.at, x.status].filter(Boolean).join(' · ')) + '</div></div>').join('') : '<div class="hint">Nothing reported.</div>') +
       '<button class="btn wide no-print" style="margin-top:.5rem" id="btnExtra">+ Found something else — tell the office</button></div>' +
+    progressH(j) +
     '<label class="lbl" for="mechNotes">Mechanic\'s notes (what you did, what you found, torque, codes cleared)</label><textarea class="field" id="mechNotes" rows="4">' + esc(j.mechNotes || '') + '</textarea>' +
     '<div class="note ' + (hs ? (hs.red ? 'stop' : hs.amber ? 'warn' : 'go') : '') + '"><b>🩺 Health check</b>' + (hs ? esc(h.level + '-point · ' + hs.red + ' urgent · ' + hs.amber + ' advisory · ' + hs.green + ' OK') : h ? esc(h.level + '-point check started — not sent yet') : 'Not done yet — tap 3 · Health check.') + '</div>' +
     '<div class="jc-sign"><div>Mechanic</div><div>Date / time finished</div><div>Road tested ☐  by</div><div>Quality checked by</div></div>';
@@ -835,6 +836,7 @@ function renderCard() {
   $('mechNotes').onchange = e => saveField('mechNotes', e.target.value.trim(), '📝 Mechanic notes updated');
   wireJobSheet();
   $('btnExtra').onclick = reportExtra;
+  wireProgress();
   $('dockIn').innerHTML = '<button class="btn" id="btnCardPrint">🖨 Print job card</button><button class="btn gold" style="flex:1" data-part="hc">Next: health check →</button>';
   $('btnCardPrint').onclick = () => window.print();
 }
@@ -1097,6 +1099,41 @@ function lightbox(url) {
   d.onclick = () => d.remove(); document.body.appendChild(d);
 }
 
+/* ---------------- progress photos to the customer ----------------
+   11 Dec 2026 (Logan): during the job the customer gets progress photos — bodywork once it's prepped and once it's
+   painted; mechanical the same way (part off / work done). Photos go to the job's photo store, the links go to the
+   customer by WhatsApp or text through the outbox, and they're saved on the job (progressPhotos). */
+function progressStages(j) { return isBodyJob(j) ? [['prepped', 'Prepped'], ['painted', 'Painted']] : [['stripped', 'Old part off / fault found'], ['done', 'New part on / work done']]; }
+function progressH(j) {
+  const sent = j.progressPhotos || [];
+  return '<div class="jobhead no-print"><div class="row"><b style="flex:1">📸 Progress photos to the customer</b></div>' +
+    progressStages(j).map(([k, l]) => { const s = sent.filter(x => x.stage === k).slice(-1)[0];
+      return '<label class="btn wide" style="margin-top:.4rem;display:block;text-align:center">' + (s ? '✓ ' : '') + esc(l) + (s ? ' — sent ' + esc(s.at) + ' (send more)' : ' — take photos and send') +
+        '<input type="file" accept="image/*" capture="environment" multiple hidden data-prog="' + k + '"></label>'; }).join('') +
+    '<div class="hint" style="margin:.3rem 0 0">' + (j.phone || j.wa ? 'Goes to ' + esc(j.name || 'the customer') + ' by WhatsApp or text.' : 'No customer number on this job — the office has to add it.') + '</div></div>';
+}
+function wireProgress() { document.querySelectorAll('[data-prog]').forEach(inp => inp.onchange = e => sendProgress(inp.dataset.prog, [...e.target.files])); }
+async function sendProgress(stage, files) {
+  if (!files.length || !JOB) return;
+  const label = (progressStages(JOB).find(x => x[0] === stage) || [stage, stage])[1];
+  let tel = String(JOB.phone || JOB.wa || '').replace(/\D/g, ''); if (tel.startsWith('0')) tel = '44' + tel.slice(1);
+  if (!tel) { toast('No customer number on this job'); return; }
+  toast('Uploading ' + files.length + ' photo' + (files.length === 1 ? '' : 's') + '…', 4000);
+  const urls = [];
+  for (const f of files.slice(0, 8)) { try { const p = await prepImage(f, 1600); urls.push(await putPhoto(H.jobFolder(JOB) + '/progress-' + stage + '-' + Date.now() + '-' + urls.length + '.jpg', p.blob, p.type)); } catch (e) { toast('A photo didn\'t upload — ' + e.message, 4000); } }
+  if (!urls.length) return;
+  const first = String(JOB.name || '').trim().split(/\s+/)[0] || 'there', veh = [JOB.make, JOB.model].filter(Boolean).join(' ') || 'car';
+  const text = 'Hi ' + first + ', a quick update on your ' + veh + (JOB.reg ? ' (' + JOB.reg + ')' : '') + ' — ' + (stage === 'prepped' ? 'it\'s prepped and ready for paint' : stage === 'painted' ? 'it\'s painted' : stage === 'stripped' ? 'here\'s what we found' : 'the work is done') + '. Photos:\n' + urls.join('\n') + '\n— KITH Cars';
+  const who = ME, at = H.ts();
+  try {
+    await H.updateRow({ url: CFG.url, key: CFG.key, rowId: '__outbox__', mutate: d => { d.msgs = [{ id: 'MSG' + Date.now() + '-prog', kind: 'progress', jobId: JOB.id, leadId: '', to: tel, email: '', route: ['whatsapp', 'sms'], text, smsText: text, status: 'queued', tries: 0, sentVia: '', error: '', by: who, at: new Date().toISOString(), t: Date.now() }].concat(d.msgs || []).slice(0, 3000); return d; } });
+    const id = JOB.id;
+    const r = await H.updateRow({ url: CFG.url, key: CFG.key, rowId: id, mutate: d => { d.progressPhotos = (d.progressPhotos || []).concat([{ stage, label, urls, at, by: who }]); d.log = d.log || []; d.log.push({ t: at, s: '📸 Progress photos (' + label + ') sent to the customer — ' + urls.length + ' [' + who + ']' }); return d; } });
+    const i = JOBS.findIndex(x => x.id === id); if (i > -1) JOBS[i] = Object.assign({}, r.data, { id }); if (JOB && JOB.id === id) JOB = JOBS[i] || JOB;
+    toast('✓ ' + urls.length + ' photo' + (urls.length === 1 ? '' : 's') + ' sent to the customer');
+    openJob(id);
+  } catch (e) { toast('Not sent — ' + e.message, 4000); }
+}
 /* ---------------- photos ---------------- */
 function prepImage(file, maxPx) {
   return new Promise((res, rej) => {
