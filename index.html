@@ -23537,6 +23537,7 @@ function poAllDone(poId){
 function poReceived(poId){
   const po=pos.find(p=>p.id===poId);if(!po)return;
   po.status='Received';
+  {const jj=jobs.find(x=>x.id===po.jobId);if(jj&&po.jobId!=='consumables')partsArrived(jj,po);}
   po.statusLog=po.statusLog||[];
   po.statusLog.push(ts()+' \u2192 Received'+(currentUser?' ['+currentUser.name+']':''));
   savePOs();
@@ -23547,6 +23548,21 @@ function poReceived(poId){
   if(typeof toast==='function')toast('\u2713 '+po.num+' received');
 }
 
+// 11 Dec 2026 (Logan: "once the parts arrive, Sudha scans the invoice on the PO — that automatically sends a message to
+// the mechanic app that the parts have arrived"). Scanning the invoice with "Parts have arrived" ticked marks the PO
+// Received → the job's parts are marked arrived (the workshop app shows ✓ arrived + a banner) and the mechanic is texted.
+function partsArrived(j,po){
+  if(j.partsArrivedPOs&&j.partsArrivedPOs.includes(po.id))return;
+  const key=x=>String((x&&(x.num||x.partNo||x.pn))||'').replace(/\s/g,'').toUpperCase()||String((x&&x.name)||'').trim().toLowerCase();
+  const got=new Set((po.items||[]).map(key));
+  let n=0;(j.parts||[]).forEach(p=>{if(!p.arrived&&(got.has(key(p))||(po.items||[]).length>=(j.parts||[]).length)){p.arrived=true;p.arrivedAt=ts();n++;}});
+  j.partsArrivedAt=ts();j.partsArrivedPOs=(j.partsArrivedPOs||[]).concat([po.id]);
+  j.log=j.log||[];j.log.push({t:ts(),s:'📦 Parts arrived ('+po.num+', '+po.supplier+') — mechanic told'+(currentUser?' ['+currentUser.name+']':'')});
+  save(j);
+  try{const m=window.KithCore&&KithCore.find&&j.mechanic?KithCore.find(j.mechanic):null;let to=String((m&&(m.wa||m.phone))||'').replace(/\D/g,'');if(to.startsWith('0'))to='44'+to.slice(1);
+    if(to){const text='📦 Parts arrived for '+(j.reg||'your job')+(j.make?' '+j.make+(j.model?' '+j.model:''):'')+(j.bay?' — '+j.bay:'')+'. '+po.supplier+' ('+po.num+'). Open the workshop app: https://llogkith-spec.github.io/kith-crm/kith-healthcheck.html';
+      queueOutbox({id:'MSG'+Date.now()+'-parts',kind:'staff_ping',jobId:j.id,leadId:'',to,email:'',route:['whatsapp','sms'],text,smsText:text,status:'queued',tries:0,sentVia:'',error:'',by:currentUser?currentUser.name:'CRM',at:new Date().toISOString(),t:Date.now()});}}catch(e){console.warn('parts arrived text',e);}
+}
 function updatePOStatus(poId, status){
   const po=pos.find(p=>p.id===poId);
   if(!po)return;
@@ -23557,6 +23573,7 @@ function updatePOStatus(poId, status){
   notify('\u2713 '+escHtml(po.num)+' \u2192 '+escHtml(status),'ok');
   if((status==='Received'||status==='Paid')&&po.jobId&&po.jobId!=='consumables'){
     const linkedJob=jobs.find(j=>j.id===po.jobId);
+    if(linkedJob)partsArrived(linkedJob,po);
     if(linkedJob&&ARRIVAL_FROM.includes(linkedJob.stage)){
       if(confirm('PO marked '+status+'. Move '+linkedJob.reg+' on to Vehicle Check-In?\n\n(The work still has to be done \u2014 it will not be marked Complete.)')){
         linkedJob.stage='checkin';
