@@ -6769,6 +6769,8 @@ function jobH(j){
         (j.assignedEstimator?'<div class="fi"><div class="fl">Estimated By</div><div class="fv" style="color:var(--blue)">'+j.assignedEstimator+'</div></div>':'')+
         '<div class="fi"><div class="fl">Booked For</div><div class="fv"><input type="date" class="fi2" value="'+(j.bookedFor||'')+'" onchange="setBookedFor(\''+j.id+'\',this.value)" style="font-size:12px;padding:2px 6px"/>'+(j.bookedTime?' <span style="color:var(--gold);font-weight:700">'+fmt12(j.bookedTime)+'</span>':'')+' <button class="btn btn-ghost btn-xs" onclick="openBookingModal(\''+j.id+'\')">📅 Booking</button></div></div>'+
         '<div class="fi"><div class="fl">Mechanic</div><div class="fv"><select class="fi2" onchange="setMechanic(\''+j.id+'\',this.value)" style="font-size:12px;padding:2px 6px"><option value="">Unassigned</option>'+MECHANICS.map(m=>'<option value="'+m+'"'+(j.mechanic===m?' selected':'')+'>'+m+'</option>').join('')+'</select></div></div>'+
+        // 11 Dec 2026 (Logan: "before the job even starts, it needs to allocate which ramp / space / bay it goes into")
+        '<div class="fi"><div class="fl">Ramp / bay</div><div class="fv"><select class="fi2" onchange="setBay(\''+j.id+'\',this.value)" style="font-size:12px;padding:2px 6px'+(j.bay||!j.bookedFor?'':';border-color:var(--amber)')+'"><option value="">Not allocated</option>'+BAYS.map(b=>{const t=bayTaken(b,j);return '<option value="'+b+'"'+(j.bay===b?' selected':'')+'>'+b+(t.length?' — taken: '+t.map(x=>x.reg||'?').join(', '):'')+'</option>';}).join('')+'</select></div></div>'+
         // 5 Dec 2026 (Logan): the service adviser picks the health check — the mechanic's app just shows it
         '<div class="fi"><div class="fl">Health check</div><div class="fv"><select class="fi2" onchange="setHcLevel(\''+j.id+'\',this.value)" style="font-size:12px;padding:2px 6px'+(j.hcLevel?'':';border-color:var(--amber)')+'"><option value="">Not set (20-point)</option>'+[[20,'20-point quick'],[40,'40-point standard'],[60,'60-point full']].map(([v,l])=>'<option value="'+v+'"'+(+j.hcLevel===v?' selected':'')+'>'+l+'</option>').join('')+'</select></div></div>'+
         (j.partsBy?'<div class="fi"><div class="fl">Parts By</div><div class="fv" style="color:var(--amber)">'+j.partsBy+'</div></div>':'')+
@@ -11353,6 +11355,18 @@ function mondayOf(offset){
   const back=dow===0?6:dow-1;         // Monday start
   d.setDate(d.getDate()-back+(offset*7));
   return d;
+}
+// 11 Dec 2026: ramp / bay allocated by the office before the job starts (j.bay — j.ramp is the old "already on the ramp" flag).
+// Same list as the workshop app (kith-healthcheck.html BAYS). Ask Logan for the real ramps / bays.
+const BAYS=['Ramp 1','Ramp 2','Ramp 3','Ramp 4','Body bay','Paint booth'];
+function bayTaken(b,j){const d=String(j.bookedFor||'').slice(0,10);return jobs.filter(x=>x.id!==j.id&&x.bay===b&&!/^(done|accounts|receivable|review|followup|collect|ready|lost|closed|archived)/.test(String(x.stage||''))&&(x.stage==='inprog'||(d&&String(x.bookedFor||'').slice(0,10)===d)));}
+function setBay(id,val){
+  const j=jobs.find(x=>x.id===id);if(!j)return;
+  const t=val?bayTaken(val,j):[];
+  if(t.length&&!confirm(val+' is already taken that day by '+t.map(x=>x.reg||'?').join(', ')+'. Put this car there too?')){try{renderDetail();}catch(e){}return;}
+  const prev=j.bay||'';j.bay=val||'';
+  j.log=j.log||[];j.log.push({t:ts(),s:(val?'Ramp / bay: '+val+(prev&&prev!==val?' (was '+prev+')':''):'Ramp / bay cleared')+(currentUser?' ['+currentUser.name+']':'')});
+  save(j);try{renderDetail();}catch(e){}
 }
 function setBookedFor(id,val){
   const j=jobs.find(x=>x.id===id);if(!j)return;
