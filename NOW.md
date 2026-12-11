@@ -309,6 +309,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 11 Dec: mechanical job cards get "Ask for parts prices on WhatsApp" (GSF) — car, VIN and parts written out, asks price + delivery; no phone call needed.
 - 11 Dec: job card shows "Order tyres on WhatsApp" (Croydon Pearly Tyres) for tyre lines not in stock — one tap, order written out; number asked once and saved.
 - 11 Dec: bodywork — workshop app asks the paint code at check-in (adviser told to raise the paint PO); Finish asks "cleaned + quality checked?" (`bodyQc`), and the ready message is held until it's yes; Sarah's courtesy offer says first day free on bodywork; estimate shows every photo (12 in the PDF, the rest as links).
 - 11 Dec: workshop app Finish asks "road tested?" (OK/Cancel) → `roadTested` on the job + job card line.
