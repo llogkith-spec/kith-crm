@@ -115,6 +115,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions (standing rules)
+- **Retention (11 Dec, Logan):** MOT + service reminders **2 weeks before due**. Review + referral message **on the day, within the hour** of the job being done. Referral **£20 credit each, valid a year**. Cross-sell voucher with it (retail): mechanical → **£50 off bodywork**, bodywork → **£30 off an oil service** (not a free service); vouchers **expire in 3 months** (`crossVoucher` on the job — staff take it off by hand when used). **Bad Google review (1–3 stars) → Logan at once.** "We miss you" campaigns: wait — depends on each campaign.
 - **Chasing money (11 Dec, Logan):** everyone chases — Aisha by text, then Sudha rings about 5 hours after the text if it's still unpaid (`aiChaseCall`, once per reminder).
 - **Customer credit accounts (11 Dec, Logan):** only two, both 14 days to pay (names in Aisha's notes in kith-manager.gs). Everyone else pays on collection. **Qdos pays within 24 hours of our invoice and keeps 8%** — amc.html shows the net we should get and flags "Qdos late" after 2 days.
 - **Money stage (11 Dec, Logan said "all of them"):** pay on collection (card link in the ready message — already built), job profit check, insurance/Qdos payouts tracker, supplier bills matched to POs, weekly cash forecast (Aisha Monday — already built).
