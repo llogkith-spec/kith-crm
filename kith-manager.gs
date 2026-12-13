@@ -843,7 +843,10 @@ function mgKpiMech(R, nowMs) {
   var ranged = U.filter(function (u) { return u.range || (u.job && u.job.rangeSentAt); });
   var yes = ranged.filter(function (u) { return u.job && (u.job.rangeYesAt || u.job.customerYesAt || booked(u.job)); });
   var bk = U.filter(function (u) { return booked(u.job); });
-  var paid = jobs.filter(function (j) { var p = paidT(j); return p && now - p <= 28 * D && mechJob(j) && aiTotal(j) > 0; });
+  var paid0 = jobs.filter(function (j) { var p = paidT(j); return p && now - p <= 28 * D && mechJob(j) && aiTotal(j) > 0; });
+  // a bill over £20,000 on a mechanical job is a typo (stress test: one £1m slip made the average £139,405) — left out, and said so
+  var paid = paid0.filter(function (j) { return aiTotal(j) <= 20000; });
+  out.paidOdd = paid0.length - paid.length;
   var pct = function (a, b) { return b ? Math.round(a / b * 100) : null; };
   out.leads = wk.length;
   out.leads28 = U.length; out.ranged = ranged.length; out.yes = yes.length; out.rangeYes = pct(yes.length, ranged.length);
@@ -857,7 +860,7 @@ function mgKpiLine(k, prev) {
   return mark(k.leads, T.leads) + ' Leads this week: ' + k.leads + ' (target ' + T.leads + ')' + ch(k.leads, prev && prev.leads) +
     '\n' + mark(k.rangeYes, T.rangeYes) + ' Range → yes: ' + (k.rangeYes == null ? '—' : k.rangeYes + '%') + ' — ' + k.yes + ' of ' + k.ranged + ' (target ' + T.rangeYes + '%)' +
     '\n' + mark(k.booked, T.booked) + ' Lead → booked: ' + (k.booked == null ? '—' : k.booked + '%') + ' — ' + k.bookedN + ' of ' + k.leads28 + ' (target ' + T.booked + '%)' +
-    '\n' + mark(k.avgJob, T.avgJob) + ' Average job: ' + (k.avgJob == null ? '—' : '£' + k.avgJob + ' ex VAT') + ' — ' + k.paidN + ' paid jobs (target £' + T.avgJob + ' ex VAT)';
+    '\n' + mark(k.avgJob, T.avgJob) + ' Average job: ' + (k.avgJob == null ? '—' : '£' + k.avgJob + ' ex VAT') + ' — ' + k.paidN + ' paid jobs (target £' + T.avgJob + ' ex VAT)' + (k.paidOdd ? ' — ' + k.paidOdd + ' bill' + (k.paidOdd > 1 ? 's' : '') + ' over £20k left out (typo?)' : '');
 }
 function mgKpi(R) {
   var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now);
