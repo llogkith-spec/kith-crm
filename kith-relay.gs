@@ -237,7 +237,9 @@ function lcNext(jobId, now) {
   var cfg = lcCfg(), online = lcOnline(cfg, now);
   // 11 Dec 2026 (Logan: "just call me — I want to do all the sales"): a quote call rings ONE person (c.only), signed in or not
   var cur0 = lcJob(jobId), c0 = cur0 && cur0.callFlow;
-  if (c0 && c0.only) online = (cfg.numbers || {})[c0.only] ? [{ name: c0.only, number: cfg.numbers[c0.only] }] : [];
+  // 13 Dec 2026 (Logan: paid leads "come into the CRM, call me, and I convert the calls"): calls.html "New leads ring → Logan only"
+  var only1 = (c0 && c0.only) || (cfg.leadOnly == null ? 'Logkith' : cfg.leadOnly);   // default: Logan
+  if (only1) online = (cfg.numbers || {})[only1] ? [{ name: only1, number: cfg.numbers[only1] }] : [];
   for (var attempt = 0; attempt < 4; attempt++) {
     var pick = null, job = null;
     rowCas(jobId, function (j) {
