@@ -397,6 +397,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
   apSafe(function () { aiInvoiceMail(R); });
+  apSafe(function () { mgBoards(R); });                // 13 Dec: Joseph chases every other board too (claims, recovery, rentals, viewings, cars for sale)
   apSafe(function () { mgKpi(R); });                   // 13 Dec: Mechanical numbers → row __kpi__ daily (Command Centre), Logan on Mondays
   apSafe(function () { mgMarketing(R); });              // 8 Dec: Tue + Fri 10:00 — post ideas from real jobs + where leads came from (item 21)           // 8 Dec: supplier invoices in the inbox → matched to POs (item 18)
   apSafe(function () { mgHcOffer(R); });                // 8 Dec: health check finds red/amber → upsells + Sarah tells the customer
@@ -6473,4 +6474,88 @@ function mgGarageStep(R, jobs, cfg, live) {
     R.sayNow(R.logan, '✍️ Logan, ' + so.length + ' car' + (so.length > 1 ? 's are' : ' is') + ' already in the workshop waiting on your sign-off: ' +
       so.map(function (j) { return (mgKc(R, j) || '') + ' ' + mgReg(j); }).join(', ') + '. Reply YES <reg> to approve, or NO <reg> + what to change.', null, 'Joseph');
   mgAct(R, 'ask', null, who.name, mgT(R) + 'Sent ' + who.name + ' ' + todo.length + ' cars in the workshop stuck in estimating / sign-off', null, text, 'Joseph');
+}
+
+/* ---- 13 Dec 2026 (Logan: "I need all the CRMs to be going quick and Joseph to take control — message the employees to push it
+   along"). Joseph already runs the pipeline, POs and SOs. This adds the other boards: Accident Management claims (__amc__),
+   recovery (__recovery__), rentals (__rentals__), car viewings (__viewings__) and cars for sale (__cars__). Anything sitting too
+   long gets a direct message to whoever is on shift for it; the same thing is asked again every 4 working hours, and from the
+   second ask Logan is copied in. Joseph remembers when he first saw a claim in a stage (claims don't record it themselves). ---- */
+var MG_BOARD_EVERY = 4 * 3600e3;
+var MG_AMC_SLA = { // hours a claim may sit in a stage, and what the person has to do
+  'new': [1, 'send the customer the "we\'ve got your claim" WhatsApp'], acked: [24, 'make sure the customer has told their own insurer (get the reference)'],
+  ownins: [24, 'send the claim to Qdos (Send to Qdos on the claim)'], partner: [48, 'chase Qdos for the liability decision'],
+  liability: [72, 'chase Qdos for the liability decision'], hire: [24, 'book the courtesy car with Kindertons (or mark it not needed)'],
+  estimate: [48, 'get the estimate sent and approved'], approved: [48, 'book the repair in'], repair: [120, 'check the repair is moving — update the claim'],
+  repaired: [24, 'send the invoice to Qdos'], submitted: [336, 'chase payment from Qdos'], partpaid: [336, 'chase the rest of the payment'] };
+function mgBoardNudge(R, key, role, text, extraToLogan) {
+  var bd = R.items.boards = R.items.boards || {}, b = bd[key] || { n: 0, at: 0 };
+  if (R.now - b.at < MG_BOARD_EVERY) return false;
+  var p = mgPickRole(R, role) || (role !== 'adviser' ? mgPickRole(R, 'adviser') : null);
+  if (!p) return false;
+  var sent = R.say(p, text + (b.n ? '\n(asked ' + (b.n + 1) + ' times now)' : ''), null, 'Joseph');
+  if (!sent) return false;
+  if (b.n >= 1 && R.logan && R.logan.wa !== p.wa) R.say(R.logan, '⏱ Still not done after ' + (b.n + 1) + ' asks — ' + p.name + ': ' + (extraToLogan || text), null, 'Joseph');
+  bd[key] = { n: b.n + 1, at: R.now };
+  return true;
+}
+function mgBoardDone(R, keep) { var bd = R.items.boards || {}; Object.keys(bd).forEach(function (k) { if (!keep[k] && R.now - bd[k].at > 2 * 864e5) delete bd[k]; }); }
+function mgBoards(R) {
+  if (!R.S || R.S.boards === false) return;
+  var keep = {}, hrs = function (t) { return (R.now - t) / 3600e3; }, iso = function (x) { var t = Date.parse(x || ''); return isNaN(t) ? 0 : t; };
+  // 1. Accident Management claims
+  var amc = apSafe(function () { return (apGetRow('__amc__').data || {}).claims || []; }, []) || [];
+  var seen = R.items.amcSeen = R.items.amcSeen || {};
+  amc.forEach(function (c) {
+    if (!c || !c.id) return; var sla = MG_AMC_SLA[c.stage];
+    if (!sla) { delete seen[c.id]; return; }
+    if (!seen[c.id] || seen[c.id].stage !== c.stage) seen[c.id] = { stage: c.stage, since: R.now };
+    var h = hrs(seen[c.id].since); if (h < sla[0]) return;
+    var key = 'amc:' + c.id + ':' + c.stage; keep[key] = 1;
+    var who = ((c.claimant || {}).name || '').split(' ')[0], reg = ((c.vehicle || {}).reg || '').toUpperCase();
+    mgBoardNudge(R, key, 'adviser', '🚗 Claim ' + c.id + (reg ? ' (' + reg + (who ? ', ' + who : '') + ')' : '') + ' has been at "' + c.stage + '" for ' + Math.round(h) + 'h. Please ' + sla[1] + ', then move it on in Accident Management:\nhttps://llogkith-spec.github.io/kith-crm/amc.html');
+  });
+  Object.keys(seen).forEach(function (id) { if (!amc.some(function (c) { return c && c.id === id; })) delete seen[id]; });
+  // 2. Recovery — truck not confirmed / car not arrived
+  var rec = apSafe(function () { return (apGetRow('__recovery__').data || {}).list || []; }, []) || [];
+  rec.forEach(function (r) {
+    if (!r || !r.id || /arrived|cancel/.test(r.status || '')) return;
+    var t = iso(r.statusAt) || (+String(r.id).slice(1) || 0); if (!t) return;
+    var lim = r.status === 'queued' ? 0.25 : 4; if (hrs(t) < lim) return;
+    var key = 'rec:' + r.id + ':' + (r.status || ''); keep[key] = 1;
+    mgBoardNudge(R, key, 'adviser', '🛻 Recovery for ' + String(r.reg || r.car || r.name || '').toUpperCase() + (r.status === 'queued' ? ' — the recovery company hasn\'t been texted yet. Check and send it.' : ' was sent ' + Math.round(hrs(t)) + 'h ago and the car isn\'t marked at KITH. Call the recovery company, then tap "Car at KITH".') + '\nhttps://llogkith-spec.github.io/kith-crm/recovery.html');
+  });
+  // 3. Rentals — not handed over / overdue back / MOT or service due
+  var rent = apSafe(function () { return apGetRow('__rentals__').data || {}; }, {}) || {};
+  (rent.bookings || []).forEach(function (b) {
+    if (!b || !b.id) return; var from = iso(b.from) && iso(b.from) + 10 * 3600e3, to = iso(b.to) && iso(b.to) + 18 * 3600e3;
+    var fv = (rent.fleet || []).filter(function (v) { return v && (v.id === b.veh || v.reg === b.veh); })[0]; b = Object.assign({}, b, { reg: fv ? fv.reg + ' ' + (fv.model || '') : b.veh });
+    if (b.status === 'booked' && from && R.now - from > 2 * 3600e3) { var k1 = 'rent:' + b.id + ':out'; keep[k1] = 1;
+      mgBoardNudge(R, k1, 'adviser', '🔑 Rental ' + (b.reg || '') + ' for ' + (b.name || 'the hirer') + ' was due out ' + Math.round(hrs(from)) + 'h ago and isn\'t marked handed over. Hand it over (photos + mileage) or cancel it:\nhttps://llogkith-spec.github.io/kith-crm/rentals.html'); }
+    if (b.status === 'out' && to && R.now > to + 3600e3) { var k2 = 'rent:' + b.id + ':back'; keep[k2] = 1;
+      mgBoardNudge(R, k2, 'adviser', '🔑 Rental ' + (b.reg || '') + ' with ' + (b.name || 'the hirer') + (b.phone ? ' (' + b.phone + ')' : '') + ' was due back ' + Math.round(hrs(to)) + 'h ago. Call them, then mark it returned and add any extra days:\nhttps://llogkith-spec.github.io/kith-crm/rentals.html'); }
+  });
+  (rent.fleet || []).forEach(function (v) {
+    if (!v || v.active === false) return;
+    [['mot', 'MOT'], ['svc', 'service']].forEach(function (x) { var d = iso(v[x[0]]); if (!d || d - R.now > 14 * 864e5) return; var k = 'fleet:' + v.reg + ':' + x[0] + ':' + v[x[0]]; keep[k] = 1;
+      mgBoardNudge(R, k, 'workshop', '🔧 Rental vehicle ' + v.reg + ' — ' + x[1] + ' due ' + String(v[x[0]]).slice(0, 10) + '. Book it into our workshop.'); });
+  });
+  // 4. Car viewings — viewing time passed, result not put in
+  var vw = apSafe(function () { return (apGetRow('__viewings__').data || {}).list || []; }, []) || [];
+  vw.forEach(function (v) {
+    if (!v || !v.id || v.status !== 'booked') return; var t = iso(String(v.date || '') + 'T' + (v.time || '12:00') + ':00'); if (!t || R.now - t < 2 * 3600e3) return;
+    var k = 'view:' + v.id; keep[k] = 1;
+    mgBoardNudge(R, k, 'adviser', '🚙 Viewing of ' + (v.car || 'the car') + ' with ' + (v.name || 'the customer') + ' (' + v.date + ' ' + (v.time || '') + ') — did it happen? Mark it Viewed / Sold / No-show, and follow the customer up:\nhttps://llogkith-spec.github.io/kith-crm/viewings.html');
+  });
+  // 5. Cars for sale — bought but not listed, listed 21+ days with no price drop
+  var cars = apSafe(function () { return (apGetRow('__cars__').data || {}).list || []; }, []) || [];
+  cars.forEach(function (c) {
+    if (!c || !c.id || /sold/.test(c.stage || '')) return; var reg = String(c.reg || c.model || '').toUpperCase();
+    var bought = iso(c.boughtAt), listed = iso(c.listedAt), dropped = iso(c.droppedAt);
+    if (c.stage === 'bought' && bought && R.now - bought > 3 * 864e5) { var k = 'car:' + c.id + ':list'; keep[k] = 1;
+      mgBoardNudge(R, k, 'director', '🏷 ' + reg + ' was bought ' + Math.round(hrs(bought) / 24) + ' days ago and still isn\'t listed. Photos + listing first, then prep:\nhttps://llogkith-spec.github.io/kith-crm/cars.html'); }
+    if (listed && R.now - Math.max(listed, dropped) > 21 * 864e5 && !/reserved/.test(c.stage || '')) { var k3 = 'car:' + c.id + ':drop:' + (dropped || listed); keep[k3] = 1;
+      mgBoardNudge(R, k3, 'director', '🏷 ' + reg + ' has been listed ' + Math.round((R.now - listed) / 864e5) + ' days' + (dropped ? ' (last drop ' + Math.round((R.now - dropped) / 864e5) + ' days ago)' : '') + ' without selling — time to drop the price:\nhttps://llogkith-spec.github.io/kith-crm/cars.html'); }
+  });
+  mgBoardDone(R, keep);
 }

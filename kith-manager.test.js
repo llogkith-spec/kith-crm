@@ -2748,5 +2748,27 @@ console.log('KPI. Mechanical numbers: daily row __kpi__ for the Command Centre +
   ok(to(w, L).filter(x => /📊 Mechanical/.test(x.text)).length === 1 && w.rows.__kpi__.data.mech.hist.length === 2, 'Tuesday: row updated, no message');
 }
 
+console.log('137. Joseph chases the other boards: claims, recovery, rentals, viewings, cars for sale (Logan 13 Dec)');
+{
+  const w = world({});
+  const now = T('2026-12-14T10:00:00Z');
+  w.put('__amc__', { claims: [{ id: 'AMC-0009', stage: 'ownins', claimant: { name: 'Test Person' }, vehicle: { reg: 'AB12CDE' } }, { id: 'AMC-0010', stage: 'paid' }] });
+  w.put('__recovery__', { list: [{ id: 'R' + (now - 6 * 3600e3), reg: 'RE12COV', status: 'sent' }, { id: 'R' + (now - 3600e3), reg: 'NEW1', status: 'sent' }] });
+  w.put('__rentals__', { fleet: [{ id: 'v1', reg: 'VA11NNN', model: 'Transit', mot: '2026-12-20' }], bookings: [{ id: 'H1', veh: 'v1', name: 'Hirer', from: '2026-12-10', to: '2026-12-13', status: 'out' }] });
+  w.put('__viewings__', { list: [{ id: 'V1', car: 'Golf', name: 'Buyer', date: '2026-12-13', time: '15:00', status: 'booked' }] });
+  w.put('__cars__', { list: [{ id: 'C1', reg: 'CA55RRR', stage: 'bought', boughtAt: '2026-12-09T09:00:00Z' }, { id: 'C2', reg: 'OLD1', stage: 'listed', listedAt: '2026-11-15T09:00:00Z' }] });
+  w.run('2026-12-14T09:00:00Z');   // Joseph first sees the claim at ownins
+  w.run('2026-12-15T10:00:00Z');   // 25 h later
+  const all = w.outbox().map(x => x.text).join('\n---\n');
+  ok(/Claim AMC-0009 \(AB12CDE, Test\) has been at "ownins" for 25h\. Please send the claim to Qdos/.test(all) && !/AMC-0010/.test(all), 'stuck claim chased, paid claim left alone');
+  ok(/Recovery for RE12COV was sent \d+h ago/.test(all), 'recovery not arrived chased');
+  ok(/Rental VA11NNN Transit with Hirer was due back/.test(all) && /VA11NNN — MOT due 2026-12-20/.test(all), 'overdue rental + MOT due');
+  ['10:20', '10:40', '11:00', '11:30'].forEach(h => w.run('2026-12-15T' + h + ':00Z'));
+  ok(w.outbox().some(x => /Viewing of Golf with Buyer .* did it happen/.test(x.text)), 'viewing result asked (once the person\'s cap frees up)');
+  ok(/CA55RRR was bought \d+ days ago and still isn't listed/.test(all) && /OLD1 has been listed \d+ days .*drop the price/.test(all), 'cars: not listed + price drop');
+  const n1 = w.outbox().length; w.run('2026-12-15T12:00:00Z');
+  ok(!w.outbox().slice(n1).some(x => /AMC-0009/.test(x.text)), 'not asked again within 4 hours');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
