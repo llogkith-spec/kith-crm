@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your quote — KITH Cars</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+  /* 13 Dec 2026 (Logan): the page every customer quote links to — clear price, Recommended vs Premium,
+     what's included, guarantee, one big book button. Reads only the quote copy (__q_<tok>__), never the job. */
+  :root{--gold:#a9842a;--gold2:#f6efdc;--bg:#f4f5f7;--card:#fff;--line:#e1e4e9;--ink:#15171c;--dim:#5d6471;--green:#1f8a4c;--red:#c8372d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{background:#15171c;color:#fff;padding:18px 16px}
+  header .in{max-width:620px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .brand{font-weight:900;letter-spacing:.08em;font-size:19px}.brand span{color:var(--gold)}
+  header a{color:#fff;text-decoration:none;font-size:14px;border:1px solid #3a3f4a;border-radius:999px;padding:7px 12px;white-space:nowrap}
+  main{max-width:620px;margin:0 auto;padding:18px 16px 70px}
+  h1{font-size:23px;line-height:1.25;margin:4px 0 4px}
+  .sub{color:var(--dim);margin:0 0 6px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:14px 0}
+  .opt{position:relative;border:2px solid var(--line);cursor:pointer}
+  .opt.on{border-color:var(--gold);box-shadow:0 0 0 3px var(--gold2)}
+  .tag{position:absolute;top:-11px;left:14px;background:var(--gold);color:#fff;font-size:12px;font-weight:800;padding:2px 10px;border-radius:999px;letter-spacing:.03em}
+  .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+  .oname{font-weight:800;font-size:18px}.osub{color:var(--dim);font-size:14px;margin-top:2px}
+  .price{font-weight:900;font-size:26px;white-space:nowrap}.vat{color:var(--dim);font-size:13px;text-align:right}
+  .split{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px;font-size:14px;color:var(--dim)}
+  .split div{display:flex;justify-content:space-between}
+  h2{font-size:16px;margin:0 0 8px}
+  ul{padding-left:0;margin:0;list-style:none}li{padding:5px 0 5px 28px;position:relative}
+  li:before{content:"✓";position:absolute;left:4px;color:var(--green);font-weight:900}
+  .note{background:var(--gold2);border-color:#e9dcb5}
+  .btn{display:block;width:100%;margin-top:10px;padding:16px;border:0;border-radius:14px;background:var(--gold);color:#fff;font-weight:800;font-size:18px;text-align:center;text-decoration:none;cursor:pointer}
+  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line);font-size:16px;padding:13px}
+  .btn:disabled{opacity:.55}
+  label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
+  input,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);font:inherit;font-size:16px}
+  .err{color:var(--red);margin-top:8px}.done{border-color:var(--green)}
+  .muted{color:var(--dim);font-size:13px}
+  .stars{color:var(--gold);letter-spacing:2px}
+  footer{max-width:620px;margin:0 auto;padding:0 16px 40px;color:var(--dim);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<header><div class="in"><div class="brand">KITH <span>CARS</span></div><a href="tel:02046299469">📞 020 4629 9469</a></div></header>
+<main id="app"><p class="sub">Loading your quote…</p></main>
+<footer>Kith Cars Ltd · Unit 1, Soho Mills, London Road, Hackbridge, SM6 7HN · kithcars.com · Company No 15013598 · VAT No 470844577</footer>
+<script>
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const TOK = (new URLSearchParams(location.search).get('q') || '').replace(/[^a-z0-9]/gi, '').slice(0, 30);
+const REVIEWS = 'https://www.google.com/maps/place/KITH+Cars+Garage+%26+Bodyshop/@51.3793389,-0.1572743,17z/data=!4m8!3m7!1s0x487607eaf5ef8273:0x62f758e7463a651d!8m2!3d51.3793389!4d-0.1546994!9m1!1b1';
+const app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const gbp = n => '£' + (Number(n) || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let Q = null, pick = '', busy = false;
+
+function sorry(t) { app.innerHTML = '<div class="card"><h1>Sorry</h1><p>' + esc(t) + '</p><a class="btn" href="tel:02046299469">Call us on 020 4629 9469</a></div>'; }
+
+function validTxt() {
+  const d = Q.sentAt ? new Date(String(Q.sentAt).replace(' ', 'T')) : null;
+  if (!d || isNaN(d)) return 'This quote is valid for ' + (Q.validDays || 14) + ' days.';
+  const u = new Date(d.getTime() + (Q.validDays || 14) * 864e5);
+  return 'Valid until ' + u.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) + '.';
+}
+
+function render() {
+  const vat = Q.vatExempt ? '' : 'including VAT';
+  const opts = Q.opts || [];
+  if (!pick) pick = (opts.find(o => o.best) || opts[0] || {}).key || '';
+  let h = '<p class="sub">' + esc(Q.veh) + '</p><h1>' + (Q.first ? 'Hi ' + esc(Q.first) + ', here’s your quote' : 'Here’s your quote') + '</h1>';
+  if (Q.work) h += '<p class="sub">' + esc(Q.work) + '</p>';
+  if (!opts.length) h += '<div class="card"><p>Your price is being finalised — we’ll be in touch shortly.</p></div>';
+  if (opts.length > 1) h += '<p class="muted" style="margin-top:12px">Choose an option — both include the same work and our guarantee.</p>';
+  opts.forEach(o => {
+    h += '<div class="card opt' + (o.key === pick ? ' on' : '') + '" data-k="' + esc(o.key) + '">' + (o.best && opts.length > 1 ? '<span class="tag">RECOMMENDED</span>' : '') +
+      '<div class="row"><div><div class="oname">' + esc(o.name) + '</div>' + (o.sub ? '<div class="osub">' + esc(o.sub) + '</div>' : '') + '</div>' +
+      '<div><div class="price">' + gbp(o.total) + '</div><div class="vat">' + vat + '</div></div></div>';
+    if (o.labour != null && (o.parts > 0 || o.labour > 0)) h += '<div class="split">' + (o.parts > 0 ? '<div><span>Parts</span><span>' + gbp(o.parts) + '</span></div>' : '') +
+      '<div><span>Labour' + (o.hrs ? ' (' + (Math.round(o.hrs * 10) / 10) + ' hrs)' : '') + '</span><span>' + gbp(o.labour) + '</span></div>' +
+      (o.vat ? '<div><span>VAT</span><span>' + gbp(o.vat) + '</span></div>' : '') + '</div>';
+    h += '</div>';
+  });
+  if (Q.note) h += '<div class="card note">' + esc(Q.note).replace(/\n/g, '<br>') + '</div>';
+  const inc = [];
+  (Q.lines || []).forEach(l => inc.push(esc(l)));
+  inc.push(Q.body ? 'Colour-matched paint and a full clean before you collect' : 'Fitted by our own mechanics in Hackbridge');
+  inc.push('Guarantee: ' + esc(Q.guarantee));
+  inc.push('No surprises — we never do extra work or charge more without asking you first');
+  if (Q.courtesy) inc.push('Courtesy car available — first day free, then £40 + VAT a day');
+  h += '<div class="card"><h2>What’s included</h2><ul>' + inc.map(x => '<li>' + x + '</li>').join('') + '</ul></div>';
+  h += '<div class="card" id="book">' + (Q.booked ? '<h2>You’re booked in ✅</h2><p>Any questions about your booking, call us.</p>' :
+    '<h2>Book in</h2>' +
+    '<label>Best day for you</label><select id="day"><option value="">As soon as possible</option>' + nextDays().map(d => '<option>' + d + '</option>').join('') + '</select>' +
+    '<label>Anything we should know? (optional)</label><input id="msg" maxlength="200" placeholder="e.g. I can drop it off before 9am">' +
+    '<button class="btn" id="go">Book ' + esc((opts.find(o => o.key === pick) || {}).name || '') + ' — ' + gbp((opts.find(o => o.key === pick) || {}).total) + '</button>' +
+    (Q.body && !Q.trade ? '<p class="muted">A £20 booking fee holds your slot — we’ll call you to arrange it.</p>' : '<p class="muted">No payment needed now.</p>') +
+    '<div class="err" id="err"></div>') + '</div>';
+  h += '<a class="btn ghost" href="tel:02046299469">📞 Questions? Call 020 4629 9469</a>';
+  h += '<a class="btn ghost" href="' + REVIEWS + '" target="_blank" rel="noopener"><span class="stars">★★★★★</span> Read our Google reviews</a>';
+  h += '<p class="muted" style="text-align:center;margin-top:14px">' + validTxt() + ' Prices are for the work described; we’ll confirm anything else before doing it.</p>';
+  app.innerHTML = h;
+  app.querySelectorAll('.opt').forEach(el => el.onclick = () => { pick = el.dataset.k; const keep = saveForm(); render(); loadForm(keep); });
+  const go = document.getElementById('go'); if (go) go.onclick = book;
+}
+function saveForm() { const d = document.getElementById('day'), m = document.getElementById('msg'); return { d: d ? d.value : '', m: m ? m.value : '' }; }
+function loadForm(k) { const d = document.getElementById('day'), m = document.getElementById('msg'); if (d) d.value = k.d; if (m) m.value = k.m; }
+function nextDays() {
+  const out = []; const d = new Date();
+  for (let i = 1; out.length < 10 && i < 20; i++) { const x = new Date(d.getTime() + i * 864e5); if (x.getDay() === 0) continue;
+    out.push(x.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })); }
+  return out;
+}
+async function book() {
+  if (busy) return; busy = true;
+  const go = document.getElementById('go'), err = document.getElementById('err'); go.disabled = true; go.textContent = 'Booking…';
+  const o = (Q.opts || []).find(x => x.key === pick) || {};
+  const f = saveForm();
+  const row = { id: '__qp_' + TOK + '_' + Date.now() + '__', updated_at: new Date().toISOString(),
+    data: { tok: TOK, jobId: Q.jobId, pick: pick, name: o.name || '', total: o.total || 0, day: f.d.slice(0, 40), msg: f.m.slice(0, 200), at: new Date().toISOString() } };
+  try {
+    const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify(row) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    document.getElementById('book').outerHTML = '<div class="card done" id="book"><h2>Thank you' + (Q.first ? ', ' + esc(Q.first) : '') + ' ✅</h2>' +
+      '<p>We’ve got your booking request for <b>' + esc(o.name) + ' — ' + gbp(o.total) + '</b>' + (f.d ? ' (' + esc(f.d) + ')' : '') + '. We’ll call you shortly to confirm the date.</p></div>';
+  } catch (e) {
+    busy = false; go.disabled = false; go.textContent = 'Try again';
+    err.textContent = 'That didn’t go through — please try again, or call us on 020 4629 9469.';
+  }
+}
+(async () => {
+  if (!TOK) return sorry('This link is missing its details. Please use the link we sent you, or call us on 020 4629 9469.');
+  try {
+    const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__q_' + TOK + '__&select=data', { headers: H })).json();
+    Q = rows && rows[0] && rows[0].data;
+    if (!Q) return sorry('We couldn’t find this quote. Please call us on 020 4629 9469 and we’ll sort it out.');
+    render();
+  } catch (e) { sorry('We couldn’t load your quote just now. Please try again, or call us on 020 4629 9469.'); }
+})();
+</script>
+</body></html>

@@ -1202,7 +1202,7 @@ const SB_HDR = {'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':
 // Range header is sent — there are 2000+ rows, so every load was missing
 // jobs. Fetch in 1000-row pages (in parallel) until the count is reached.
 // Big system rows nobody needs on the board are skipped.
-const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__,__waref__,__amc__,__customers__,__callcfg__,__brain_memo__)';
+const SB_SKIP='id=not.in.(__notifs__,__manager__,__leads__,__outbox__,__wa_status__,__imported__,__jobnos__,__waref__,__amc__,__customers__,__callcfg__,__brain_memo__)&id=not.like.__q*';
 async function sbPaged(q){
   const P=1000;
   const url=o=>SB_URL+'/rest/v1/jobs?select=id,data,updated_at&'+q+'&order=id.asc&limit='+P+'&offset='+o;
@@ -1556,6 +1556,8 @@ function save(jobToSave){
   cleanJob(j);
   // 23 Nov 2026: every change (line removed, labour edited) keeps the final quote = the estimate
   try{if(typeof syncQuoteToEstimate==='function')syncQuoteToEstimate(j);}catch(e){}
+  // 13 Dec 2026: the customer's quote page (quote.html) reads a tidy copy of the quote, never the whole job
+  try{if(j.quoteTok)setTimeout(()=>{try{publishQuoteView(j);}catch(e){}},50);}catch(e){}
   // 16 Nov 2026: Final Estimate is one stage with Sign-Off, and the Service Adviser stage is gone
   if(j.stage==='financial'){j.stage='signoff';try{stampStage(j,'signoff');}catch(e){}}
   else if(j.stage==='contact'){j.stage='contacted';try{stampStage(j,'contacted');}catch(e){}}
@@ -7625,6 +7627,39 @@ function quoteSplit(j){
 function lateLine(j){
   return estIsLate(j)?'Apologies for the wait on this one — we’ve been working through a backlog of estimates and it has taken longer than it should. Thank you for your patience.\n\n':'';
 }
+// ── 13 Dec 2026 (Logan: "quotes… professional and easy to understand… must win the customer"; "Premium and
+// recommended"): each quote has its own page, quote.html?q=<quoteTok>. The page only sees this copy (row __q_<tok>__):
+// first name, car, work, the options and their totals, what's included, guarantee, notes — no phone, no costs.
+// Two prices on → RECOMMENDED = non-main-dealer (quality aftermarket) parts, PREMIUM = main dealer parts.
+function quoteView(j){
+  const body=isBodywork(j), trade=!!(j.fleetAccount||/b2b|trade|fleet|account|garage|dealer|insur/i.test(String(j.custType||'')));
+  const sp=quoteSplit(j), one=parseMoney(j.finalEst!=null&&j.finalEst!==''?j.finalEst:j.quote);
+  let opts=[];
+  if(j.twoPrice&&!j.twoPriceChoice){
+    const t=twoPriceTotals(j);
+    if(t.af>0)opts.push({key:'af',name:'Recommended',sub:'Quality non-main-dealer parts — same work, same guarantee',total:t.af,best:true});
+    if(t.md>0)opts.push({key:'md',name:'Premium',sub:'Genuine main dealer parts',total:t.md});
+  }
+  if(!opts.length&&one>0)opts.push(Object.assign({key:'one',name:'Your quote',sub:'',total:one,best:true},
+    sp?{parts:sp.parts,labour:sp.labour,vat:sp.vat,hrs:sp.hrs}:{}));
+  const lines=(j.parts||[]).filter(p=>p&&p.name&&!p.maybe).map(p=>String(p.name).trim()).filter(Boolean).slice(0,25);
+  return {v:1,jobId:j.id,first:firstName(j)||'',veh:vehDesc(j)||'',reg:String(j.reg||'').toUpperCase(),work:workTxt(j,400),
+    body,trade,vatExempt:!!j.vatExempt,opts,lines,note:advNoteTxt(j)||'',
+    guarantee:body?'12 months on our bodywork':'3 months on our workmanship',
+    courtesy:body&&!trade, sentAt:j.estimateSentAt||j.signedOffAt||'', validDays:14,
+    chosen:j.twoPriceChoice||'', booked:!!j.bookedFor};
+}
+async function publishQuoteView(j){
+  if(!j||!j.quoteTok)return;
+  const v=quoteView(j), s=JSON.stringify(v);
+  window._qv=window._qv||{}; if(window._qv[j.id]===s)return; window._qv[j.id]=s;
+  await fetch(SB_URL+'/rest/v1/jobs?on_conflict=id',{method:'POST',headers:Object.assign({Prefer:'resolution=merge-duplicates,return=minimal'},SB_HDR),
+    body:JSON.stringify({id:'__q_'+j.quoteTok+'__',data:v,updated_at:new Date().toISOString()})});
+}
+function quotePageLink(j){
+  if(!j.quoteTok)j.quoteTok=(window.KITHBot&&KITHBot.newQuoteTok)?KITHBot.newQuoteTok():Math.random().toString(36).slice(2,16);
+  return 'https://llogkith-spec.github.io/kith-crm/quote.html?q='+j.quoteTok;
+}
 function estimateWAMsg(j){
   const w=workTxt(j),sp=quoteSplit(j),tot=estTotalTxt(j);
   let body='Hi '+firstName(j)+', this is '+GARAGE.name+'.\n\n'+lateLine(j)+
@@ -7636,7 +7671,8 @@ function estimateWAMsg(j){
       '• With main dealer parts: '+_gbp(t.md)+'\n'+
       '• With non-main-dealer parts: '+_gbp(t.af)+'\n\n'+
       (advNoteTxt(j)?advNoteTxt(j)+'\n\n':'')+
-      'Reply 1 for main dealer or 2 for non-main-dealer, and we’ll get you booked in.';
+      'See both options side by side and book here: '+quotePageLink(j)+'\n\n'+
+      'Or reply 1 for main dealer or 2 for non-main-dealer, and we’ll get you booked in.';
   }else{
     if(sp){
       body+=(sp.parts>0.005?'Parts: '+money2(sp.parts)+'\n':'')+
@@ -7647,7 +7683,7 @@ function estimateWAMsg(j){
       body+='Total: '+tot+' including VAT\n';
     }
     if(advNoteTxt(j))body+='\n'+advNoteTxt(j)+'\n';
-    body+='\nTo go ahead, reply YES and we’ll send you the next available dates. Any questions, just reply here.';
+    body+='\nSee your quote and book here: '+quotePageLink(j)+'\n\nOr reply YES and we’ll send you the next available dates. Any questions, just reply here.';
   }
   return body;
 }
