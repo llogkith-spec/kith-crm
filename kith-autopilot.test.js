@@ -1334,5 +1334,47 @@ console.log('Item 16. Booked retail job → T&Cs link once; signed on terms.html
   const L = w.get('__terms__').list; ok(L[0].done === 'ok' && L[1].done === 'bad code', 'wrong code refused');
 }
 
+
+console.log('S1. Mechanical enquiries from the website / email / social go to Sarah (13 Dec)');
+{
+  const mech = () => ({ category: 'adviser', routed_to_roles: ['adviser'], is_work_enquiry: true, is_mechanical: true, is_bodywork: false,
+    is_rapid_fire: true, is_ambiguous: false, suggested_reply: '', priority: 'normal', confidence: 'high' });
+  const w = world({ props: { AUTOPILOT: 'on' }, triage: mech, window: ['447700900123'],
+    adviser: () => ({ reply: 'Hi Sam — brakes on the Focus are usually {{RANGE}}. Want me to book you in?', wants_range: true, job_for_range: 'front pads and discs', fields: { name: 'Sam', reg: 'AB12CDE', what: 'brakes' }, handover: null, intent: 'price' }) });
+  const old = NOW - 2 * 60e3, m = t => [{ dir: 'in', channel: 'website', text: t, t: old }];
+  w.put('__leads__', { leads: [
+    lead({ id: 'W1', t: old, messages: m('front brakes grinding') }),                                                   // website, mobile
+    lead({ id: 'E1', channel: 'email', phone: '', email: 'sam@example.com', t: old, messages: m('car needs a service') }),  // email only
+    lead({ id: 'L1x', phone: '020 8123 4567', email: '', t: old, messages: m('clutch slipping') }),                      // landline, no email
+    lead({ id: 'T1', custType: 'Trade', phone: '07700 900555', t: old, messages: m('fleet van service') })               // trade
+  ] });
+  w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+  w.run();
+  const L = id => w.get('__leads__').leads.find(x => x.id === id);
+  ok(L('W1').triage.toSarahAt && !L('W1').triage.rapidFireSentAt && !L('W1').triage.pingSentAt, 'website lead → Sarah (no separate range, no ping)');
+  ok(L('E1').triage.toSarahAt, 'email lead with an email address → Sarah');
+  ok(!L('L1x').triage.toSarahAt, 'landline + no email → not Sarah (old way)');
+  ok(!L('T1').triage.toSarahAt, 'trade → not Sarah');
+  ok(!w.get('__outbox__').msgs.some(x => x.leadId === 'W1' && x.kind === 'triage_rapid_fire'), 'no triage range for the Sarah lead');
+  ok(w.ctx.apAgentWhyNot(L('W1'), Date.now()) === '', 'Sarah answers it straight away');
+  w.run();
+  const box = w.get('__outbox__').msgs;
+  const r1 = box.find(x => x.leadId === 'W1' && x.kind === 'agent_reply');
+  ok(r1 && r1.to === '447700900123' && r1.route[0] === 'whatsapp' && /\+ VAT/.test(r1.text), 'Sarah replies to the mobile with the range');
+  const r2 = box.find(x => x.leadId === 'E1' && x.kind === 'agent_reply');
+  ok(r2 && r2.route[0] === 'email' && r2.email === 'sam@example.com' && r2.subject, 'no mobile → Sarah emails');
+  ok(L('W1').agent && L('W1').agent.rangeSent, 'range recorded once (on Sarah)');
+  w.props.AP_SARAH_ALL = 'off';
+  ok(w.ctx.apToSarahWhyNot(lead({ id: 'Z' }), mech()) === 'switched off', 'AP_SARAH_ALL = off switches it off');
+}
+{
+  const w = world({ props: { AUTOPILOT: 'on', WA_PAUSE: 'in review' } });
+  const l = lead({ email: 'a@b.co', triage: { toSarahAt: 'x' } });
+  ok(w.ctx.apSarahRoute(l)[0] === 'email', 'WhatsApp paused, no Twilio, has email → email');
+  w.props.TWILIO_SID = 'AC1'; w.props.TWILIO_TOKEN = 't'; w.props.TWILIO_FROM = '+447700900999';
+  ok(w.ctx.apSarahRoute(l)[0] === 'whatsapp', 'paused but Twilio set → mobile (goes by text)');
+  ok(w.ctx.apToSarahWhyNot(lead(), { is_work_enquiry: true, is_mechanical: true, is_bodywork: true }) === 'not a mechanical work enquiry', 'bodywork keeps its own route');
+}
+
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

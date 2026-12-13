@@ -88,6 +88,7 @@ var MG_STAFF_DEFAULT = [                                    // numbers 30 Nov 20
 ];
 
 var MG_SETTINGS_DEFAULT = {
+  kpiMonday: '08:30',         // 13 Dec: Monday time for the Mechanical numbers to Logan ('' = no message; the daily __kpi__ row still updates)
   chaseAgainMin: 20,          // no reply → ask once more after this
   escalateMin: 20,            // still no reply → Logan's report
   leadPingMin: 5,             // new enquiry waiting → ping the adviser
@@ -396,6 +397,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
   apSafe(function () { aiInvoiceMail(R); });
+  apSafe(function () { mgKpi(R); });                   // 13 Dec: Mechanical numbers → row __kpi__ daily (Command Centre), Logan on Mondays
   apSafe(function () { mgMarketing(R); });              // 8 Dec: Tue + Fri 10:00 — post ideas from real jobs + where leads came from (item 21)           // 8 Dec: supplier invoices in the inbox → matched to POs (item 18)
   apSafe(function () { mgHcOffer(R); });                // 8 Dec: health check finds red/amber → upsells + Sarah tells the customer
   apSafe(function () { mgSetupCheck(R); });
@@ -798,6 +800,87 @@ function mgMarketing(R) {
     (posts.length ? '\n\nReady to post (photos from the job — pick the best before/after):' + posts.map(function (p, i) { return '\n\n' + (i + 1) + ') ' + p.text + '\n📷 ' + p.photos.join('\n📷 '); }).join('') : '\n\nNo finished jobs with photos this week — ask the workshop for before/after photos on the next few; they make the best posts.');
   R.sayNow(R.logan, text, null, 'Joseph');
   mgAct(R, 'note', null, 'Logan', mgT(R) + 'Marketing pack sent (' + posts.length + ' post ideas)', null, text, 'Joseph');
+}
+/* ------------------------------------------------------------------------------------------------------------------
+   13 Dec 2026 (Logan, Command Centre "Mechanical · Acquire"): the four Mechanical numbers, worked out from the pipeline
+   once a day and saved in row __kpi__ (the Command Centre reads it), and sent to Logan every Monday morning.
+   • Leads a week (target 30) — new mechanical enquiries in the last 7 days: inbox chats (website, WhatsApp, email,
+     social…) plus walk-in / phone jobs that never came through the inbox; one per customer (mobile, else reg).
+   • Range → yes (40%) — of the mechanical leads in the last 28 days that were sent a price range, how many said yes
+     (range accepted on the job, or went on to book).
+   • Lead → booked (35%) — of the mechanical leads in the last 28 days, how many are booked or further on.
+   • Average job value (£250) — mechanical jobs PAID in the last 28 days, average bill ex VAT.
+   28 days for the rates so people who book a week later still count; trade, own company, staff and junk left out.
+------------------------------------------------------------------------------------------------------------------ */
+var MG_KPI_TARGETS = { leads: 30, rangeYes: 40, booked: 35, avgJob: 250 };
+var MG_KPI_BOOKED = ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog', 'done', 'accounts', 'receivable', 'review', 'followup'];
+function mgKpiMech(R, nowMs) {
+  var now = nowMs || R.now, D = 864e5, out = { at: new Date(now).toISOString() };
+  var jobs = R.jobs.map(function (j0) { return R.jobsById[j0.id] || j0; });
+  var mechJob = function (j) { return j && !apIsBodywork(j) && !mgOwnCompany(j) && !/^acc-/.test(String(j.id || '')) && j.jobType !== 'recovery' && j.jobType !== 'sale' && !j.isInternal; };
+  var jobT = function (j) { return mgParseTs(j.createdAt) || ((j.stageHistory || [])[0] || {}).at || 0; };
+  var paidT = function (j) { return (j.paid || /^paid/i.test(String(j.payStatus || ''))) ? mgParseTs(j.paidAt) : 0; };
+  var booked = function (j) { return !!j && (MG_KPI_BOOKED.indexOf(j.stage) >= 0 || !!paidT(j)); };
+  var key = function (phone, reg) { var n = apIntl(phone); return n ? 'p' + n : (reg ? 'r' + String(reg).toUpperCase().replace(/\s+/g, '') : ''); };
+  var units = {};
+  var add = function (k, t, u) { if (!k || !t) return; var x = units[k] || (units[k] = { t: t, job: null, range: false }); if (t < x.t) x.t = t; if (u.job && (!x.job || booked(u.job))) x.job = u.job; if (u.range) x.range = true; };
+  (R.leads || []).forEach(function (l) {
+    if (!l || l.deleted || l.junk || l.quiet || (l.noAuto && !l.jobId) || apIsStaff(l.phone) || apIsSupplier(l)) return;
+    var t0 = ((l.messages || []).filter(function (m) { return m && m.dir === 'in' && m.t; })[0] || {}).t || l.t || 0;
+    if (!t0 || now - t0 > 28 * D) return;
+    var tr = l.triage || {}, a = l.agent || {}, j = l.jobId ? R.jobsById[l.jobId] : null;
+    if (/b2b|trade|fleet|supplier/i.test(String(a.custType || ''))) return;
+    var mech = j ? mechJob(j) : (tr.is_mechanical && !tr.is_bodywork) || (!!a.rangeSent && !AP_BODY_RE.test(String(l.what || '')));
+    if (!mech || (!j && !tr.is_work_enquiry && !a.rangeSent && !tr.toSarahAt)) return;
+    add(key(l.phone, l.reg), t0, { job: j, range: !!(apLeadRange(l) || a.rangeSent || (j && j.rangeSentAt)) });
+  });
+  jobs.forEach(function (j) {
+    var t = jobT(j); if (!t || now - t > 28 * D || !mechJob(j) || !mgRetail(j) || j.additionalWork || j.splitFrom) return;
+    add(key(j.waNumber || j.phone, j.reg), t, { job: j, range: !!j.rangeSentAt });
+  });
+  var U = Object.keys(units).map(function (k) { return units[k]; });
+  var wk = U.filter(function (u) { return now - u.t <= 7 * D; });
+  var ranged = U.filter(function (u) { return u.range || (u.job && u.job.rangeSentAt); });
+  var yes = ranged.filter(function (u) { return u.job && (u.job.rangeYesAt || u.job.customerYesAt || booked(u.job)); });
+  var bk = U.filter(function (u) { return booked(u.job); });
+  var paid = jobs.filter(function (j) { var p = paidT(j); return p && now - p <= 28 * D && mechJob(j) && aiTotal(j) > 0; });
+  var pct = function (a, b) { return b ? Math.round(a / b * 100) : null; };
+  out.leads = wk.length;
+  out.leads28 = U.length; out.ranged = ranged.length; out.yes = yes.length; out.rangeYes = pct(yes.length, ranged.length);
+  out.bookedN = bk.length; out.booked = pct(bk.length, U.length);
+  out.paidN = paid.length; out.avgJob = paid.length ? Math.round(paid.reduce(function (a, j) { return a + aiTotal(j); }, 0) / paid.length / 1.2) : null;
+  return out;
+}
+function mgKpiLine(k, prev) {
+  var T = MG_KPI_TARGETS, mark = function (v, tg) { return v == null ? '⚪' : v >= tg ? '🟢' : '🔴'; };
+  var ch = function (v, p) { return prev && p != null && v != null && v !== p ? ' (' + (v > p ? '+' : '') + (v - p) + ')' : ''; };
+  return mark(k.leads, T.leads) + ' Leads this week: ' + k.leads + ' (target ' + T.leads + ')' + ch(k.leads, prev && prev.leads) +
+    '\n' + mark(k.rangeYes, T.rangeYes) + ' Range → yes: ' + (k.rangeYes == null ? '—' : k.rangeYes + '%') + ' — ' + k.yes + ' of ' + k.ranged + ' (target ' + T.rangeYes + '%)' +
+    '\n' + mark(k.booked, T.booked) + ' Lead → booked: ' + (k.booked == null ? '—' : k.booked + '%') + ' — ' + k.bookedN + ' of ' + k.leads28 + ' (target ' + T.booked + '%)' +
+    '\n' + mark(k.avgJob, T.avgJob) + ' Average job: ' + (k.avgJob == null ? '—' : '£' + k.avgJob + ' ex VAT') + ' — ' + k.paidN + ' paid jobs (target £' + T.avgJob + ' ex VAT)';
+}
+function mgKpi(R) {
+  var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), mins = mgLondonMins(R.now);
+  if (R.S.kpi === false || mins < 6 * 60) return;
+  if (!R.items['kpi:' + day]) {
+    R.items['kpi:' + day] = R.now;
+    var k = mgKpiMech(R);
+    if (R.live) apCasRow('__kpi__', function (d) {
+      d = d || {}; var m = d.mech || {}; var hist = (m.hist || []).filter(function (h) { return h && h.day !== day; });
+      hist.push({ day: day, leads: k.leads, rangeYes: k.rangeYes, booked: k.booked, avgJob: k.avgJob });
+      d.mech = Object.assign({}, k, { day: day, targets: MG_KPI_TARGETS, hist: hist.slice(-120) }); return d;
+    });
+    R.kpiToday = k;
+  }
+  // Monday (kpiMonday, default 08:30, for 2 h): the four numbers to Logan, with the change since last Monday
+  var at = R.S.kpiMonday;
+  if (!at || apLondon(new Date(R.now), 'u') !== '1' || mins < mgMins(at) || mins >= mgMins(at) + 120 || R.items['kpimsg:' + day] || !R.logan || !R.logan.wa) return;
+  R.items['kpimsg:' + day] = R.now;
+  var cur = R.kpiToday || mgKpiMech(R), row = apSafe(function () { return (apGetRow('__kpi__').data || {}).mech || {}; }, {});
+  var lastWk = apLondon(new Date(R.now - 7 * 864e5), 'yyyy-MM-dd'), prev = (row.hist || []).filter(function (h) { return h.day === lastWk; })[0] || null;
+  var text = '📊 Mechanical — this week\n\n' + mgKpiLine(cur, prev) + '\n\n(Leads = last 7 days. The rates count the last 4 weeks so late bookers count. Bracket = change since last Monday.)';
+  R.sayNow(R.logan, text, null, 'Joseph');
+  mgAct(R, 'note', null, 'Logan', mgT(R) + 'Mechanical numbers sent', null, text, 'Joseph');
 }
 function mgCarReady(R, j) {
   if (!mgCustomerOk(R, j, 'car_ready')) return;
