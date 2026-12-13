@@ -7647,7 +7647,9 @@ function quoteView(j){
     body,trade,vatExempt:!!j.vatExempt,opts,lines,note:advNoteTxt(j)||'',
     guarantee:body?'12 months on our bodywork':'3 months on our workmanship',
     courtesy:body&&!trade, sentAt:j.estimateSentAt||j.signedOffAt||'', validDays:14,
-    chosen:j.twoPriceChoice||'', booked:!!j.bookedFor};
+    chosen:j.twoPriceChoice||'', booked:!!j.bookedFor,
+    // free days on this job's calendar (side, day rules, capacity, parts ETA) — the customer picks one on the page
+    slots:(()=>{try{return (offerSlots(j,{maxSlots:10}).slots||[]).map(s=>({date:s.date,label:s.label}));}catch(e){return [];}})()};
 }
 async function publishQuoteView(j){
   if(!j||!j.quoteTok)return;

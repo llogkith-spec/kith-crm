@@ -92,13 +92,15 @@ function myName() { return ME === KithCore.BOSS ? 'Logan' : ME; }
 // ── data ──
 async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 async function load() {
-  const [lr, jr, nr, ur, mr, vr] = await Promise.all([
+  const [lr, jr, nr, ur, mr, vr, qr] = await Promise.all([
     get('jobs?id=eq.__leads__&select=data'),
     get('jobs?select=id,data,updated_at&data->>stage=in.(' + ['intake', 'range', 'labour', 'parts', 'financial'].concat(CALL_STAGES).join(',') + ')&limit=600'),
     get('jobs?id=eq.__jobnos__&select=data').catch(() => []),
     get('jobs?select=id,data,updated_at&data->upsells=not.is.null&limit=400').catch(() => []),
     get('jobs?id=eq.__missed__&select=data').catch(() => []),
-    get('jobs?id=eq.__viewings__&select=data').catch(() => [])]);
+    get('jobs?id=eq.__viewings__&select=data').catch(() => []),
+    get('jobs?select=id,data&data->>estimateSentMs=gte.' + (Date.now() - 30 * 864e5) + '&limit=600').catch(() => [])]);
+  QSENT = (qr || []).map(r => Object.assign({}, r.data || {}, { id: r.id })).filter(j => !j.deleted && !j.mergedInto && !j.isInternal);
   VIEWS = (((vr || [])[0] || {}).data || {}).list || [];
   MISSED = ((((mr) || [])[0] || {}).data || {}).list || [];
   UPS = [];
@@ -189,7 +191,7 @@ function render() {
   if (q) list = all.filter(c => [c.name, c.reg, c.phone, c.kc, c.want].join(' ').toLowerCase().includes(q));
   list.sort((a, b) => (b.owesUs - a.owesUs) || ((a.lastIn ? a.lastIn.t : 9e15) - (b.lastIn ? b.lastIn.t : 9e15)));
   if (TAB === 'later' && !q) list.sort((a, b) => a.due - b.due);
-  document.getElementById('list').innerHTML = (TAB === 'call' && !q ? missedH(mcOpen) + viewsH() : '') + (list.length ? list.map(card).join('') : `<div class="empty">Nothing here right now.</div>`);
+  document.getElementById('list').innerHTML = (TAB === 'call' && !q ? quoteStatsH() + missedH(mcOpen) + viewsH() : '') + (list.length ? list.map(card).join('') : `<div class="empty">Nothing here right now.</div>`);
 }
 function card(c, i) {
   const id = c.j ? 'j:' + c.j.id : 'l:' + c.l.id, tel = c.phone ? '+' + intl(c.phone) : '';
@@ -237,6 +239,26 @@ function callH(c) {
   return lab ? `<span class="pill ${f.state === 'spoke' ? 'green' : /noanswer|nobody/.test(f.state) ? 'red' : 'amber'}">${esc(lab)}${f.endAt ? ' ' + ago(f.endAt) + ' ago' : ''}</span>` : '';
 }
 // Car buyers: viewings booked on viewings.html — today's, and past ones nobody marked (follow up: did they buy?)
+// ── 13 Dec 2026 (Logan: "conversion rate of how many people press the link… metrics on that link… if they've opened
+// it I can call them straight away… not happy → I call up and ask why"). Last 30 days of quotes sent: opened / booked /
+// not happy, plus who to ring now: opened or not happy, not booked yet.
+let QSENT = [];
+function quoteStatsH() {
+  const q = QSENT.filter(j => j.quoteTok || j.quoteOpens || j.quotePick || j.quoteUnhappy);
+  if (!QSENT.length) return '';
+  const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '—';
+  const sent = q.length, opened = q.filter(j => j.quoteOpens).length, booked = q.filter(j => j.quotePick || (j.bookedBy === 'Customer (quote page)')).length,
+    unhappy = q.filter(j => j.quoteUnhappy).length;
+  const hot = q.filter(j => (j.quoteOpens || j.quoteUnhappy) && !j.quotePick && !j.bookedFor && !['lost', 'closed'].includes(j.stage))
+    .sort((a, b) => String(b.quoteUnhappy ? 'z' + b.quoteUnhappy.at : (b.quoteOpens || {}).last || '').localeCompare(String(a.quoteUnhappy ? 'z' + a.quoteUnhappy.at : (a.quoteOpens || {}).last || ''))).slice(0, 12);
+  const box = (n, t) => `<div style="flex:1;min-width:70px;text-align:center"><div style="font-size:22px;font-weight:900">${n}</div><div class="meta">${t}</div></div>`;
+  return '<div class="card"><div class="row"><span class="name">📄 Quote page — last 30 days</span></div>' +
+    `<div class="row" style="gap:6px">${box(sent, 'quotes with a link')}${box(opened + ' · ' + pct(opened, sent), 'opened')}${box(booked + ' · ' + pct(booked, opened), 'booked (of opened)')}${box(unhappy, 'not happy')}</div>` +
+    (hot.length ? '<div class="meta" style="margin-top:8px"><b>Ring now — looked at the quote, not booked:</b></div>' + hot.map(j => {
+      const u = j.quoteUnhappy, o = j.quoteOpens || {}, tel = intl(j.phone);
+      return `<div class="row" style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><b>${esc(j.name || '?')}</b><span class="meta">${esc(j.reg || '')} · ${esc(String(j.quote || ''))&&'£' + esc(String(j.quote))}${u ? ' · <span class="pill red">not happy: ' + esc(u.reason) + (u.price ? ' (£' + esc(u.price) + ' elsewhere)' : '') + '</span>' : ' · opened ' + (o.n || 1) + '×'}</span>
+        ${tel ? `<button class="btn gold" onclick="ringMe('${esc(j.id)}')">📞 Ring me → them</button><a class="btn" href="tel:+${tel}">Call from this phone</a>` : ''}</div>`; }).join('') : '') + '</div>';
+}
 function viewsH() {
   const today = new Date().toISOString().slice(0, 10);
   const list = VIEWS.filter(v => v && (v.status || 'booked') === 'booked' && v.date <= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));

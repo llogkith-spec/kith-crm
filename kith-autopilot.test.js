@@ -1343,11 +1343,33 @@ console.log('Item 19. Customer presses Book on quote.html → job noted, Logan t
   w.ctx.apStepQuotePicks({ notes: [] }, Date.now());
   const j = w.get('JQP1');
   ok(j.quotePick && j.quotePick.pick === 'md' && j.quotePick.total === 380, 'pick saved on the job');
-  ok(j.callMe && j.callMe.who && j.callMe.why === 'quote page booking', 'Logan is rung (callMe set)');
-  ok(/pressed BOOK/.test(JSON.stringify(j.log)) && /set the choice on the job card/.test(JSON.stringify(j.log)), 'job log says what to do');
+  ok(j.callMe && j.callMe.who && j.callMe.why === 'quote page book', 'Logan is rung (callMe set)');
+  ok(/pressed BOOK/.test(JSON.stringify(j.log)) && /set the option on the job card/.test(JSON.stringify(j.log)) && !j.bookedFor, 'job log says what to do');
   ok(w.get('__qp_tok123_1__').done === 'ok' && w.get('__qp_bad_2__').done === 'no quote', 'requests marked done; a wrong code is ignored');
   const before = JSON.stringify(j.quotePick); w.ctx.apStepQuotePicks({ notes: [] }, Date.now());
   ok(JSON.stringify(w.get('JQP1').quotePick) === before && (w.get('JQP1').log || []).filter(l => /pressed BOOK/.test(l.s)).length === 1, 'run again → nothing twice');
+}
+
+console.log('Item 20. Quote page: opened → counted; not happy → reason saved + Logan told; one price + free day → booked (13 Dec)');
+{
+  const w = world({ props: { TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
+  w.put('JQP2', { id: 'JQP2', name: 'Test Two', phone: '07700900124', reg: 'CD34EFG', make: 'Ford', model: 'Focus', stage: 'contacted', quote: 200 });
+  w.put('__q_tokB__', { v: 1, jobId: 'JQP2', body: false, opts: [{ key: 'one', name: 'Your quote', total: 200 }] });
+  w.put('__qp_tokB_1__', { type: 'open', tok: 'tokB', jobId: 'JQP2', at: 'a' });
+  w.put('__qp_tokB_2__', { type: 'open', tok: 'tokB', jobId: 'JQP2', at: 'b' });
+  w.put('__qp_tokB_3__', { type: 'unhappy', tok: 'tokB', jobId: 'JQP2', reason: 'Found it cheaper elsewhere', price: '150', at: 'c' });
+  w.ctx.apStepQuotePicks({ notes: [] }, Date.now());
+  let j = w.get('JQP2');
+  ok(j.quoteOpens && j.quoteOpens.n === 2 && j.quoteOpens.first === 'a' && j.quoteOpens.last === 'b', 'two opens counted, first + last kept');
+  ok(j.quoteUnhappy && /cheaper/.test(j.quoteUnhappy.reason) && j.quoteUnhappy.price === '150' && j.chasePaused, 'not happy: reason + price saved, chasing paused');
+  // a free day on the calendar → booked straight away
+  const d = new Date(Date.now() + 3 * 864e5); while (d.getUTCDay() === 0) d.setUTCDate(d.getUTCDate() + 1);
+  const day = d.toISOString().slice(0, 10), free = w.ctx.apFreeDays('mechanical', 21, Date.now(), 'JQP2').find(x => x.date === day);
+  w.put('__qp_tokB_4__', { type: 'book', tok: 'tokB', jobId: 'JQP2', pick: 'one', name: 'Your quote', total: 200, day, at: 'd' });
+  w.ctx.apStepQuotePicks({ notes: [] }, Date.now());
+  j = w.get('JQP2');
+  if (free && !free.full) ok(j.stage === 'booked' && j.bookedFor === day && j.bookedBy === 'Customer (quote page)', 'one price + free day → booked for ' + day);
+  else ok(!j.bookedFor, 'day not free in this test calendar → not booked (request only)');
 }
 
 console.log('Item 18. Sender-name texts (TWILIO_FROM = KITHCars) go out with a "call us" line, since nobody can reply (13 Dec)');

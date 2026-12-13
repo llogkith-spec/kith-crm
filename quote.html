@@ -54,6 +54,12 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const gbp = n => '£' + (Number(n) || 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 let Q = null, pick = '', busy = false;
 
+async function sendEvent(data) {
+  const row = { id: '__qp_' + TOK + '_' + Date.now() + '_' + Math.floor(Math.random() * 1000) + '__', updated_at: new Date().toISOString(),
+    data: Object.assign({ tok: TOK, jobId: Q.jobId, at: new Date().toISOString() }, data) };
+  const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify(row) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+}
 function sorry(t) { app.innerHTML = '<div class="card"><h1>Sorry</h1><p>' + esc(t) + '</p><a class="btn" href="tel:02046299469">Call us on 020 4629 9469</a></div>'; }
 
 function validTxt() {
@@ -90,38 +96,56 @@ function render() {
   h += '<div class="card"><h2>What’s included</h2><ul>' + inc.map(x => '<li>' + x + '</li>').join('') + '</ul></div>';
   h += '<div class="card" id="book">' + (Q.booked ? '<h2>You’re booked in ✅</h2><p>Any questions about your booking, call us.</p>' :
     '<h2>Book in</h2>' +
-    '<label>Best day for you</label><select id="day"><option value="">As soon as possible</option>' + nextDays().map(d => '<option>' + d + '</option>').join('') + '</select>' +
+    '<label>Pick a day — these are free on our calendar</label><select id="day"><option value="">First free day</option>' + days().map(d => '<option value="' + esc(d.date) + '">' + esc(d.label) + '</option>').join('') + '</select>' +
     '<label>Anything we should know? (optional)</label><input id="msg" maxlength="200" placeholder="e.g. I can drop it off before 9am">' +
     '<button class="btn" id="go">Book ' + esc((opts.find(o => o.key === pick) || {}).name || '') + ' — ' + gbp((opts.find(o => o.key === pick) || {}).total) + '</button>' +
     (Q.body && !Q.trade ? '<p class="muted">A £20 booking fee holds your slot — we’ll call you to arrange it.</p>' : '<p class="muted">No payment needed now.</p>') +
     '<div class="err" id="err"></div>') + '</div>';
+  if (!Q.booked) h += '<div class="card" id="unhappy"><h2>Not happy with the price?</h2><p class="muted" style="margin-top:0">Tell us why — we’ll call you and see what we can do.</p>' +
+    ['It’s more than I expected', 'I’ve been quoted cheaper elsewhere', 'I need to think about it', 'Something else'].map(t => '<button class="btn ghost" data-r="' + esc(t) + '">' + esc(t) + '</button>').join('') +
+    '<div id="uh2" style="display:none"><label id="uhl">How much were you quoted elsewhere? (optional)</label><input id="uhp" inputmode="decimal" placeholder="£">' +
+    '<label>Anything else? (optional)</label><input id="uhm" maxlength="200"><button class="btn" id="uhgo">Send</button><div class="err" id="uherr"></div></div></div>';
   h += '<a class="btn ghost" href="tel:02046299469">📞 Questions? Call 020 4629 9469</a>';
   h += '<a class="btn ghost" href="' + REVIEWS + '" target="_blank" rel="noopener"><span class="stars">★★★★★</span> Read our Google reviews</a>';
   h += '<p class="muted" style="text-align:center;margin-top:14px">' + validTxt() + ' Prices are for the work described; we’ll confirm anything else before doing it.</p>';
   app.innerHTML = h;
   app.querySelectorAll('.opt').forEach(el => el.onclick = () => { pick = el.dataset.k; const keep = saveForm(); render(); loadForm(keep); });
   const go = document.getElementById('go'); if (go) go.onclick = book;
+  let reason = '';
+  app.querySelectorAll('#unhappy [data-r]').forEach(b => b.onclick = () => {
+    reason = b.dataset.r; app.querySelectorAll('#unhappy [data-r]').forEach(x => x.style.borderColor = x === b ? 'var(--gold)' : '');
+    document.getElementById('uh2').style.display = '';
+    document.getElementById('uhl').style.display = document.getElementById('uhp').style.display = /cheaper/.test(reason) ? '' : 'none';
+  });
+  const ug = document.getElementById('uhgo'); if (ug) ug.onclick = async () => {
+    ug.disabled = true; ug.textContent = 'Sending…';
+    try {
+      await sendEvent({ type: 'unhappy', reason: reason, price: (document.getElementById('uhp').value || '').replace(/[^\d.]/g, '').slice(0, 10), msg: document.getElementById('uhm').value.slice(0, 200) });
+      document.getElementById('unhappy').innerHTML = '<h2>Thanks — we’ll call you shortly</h2><p>We’ll talk it through and see what we can do for you.</p>';
+    } catch (e) { ug.disabled = false; ug.textContent = 'Try again'; document.getElementById('uherr').textContent = 'That didn’t go through — please call us on 020 4629 9469.'; }
+  };
 }
 function saveForm() { const d = document.getElementById('day'), m = document.getElementById('msg'); return { d: d ? d.value : '', m: m ? m.value : '' }; }
 function loadForm(k) { const d = document.getElementById('day'), m = document.getElementById('msg'); if (d) d.value = k.d; if (m) m.value = k.m; }
-function nextDays() {
+function days() {
+  const today = new Date().toISOString().slice(0, 10);
+  const s = (Q.slots || []).filter(x => x && x.date > today);
+  if (s.length) return s.map(x => ({ date: x.date, label: new Date(x.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) }));
   const out = []; const d = new Date();
   for (let i = 1; out.length < 10 && i < 20; i++) { const x = new Date(d.getTime() + i * 864e5); if (x.getDay() === 0) continue;
-    out.push(x.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' })); }
+    out.push({ date: x.toISOString().slice(0, 10), label: x.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) }); }
   return out;
 }
 async function book() {
   if (busy) return; busy = true;
   const go = document.getElementById('go'), err = document.getElementById('err'); go.disabled = true; go.textContent = 'Booking…';
   const o = (Q.opts || []).find(x => x.key === pick) || {};
-  const f = saveForm();
-  const row = { id: '__qp_' + TOK + '_' + Date.now() + '__', updated_at: new Date().toISOString(),
-    data: { tok: TOK, jobId: Q.jobId, pick: pick, name: o.name || '', total: o.total || 0, day: f.d.slice(0, 40), msg: f.m.slice(0, 200), at: new Date().toISOString() } };
+  const f = saveForm(); if (!f.d && days()[0]) f.d = days()[0].date;
   try {
-    const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify(row) });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    await sendEvent({ type: 'book', pick: pick, name: o.name || '', total: o.total || 0, day: f.d.slice(0, 40), msg: f.m.slice(0, 200) });
+    const dl = f.d ? new Date(f.d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : '';
     document.getElementById('book').outerHTML = '<div class="card done" id="book"><h2>Thank you' + (Q.first ? ', ' + esc(Q.first) : '') + ' ✅</h2>' +
-      '<p>We’ve got your booking request for <b>' + esc(o.name) + ' — ' + gbp(o.total) + '</b>' + (f.d ? ' (' + esc(f.d) + ')' : '') + '. We’ll call you shortly to confirm the date.</p></div>';
+      '<p>We’ve got your booking for <b>' + esc(o.name) + ' — ' + gbp(o.total) + '</b>' + (dl ? ' on <b>' + esc(dl) + '</b>' : '') + '. We’ll call you shortly to confirm the drop-off time.</p></div>';
   } catch (e) {
     busy = false; go.disabled = false; go.textContent = 'Try again';
     err.textContent = 'That didn’t go through — please try again, or call us on 020 4629 9469.';
@@ -134,6 +158,8 @@ async function book() {
     Q = rows && rows[0] && rows[0].data;
     if (!Q) return sorry('We couldn’t find this quote. Please call us on 020 4629 9469 and we’ll sort it out.');
     render();
+    let seen = false; try { seen = sessionStorage.getItem('qo_' + TOK) === '1'; sessionStorage.setItem('qo_' + TOK, '1'); } catch (e) {}
+    if (!seen) sendEvent({ type: 'open', ua: navigator.userAgent.slice(0, 80) }).catch(() => {});
   } catch (e) { sorry('We couldn’t load your quote just now. Please try again, or call us on 020 4629 9469.'); }
 })();
 </script>
