@@ -57,6 +57,8 @@ function world(opts) {
             bookSide: d.bookSide || null, calSide: d.calSide || null, work: d.work || null, mergedInto: d.mergedInto || null }; })); }
       if (q.get('data->callFlow->>state')) { const sts = q.get('data->callFlow->>state').replace(/^in\.\(|\)$/g, '').split(',');
         return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.callFlow && sts.includes(rows[id].data.callFlow.state)).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }))); }
+      if (q.get('data->callMe->>at')) { const from = +q.get('data->callMe->>at').replace(/^gte\./, '');
+        return resp(200, Object.keys(rows).filter(id => rows[id].data && rows[id].data.callMe && +rows[id].data.callMe.at >= from).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }))); }
       if (q.get('data->>estimateSentMs')) { const from = +q.get('data->>estimateSentMs').replace(/^gte\./, '');
         return resp(200, Object.keys(rows).filter(id => rows[id].data && +rows[id].data.estimateSentMs >= from).map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at }))); }
       if (/^like\./.test(q.get('id') || '')) return resp(200, []);
@@ -1313,6 +1315,20 @@ console.log('Item 15. Quote sent → customer texted → rings Logan only → pr
   w.put('J202', job({ id: 'J202', phone: '07700 900779', estimateSentMs: NOW - 60e3, custType: 'Insurance' }));
   w.run();
   ok(!(w.get('J202').callFlow), 'insurance / B2B quote: no quote call (they get it by email)');
+}
+
+console.log('Item 17. Sales CRM "Ring me" → rings that person straight away, they press 1 to reach the customer (13 Dec)');
+{
+  const w = world({ props: { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', TWILIO_VOICE_FROM: '+447700900998', RELAY_URL: 'https://relay.test/exec' } });
+  w.put('__callcfg__', { on: false, quoteOn: false, numbers: { Logkith: '07700900500', Elvis: '07700900501' } });
+  w.put('J300', job({ id: 'J300', name: 'Ann Buyer', phone: '07700 900880', stage: 'contacted', callMe: { who: 'Logkith', at: NOW - 10e3 } }));
+  const dec = x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } };
+  const b = w.calls.sms.length; w.run();
+  const j = w.get('J300'), cf = j.callFlow || {};
+  ok(cf.kind === 'manual' && cf.who === 'Logkith' && cf.state === 'calling', 'Logan being rung: ' + JSON.stringify(cf).slice(0, 100));
+  ok(w.calls.sms.slice(b).map(dec).some(x => /900500/.test(x)) && !w.calls.sms.slice(b).map(dec).some(x => /900501/.test(x)), 'only Logan rung, even with lead calls off');
+  ok(!w.calls.sms.slice(b).map(dec).some(x => /900880/.test(x) && /will call/.test(x)), 'customer not texted first');
+  const b2 = w.calls.sms.length; w.run(); ok(w.calls.sms.length === b2, 'one press = one call');
 }
 
 console.log('Item 16. Booked retail job → T&Cs link once; signed on terms.html → on the job; trade skipped (11 Dec)');

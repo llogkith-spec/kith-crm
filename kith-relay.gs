@@ -251,7 +251,7 @@ function lcNext(jobId, now) {
     });
     if (!job) return { ok: false, why: 'nothing to do' };
     job.id = jobId;
-    if (!pick) { if (!(job.callFlow && job.callFlow.kind === 'quote')) lcText(job, 'nobody', cfg); return { ok: true, state: 'nobody' }; }
+    if (!pick) { if (!(job.callFlow && /^(quote|manual)$/.test(job.callFlow.kind || ''))) lcText(job, 'nobody', cfg); return { ok: true, state: 'nobody' }; }
     var pl = lcPlace(jobId, pick.name, pick.number);
     if (pl.ok) { lcLoadAdd(pick.name); rowCas(jobId, function (j) { if (j.callFlow) j.callFlow.sid = pl.sid; return j; }); return { ok: true, state: 'calling', who: pick.name }; }
     rowCas(jobId, function (j) { if (j.callFlow) { lcEvent(j.callFlow, 'Could not ring ' + pick.name + ': ' + pl.error); j.callFlow.state = 'texted'; } return j; });

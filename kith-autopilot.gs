@@ -2563,9 +2563,30 @@ function apStepQuoteCalls(out, now, cfg, who) {
     if (started) { lcText(j, 'quote_soon', Object.assign({}, cfg, { quoteName: 'Logan' })); out.notes.push('quote call: ' + j.id + ' texted, ringing ' + who + ' in a minute'); }
   });
 }
+// 13 Dec 2026 (Logan: "the sales CRM must be on point … and the calling me"). "📞 Ring me" on a Sales CRM card sets
+// job.callMe = { who, at }. Within a minute the phone of `who` (their number on calls.html) rings; they press 1 and
+// are put through to the customer. No answer from the customer → the usual "we tried to call you" text.
+function apStepCallMe(out, now, cfg) {
+  var r = apSb('jobs?select=id,data&data->callMe->>at=gte.' + (now - 15 * 60e3) + '&limit=20');
+  ((r && r.data) || []).forEach(function (x) {
+    var j = x.data || {}, cm = j.callMe || {};
+    if (!cm.who || cm.started || j.deleted || !j.phone) return;
+    if (!(cfg.numbers || {})[cm.who]) { apCasJob(x.id, function (k) { if (!k.callMe || k.callMe.started) return null; k.callMe.started = now; k.callMe.error = 'no number for ' + cm.who + ' on calls.html'; return k; }); out.notes.push('ring me: no number for ' + cm.who); return; }
+    var ok = apCasJob(x.id, function (k) {
+      var kc = k.callFlow || {}; if (!k.callMe || k.callMe.started || /^(calling|connecting)$/.test(kc.state || '')) return null;
+      if (k.callFlow) k.callFlowPrev = k.callFlow;
+      k.callMe.started = now;
+      k.callFlow = { kind: 'manual', only: cm.who, state: 'texted', textedAt: 0, tried: [], events: [{ t: now, s: cm.who + ' pressed Ring me in the Sales CRM' }] };
+      return k;
+    });
+    if (ok) { try { lcNext(x.id, now); out.notes.push('ring me: ringing ' + cm.who + ' for ' + x.id); } catch (e) { out.notes.push('ring me: ' + String(e).slice(0, 100)); } }
+  });
+}
 function apStepLeadCalls(out, now) {
   if (typeof lcCfg !== 'function') return;
-  var cfg = lcCfg(), quoteWho = apQuoteCallWho(cfg); if (!cfg.on && !quoteWho) return;
+  var cfg = lcCfg(), quoteWho = apQuoteCallWho(cfg);
+  if (lcVoiceReady()) apSafe(function () { apStepCallMe(out, now, cfg); });
+  if (!cfg.on && !quoteWho) return;
   if (!lcVoiceReady()) { out.notes.push('lead calls: switched on but Twilio voice isn\'t set up (TWILIO_SID / TWILIO_TOKEN / TWILIO_VOICE_FROM)'); return; }
   var delay = Math.max(1, +cfg.delayMin || 5) * 60e3;
   // 1. carry on with leads already in the flow
