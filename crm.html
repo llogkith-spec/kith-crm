@@ -71,7 +71,7 @@ const CALL_STAGES = ['signoff', 'contact', 'contacted', 'waiting', 'waiting2', '
 const STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', financial: 'Final estimate', signoff: 'Your sign-off',
   disapproved: 'Sent back', contact: 'Service adviser', contacted: 'Contacted', waiting: 'Awaiting deposit', waiting2: 'Awaiting deposit 2', ready: 'Deposit & booking', later: 'Still interested' };
 const OFFERS = { bodywork: '20% off bodywork for Christmas', starlight: '15% off starlights', mechanical: '', service: '20% off a full service for Christmas', accident: 'nothing to pay if it wasn\'t your fault — we claim from the other driver\'s insurer, and you\'re in a courtesy car within 24 hours (if not, we pay you £50)' };
-let ME = null, LEADS = [], JOBS = [], TAB = 'call', JOBNOS = {}, UPS = [], MISSED = [];
+let ME = null, LEADS = [], JOBS = [], TAB = 'call', JOBNOS = {}, UPS = [], MISSED = [], VIEWS = [];
 
 // ── login ──
 (function () {
@@ -92,12 +92,14 @@ function myName() { return ME === KithCore.BOSS ? 'Logan' : ME; }
 // ── data ──
 async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 async function load() {
-  const [lr, jr, nr, ur, mr] = await Promise.all([
+  const [lr, jr, nr, ur, mr, vr] = await Promise.all([
     get('jobs?id=eq.__leads__&select=data'),
     get('jobs?select=id,data,updated_at&data->>stage=in.(' + ['intake', 'range', 'labour', 'parts', 'financial'].concat(CALL_STAGES).join(',') + ')&limit=600'),
     get('jobs?id=eq.__jobnos__&select=data').catch(() => []),
     get('jobs?select=id,data,updated_at&data->upsells=not.is.null&limit=400').catch(() => []),
-    get('jobs?id=eq.__missed__&select=data').catch(() => [])]);
+    get('jobs?id=eq.__missed__&select=data').catch(() => []),
+    get('jobs?id=eq.__viewings__&select=data').catch(() => [])]);
+  VIEWS = (((vr || [])[0] || {}).data || {}).list || [];
   MISSED = ((((mr) || [])[0] || {}).data || {}).list || [];
   UPS = [];
   (ur || []).forEach(r => { const j = Object.assign({}, r.data || {}, { id: r.id }); if (j.deleted || j.mergedInto) return;
@@ -187,7 +189,7 @@ function render() {
   if (q) list = all.filter(c => [c.name, c.reg, c.phone, c.kc, c.want].join(' ').toLowerCase().includes(q));
   list.sort((a, b) => (b.owesUs - a.owesUs) || ((a.lastIn ? a.lastIn.t : 9e15) - (b.lastIn ? b.lastIn.t : 9e15)));
   if (TAB === 'later' && !q) list.sort((a, b) => a.due - b.due);
-  document.getElementById('list').innerHTML = (TAB === 'call' && !q ? missedH(mcOpen) : '') + (list.length ? list.map(card).join('') : `<div class="empty">Nothing here right now.</div>`);
+  document.getElementById('list').innerHTML = (TAB === 'call' && !q ? missedH(mcOpen) + viewsH() : '') + (list.length ? list.map(card).join('') : `<div class="empty">Nothing here right now.</div>`);
 }
 function card(c, i) {
   const id = c.j ? 'j:' + c.j.id : 'l:' + c.l.id, tel = c.phone ? '+' + intl(c.phone) : '';
@@ -197,12 +199,13 @@ function card(c, i) {
     <div class="row"><span class="name">${esc(c.name)}</span>${c.reg ? `<span class="pill gold">${esc(c.reg)}</span>` : ''}${c.kc ? `<span class="pill">${c.kc}</span>` : ''}
       <span class="pill">${esc(stage)}</span><span class="pill">${esc(c.line)}</span>
       ${c.owesUs ? `<span class="pill red">waiting on us ${ago(c.lastIn && c.lastIn.t)}</span>` : ''}${c.crm.tries ? `<span class="pill amber">${c.crm.tries} no answer</span>` : ''}
-      ${c.crm.callbackAt ? `<span class="pill amber">call back ${esc(c.crm.callbackAt.replace('T', ' '))}</span>` : ''}</div>
+      ${c.crm.callbackAt ? `<span class="pill amber">call back ${esc(c.crm.callbackAt.replace('T', ' '))}</span>` : ''}${callH(c)}</div>
     <div class="meta">${[esc(c.veh), esc(c.price)].filter(Boolean).join(' · ')}${c.crm.by ? ' · last call: ' + esc(c.crm.by) : ''}</div>
     <div class="want"><b>Wants:</b> ${esc(c.want || '—')}</div>
     ${c.lastIn ? `<div class="last"><b>They said</b> (${ago(c.lastIn.t)} ago): ${esc(String(c.lastIn.text).slice(0, 220))}</div>` : ''}
     <div class="row">
-      ${tel ? `<a class="btn gold" href="tel:${tel}">📞 Call</a><a class="btn" target="_blank" href="https://wa.me/${intl(c.phone)}">WhatsApp</a>` : ''}
+      ${tel && c.j ? `<button class="btn gold" onclick="ringMe('${esc(c.j.id)}')" title="Your phone rings, press 1, you're put through to them">📞 Ring me → them</button>` : ''}
+      ${tel ? `<a class="btn${c.j ? '' : ' gold'}" href="tel:${tel}">Call from this phone</a><a class="btn" target="_blank" href="https://wa.me/${intl(c.phone)}">WhatsApp</a>` : ''}
       ${c.j ? `<a class="btn" target="_blank" href="index.html?view=sales&job=${encodeURIComponent(c.j.id)}">Open job</a>` : ''}
     </div>
     <details><summary>Sales script</summary><div class="script">${script(c)}</div></details>
@@ -218,6 +221,30 @@ function card(c, i) {
     ${hist ? `<div class="notes">${hist}</div>` : ''}</div>`;
 }
 
+// ── 13 Dec 2026 (Logan: "the sales CRM must be on point — anyone that needs contacting, and the calling me") ──
+// "Ring me → them": your phone rings (your number on calls.html), press 1 and you're put through to the customer.
+// Uses the same Twilio call as the quote call. The card shows how the last call went.
+async function ringMe(jobId) {
+  try {
+    await cas(jobId, d => { const c = d.callFlow || {}; if (/^(calling|connecting)$/.test(c.state || '')) { toast('A call is already ringing on this one'); return null; }
+      d.callMe = { who: ME, at: Date.now() }; d.log = d.log || []; d.log.push({ t: new Date().toLocaleString('en-GB'), s: '📞 ' + myName() + ' pressed Ring me (Sales CRM)' }); return d; });
+    toast('Your phone will ring within a minute — press 1 to be put through');
+  } catch (e) { toast('Could not start the call — ' + e.message); }
+}
+function callH(c) {
+  const f = c.j && c.j.callFlow; if (!f || !f.state) return '';
+  const lab = { texted: '📞 call queued', calling: '📞 ringing ' + (f.who === KithCore.BOSS ? 'Logan' : f.who || ''), connecting: '📞 connecting', spoke: '✅ spoke on the phone', noanswer: '📵 no answer — texted them', nobody: '📵 nobody picked up' }[f.state];
+  return lab ? `<span class="pill ${f.state === 'spoke' ? 'green' : /noanswer|nobody/.test(f.state) ? 'red' : 'amber'}">${esc(lab)}${f.endAt ? ' ' + ago(f.endAt) + ' ago' : ''}</span>` : '';
+}
+// Car buyers: viewings booked on viewings.html — today's, and past ones nobody marked (follow up: did they buy?)
+function viewsH() {
+  const today = new Date().toISOString().slice(0, 10);
+  const list = VIEWS.filter(v => v && (v.status || 'booked') === 'booked' && v.date <= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  if (!list.length) return '';
+  return '<div class="card hot"><div class="row"><span class="name">🚗 Car buyers (' + list.length + ')</span><span class="pill amber">viewings today / not followed up</span></div>' + list.map(v =>
+    `<div class="row" style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><b>${esc(v.name)}</b><span class="meta">${esc(v.car)} · ${v.date === today ? 'today ' + esc(v.time) : esc(v.date) + ' — did they buy?'}${v.notes ? ' · ' + esc(v.notes) : ''}</span>
+      ${v.phone ? `<a class="btn gold" href="tel:+${intl(v.phone)}">📞 Call</a><a class="btn" target="_blank" href="https://wa.me/${intl(v.phone)}">WhatsApp</a>` : ''}<a class="btn" target="_blank" href="viewings.html">Mark it</a></div>`).join('') + '</div>';
+}
 // ── missed calls (5 Dec 2026, Logan): every call nobody answered — Sarah has already texted the caller (if it's a
 // mobile). Ring them back, then mark it. Newest first, last 7 days.
 function missedH(list) {
