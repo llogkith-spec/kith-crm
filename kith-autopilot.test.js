@@ -1331,6 +1331,18 @@ console.log('Item 17. Sales CRM "Ring me" → rings that person straight away, t
   const b2 = w.calls.sms.length; w.run(); ok(w.calls.sms.length === b2, 'one press = one call');
 }
 
+console.log('Item 18. Sender-name texts (TWILIO_FROM = KITHCars) go out with a "call us" line, since nobody can reply (13 Dec)');
+{
+  const dec = x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } };
+  const w = world({ props: { TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: 'KITHCars' } });
+  const r = w.ctx.sendSms({ to: '07700900123', text: 'Your car is ready.' });
+  const sent = dec(w.calls.sms.slice(-1)[0] || '');
+  ok(r.ok && /KITHCars/.test(sent) && /Replies to this text don't reach us/.test(sent) && /020 4629 9469/.test(sent), 'sender name + call-us line: ' + sent.slice(0, 160));
+  const w2 = world({ props: { TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
+  w2.ctx.sendSms({ to: '07700900123', text: 'Your car is ready.' });
+  ok(!/Replies to this text/.test(dec(w2.calls.sms.slice(-1)[0] || '')), 'real number: no extra line (they can reply)');
+}
+
 console.log('Item 16. Booked retail job → T&Cs link once; signed on terms.html → on the job; trade skipped (11 Dec)');
 {
   const w = world({ props: { AUTOPILOT: 'on', WA_PAUSE: 'Account in review', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });

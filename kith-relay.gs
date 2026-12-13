@@ -392,6 +392,7 @@ function rowCas(id, fn) {
 /* ------------------------------------------------------------ TWILIO ----- */
 // Text message for customers who aren't on WhatsApp. The estimate PDF goes as
 // a link in the text (texts can't carry a PDF).
+function smsOneWay() { var f = String(P('TWILIO_FROM') || ''); return !!f && !/^MG/.test(f) && /^[A-Za-z][A-Za-z0-9 ]{1,10}$/.test(f); }
 function smsReady() { return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && P('TWILIO_FROM')); }
 function sendSms(b) {
   if (!smsReady()) return { ok: false, error: 'Text messages not set up — TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM missing', permanent: true };
@@ -399,6 +400,10 @@ function sendSms(b) {
   if (!to) return { ok: false, error: 'No number', permanent: true };
   var text = String(b.text || '').trim();
   if (b.document && b.document.link) text += '\n\nYour estimate (PDF): ' + b.document.link;
+  // 13 Dec 2026 (Logan: "I need Twilio up and running ASAP"): until the UK number is approved (up to 3 working days),
+  // TWILIO_FROM can be a sender NAME such as KITHCars — texts go out straight away but nobody can reply to them, so
+  // every text then ends with how to reach us.
+  if (smsOneWay() && !/020 4629 9469/.test(text)) text += '\n\n(Replies to this text don\'t reach us — call KITH Cars on 020 4629 9469.)';
   var form = { To: '+' + to, Body: text.slice(0, 1550) };
   if (/^MG/.test(P('TWILIO_FROM'))) form.MessagingServiceSid = P('TWILIO_FROM'); else form.From = P('TWILIO_FROM');
   var res = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + P('TWILIO_SID') + '/Messages.json', {
