@@ -247,6 +247,7 @@ function autopilotRun() {
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
+    apSafe(function () { apStepQuotePicks(out, now); });   // 13 Dec: customer pressed Book on quote.html
     apSafe(function () { apStepTerms(out, now); });   // 11 Dec: booked retail customers sign the T&Cs (terms.html)
     try { apStepLeadCalls(out, now); } catch (e) { out.notes.push('lead calls: ' + String(e && e.message || e).slice(0, 160)); }   // 8 Dec: website lead → text → ring an online adviser → put through
     try { apStepWebDupes(out, now); } catch (e) { out.notes.push('website duplicates: ' + String(e && e.message || e).slice(0, 160)); }     // 8 Dec: website form sent twice → merged (strict: same phone + reg + work)
@@ -1041,6 +1042,37 @@ function apTermsNeeded(j) {
   var t = [j.custType, j.customerType, j.source].join(' ');
   if (/trade|b2b|fleet|account|insur|warrant|\baa\b|accident|claim/i.test(t)) return false;
   return AP_TERMS_STAGES.indexOf(j.stage) >= 0;
+}
+// 13 Dec 2026 (Logan: paid leads "come into the CRM, call me… I convert"): a customer who presses Book on their quote
+// page (quote.html → row __qp_<tok>_<ms>__) → noted on the job (quotePick), Logan texted, and Logan rung to close it
+// (callMe → apStepCallMe, same as Ring me). The option is NOT applied to the prices here — two-price jobs are switched
+// on the job card (Choose main dealer / non-main-dealer), so the parts and totals stay exactly as quoted.
+function apStepQuotePicks(out, now) {
+  var r = apSb('jobs?select=id,data&id=like.__qp_*&data->>done=is.null&limit=20');
+  ((r && r.data) || []).forEach(function (x) {
+    var e = x.data || {}; if (!e.jobId || !e.tok) { apCasRow(x.id, function (d) { d.done = 'bad'; return d; }); return; }
+    var view = apSafe(function () { return apGetRow('__q_' + e.tok + '__').data; }, null);
+    if (!view || view.jobId !== e.jobId) { apCasRow(x.id, function (d) { d.done = 'no quote'; return d; }); return; }
+    var j = null;
+    var got = apCasJob(e.jobId, function (k) {
+      j = k;
+      k.quotePick = { pick: e.pick, name: e.name, total: e.total, day: e.day || '', msg: e.msg || '', at: e.at };
+      k.log = (k.log || []).concat([{ t: apTs(), s: '🟢 Customer pressed BOOK on their quote page — ' + e.name + ' £' + (+e.total || 0).toFixed(2) +
+        (e.day ? ' · wants ' + e.day : ' · as soon as possible') + (e.msg ? ' · "' + String(e.msg).slice(0, 120) + '"' : '') +
+        (e.pick === 'md' || e.pick === 'af' ? ' — set the choice on the job card' : '') }]);
+      if (!k.callMe || k.callMe.started) k.callMe = { who: (apSafe(function () { return typeof lcCfg === 'function' && lcCfg().quoteWho; }, '') || 'Logkith'), at: now, why: 'quote page booking' };
+      k.chasePaused = true;
+      return k;
+    });
+    apCasRow(x.id, function (d) { d.done = got ? 'ok' : 'no job'; d.doneAt = apTs(); return d; });
+    if (!got || !j) return;
+    var text = '🟢 BOOKING from a quote page: ' + (j.name || 'customer') + ' — ' + apVeh(j) + ' — ' + e.name + ' £' + (+e.total || 0).toFixed(2) +
+      (e.day ? '. Wants ' + e.day : '. As soon as possible') + (e.msg ? '. Note: "' + String(e.msg).slice(0, 120) + '"' : '') + '. Ringing you now to put you through.';
+    var msgs = (AP_STAFF_BY_ROLE.director || []).filter(function (s) { return s.wa && s.name === 'Logan'; }).map(function (s, i) {
+      return apMsg({ kind: 'staff_ping', jobId: e.jobId, phone: s.wa, route: ['whatsapp', 'sms'], idSuffix: '-qp' + i + String(x.id).slice(-10), text: text }); });
+    if (msgs.length) apQueue(msgs);
+    out.notes.push('quote page: booking for ' + e.jobId);
+  });
 }
 function apStepTerms(out, now) {
   var msgs = [];

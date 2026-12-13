@@ -198,13 +198,18 @@
     // the quote itself, sent the moment it is approved
     quote: j => sign('Hi ' + firstName(j.name) + ', your quote from ' + SHOP + ' is ready.\n\n' +
       vehicle(j) + '\n' + (str(j.work) ? j.work + '\n' : '') + '\nTotal: £' + money(j.quote) + ' including VAT.\n\n' +
+      (quoteLink(j) ? 'See your quote, choose an option and book here:\n' + quoteLink(j) + '\n\n' : '') +
       'Happy to go ahead? Reply YES and we\'ll get you booked in. Any questions, just ask.'),
     // and the same thing in one line, for a text message
     quoteSms: j => 'KITH Cars: your quote for ' + vehicle(j) + ' is £' + money(j.quote) + ' inc VAT' +
-      (str(j.work) ? ' (' + shorten(j.work, 60) + ')' : '') + '. Reply YES to book in, or call us on 020 4629 9469.',
+      (str(j.work) ? ' (' + shorten(j.work, 60) + ')' : '') + '.' + (quoteLink(j) ? ' See it and book: ' + quoteLink(j) : ' Reply YES to book in, or call us on 020 4629 9469.'),
     confirm: j => sign('Booked in ✅\n\n' + vehicle(j) + '\n' + (j.bookedFor ? 'Date: ' + j.bookedFor + '\n' : '') +
       (str(j.work) ? 'Work: ' + j.work + '\n' : '') + 'Total: £' + money(j.quote) + ' inc VAT\n\nSee you then.')
   };
+  // 13 Dec 2026 (Logan: quotes must be "professional, easy to understand… must win the customer"): every quote
+  // carries a link to its own page (quote.html) — price, Recommended vs Premium, what's included, guarantee, book button.
+  function quoteLink(j) { return str(j && j.quoteTok) ? 'https://llogkith-spec.github.io/kith-crm/quote.html?q=' + j.quoteTok : ''; }
+  function newQuoteTok() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; for (let i = 0; i < 14; i++) s += a[Math.floor(Math.random() * a.length)]; return s; }
   function vehicle(j) {
     const v = [j.make, j.model].filter(x => str(x) && !/^[-–—]|n\/?a/i.test(str(x))).join(' ');
     return (v ? v + ' ' : '') + (str(j.reg) ? '(' + j.reg + ')' : '');
@@ -267,6 +272,7 @@
     j.signOffNote = '';
     j.stage = 'contacted'; j.stageAt = now.getTime();
     j.quoteSentVia = 'auto';
+    if (!str(j.quoteTok)) j.quoteTok = newQuoteTok();
     const msg = queue({ kind: 'quote', jobId: j.id, phone: j.phone, email: j.email,
       text: MESSAGES.quote(j), smsText: MESSAGES.quoteSms(j), route: QUOTE_ROUTE }, by, now);
     j.msgOutbox = (j.msgOutbox || []).concat([msg]);
@@ -370,6 +376,6 @@
     intlPhone, looksLikePhone, looksLikeEmail, cleanReg, firstName, parseLine, vehicle,
     makeLead, leadState, hasAll, missing, findLead, addMessage, updateLead, leadToJob, leadRange,
     queue, sendableOn, isQueued, markSent, markFailed, waLink, smsLink, mailLink,
-    approveAndSend, customerReplied, ts
+    approveAndSend, customerReplied, ts, quoteLink, newQuoteTok
   };
 });

@@ -46,6 +46,8 @@ function world(opts) {
       if (q.get('or') && /phone\.ilike/.test(q.get('or'))) { const last = (q.get('or').match(/ilike\.\*(\d+)\*/) || [])[1] || '';
         return resp(200, Object.keys(rows).filter(id => { const d = rows[id].data || {}; return String(d.phone || '').replace(/\D/g, '').endsWith(last) || String(d.waNumber || '').replace(/\D/g, '').endsWith(last); })
           .map(id => { const d = rows[id].data; return { id, data: d, stage: d.stage, merged: d.mergedInto || null, del: d.deleted ? 'true' : null, up: d.updatedAt || '' }; })); }
+      if (/^like\.__qp_/.test(q.get('id') || '')) return resp(200, Object.keys(rows).filter(id => id.startsWith('__qp_') && rows[id].data && rows[id].data.done == null)
+        .map(id => ({ id, data: rows[id].data, updated_at: rows[id].updated_at })));
       if (q.get('id')) { const id = q.get('id').replace(/^eq\./, ''); const r = rows[id];
         return resp(200, r ? [{ data: r.data, updated_at: r.updated_at }] : []); }
       if (/^eq\./.test(q.get('data->>bookedFor') || '')) { const d = q.get('data->>bookedFor').slice(3);
@@ -1329,6 +1331,23 @@ console.log('Item 17. Sales CRM "Ring me" → rings that person straight away, t
   ok(w.calls.sms.slice(b).map(dec).some(x => /900500/.test(x)) && !w.calls.sms.slice(b).map(dec).some(x => /900501/.test(x)), 'only Logan rung, even with lead calls off');
   ok(!w.calls.sms.slice(b).map(dec).some(x => /900880/.test(x) && /will call/.test(x)), 'customer not texted first');
   const b2 = w.calls.sms.length; w.run(); ok(w.calls.sms.length === b2, 'one press = one call');
+}
+
+console.log('Item 19. Customer presses Book on quote.html → job noted, Logan texted and rung (13 Dec)');
+{
+  const w = world({ props: { TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
+  w.put('JQP1', { id: 'JQP1', name: 'Test Person', phone: '07700900123', reg: 'AB12CDE', make: 'VW', model: 'Golf', stage: 'contacted', quote: 300, twoPrice: true });
+  w.put('__q_tok123__', { v: 1, jobId: 'JQP1', opts: [{ key: 'af', name: 'Recommended', total: 300 }, { key: 'md', name: 'Premium', total: 380 }] });
+  w.put('__qp_tok123_1__', { tok: 'tok123', jobId: 'JQP1', pick: 'md', name: 'Premium', total: 380, day: 'Tuesday 15 Dec', msg: 'after 9', at: '2026-12-13T23:00:00Z' });
+  w.put('__qp_bad_2__', { tok: 'nope', jobId: 'JQP1', pick: 'af', name: 'Recommended', total: 300 });
+  w.ctx.apStepQuotePicks({ notes: [] }, Date.now());
+  const j = w.get('JQP1');
+  ok(j.quotePick && j.quotePick.pick === 'md' && j.quotePick.total === 380, 'pick saved on the job');
+  ok(j.callMe && j.callMe.who && j.callMe.why === 'quote page booking', 'Logan is rung (callMe set)');
+  ok(/pressed BOOK/.test(JSON.stringify(j.log)) && /set the choice on the job card/.test(JSON.stringify(j.log)), 'job log says what to do');
+  ok(w.get('__qp_tok123_1__').done === 'ok' && w.get('__qp_bad_2__').done === 'no quote', 'requests marked done; a wrong code is ignored');
+  const before = JSON.stringify(j.quotePick); w.ctx.apStepQuotePicks({ notes: [] }, Date.now());
+  ok(JSON.stringify(w.get('JQP1').quotePick) === before && (w.get('JQP1').log || []).filter(l => /pressed BOOK/.test(l.s)).length === 1, 'run again → nothing twice');
 }
 
 console.log('Item 18. Sender-name texts (TWILIO_FROM = KITHCars) go out with a "call us" line, since nobody can reply (13 Dec)');
