@@ -144,7 +144,7 @@ console.log('5. Sarah answers a call nobody picked up (Logan 7 Dec)');
 {const H=make({props:{TWILIO_SID:'AC1',TWILIO_TOKEN:'t',TWILIO_VOICE_FROM:'+442000000000',RELAY_URL:'https://relay/exec'}});
  H.ctx.Utilities.formatDate=()=>'2026-12-08'; H.ctx.PropertiesService.getScriptProperties().setProperty('LC_LOAD',JSON.stringify({d:'2026-12-08',n:{Elvis:3,Paul:1}}));
  const rows={}, now=Date.now(), texts=[], calls=[];
- rows['__callcfg__']={data:{on:true,delayMin:5,numbers:{Paul:'02011111111',Elvis:'02022222222'},tel:'020 4629 9469'},updated_at:'a'};
+ rows['__callcfg__']={data:{on:true,leadOnly:'',delayMin:5,numbers:{Paul:'02011111111',Elvis:'02022222222'},tel:'020 4629 9469'},updated_at:'a'};
  rows['__online__paul']={data:{name:'Paul',t:now},updated_at:'a'}; rows['__online__elvis']={data:{name:'Elvis',t:now-60e3},updated_at:'a'};
  rows['web-abc']={data:{name:'dervish gumus',phone:'07437564523',vehicle:{year:2014,make:'AUDI',model:'A1'},jobs:[{name:'Starlight headliner'}],webEstimate:{lo:425,hi:425},stage:'intake',callFlow:{state:'texted',textedAt:now-6*60e3,tried:[]}},updated_at:'u0'};
  let n=0;
