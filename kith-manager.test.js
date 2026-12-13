@@ -1766,6 +1766,10 @@ console.log('83. Joseph as a personal workshop manager: tasks to the right perso
   answer = JSON.stringify({ reply: 'ok', notes: [], messages: [], moves: [] });
   ['2026-11-30T19:20:00Z', '2026-12-01T09:00:00Z', '2026-12-01T12:10:00Z'].forEach(t => w.run(t));
   ok(to(w, L).some(m => /🟠 T3 isn't done yet — I've chased Elvis 3 times/.test(m.text)), 'still open after 3 chases → Logan told');
+  const eod = to(w, L).filter(m => /End of day — what you've told people/.test(m.text));
+  ok(eod.length === 1 && /T3 Elvis: Call the Focus customer/.test(eod[0].text) && /Done today:[\s\S]*T1 Paul/.test(eod[0].text) && !/T2/.test(eod[0].text), '13 Dec: 18:30 list of what Logan told people — open T3, done T1, no self-reminders');
+  w.run('2026-12-01T12:40:00Z'); w.run('2026-12-01T12:50:00Z');
+  ok(to(w, L).filter(m => /Midday — what you've told people/.test(m.text)).length === 2, '13 Dec: midday list once a day (30 Nov + 1 Dec)');
 }
 
 console.log('Plain YES / NO answers the read-back (Logan 3 Dec: "I don\'t want to be writing codes")');

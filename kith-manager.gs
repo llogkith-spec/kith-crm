@@ -1413,6 +1413,23 @@ function mgSendByEmail(j) {
   return !apJobNumber(j) && apIsEmail(j.email);
 }
 function mgIsAccountJob(j) { return /trade|b2b|fleet|account|insur|warrant/i.test([j.custType, j.customerType, j.source].join(' ')); }
+// The customer quote page (quote.html) for a quote Joseph sends: a token on the job + a tidy copy in __q_<tok>__.
+// The CRM writes a fuller copy (parts list, free calendar days) the next time the job is saved there.
+function mgQuotePage(R, j, amt) {
+  var tok = j.quoteTok;
+  if (!tok) { var a = 'abcdefghjkmnpqrstuvwxyz23456789'; tok = ''; for (var i = 0; i < 14; i++) tok += a.charAt(Math.floor(Math.random() * a.length)); }
+  if (!R.live) return '';
+  if (!j.quoteTok && !apCasJob(j.id, function (x) { if (x.quoteTok) { tok = x.quoteTok; return null; } x.quoteTok = tok; return x; }) && !tok) return '';
+  j.quoteTok = tok;
+  var body = /body|bumper|dent|scratch|panel|paint|respray|scuff/i.test(String(j.work || '')) && !/service|brake|clutch|engine/i.test(String(j.work || ''));
+  apCasRow('__q_' + tok + '__', function (d) {
+    if (d && d.jobId) return null;
+    return { v: 1, jobId: j.id, first: apFirst(j.name) || '', veh: mgVeh(j), reg: mgReg(j), work: apOneLine(j.work || '', 400), body: body, trade: !!mgIsAccountJob(j),
+      vatExempt: !!j.vatExempt, opts: [{ key: 'one', name: 'Your quote', sub: '', total: amt, best: true }], lines: [], note: '',
+      guarantee: body ? '12 months on our bodywork' : '3 months on our workmanship', courtesy: body && !mgIsAccountJob(j), sentAt: apTs(), validDays: 14, slots: [] };
+  });
+  return 'https://llogkith-spec.github.io/kith-crm/quote.html?q=' + tok;
+}
 function mgSendQuote(R, j, by, said) {
   {
     var amt = parseFloat(j.quote) || parseFloat(j.finalEst) || 0, num = apJobNumber(j);
@@ -1439,13 +1456,15 @@ function mgSendQuote(R, j, by, said) {
       }
       return;
     }
+    // 13 Dec 2026: Joseph's quotes carry the quote page link too (one-price jobs; two-price jobs go from the CRM)
+    var qLink = j.twoPrice ? '' : apSafe(function () { return mgQuotePage(R, j, amt); }, '') || '';
     var msg = byEmail ? apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', email: mail, route: ['email'], idSuffix: '-q' + j.id,
       text: 'Hi ' + apFirst(j.name) + ',\n\nPlease find attached your estimate from KITH Cars for ' + mgVeh(j) + '.\n' + (j.work ? '\n' + String(j.work).trim() + '\n' : '') +
-        '\nTotal: £' + (amt / 1.2).toFixed(2) + ' + VAT (£' + amt.toFixed(2) + ' inc VAT).\n\nReply to this email to go ahead or with any questions, or call us on 020 4629 9469.\n\nKind regards,\nSarah\nKITH Cars' })
+        '\nTotal: £' + (amt / 1.2).toFixed(2) + ' + VAT (£' + amt.toFixed(2) + ' inc VAT).\n' + (qLink ? '\nSee your quote and book online: ' + qLink + '\n' : '') + '\nReply to this email to go ahead or with any questions, or call us on 020 4629 9469.\n\nKind regards,\nSarah\nKITH Cars' })
       : apMsg({ kind: 'quote', jobId: j.id, leadId: j.leadId || '', phone: num, route: ['whatsapp', 'sms'], idSuffix: '-q' + j.id,
       text: 'Hi ' + apFirst(j.name) + ', your quote from KITH Cars is ready.\n\n' + mgVeh(j) + '\n' + (j.work ? String(j.work).trim() + '\n' : '') +
-        '\nTotal: £' + (amt / 1.2).toFixed(2) + ' + VAT.\n\nHappy to go ahead? Reply YES and we\'ll get you booked in. Any questions, just ask.\n\n— KITH Cars',
-      smsText: 'KITH Cars: your quote for ' + mgVeh(j) + ' is £' + (amt / 1.2).toFixed(2) + ' + VAT' + (j.work ? ' (' + apOneLine(j.work, 60) + ')' : '') + '. Reply YES to book in, or call us on 020 4629 9469.' });
+        '\nTotal: £' + (amt / 1.2).toFixed(2) + ' + VAT.\n\n' + (qLink ? 'See your quote and book here: ' + qLink + '\n\n' : '') + 'Happy to go ahead? Reply YES and we\'ll get you booked in. Any questions, just ask.\n\n— KITH Cars',
+      smsText: 'KITH Cars: your quote for ' + mgVeh(j) + ' is £' + (amt / 1.2).toFixed(2) + ' + VAT' + (j.work ? ' (' + apOneLine(j.work, 60) + ')' : '') + '.' + (qLink ? ' See it and book: ' + qLink : ' Reply YES to book in, or call us on 020 4629 9469.') });
     if (byEmail) msg.subject = 'Your estimate from KITH Cars — ' + mgReg(j);
     var saved = apCasJob(j.id, function (x) {
       if (x.stage !== 'signoff') return null;
@@ -2402,6 +2421,7 @@ function mgTaskStep(R, cfg, live) {
   var T = mgTasks(R, cfg);
   T.list = T.list.filter(function (t) { return t.status === 'open' || (t.doneAt || t.at) > R.now - 14 * 864e5; });   // keep 2 weeks of history
   if (!mgTaskHours(R)) return;
+  apSafe(function () { mgTaskDigest(R, T); });
   T.list.forEach(function (t) {
     if (t.status !== 'open' || R.now < (t.next || 0)) return;
     var to = (R.staff || []).filter(function (q) { return q.wa === t.toWa; })[0], by = (R.staff || []).filter(function (q) { return q.wa === t.byWa; })[0];
@@ -2416,6 +2436,33 @@ function mgTaskStep(R, cfg, live) {
     t.next = R.now + MG_TASK_GAP;
     if (by && t.chases === 3) R.sayNow(by, '🟠 ' + t.id + ' isn\'t done yet — I\'ve chased ' + t.to + ' 3 times: ' + apOneLine(t.text, 160) + (j ? '\n' + mgVehLine(j) : ''), j, 'Joseph');
     if (t.chases >= MG_TASK_MAX_CHASE) { t.status = 'stale'; if (by) R.sayNow(by, '🔴 ' + t.id + ' — ' + t.to + ' hasn\'t answered after ' + t.chases + ' chases, I\'ve stopped chasing: ' + apOneLine(t.text, 160), j, 'Joseph'); }
+  });
+}
+// 13 Dec 2026 (Logan: "tell Joseph what things to do and it automatically tells the right person… tracking and recording
+// of what I've been telling people… remind me at the end of the day or midday what jobs I've told people, and I can follow
+// it up"). At 12:30 and 18:30 (Mon–Sat) everyone who gave Joseph tasks gets their list: what's done today (and who said
+// what), what's still open (who has it, how long, how many chases). Once per slot per person; nothing to say → nothing sent.
+function mgTaskDigest(R, T) {
+  var d = new Date(R.now), mins = parseInt(apLondon(d, 'H'), 10) * 60 + parseInt(apLondon(d, 'm'), 10), day = apLondon(d, 'yyyy-MM-dd');
+  var slot = mins >= 18 * 60 + 30 ? 'eve' : mins >= 12 * 60 + 30 ? 'mid' : ''; if (!slot) return;
+  T.digest = T.digest || {}; var key = day + ':' + slot; if (T.digest.key === key) return;
+  T.digest = { key: key };
+  var start = R.now - mins * 60e3;   // midnight London
+  var byAsker = {};
+  T.list.forEach(function (t) {
+    if (!t || t.toWa === t.byWa) return;                                      // reminders to yourself aren't "told people"
+    var open = t.status === 'open' || t.status === 'stale', doneToday = t.status === 'done' && (t.doneAt || 0) >= start;
+    if (!open && !doneToday) return;
+    (byAsker[t.byWa] = byAsker[t.byWa] || { open: [], done: [] })[open ? 'open' : 'done'].push(t);
+  });
+  Object.keys(byAsker).forEach(function (wa) {
+    var p = (R.staff || []).filter(function (q) { return q.wa === wa; })[0]; if (!p) return;
+    var g = byAsker[wa], line = function (t) { var j = t.jobId ? R.jobsById[t.jobId] : null; return t.id + ' ' + t.to + ': ' + apOneLine(t.text, 90) + (j ? ' (' + mgReg(j) + ')' : ''); };
+    var txt = '📋 ' + (slot === 'mid' ? 'Midday' : 'End of day') + ' — what you\'ve told people (' + g.open.length + ' open, ' + g.done.length + ' done today)' +
+      (g.open.length ? '\n\n⏳ Still open:\n' + g.open.slice(0, 20).map(function (t) { return '• ' + line(t) + ' · ' + mgAge(R.now - t.at) + (t.chases ? ' · chased ' + t.chases + 'x' : '') + (t.status === 'stale' ? ' · ' + t.to + ' not answering' : ''); }).join('\n') : '') +
+      (g.done.length ? '\n\n✅ Done today:\n' + g.done.slice(0, 20).map(function (t) { return '• ' + line(t) + (t.doneSaid && t.doneSaid !== 'reminded' ? ' — "' + apOneLine(t.doneSaid, 60) + '"' : ''); }).join('\n') : '') +
+      (g.open.length ? '\n\nReply "T12 done" to close one, or tell me who to chase.' : '');
+    R.sayNow(p, txt, null, 'Joseph');
   });
 }
 // A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.

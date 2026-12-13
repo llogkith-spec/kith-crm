@@ -1043,36 +1043,74 @@ function apTermsNeeded(j) {
   if (/trade|b2b|fleet|account|insur|warrant|\baa\b|accident|claim/i.test(t)) return false;
   return AP_TERMS_STAGES.indexOf(j.stage) >= 0;
 }
-// 13 Dec 2026 (Logan: paid leads "come into the CRM, call me… I convert"): a customer who presses Book on their quote
-// page (quote.html → row __qp_<tok>_<ms>__) → noted on the job (quotePick), Logan texted, and Logan rung to close it
-// (callMe → apStepCallMe, same as Ring me). The option is NOT applied to the prices here — two-price jobs are switched
-// on the job card (Choose main dealer / non-main-dealer), so the parts and totals stay exactly as quoted.
+// 13 Dec 2026 (Logan: paid leads "come into the CRM, call me… I convert"; "if they've opened it, I can call them up
+// straight away… if they're happy they can book in straight away according to the calendar… if not happy they press
+// I'm not happy with this price… I call up and ask why and convert them"). quote.html writes one row per event,
+// __qp_<tok>_<ms>__ { type: 'open' | 'book' | 'unhappy' }:
+//  • open    → job.quoteOpens (first / last / count). FIRST open in calling hours → Logan texted + rung (callMe).
+//  • book    → one-price quote + a day the calendar still has free → BOOKED (stage, bookedFor, side) + customer told;
+//              two prices (Recommended / Premium) or day now full → held as a request (set the option on the job card).
+//              Either way Logan is texted and rung to confirm / upsell.
+//  • unhappy → reason saved (job.quoteUnhappy), Logan texted, rung in calling hours.
 function apStepQuotePicks(out, now) {
-  var r = apSb('jobs?select=id,data&id=like.__qp_*&data->>done=is.null&limit=20');
+  var r = apSb('jobs?select=id,data&id=like.__qp_*&data->>done=is.null&limit=30');
+  if (!((r && r.data) || []).length) return;
+  var cfg = apSafe(function () { return typeof lcCfg === 'function' ? lcCfg() : {}; }, {}) || {};
+  var hours = apSafe(function () { return apCallHoursOpen(cfg, now); }, false), who = cfg.quoteWho || 'Logkith';
+  var msgs = [];
+  var tellLogan = function (text, tag) {
+    (AP_STAFF_BY_ROLE.director || []).filter(function (s) { return s.wa && s.name === 'Logan'; }).forEach(function (s, i) {
+      msgs.push(apMsg({ kind: 'staff_ping', jobId: '', phone: s.wa, route: ['whatsapp', 'sms'], idSuffix: '-qp' + i + tag, text: text })); });
+  };
   ((r && r.data) || []).forEach(function (x) {
-    var e = x.data || {}; if (!e.jobId || !e.tok) { apCasRow(x.id, function (d) { d.done = 'bad'; return d; }); return; }
+    var e = x.data || {}, type = e.type || 'book', tag = String(x.id).replace(/[^A-Za-z0-9]/g, '').slice(-16);
+    var mark = function (s) { apCasRow(x.id, function (d) { d.done = s; d.doneAt = apTs(); return d; }); };
+    if (!e.jobId || !e.tok) return mark('bad');
     var view = apSafe(function () { return apGetRow('__q_' + e.tok + '__').data; }, null);
-    if (!view || view.jobId !== e.jobId) { apCasRow(x.id, function (d) { d.done = 'no quote'; return d; }); return; }
-    var j = null;
+    if (!view || view.jobId !== e.jobId) return mark('no quote');
+    var j = null, first = false, booked = '', ring = false;
+    var side = view.body ? 'bodywork' : 'mechanical';
+    var free = (type === 'book' && e.pick === 'one' && /^\d{4}-\d\d-\d\d$/.test(e.day || '')) ?
+      apSafe(function () { return apFreeDays(side, 21, now, e.jobId).some(function (d) { return d.date === e.day && !d.full; }); }, false) : false;
     var got = apCasJob(e.jobId, function (k) {
-      j = k;
-      k.quotePick = { pick: e.pick, name: e.name, total: e.total, day: e.day || '', msg: e.msg || '', at: e.at };
-      k.log = (k.log || []).concat([{ t: apTs(), s: '🟢 Customer pressed BOOK on their quote page — ' + e.name + ' £' + (+e.total || 0).toFixed(2) +
-        (e.day ? ' · wants ' + e.day : ' · as soon as possible') + (e.msg ? ' · "' + String(e.msg).slice(0, 120) + '"' : '') +
-        (e.pick === 'md' || e.pick === 'af' ? ' — set the choice on the job card' : '') }]);
-      if (!k.callMe || k.callMe.started) k.callMe = { who: (apSafe(function () { return typeof lcCfg === 'function' && lcCfg().quoteWho; }, '') || 'Logkith'), at: now, why: 'quote page booking' };
-      k.chasePaused = true;
+      j = k; var L = function (s) { k.log = (k.log || []).concat([{ t: apTs(), s: s }]); };
+      if (type === 'open') {
+        var o = k.quoteOpens || { n: 0 }; first = !o.first; o.n = (o.n || 0) + 1; o.first = o.first || e.at; o.last = e.at; k.quoteOpens = o;
+        if (first) L('👀 Customer opened their quote page');
+        ring = first && hours && !k.bookedFor;
+      } else if (type === 'unhappy') {
+        k.quoteUnhappy = { reason: e.reason || '', price: e.price || '', msg: e.msg || '', at: e.at };
+        L('🙁 Customer pressed "Not happy with the price" — ' + (e.reason || '') + (e.price ? ' · quoted elsewhere £' + e.price : '') + (e.msg ? ' · "' + String(e.msg).slice(0, 120) + '"' : ''));
+        k.chasePaused = true; ring = hours;
+      } else {
+        k.quotePick = { pick: e.pick, name: e.name, total: e.total, day: e.day || '', msg: e.msg || '', at: e.at };
+        var bookable = free && !k.bookedFor && ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'inprog'].indexOf(k.stage) < 0;
+        if (bookable) {
+          k.stage = 'booked'; k.stageAt = now; k.bookSide = side; k.bookedFor = e.day; k.bookedUntil = e.day; k.bookedBy = 'Customer (quote page)';
+          booked = e.day;
+          L('📅 Customer BOOKED from their quote page for ' + e.day + ' — ' + e.name + ' £' + (+e.total || 0).toFixed(2) + (e.msg ? ' · "' + String(e.msg).slice(0, 120) + '"' : ''));
+        } else {
+          L('🟢 Customer pressed BOOK on their quote page — ' + e.name + ' £' + (+e.total || 0).toFixed(2) + (e.day ? ' · wants ' + e.day : ' · as soon as possible') +
+            (e.msg ? ' · "' + String(e.msg).slice(0, 120) + '"' : '') + (e.pick === 'md' || e.pick === 'af' ? ' — set the option on the job card, then book the day' : e.day ? ' — that day is now full, offer another' : ' — book the day'));
+        }
+        k.chasePaused = true; ring = true;
+      }
+      if (ring && (!k.callMe || k.callMe.started)) k.callMe = { who: who, at: now, why: 'quote page ' + type };
       return k;
     });
-    apCasRow(x.id, function (d) { d.done = got ? 'ok' : 'no job'; d.doneAt = apTs(); return d; });
+    mark(got ? 'ok' : 'no job');
     if (!got || !j) return;
-    var text = '🟢 BOOKING from a quote page: ' + (j.name || 'customer') + ' — ' + apVeh(j) + ' — ' + e.name + ' £' + (+e.total || 0).toFixed(2) +
-      (e.day ? '. Wants ' + e.day : '. As soon as possible') + (e.msg ? '. Note: "' + String(e.msg).slice(0, 120) + '"' : '') + '. Ringing you now to put you through.';
-    var msgs = (AP_STAFF_BY_ROLE.director || []).filter(function (s) { return s.wa && s.name === 'Logan'; }).map(function (s, i) {
-      return apMsg({ kind: 'staff_ping', jobId: e.jobId, phone: s.wa, route: ['whatsapp', 'sms'], idSuffix: '-qp' + i + String(x.id).slice(-10), text: text }); });
-    if (msgs.length) apQueue(msgs);
-    out.notes.push('quote page: booking for ' + e.jobId);
+    var who2 = (j.name || 'Customer') + ' — ' + apVeh(j);
+    if (type === 'open') { if (first && hours) tellLogan('👀 ' + who2 + ' has just opened their quote' + (view.opts && view.opts[0] ? ' (' + view.opts.map(function (o) { return o.name + ' £' + (+o.total).toFixed(0); }).join(' / ') + ')' : '') + '. Ringing you now to put you through.', tag); }
+    else if (type === 'unhappy') tellLogan('🙁 ' + who2 + ' is NOT happy with the price: ' + (e.reason || '?') + (e.price ? ' (quoted £' + e.price + ' elsewhere)' : '') + (e.msg ? ' — "' + String(e.msg).slice(0, 120) + '"' : '') + (hours ? '. Ringing you now.' : '. Call them first thing.'), tag);
+    else {
+      tellLogan((booked ? '📅 BOOKED by the customer: ' : '🟢 BOOKING request: ') + who2 + ' — ' + e.name + ' £' + (+e.total || 0).toFixed(2) + (e.day ? ' — ' + e.day : ' — ASAP') + (booked ? '' : (e.pick === 'md' || e.pick === 'af') ? ' (set the option on the job card)' : '') + '. Ringing you now to confirm.', tag);
+      if (booked && j.phone) msgs.push(apMsg({ kind: 'message', jobId: e.jobId, phone: j.phone, route: ['whatsapp', 'sms'], idSuffix: '-qpb' + tag,
+        text: 'Thanks' + (apFirst(j.name) ? ' ' + apFirst(j.name) : '') + ' — you\'re booked in for ' + apLondon(new Date(booked + 'T12:00:00Z'), 'EEEE d MMMM') + ' (' + apVeh(j) + '). We\'ll be in touch to confirm the drop-off time. – KITH Cars, 020 4629 9469' }));
+    }
+    out.notes.push('quote page: ' + type + ' for ' + e.jobId);
   });
+  if (msgs.length) apQueue(msgs);
 }
 function apStepTerms(out, now) {
   var msgs = [];
