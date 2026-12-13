@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — cars for sale</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+  :root { --ink:#1a1a2e; --dim:#6b6b7b; --line:#e4e4ea; --gold:#b8860b; --green:#2e7d32; --red:#c62828; --amber:#e65100; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f6f8; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 16px; }
+  h1 { margin:0; font-size:19px; } .sub { color:var(--dim); font-size:13px; }
+  main { max-width:820px; margin:0 auto; padding:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:12px; font-weight:700; color:var(--dim); margin:8px 0 3px; }
+  input, select { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:10px 14px; cursor:pointer; }
+  .go { background:var(--ink); color:#fff; width:100%; margin-top:12px; }
+  .sm { padding:5px 9px; font-size:12px; background:#fff; border:1px solid var(--line); margin:2px 2px 0 0; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; padding:1px 8px; border-radius:20px; background:#eef; margin-right:4px; }
+  .ok { background:#e8f5e9; color:var(--green); } .warn { background:#fff3e0; color:var(--amber); } .bad { background:#ffebee; color:var(--red); }
+  .vids { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+  .v { font-size:11px; padding:4px 7px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .v.on { background:#e8f5e9; border-color:#a5d6a7; color:var(--green); font-weight:700; }
+  .v.due { border-color:var(--amber); color:var(--amber); font-weight:700; }
+  .kpi { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; } .kpi div { background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:13px; } .kpi b { font-size:20px; display:block; }
+  .msg { font-size:13px; margin-top:8px; }
+  .filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; } .filters button { background:#fff; border:1px solid var(--line); padding:6px 10px; font-size:13px; } .filters button.on { background:var(--ink); color:#fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cars for sale</h1>
+  <div class="sub">Bought → photos + listing → prep → 7 videos in 7 days + cinematic → viewings → sold · VW Group, £5–7k buy, ≤7 years, &lt;100k miles</div>
+</header>
+<main>
+  <div class="kpi" id="kpi"></div>
+  <details class="card" id="addBox">
+    <summary><b>Add a car we've bought</b></summary>
+    <div class="row">
+      <div><label for="cReg">Reg</label><input id="cReg" style="text-transform:uppercase"></div>
+      <div><label for="cMod">Make / model / spec</label><input id="cMod" placeholder="e.g. VW Polo 1.0 TSI SE"></div>
+    </div>
+    <div class="row3">
+      <div><label for="cYear">Year</label><input id="cYear" inputmode="numeric"></div>
+      <div><label for="cMiles">Mileage</label><input id="cMiles" inputmode="numeric"></div>
+      <div><label for="cBy">Bought by</label><select id="cBy"><option>Usman</option><option>Harith</option><option>Usman + Harith</option><option>Logan</option></select></div>
+    </div>
+    <div class="row3">
+      <div><label for="cBuy">Bought for £ (all in)</label><input id="cBuy" inputmode="decimal"></div>
+      <div><label for="cPrep">Prep budget £</label><input id="cPrep" inputmode="decimal"></div>
+      <div><label for="cPrice">Asking price £</label><input id="cPrice" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <div><label for="cAT">AutoTrader retail £ (similar cars)</label><input id="cAT" inputmode="decimal"></div>
+      <div><label for="cWB">We Buy Any Car £</label><input id="cWB" inputmode="decimal"></div>
+    </div>
+    <button class="go" id="cSave">Add the car</button>
+    <div class="msg" id="cOut"></div>
+  </details>
+  <div class="filters" id="filters"></div>
+  <div id="list" class="sub">Loading…</div>
+</main>
+<script>
+// 11 Dec 2026 (Logan): dealership — buy on BCA (VW Group, £5–7k, ≤7 yrs, <100k mi), Usman + Harith buy, photos and listing
+// FIRST then prep, listed on the website, AutoTrader and social; every car gets 7 videos over its first 7 days + a cinematic
+// video, a "sold" handover video; price drop + repost if not sold in ~21 days; £100 garage credit to whoever sends a buyer
+// (on sale only). Viewings are booked on viewings.html (Usman). Row __cars__ = { list: [...] }.
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[£,\s]/g, '')); return isNaN(n) ? 0 : n; };
+const gbp = n => '£' + Math.round(n).toLocaleString('en-GB');
+const DAY = 864e5, DROP_DAYS = 21;
+const STAGES = [['bought', 'Bought'], ['listed', 'Photos + listed'], ['prep', 'In prep'], ['ready', 'Ready'], ['reserved', 'Reserved'], ['sold', 'Sold']];
+const VIDEOS = [['v1', '1 · Five things I love + price'], ['v2', '2 · Built for the buyer'], ['v3', '3 · Ours vs AutoTrader'], ['v4', '4 · Walkaround + interior'], ['v5', '5 · Cold start + test drive'], ['v6', '6 · Proof: history + prep'], ['v7', '7 · Last call: price + finance'], ['cine', 'Cinematic'], ['sold', '"Sold" handover']];
+const CHANNELS = [['web', 'Website'], ['at', 'AutoTrader'], ['social', 'Social']];
+let LIST = [], FILTER = 'live';
+async function casRow(id, mutate) {
+  for (let i = 0; i < 6; i++) {
+    const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H })).json();
+    const row = rows && rows[0];
+    if (!row) { const d = mutate({}); if (!d) return true;
+      const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify({ id, data: d, updated_at: new Date().toISOString() }) });
+      if (r.ok) return true; continue; }
+    const d = mutate(JSON.parse(JSON.stringify(row.data || {}))); if (!d) return true;
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data: d, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) return true;
+    await new Promise(r => setTimeout(r, 300 + Math.random() * 500));
+  }
+  return false;
+}
+const save = (id, m) => casRow('__cars__', d => { d.list = d.list || []; const c = d.list.find(x => x.id === id); if (!c) return null; m(c); c.updatedAt = new Date().toISOString(); return d; });
+async function load() {
+  try { const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__cars__&select=data', { headers: H })).json(); LIST = ((rows[0] || {}).data || {}).list || []; }
+  catch (e) { $('list').textContent = 'Could not load — check the connection.'; return; }
+  render();
+}
+const daysListed = c => c.listedAt ? Math.floor((Date.now() - Date.parse(c.listedAt)) / DAY) : 0;
+const profit = c => num(c.soldFor || c.price) - num(c.buy) - num(c.prepSpent || c.prep) - (c.shareCredit ? 100 : 0);
+// which of videos 1–7 is due today: video n on day n-1 after listing
+function videoDue(c) { if (!c.listedAt || c.stage === 'sold') return null; const d = daysListed(c); for (let i = 0; i < 7 && i <= d; i++) if (!(c.videos || {})['v' + (i + 1)]) return 'v' + (i + 1); return null; }
+function render() {
+  const live = LIST.filter(c => c.stage !== 'sold'), sold = LIST.filter(c => c.stage === 'sold');
+  const stale = live.filter(c => daysListed(c) >= DROP_DAYS && !(c.droppedAt && Date.now() - Date.parse(c.droppedAt) < DROP_DAYS * DAY));
+  const tied = live.reduce((a, c) => a + num(c.buy) + num(c.prepSpent || c.prep), 0);
+  const month = new Date().toISOString().slice(0, 7), soldM = sold.filter(c => String(c.soldAt || '').slice(0, 7) === month);
+  $('kpi').innerHTML = '<div><b>' + live.length + '</b>in stock</div><div><b>' + gbp(tied) + '</b>money tied up</div><div><b>' + soldM.length + '</b>sold this month</div><div><b>' + gbp(soldM.reduce((a, c) => a + profit(c), 0)) + '</b>profit this month</div>' +
+    '<div><b>' + (sold.length ? Math.round(sold.reduce((a, c) => a + (Date.parse(c.soldAt) - Date.parse(c.boughtAt || c.at)) / DAY, 0) / sold.length) : '—') + '</b>avg days to sell</div>' + (stale.length ? '<div style="border-color:var(--amber)"><b style="color:var(--amber)">' + stale.length + '</b>need a price drop</div>' : '');
+  $('filters').innerHTML = [['live', 'In stock (' + live.length + ')'], ['videos', 'Video due today'], ['stale', 'Price drop due'], ['sold', 'Sold (' + sold.length + ')']].map(([k, l]) => '<button class="' + (FILTER === k ? 'on' : '') + '" onclick="FILTER=\'' + k + '\';render()">' + l + '</button>').join('');
+  const rows = (FILTER === 'sold' ? sold : FILTER === 'videos' ? live.filter(videoDue) : FILTER === 'stale' ? stale : live).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  $('list').innerHTML = rows.length ? rows.map(cardH).join('') : '<div class="card sub">' + (FILTER === 'live' ? 'No cars in stock yet — add the first one above.' : 'Nothing here.') + '</div>';
+}
+function cardH(c) {
+  const d = daysListed(c), due = videoDue(c), st = STAGES.find(s => s[0] === c.stage) || STAGES[0], v = c.videos || {}, ch = c.channels || {};
+  const margin = num(c.price) - num(c.buy) - num(c.prepSpent || c.prep);
+  const dropDue = c.stage !== 'sold' && d >= DROP_DAYS && !(c.droppedAt && Date.now() - Date.parse(c.droppedAt) < DROP_DAYS * DAY);
+  return '<div class="card"><b>' + esc(c.reg) + '</b> · ' + esc(c.model) + (c.year ? ' · ' + esc(c.year) : '') + (c.miles ? ' · ' + num(c.miles).toLocaleString('en-GB') + ' mi' : '') +
+    '<div class="sub">Bought ' + (c.buy ? gbp(num(c.buy)) : '—') + ' by ' + esc(c.by || '?') + ' · prep ' + gbp(num(c.prepSpent || c.prep)) + ' · asking <b>' + (c.price ? gbp(num(c.price)) : '—') + '</b>' +
+      (c.at_retail ? ' · AutoTrader ' + gbp(num(c.at_retail)) : '') + (c.wbac ? ' · WBAC ' + gbp(num(c.wbac)) : '') + ' · margin <b style="color:' + (margin > 0 ? 'var(--green)' : 'var(--red)') + '">' + gbp(margin) + '</b></div>' +
+    '<div style="margin-top:6px"><span class="pill ' + (c.stage === 'sold' ? 'ok' : '') + '">' + st[1] + '</span>' + (c.listedAt && c.stage !== 'sold' ? '<span class="pill ' + (d >= DROP_DAYS ? 'warn' : '') + '">' + d + ' days listed</span>' : '') +
+      (dropDue ? '<span class="pill bad">Price drop + repost "just reduced"</span>' : '') + (c.soldFor ? '<span class="pill ok">Sold ' + gbp(num(c.soldFor)) + ' · profit ' + gbp(profit(c)) + '</span>' : '') + '</div>' +
+    (c.stage !== 'sold' ? '<div style="margin-top:6px">' + STAGES.filter(s => s[0] !== c.stage && s[0] !== 'sold').map(s => '<button class="sm" onclick="setStage(\'' + c.id + '\',\'' + s[0] + '\')">' + s[1] + '</button>').join('') +
+      '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
+    '<div class="sub" style="margin-top:8px"><b>Listed on:</b> ' + CHANNELS.map(([k, l]) => '<button class="v ' + (ch[k] ? 'on' : (c.stage !== 'bought' ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'channels\',\'' + k + '\')">' + (ch[k] ? '✓ ' : '') + l + '</button>').join(' ') + '</div>' +
+    '<div class="vids">' + VIDEOS.map(([k, l]) => '<button class="v ' + (v[k] ? 'on' : (k === due ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'videos\',\'' + k + '\')" title="' + (v[k] ? 'Posted ' + esc(v[k]) : 'Tap when posted') + '">' + (v[k] ? '✓ ' : k === due ? '▶ today: ' : '') + esc(l) + '</button>').join('') + '</div>' +
+    (c.shareFrom ? '<div class="sub" style="margin-top:6px">Buyer sent by <b>' + esc(c.shareFrom) + '</b> → £100 garage credit' + (c.shareCredit ? ' (owed)' : '') + '</div>' : '') +
+    '</div>';
+}
+async function setStage(id, st) { await save(id, c => { c.stage = st; if (st === 'listed' && !c.listedAt) c.listedAt = new Date().toISOString(); }); load(); }
+async function tog(id, group, k) { await save(id, c => { c[group] = c[group] || {}; c[group][k] = c[group][k] ? '' : new Date().toLocaleDateString('en-GB'); if (group === 'channels' && !c.listedAt) { c.listedAt = new Date().toISOString(); if (c.stage === 'bought') c.stage = 'listed'; } }); load(); }
+async function drop(id) { const c = LIST.find(x => x.id === id); const p = prompt('New asking price £ (was ' + gbp(num(c.price)) + '). Then repost it as "just reduced".'); if (!p) return;
+  await save(id, x => { x.priceHistory = (x.priceHistory || []).concat([{ was: x.price, at: new Date().toISOString() }]); x.price = num(p); x.droppedAt = new Date().toISOString(); }); load(); }
+async function spent(id) { const p = prompt('Prep spent so far £ (parts + labour):'); if (p == null) return; await save(id, c => { c.prepSpent = num(p); }); load(); }
+async function sold(id) {
+  const p = prompt('Sold for £?'); if (!p) return;
+  const who = prompt('Did someone send this buyer (shared the videos)? Their name — or leave blank:', '') || '';
+  await save(id, c => { c.stage = 'sold'; c.soldFor = num(p); c.soldAt = new Date().toISOString(); if (who.trim()) { c.shareFrom = who.trim(); c.shareCredit = true; } });
+  alert('Marked sold. Film the "sold" handover video with the buyer — and give them the £30 oil service voucher.' + (who.trim() ? '\n\n' + who.trim() + ' gets £100 garage credit.' : ''));
+  load();
+}
+$('cSave').onclick = async () => {
+  const c = { id: 'CAR' + Date.now(), reg: $('cReg').value.trim().toUpperCase(), model: $('cMod').value.trim(), year: $('cYear').value.trim(), miles: $('cMiles').value.trim(), by: $('cBy').value,
+    buy: num($('cBuy').value), prep: num($('cPrep').value), price: num($('cPrice').value), at_retail: num($('cAT').value), wbac: num($('cWB').value), stage: 'bought', videos: {}, channels: {}, at: new Date().toISOString(), boughtAt: new Date().toISOString() };
+  if (!c.reg || !c.model) { $('cOut').innerHTML = '<span style="color:var(--red)">Put in the reg and the model.</span>'; return; }
+  const ok = await casRow('__cars__', d => { d.list = [c].concat(d.list || []).slice(0, 1000); return d; });
+  $('cOut').innerHTML = ok ? '<span style="color:var(--green)">✓ Added — photos and listing next, then prep.</span>' : '<span style="color:var(--red)">Could not save</span>';
+  if (ok) { ['cReg', 'cMod', 'cYear', 'cMiles', 'cBuy', 'cPrep', 'cPrice', 'cAT', 'cWB'].forEach(k => $(k).value = ''); load(); }
+};
+load();
+</script>
+</body>
+</html>
