@@ -332,6 +332,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 13 Dec: **stress-tested the Mechanical → Sarah routing and the four numbers** (new `sarah-mech.stress.js`, `kpi-mech.stress.js` — run them after changing either). Fixed two things they found: one blank message inside any chat stopped the whole autopilot run (triage now skips it); one typo bill (e.g. £1m) wrecked the average job value — bills over £20k on a mechanical job are now left out and the Monday message says so.
 - 13 Dec: **cars.html** — dealership stock (`__cars__`): add a bought car (buy, prep, asking, AutoTrader + WBAC prices), stages bought → listed → prep → ready → reserved → sold, listed-on ticks (website / AutoTrader / social), the 9 videos with "today" highlighted (video n on day n), price-drop flag after 21 days listed, sold → profit, £100 share credit noted, money tied up + days to sell.
 - 13 Dec: **Mechanical enquiries from every channel → Sarah** (kith-autopilot.gs, tests S1) + **Mechanical numbers** daily into `__kpi__`, Monday WhatsApp to Logan (kith-manager.gs `mgKpi`, test KPI) + Command Centre Mechanical card fills itself from `__kpi__` (artifact edit). Autopilot 308 ✓, manager 719 ✓, relay 52 ✓; stress has the same 3 old failures as before.
 - 11 Dec: viewings.html — book a car viewing (car, customer, phone, date, time, notes); Usman texted through the outbox; schedule by day with Viewed / Sold / No-show / Cancel.

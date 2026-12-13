@@ -1897,7 +1897,7 @@ function apStepTriage(out, now) {
       text: apTriageText(l), channel: l.channel || 'unknown',
       sender_name: l.name || l.handle || '', sender_phone: l.phone || '',
       is_known_customer: !!l._knownCustomer,
-      prev_messages: (l.messages || []).slice(-3).map(function (m) { return { dir: m.dir, text: m.text }; })
+      prev_messages: (l.messages || []).filter(Boolean).slice(-3).map(function (m) { return { dir: m.dir, text: m.text }; })   // 13 Dec stress: one blank message stopped the whole run
     });
     if (!r.ok || !r.data || r.data.error) { out.notes.push('triage failed for ' + l.id + ': ' + (r.error || (r.data && r.data.error) || r.code)); return; }
     var t = apKeepActions(l.triage, r.data);

@@ -1376,5 +1376,13 @@ console.log('S1. Mechanical enquiries from the website / email / social go to Sa
   ok(w.ctx.apToSarahWhyNot(lead(), { is_work_enquiry: true, is_mechanical: true, is_bodywork: true }) === 'not a mechanical work enquiry', 'bodywork keeps its own route');
 }
 
+{
+  // 13 Dec stress find: one blank message in a chat stopped the WHOLE autopilot run
+  const w = world({ props: { AUTOPILOT: 'on' } });
+  w.put('__leads__', { leads: [lead({ id: 'B1', messages: [{ dir: 'in', text: 'brakes', t: NOW - 60e3 }, null] }), lead({ id: 'B2', phone: '07700 900999' })] });
+  w.put('__outbox__', { msgs: [] });
+  const o = w.run();
+  ok(!o.error && w.get('__leads__').leads.every(l => l.triage), 'a blank message in one chat doesn\'t stop the run');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
