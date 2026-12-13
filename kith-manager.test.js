@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', billsDigest: '', vatPack: false, marketing: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', billsDigest: '', vatPack: false, marketing: '', kpiMonday: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2715,6 +2715,37 @@ console.log('11 Dec: Sudha "AB12CDE link" → Aisha sends the customer a card li
   const pl = w.outbox().filter(m => m.kind === 'paylink');
   ok(pl.length === 1 && /£240\.00/.test(pl[0].text) && /test_PL1/.test(pl[0].text), 'customer gets the card link for the balance');
   ok(to(w, SU).some(m => /Card link for £240\.00 sent/.test(m.text)), 'Sudha told it went');
+}
+
+
+console.log('KPI. Mechanical numbers: daily row __kpi__ for the Command Centre + Monday WhatsApp to Logan (13 Dec)');
+{
+  const day = d => T('2026-12-' + d + 'T10:00:00Z');
+  const w = world({ settings: { kpiMonday: '08:30' },
+    jobs: [
+      { id: 'K1', phone: '447700900701', reg: 'KA11AAA', work: 'Front brake pads', stage: 'booked', createdAt: '2026-12-10T10:00:00Z', rangeSentAt: '10 Dec 2026, 10:05', custType: 'Retail' },
+      { id: 'K2', phone: '447700900702', reg: 'KA22AAA', work: 'Full service', stage: 'review', paid: true, payStatus: 'Paid', paidAt: '2026-12-12T10:00:00Z', quote: 360, createdAt: '2026-12-02T10:00:00Z', custType: 'Retail' },
+      { id: 'K3', phone: '447700900703', reg: 'KA33AAA', work: 'Rear bumper respray', stage: 'booked', createdAt: '2026-12-11T10:00:00Z', custType: 'Retail' },   // bodywork: out
+      { id: 'K4', phone: '447700900704', reg: 'KA44AAA', work: 'Clutch', stage: 'range', createdAt: '2026-12-12T10:00:00Z', rangeSentAt: '12 Dec 2026, 10:05', custType: 'Retail' }
+    ],
+    leads: [
+      { id: 'q1', phone: '447700900701', channel: 'website', jobId: 'K1', t: day('10'), messages: [{ dir: 'in', t: day('10'), text: 'brakes' }], triage: { is_work_enquiry: true, is_mechanical: true } },   // same as K1 → one lead
+      { id: 'q2', phone: '447700900705', channel: 'email', t: day('11'), messages: [{ dir: 'in', t: day('11'), text: 'service' }], triage: { is_work_enquiry: true, is_mechanical: true } },
+      { id: 'q3', phone: '447700900706', channel: 'whatsapp', t: day('11'), messages: [{ dir: 'in', t: day('11'), text: 'where is my invoice' }], triage: { is_work_enquiry: false } }   // not an enquiry
+    ] });
+  w.run('2026-12-14T09:00:00Z');   // Monday
+  const k = w.rows.__kpi__ && w.rows.__kpi__.data.mech;
+  ok(k && k.leads === 3, 'leads this week: website+job counted once, email, phone job; bodywork + non-enquiry out (got ' + (k && k.leads) + ')');
+  ok(k && k.ranged === 2 && k.yes === 1 && k.rangeYes === 50, 'range → yes 1 of 2');
+  ok(k && k.bookedN === 2 && k.leads28 === 4 && k.booked === 50, 'lead → booked 2 of 4 (K2 was created 12 days ago)');
+  ok(k && k.paidN === 1 && k.avgJob === 300, 'average job £300 ex VAT');
+  ok(k && k.hist.length === 1 && k.targets.leads === 30, 'history + targets saved');
+  const m = to(w, L).filter(x => /📊 Mechanical/.test(x.text))[0];
+  ok(m && /Leads this week: 3 \(target 30\)/.test(m.text) && /Range → yes: 50%/.test(m.text) && /£300 ex VAT/.test(m.text), 'Monday message to Logan');
+  w.run('2026-12-14T09:30:00Z');
+  ok(to(w, L).filter(x => /📊 Mechanical/.test(x.text)).length === 1, 'sent once');
+  w.run('2026-12-15T09:00:00Z');
+  ok(to(w, L).filter(x => /📊 Mechanical/.test(x.text)).length === 1 && w.rows.__kpi__.data.mech.hist.length === 2, 'Tuesday: row updated, no message');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

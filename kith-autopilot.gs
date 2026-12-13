@@ -715,9 +715,38 @@ function apIsStaff(phone) {
   if (typeof mgrStaffNumbers === 'function') all = all.concat(apSafe(mgrStaffNumbers, []));   // the manager's roster
   return all.indexOf(n) >= 0;
 }
+// 13 Dec 2026 (Logan, Command Centre "Enquiry into the unified inbox — Mechanical · Acquire": "Inbox + triage bot route it
+// to Sarah"): a retail MECHANICAL work enquiry from ANY channel — website form, email, Facebook, Instagram, Google, TikTok —
+// goes to Sarah, not only WhatsApp/SMS. Triage marks it (triage.toSarahAt) instead of its own one-off range / "we've got it"
+// message; Sarah then has the whole conversation. She writes to their MOBILE (WhatsApp, or text while WhatsApp is paused);
+// email only if they gave no mobile, or WhatsApp is paused with no Twilio. Script Property AP_SARAH_ALL = off → old way.
+var AP_SARAH_CH_RE = /^(website|webform|web|email|facebook|instagram|messenger|gbp|google|tiktok)$/i;
+function apUkMobile(p) { return /^447\d{9}$/.test(apIntl(p)); }
+function apSarahRouted(l) { return !!(l && l.triage && l.triage.toSarahAt); }
+function apToSarahWhyNot(l, t) {
+  if (!apOn('AP_AGENT') || !apOn('AP_SARAH_ALL')) return 'switched off';
+  if (!l || !AP_SARAH_CH_RE.test(String(l.channel || ''))) return 'channel';
+  if (!t || t.is_ambiguous || !t.is_work_enquiry || !t.is_mechanical || t.is_bodywork) return 'not a mechanical work enquiry';
+  if (l.deleted || l.junk || l.noAuto || l.quiet || apIsSupplier(l) || apIsStaff(l.phone)) return 'not a customer chat';
+  var ct = [l.custType, (l.agent || {}).custType, t.customer_type].join(' ');
+  if (/b2b|trade|fleet|insurance|warranty|aa\b/i.test(ct)) return 'trade / insurance — a person';
+  if (AP_BODY_RE.test(String(l.what || '')) && /accident|crash|claim/i.test(String(l.what || ''))) return 'accident — a person';
+  if (!apUkMobile(l.phone) && !apIsEmail(l.email)) return 'no mobile or email';
+  return '';
+}
+// Where Sarah's reply goes for this chat
+function apSarahRoute(l) {
+  if (l.channel === 'sms') return ['sms'];
+  if (!apSarahRouted(l) || l.channel === 'whatsapp') return ['whatsapp', 'sms'];
+  var paused = typeof waPaused === 'function' ? waPaused() : '';
+  if (apUkMobile(l.phone) && !(paused && !apSmsReady() && apIsEmail(l.email))) return ['whatsapp', 'sms'];
+  return apIsEmail(l.email) ? ['email'] : ['whatsapp', 'sms'];
+}
 function apAgentOwns(l) {
   if (!l || !apOn('AP_AGENT') || l.deleted || l.junk || l.noAuto) return false;   // noAuto: staff took it in, or moved from the old inbox
-  if ((l.channel !== 'whatsapp' && l.channel !== 'sms') || !apIntl(l.phone)) return false;
+  if (l.channel !== 'whatsapp' && l.channel !== 'sms') {
+    if (!apSarahRouted(l) || !apOn('AP_SARAH_ALL') || !(apUkMobile(l.phone) || apIsEmail(l.email))) return false;
+  } else if (!apIntl(l.phone)) return false;
   if (apIsStaff(l.phone)) return false;
   var a = l.agent || {};
   if (a.paused) return false;                               // staff pressed "Take over"
@@ -741,7 +770,8 @@ function apAgentWhyNot(l, now) {
   // having the conversation. Sarah stays out of that chat (no 10-min step-back) until
   // someone presses "Let Sarah reply" in KITH Chats.
   if (apPhoneHuman(l)) return 'a person is chatting from the KITH phone';
-  var staffOn = !!a.handedOverAt || !!l.jobId || apThread(l).some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
+  // A website lead arrives already on the pipeline (jobId) — that's not a person having the chat
+  var staffOn = !!a.handedOverAt || (!!l.jobId && !apSarahRouted(l)) || apThread(l).some(function (m) { return apStaffSent(m) && !((m.t || 0) < (a.resumedAtMs || 0)); });
   // A person has the chat (handed over, or staff replied). The customer still
   // never goes unanswered: if they've waited AP_AGENT_STAFF_WAIT_MS with no
   // reply from staff, the AI steps back in.
@@ -1384,7 +1414,9 @@ function apStepAgent(out, now) {
       var r = apPost(apFn('adviser'), {
         now: apTs(),
         lead: { name: apGreetName(l), reg: l.reg || '', vehicle: [l.year, l.make, l.model].filter(Boolean).join(' '),
-                what: l.what || '', returning: !!l.returningJobId, range_sent: a.rangeSent || '',
+                what: l.what || '', returning: !!l.returningJobId,
+                range_sent: a.rangeSent || apSafe(function () { var rg = apSarahRouted(l) && apLeadRange(l); return rg ? '£' + apExRange(rg.lo, rg.hi).lo + '–£' + apExRange(rg.lo, rg.hi).hi + ' + VAT (shown on the website)' : ''; }, ''),
+                came_from: l.channel || '',
                 handed_over: !!a.handedOverAt, handover_reason: (a.handover && a.handover.reason) || '',
                 free_days: apSafe(function () { return apFreeDays('mechanical', 6, now, l.jobId); }, []),
                 on_way: apOnWayReply(l, now),
@@ -1437,7 +1469,8 @@ function apStepAgent(out, now) {
           }
         }
         if (reply) {
-          var m = apMsg({ kind: 'agent_reply', leadId: l.id, phone: l.phone, text: reply, route: l.channel === 'sms' ? ['sms'] : ['whatsapp', 'sms'], idSuffix: '-ai' + (a.replies || 0) });
+          var m = apMsg({ kind: 'agent_reply', leadId: l.id, phone: l.phone, email: l.email, text: reply, route: apSarahRoute(l), idSuffix: '-ai' + (a.replies || 0) });
+          if (m.route[0] === 'email') m.subject = 'Your enquiry with KITH Cars';
           var tm = apThreadMsg(m); tm.by = 'ai';
           // 8 Dec 2026 (item 13): Sarah answers in the customer's language — the team sees the English underneath
           if (d.reply_en && d.language && !/^english$/i.test(d.language)) {
@@ -1912,6 +1945,11 @@ function apTriageActions(l, t, newMsgs, added) {
   var ag = l.agent || {};
   if ((ag.lastReplyAt || ag.handedOverAt) && !ag.fallback) return;   // Sarah spoke, then staff took it — no second voice
   if (t.is_ambiguous) return;                               // Logan's queue
+  // 13 Dec 2026: a retail mechanical enquiry from the website / email / social → Sarah has the chat (no ack, no
+  // separate range, no ping — she hands to the team herself when it needs a person). Even if the website already
+  // showed a range: Sarah gets it and follows it up instead of the enquiry going quiet.
+  if (!t.toSarahAt && !apToSarahWhyNot(l, t)) { t.toSarahAt = new Date().toISOString(); t.toSarahFrom = l.channel; return; }
+  if (t.toSarahAt) return;
   var had = apLeadRange(l) || ((l.bot || {}).rangeAt ? 1 : null);   // a range already went out — never a second
   if (had && !t.rapidFireSentAt) { t.rapidFireSkippedReason = 'range already sent'; return; }
   if (t.is_rapid_fire && !t.rapidFireSentAt) {
@@ -2672,7 +2710,7 @@ function apKeepActions(prev, r) {
   prev = prev || {};
   ['ackSentAt', 'ackMsgId', 'ackSkippedReason', 'pingSentAt', 'pingSentTo', 'pingSkippedReason', 'rapidFireSentAt',
    'rapidFireRange', 'rapidFireMsgId', 'rapidFireSopVersion', 'rapidFireSkippedReason', 'rapidFireBrainConfidence',
-   'brainResult', 'suggestedCustType', 'optedOut', 'overridden_by'].forEach(function (k) {
+   'brainResult', 'suggestedCustType', 'optedOut', 'overridden_by', 'toSarahAt', 'toSarahFrom'].forEach(function (k) {
     if (prev[k] != null && prev[k] !== '') t[k] = prev[k];
   });
   return t;
