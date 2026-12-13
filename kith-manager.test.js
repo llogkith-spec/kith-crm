@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', billsDigest: '', vatPack: false, marketing: '', kpiMonday: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', billsDigest: '', vatPack: false, marketing: '', stuckRoll: [], kpiMonday: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2768,6 +2768,30 @@ console.log('137. Joseph chases the other boards: claims, recovery, rentals, vie
   ok(/CA55RRR was bought \d+ days ago and still isn't listed/.test(all) && /OLD1 has been listed \d+ days .*drop the price/.test(all), 'cars: not listed + price drop');
   const n1 = w.outbox().length; w.run('2026-12-15T12:00:00Z');
   ok(!w.outbox().slice(n1).some(x => /AMC-0009/.test(x.text)), 'not asked again within 4 hours');
+}
+
+console.log('138. Stuck-jobs lists: each person gets one list of jobs not moving in their section; 3 lists unmoved → Logan (Logan 13 Dec)');
+{
+  const old = T('2026-12-10T09:00:00Z');
+  const w = world({ settings: { stuckRoll: ['09:15', '14:15'] }, jobs: [
+    { id: 'S1', reg: 'ST11UCK', name: 'Ann', stage: 'waiting', stageAt: old, estimateSentAt: '2026-12-10' },
+    { id: 'S2', reg: 'ST22UCK', name: 'Bob', stage: 'waiting2', stageAt: old },
+    { id: 'S3', reg: 'ST33UCK', name: 'Cat', stage: 'raised', stageAt: old, partsBy: 'Paul' },
+    { id: 'S4', reg: 'FR44ESH', name: 'Dan', stage: 'waiting', stageAt: T('2026-12-14T08:30:00Z') },
+    { id: 'S5', reg: 'SI55GNN', name: 'Eve', stage: 'signoff', stageAt: old } ] });
+  w.run('2026-12-14T09:00:00Z');
+  const n0 = w.outbox().length;
+  w.run('2026-12-14T09:16:00Z');
+  const sent = w.outbox().slice(0, w.outbox().length - n0).map(x => x.text).join('\n---\n');
+  ok(/📋 Ali, these 2 jobs haven't moved in your section/.test(sent) && /ST11UCK/.test(sent) && /ST22UCK/.test(sent), 'adviser gets one list with both quote jobs');
+  ok(/📋 Paul, this job hasn't moved/.test(sent) && /ST33UCK · Cat · POs raised/.test(sent), 'parts gets their PO job');
+  ok(!/FR44ESH/.test(sent) && !/📋[^\n]*\n[^]*SI55GNN/.test(sent.replace(/Sign-off[^\n]*/g, '')), 'fresh job and sign-off left out');
+  ok(/📋 Logan, stuck-jobs lists sent: .*Ali 2/.test(sent), 'Logan gets the tally');
+  const n1 = w.outbox().length; w.run('2026-12-14T09:40:00Z');
+  ok(!w.outbox().slice(0, w.outbox().length - n1).some(x => /📋/.test(x.text)), 'once per slot');
+  w.run('2026-12-14T14:20:00Z'); w.run('2026-12-15T09:20:00Z');
+  const all = w.outbox().map(x => x.text).join('\n---\n');
+  ok(/Still not moved after 3 lists:[^]*ST11UCK/.test(all) && /⚠️ on list 3/.test(all), 'third list unmoved → Logan by reg');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');

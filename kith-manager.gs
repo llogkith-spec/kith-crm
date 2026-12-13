@@ -114,6 +114,7 @@ var MG_SETTINGS_DEFAULT = {
   vatPack: true,              // 10 Dec: VAT pack checklist to Sudha after each quarter (false = off)         // 10 Dec: Aisha asks Sudha for the end-of-day till count ('' = off)
   aishaAsks: 'Logan',         // 9 Dec: who Aisha asks her questions ('' = the accounts role)
   signoffReminders: false,    // 9 Dec: per-job sign-off reminders off — the 3×-a-day list carries them
+  stuckRoll: ['09:15', '14:15'],   // 13 Dec: each person's stuck-jobs list ([] = off)
   marketing: '10:00',         // 8 Dec: Tue + Fri — marketing ideas from finished jobs ('' = off)      // 8 Dec: Monday — Aisha's 2-week cash forecast ('' = off)
   returnDays: 3,              // Aisha: refund / credit expected within this many days of a return
   payList: '09:00',           // Aisha: suppliers-to-pay list
@@ -397,6 +398,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
   apSafe(function () { aiInvoiceMail(R); });
+  apSafe(function () { mgStuckRoll(R, jobs, limits); });   // 13 Dec: 09:15 + 14:15 — each person's list of jobs not moving in their section
   apSafe(function () { mgBoards(R); });                // 13 Dec: Joseph chases every other board too (claims, recovery, rentals, viewings, cars for sale)
   apSafe(function () { mgKpi(R); });                   // 13 Dec: Mechanical numbers → row __kpi__ daily (Command Centre), Logan on Mondays
   apSafe(function () { mgMarketing(R); });              // 8 Dec: Tue + Fri 10:00 — post ideas from real jobs + where leads came from (item 21)           // 8 Dec: supplier invoices in the inbox → matched to POs (item 18)
@@ -6477,6 +6479,61 @@ function mgGarageStep(R, jobs, cfg, live) {
     R.sayNow(R.logan, '✍️ Logan, ' + so.length + ' car' + (so.length > 1 ? 's are' : ' is') + ' already in the workshop waiting on your sign-off: ' +
       so.map(function (j) { return (mgKc(R, j) || '') + ' ' + mgReg(j); }).join(', ') + '. Reply YES <reg> to approve, or NO <reg> + what to change.', null, 'Joseph');
   mgAct(R, 'ask', null, who.name, mgT(R) + 'Sent ' + who.name + ' ' + todo.length + ' cars in the workshop stuck in estimating / sign-off', null, text, 'Joseph');
+}
+
+/* ---- 13 Dec 2026 (Logan: "get Joseph calling those that haven't moved their section in the CRM"). Joseph's normal chases
+   go one job at a time per person and stop after he's told Logan, so a big pile of stuck jobs just sits there. Twice a day
+   (09:15 and 14:15, not Sundays) each person gets ONE list of every job in their section that's past its time, oldest first,
+   with what to do. Logan gets who has how many, and any job that's been on 3 lists in a row without moving — by name. ---- */
+var MG_ROLL_MAX = 15, MG_ROLL_MIN = 120;   // at most 15 jobs a list; a job must be stuck at least 2 h to be on it
+function mgRollAsk(j, rule) { var a = typeof rule.ask === 'function' ? apSafe(function () { return rule.ask(j); }, '') : rule.ask; return apOneLine(String(a || '').replace(/^it (has been|is|still|was)[^.?]*[.?]\s*/i, ''), 90); }
+function mgStuckRoll(R, jobs, limits) {
+  var times = R.S.stuckRoll == null ? ['09:15', '14:15'] : R.S.stuckRoll;
+  if (!times || !times.length || apLondon(new Date(R.now), 'u') === '7') return;
+  var mins = mgLondonMins(R.now), slot = null;
+  [].concat(times).forEach(function (t) { var m = mgMins(t); if (mins >= m && mins < m + 90) slot = t; });
+  if (!slot) return;
+  var day = apLondon(new Date(R.now), 'yyyy-MM-dd'), st = R.items.stuckRoll = R.items.stuckRoll || { seen: {} };
+  st.seen = st.seen || {};
+  if (st.slot === day + ' ' + slot) return;
+  st.slot = day + ' ' + slot;
+  var lists = {}, people = {}, seen = {};
+  (jobs || []).forEach(function (j) {
+    var rule = MG_STAGE_RULES[j.stage]; if (!rule || rule.signoff || j.saidNo) return;   // sign-offs have their own list
+    if (rule.check && !apSafe(function () { return rule.check(j); }, false)) return;
+    var since = mgStageSince(j); if (!since) return;
+    if (rule.booked) { var due = mgBookedDue(j, R.now); if (!due) return; since = due; }
+    var lim = Math.max(MG_ROLL_MIN, (rule.dyn ? rule.dyn(j) : 0) || parseFloat((limits || {})[j.stage]) || rule.min) * 60e3;
+    if (R.now - since < lim) return;
+    var who = mgAishaTo(R, rule) || mgPick(mgOwners(j, rule, R.staff), R.now, rule.role) || mgOwners(j, rule, R.staff).filter(function (p) { return p.wa; })[0];
+    if (!who || !who.wa) return;
+    var prev = st.seen[j.id], n = prev && prev.stage === j.stage && prev.since === since ? prev.n + 1 : 1;
+    seen[j.id] = { stage: j.stage, since: since, n: n, who: who.name };
+    (lists[who.name] = lists[who.name] || []).push({ j: j, since: since, n: n, rule: rule });
+    people[who.name] = who;
+  });
+  st.seen = seen;
+  var names = Object.keys(lists); if (!names.length) return;
+  var tally = [], late = [];
+  names.sort(function (a, b) { return lists[b].length - lists[a].length; }).forEach(function (name) {
+    var L = lists[name].sort(function (a, b) { return a.since - b.since; }), p = people[name];
+    var lines = L.slice(0, MG_ROLL_MAX).map(function (x, i) {
+      var ask = mgRollAsk(x.j, x.rule);
+      return (i + 1) + ') ' + [mgKc(R, x.j), mgReg(x.j)].filter(Boolean).join(' ') + ' · ' + apOneLine([x.j.name, /^job$/i.test(mgJobDesc(x.j) || '') ? '' : mgJobDesc(x.j)].filter(Boolean).join(' · ') || 'job', 50) +
+        ' · ' + (MG_STAGE_NAME[x.j.stage] || x.j.stage) + ' ' + mgAge(R.now - x.since) + (x.n >= 2 ? ' ⚠️ on list ' + x.n : '') + (ask ? '\n   → ' + ask : '');
+    });
+    var text = '📋 ' + name + ', ' + (L.length > 1 ? 'these ' + L.length + ' jobs haven\'t' : 'this job hasn\'t') + ' moved in your section of the CRM:\n' + lines.join('\n') +
+      (L.length > MG_ROLL_MAX ? '\n…and ' + (L.length - MG_ROLL_MAX) + ' more.' : '') +
+      '\n\nPlease move each one on in the CRM now, or reply with the reg and what\'s holding it up. Anything still here on the next list goes to Logan.';
+    if (R.sayNow(p, text, null, 'Joseph')) {
+      mgAct(R, 'ask', null, name, mgT(R) + 'Stuck-jobs list to ' + name + ': ' + L.length + ' jobs', null, text, 'Joseph');
+      tally.push(name + ' ' + L.length);
+    }
+    L.forEach(function (x) { if (x.n >= 3) late.push((mgKc(R, x.j) || mgReg(x.j)) + ' ' + mgReg(x.j) + ' (' + name + ', ' + (MG_STAGE_NAME[x.j.stage] || x.j.stage) + ' ' + mgAge(R.now - x.since) + ')'); });
+  });
+  if (R.logan && R.logan.wa && tally.length)
+    R.sayNow(R.logan, '📋 Logan, stuck-jobs lists sent: ' + tally.join(', ') + '.' +
+      (late.length ? '\n\n🔴 Still not moved after 3 lists:\n' + late.slice(0, 15).map(function (s) { return '• ' + s; }).join('\n') + (late.length > 15 ? '\n…and ' + (late.length - 15) + ' more' : '') : ''), null, 'Joseph');
 }
 
 /* ---- 13 Dec 2026 (Logan: "I need all the CRMs to be going quick and Joseph to take control — message the employees to push it
