@@ -916,6 +916,16 @@ function relayAi(body) {
   var c = CacheService.getScriptCache(), k = 'aicalls:' + Utilities.formatDate(new Date(), 'Europe/London', 'yyyyMMddHH'), n = +(c.get(k) || 0);
   if (n >= 300) return { ok: false, error: 'too many AI calls this hour — try again shortly' };
   c.put(k, String(n + 1), 3700);
+  // 14 Dec: the accounts app sends a whole Claude request (model / messages / max_tokens) — pass it straight through
+  if (body.payload && body.payload.messages) {
+    try {
+      var k2 = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'); if (!k2) return { ok: false, error: 'the AI key is not set on the relay' };
+      var pl = body.payload; pl.max_tokens = Math.min(+pl.max_tokens || 2000, 8000); if (!pl.model) pl.model = PropertiesService.getScriptProperties().getProperty('JOSEPH_MODEL') || 'claude-sonnet-4-6';
+      var rp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-api-key': k2, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(pl) });
+      var out = JSON.parse(rp.getContentText()); out.ok = rp.getResponseCode() < 300; if (!out.ok) out.error = (out.error && out.error.message) || ('AI ' + rp.getResponseCode());
+      return out;
+    } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+  }
   // 14 Dec: scanners (PO invoices, receipts, returns notes) send a photo too — read it with Claude directly
   if (body.image) {
     try {

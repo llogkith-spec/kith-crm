@@ -711,7 +711,10 @@ async function dashRead(file) {
   }).catch(e => toast(e.message + ' — photo not saved', 4000));
   try {
     const prompt = 'This is a photo of a car instrument cluster / dashboard. Reply with ONLY this JSON: {"mileage": number or null (the ODOMETER reading in miles — not trip, not range, not speed; if it shows km put the km number and set "km": true), "km": false, "fuel": one of "E","1/4","1/2","3/4","F" or null (nearest quarter of the fuel gauge), "lights": array of any warning lights that are ON, using only: "eml" (engine / check engine), "abs", "srs" (airbag), "oil", "batt" (battery / charging), "tpms" (tyre pressure), "glow" (glow plug or DPF), "brake", "service" (service due / spanner), "other"; [] if none are on}. If you cannot see something clearly, use null.';
-    const resp = await fetch(AI_PROXY, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ prompt, image: p.dataUrl.split(',')[1], mimeType: 'image/jpeg' }) });
+    // 14 Dec 2026: Claude through the KITH relay (the old Gemini proxy fails)
+    const chR = await fetch(KithCore.URL + '/rest/v1/jobs?id=eq.__channels__&select=data', { headers: { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY } }).then(x => x.json()).catch(() => []);
+    const ch = (chR[0] && chR[0].data && chR[0].data.channels) || {}; let sec = ''; try { sec = localStorage.getItem('kith_relay_secret') || ''; } catch (e) {}
+    const resp = await fetch(ch.relay, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'ai', secret: sec || String(ch.secret || ''), prompt, image: p.dataUrl.split(',')[1], mimeType: 'image/jpeg' }) });
     const data = await resp.json(); const raw = String(data.response || data.text || '').replace(/```json|```/g, '');
     const a = raw.indexOf('{'), b = raw.lastIndexOf('}'); const r = JSON.parse(raw.slice(a, b + 1));
     if (!CI || CI.jobId !== jobId) return;
