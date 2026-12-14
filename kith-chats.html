@@ -166,7 +166,7 @@ const HDR = () => ({ apikey: CFG.key, Authorization: 'Bearer ' + CFG.key });
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
-let LIVE = {}, CALLBOX = null, ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null, TAB = 'need', Q = '', BUSY = false;
+let JOBS = {}, LIVE = {}, CALLBOX = null, ME = null, LEADS = [], LEADS_BASE = [], OUT = [], OUT_BASE = [], SEL = null, TAB = 'need', Q = '', BUSY = false;
 const DAY = 864e5, STAFF_WAIT = 10 * 60e3;
 
 /* ---------- reading a chat ---------- */
@@ -298,6 +298,42 @@ function chats() {
 }
 const chatOf = id => chats().find(c => c.id === id || (c._ids || []).includes(id));
 
+// ── 14 Dec 2026 (Logan: "leads go into the unified inbox, get sorted… if it's a lead it goes to the right service
+// pipeline. In Chats there must be two sections: one where it's been contacted — details taken and put into the service
+// pipeline, specific for each service — then the estimates sent etc. Once those chats are done they disappear and are
+// just in the sales pipeline"). 1 · New leads = no job yet (get their details, put it in the right pipeline).
+// 2 · In a pipeline = job made, grouped by service, until the estimate goes out. After that the chat leaves Chats
+// (still under Needs you if they write back, and under All / search) — the Sales CRM carries it from there.
+const PRE_EST = ['intake', 'range', 'labour', 'parts', 'financial', 'signoff', 'disapproved', 'contact'];
+const SVCS = [
+  ['amc', '🛡️ Accident management', /\b(accident|non.?fault|at.?fault|claim|insurer|insurance|hit me|crash|collision|third party)\b/i],
+  ['recovery', '🚛 Recovery', /\b(recover|tow|breakdown|broke down|stranded|won'?t start|flat battery|jump start)\b/i],
+  ['rentals', '🚐 Rentals', /\b(rent|rental|hire (a |the )?van|van hire|hire car|lease)\b/i],
+  ['dealer', '🚗 Car sales', /\b(for sale|buy (a|the|your) car|viewing|test drive|part.?ex|is it still available|autotrader)\b/i],
+  ['sub', '🔧 MOT, tuning, alignment, DPF, AdBlue', /\b(mot|tuning|remap|stage ?[12]|alignment|tracking|dpf|adblue|ad blue)\b/i],
+  ['tyres', '🛞 Tyres', /\b(tyre|tire|puncture|wheel balanc)/i],
+  ['body', '🎨 Bodywork', /\b(bodywork|body work|dent|scratch|scuff|bumper|panel|paint|respray|wing|door|bonnet|alloy|smart repair|crack(ed)? light)/i],
+  ['mech', '⚙️ Mechanical & servicing', /./]
+];
+const jobOf = l => (l && l.jobId && JOBS[l.jobId]) || null;
+const svcOf = l => { const j = jobOf(l) || {}, first = msgsOf(l).find(m => m.dir === 'in') || {};
+  const t = [j.work, j.notes, l.what, first.text].filter(Boolean).join(' '); return (SVCS.find(s => s[2].test(t)) || SVCS[SVCS.length - 1]); };
+const estSent = l => { const j = jobOf(l); return !!(j && (j.estimateSentMs || (j.stage && PRE_EST.indexOf(j.stage) < 0))); };
+const recent = l => tOf(lastOf(l)) > Date.now() - 30 * 864e5;
+const isNew = l => l.state !== 'junk' && !l.jobId && !(l.agent || {}).optedOut && recent(l);
+const inPipe = l => l.state !== 'junk' && !!l.jobId && !estSent(l) && !((jobOf(l) || {}).stage === 'lost');
+async function loadJobs() {
+  const ids = [...new Set(chats().map(l => l.jobId).filter(Boolean))].filter(id => !(id in JOBS));
+  for (let i = 0; i < ids.length; i += 60) {
+    const part = ids.slice(i, i + 60);
+    try {
+      const r = await fetch(REST() + 'jobs?select=id,data->>stage,data->>work,data->>notes,data->>estimateSentMs&id=in.(' + part.map(encodeURIComponent).join(',') + ')', { headers: HDR() });
+      if (!r.ok) continue;
+      (await r.json()).forEach(x => { JOBS[x.id] = { stage: x.stage, work: x.work, notes: x.notes, estimateSentMs: x.estimateSentMs }; });
+      part.forEach(id => { if (!(id in JOBS)) JOBS[id] = { stage: '' }; });
+    } catch (e) {}
+  }
+}
 // Not contacted = no person at KITH has messaged them, logged a call, or put it in the CRM (oldest first)
 const untouched = l => l.state !== 'junk' && !l.jobId && !((l.agent || {}).calls || []).length && !(l.agent || {}).contactedAt &&
   !msgsOf(l).some(m => m.dir !== 'in' && !isAi(m) && !isAuto(m));
@@ -307,8 +343,8 @@ const chaseDue = l => { const c = (l.agent || {}).chaseAt; return !c || c <= Dat
 /* ---------- list ---------- */
 function renderTabs() {
   const all = chats().filter(l => l.state !== 'junk');
-  const n = { need: all.filter(l => status(l).k === 'need').length, fresh: all.filter(untouched).length, close: all.filter(closing).length, ai: all.filter(l => status(l).k === 'ai').length, all: all.length };
-  $('tabs').innerHTML = [['need', 'Needs you'], ['fresh', 'Not contacted'], ['close', 'Closing'], ['ai', 'Sarah has it'], ['all', 'All']].map(([k, t]) =>
+  const n = { need: all.filter(l => status(l).k === 'need').length, new: all.filter(isNew).length, pipe: all.filter(inPipe).length, all: all.length };
+  $('tabs').innerHTML = [['need', 'Needs you'], ['new', '1 · New leads'], ['pipe', '2 · In a pipeline'], ['all', 'All']].map(([k, t]) =>
     '<button class="tab ' + (TAB === k ? 'on' : '') + '" data-t="' + k + '">' + t + '<b>' + n[k] + '</b></button>').join('');
   $('tabs').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { TAB = b.dataset.t; render(); });
 }
@@ -316,11 +352,22 @@ function renderList() {
   const q = Q.toLowerCase().replace(/\s+/g, '');
   let rows = chats().filter(l => l.state !== 'junk' || TAB === 'all');
   if (q) rows = rows.filter(l => [l.name, l.phone, l.reg, l.what].concat(msgsOf(l).map(m => m.text)).join(' ').toLowerCase().replace(/\s+/g, '').includes(q));
+  else if (TAB === 'new') rows = rows.filter(isNew).sort((a, b) => (untouched(b) - untouched(a)) || (tOf(lastOf(b)) - tOf(lastOf(a))));
+  else if (TAB === 'pipe') rows = rows.filter(inPipe).sort((a, b) => (SVCS.indexOf(svcOf(a)) - SVCS.indexOf(svcOf(b))) || (tOf(lastOf(b)) - tOf(lastOf(a))));
   else if (TAB === 'fresh') rows = rows.filter(untouched).sort((a, b) => tOf(lastOf(a)) - tOf(lastOf(b)));
   else if (TAB === 'close') rows = rows.filter(closing).sort((a, b) => (chaseDue(b) - chaseDue(a)) || (tOf(lastOf(b)) - tOf(lastOf(a))));
   else if (TAB !== 'all') rows = rows.filter(l => status(l).k === TAB);
+  let lastSvc = '';
+  const head = l => { if (TAB !== 'pipe' || q) return ''; const s = svcOf(l); if (s[0] === lastSvc) return ''; lastSvc = s[0];
+    return '<div class="empty" style="text-align:left;padding:.6rem .9rem .3rem;font-weight:700;color:var(--ink,#111)">' + esc(s[1]) + ' · ' + rows.filter(x => svcOf(x)[0] === s[0]).length + '</div>'; };
+  const sub = l => { if (TAB === 'new' && !q) return '<div class="td">' + (untouched(l) ? '☎ Contact them · get name, reg, what they need' : '📝 Take their details → put it in the ' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + ' pipeline') + '</div>';
+    if (TAB === 'pipe' && !q) { const j = jobOf(l) || {}; return '<div class="td">' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + ' · ' + esc(j.stage ? ('stage: ' + j.stage) : 'in the CRM') + ' · estimate not sent yet</div>'; }
+    return ''; };
   $('list').innerHTML = rows.length ? rows.slice(0, 300).map(l => {
     const s = status(l), last = lastOf(l), nm = nameOf(l);
+    return head(l) + rowHtml(l, s, last, nm) + '';
+  }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : TAB === 'new' ? 'No new leads waiting for details. 👍' : TAB === 'pipe' ? 'Every pipeline chat has had its estimate. 👍' : 'No chats.') + '</div>';
+  function rowHtml(l, s, last, nm) {
     const who = last.dir === 'in' ? '' : isAi(last) ? 'Sarah: ' : (last.by && !isAuto(last) ? last.by.split(' ')[0] + ': ' : 'KITH: ');
     return '<div class="row ' + (SEL === l.id ? 'on' : '') + '" data-id="' + esc(l.id) + '"><div class="av">' + esc(nm.replace(/[^A-Za-z0-9]/g, '').slice(0, 1).toUpperCase() || '#') + '</div>' +
       '<div class="m"><div class="l1"><span class="nm">' + esc(nm) + '</span><span class="tm">' + clock(tOf(last)) + '</span></div>' +
@@ -328,13 +375,13 @@ function renderList() {
       '<div class="l3"><span class="st ' + s.k + '">' + esc(s.t) + '</span>' + (l.reg ? '<span class="st reg">' + esc(l.reg) + '</span>' : '') + (l.quiet ? '<span class="st wait">Trade</span>' : '') +
       (l.jobId ? '<span class="st job">In CRM</span>' : '<span class="st need">Not in CRM</span>') + (l.channel && l.channel !== 'whatsapp' ? '<span class="st wait">' + esc(l.channel) + '</span>' : '') + '</div>' +
       (s.k === 'need' ? '<div class="td">To do · ' + esc(todoShort(l)) + '</div>' +
-        '<button class="btn" data-phone="' + esc(l.id) + '" style="margin-top:.35rem;font-size:.75rem;padding:.2rem .55rem" title="You called them, or answered on the KITH phone — takes it off Needs you and moves it to Closing">✓ Spoken to them</button>' : '') +
-      (TAB === 'close' && !q ? '<div class="td">' + ((l.agent || {}).chaseAt && !chaseDue(l) ? '⏰ Chase ' + new Date(l.agent.chaseAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : (l.agent || {}).chaseAt ? '⏰ Chase today' : 'Spoken to · ' + esc(status(l).t)) + '</div>' +
+        '<button class="btn" data-phone="' + esc(l.id) + '" style="margin-top:.35rem;font-size:.75rem;padding:.2rem .55rem" title="You called them, or answered on the KITH phone — takes it off Needs you">✓ Spoken to them</button>' : '') +
+      ((TAB === 'close' || (TAB === 'new' && !untouched(l))) && !q ? '<div class="td">' + ((l.agent || {}).chaseAt && !chaseDue(l) ? '⏰ Chase ' + new Date(l.agent.chaseAt).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : (l.agent || {}).chaseAt ? '⏰ Chase today' : 'Spoken to · ' + esc(status(l).t)) + '</div>' +
         '<div style="display:flex;gap:.35rem;margin-top:.35rem;flex-wrap:wrap">' +
         '<button class="btn" data-out="won" data-oid="' + esc(l.id) + '" style="font-size:.75rem;padding:.2rem .55rem">✅ Won / booked</button>' +
         '<button class="btn" data-out="lost" data-oid="' + esc(l.id) + '" style="font-size:.75rem;padding:.2rem .55rem">❌ Lost</button>' +
-        '<button class="btn" data-out="later" data-oid="' + esc(l.id) + '" style="font-size:.75rem;padding:.2rem .55rem">⏰ Chase in 2 days</button></div>' : '') + '</div></div>';
-  }).join('') : '<div class="empty">' + (q ? 'Nothing matches.' : TAB === 'need' ? 'Nobody waiting on a person right now. 👍' : TAB === 'fresh' ? 'Every chat has been contacted. 👍' : TAB === 'close' ? 'Nothing to close right now. 👍' : 'No chats.') + '</div>';
+        '<button class="btn" data-out="later" data-oid="' + esc(l.id) + '" style="font-size:.75rem;padding:.2rem .55rem">⏰ Chase in 2 days</button></div>' : '') + sub(l) + '</div></div>';
+  }
   $('list').querySelectorAll('[data-id]').forEach(r => r.onclick = () => { SEL = r.dataset.id; $('app').classList.add('chat'); render(true); });
   $('list').querySelectorAll('[data-phone]').forEach(b => b.onclick = e => { e.stopPropagation(); answeredOnPhone(b.dataset.phone); });
   $('list').querySelectorAll('[data-out]').forEach(b => b.onclick = e => { e.stopPropagation(); setOutcome(b.dataset.oid, b.dataset.out); });
@@ -762,6 +809,7 @@ async function load() {
     if (want && !SEL && LEADS.some(x => x.id === want)) { SEL = want; $('app').classList.add('chat'); history.replaceState(null, '', location.pathname); }
     OUT = sys('__outbox__').msgs || []; OUT_BASE = clone(OUT);
     LIVE = sys('__msgcfg__').live || {};   // 11 Dec: WhatsApp paused? texts on?
+    loadJobs().then(() => render(false));   // 14 Dec: stages + work of the chats' jobs → the two sections
     (sys('__manager__').staff || []).concat(STAFF_ALL).forEach(p => { const n = digits(p && (p.wa || p.phone)); if (n.length >= 9) STAFF_WA.add(n); });
     $('sync').className = 'dot ok'; $('sync').title = 'Up to date ' + new Date().toLocaleTimeString('en-GB');
     render(false);
