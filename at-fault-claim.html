@@ -7,7 +7,7 @@
 <script src="kith-core.js"></script>
 <!-- 10 Dec 2026 (Logan: "make me a link with all of these questions so they can fill it out and send it back to me").
      At-fault claim form for customers. Sends straight into the pipeline as an acc- job, so the Accident Management CRM
-     picks it up as a claim (marked AT FAULT) with the answers and the six required photos already on it. -->
+     picks it up as a claim (marked AT FAULT) with the answers and any photos already on it. Photos are optional (Logan 14 Dec). -->
 <style>
   :root{--gold:#a9842a;--ink:#16181d;--dim:#5f6672;--line:#dfe2e7;--bg:#f6f7f9;--red:#c8372d;--green:#1f8a4c}
   *{box-sizing:border-box}
@@ -108,7 +108,7 @@
     <label>Did the police attend? <i>(give the reference if so)</i></label><input name="police" placeholder="No, or the police reference">
   </fieldset>
   <fieldset><legend>8. Photos</legend>
-    <div class="hint">Take these on your phone. The six marked <span class="req">*</span> are needed for every claim.</div>
+    <div class="hint">Optional — add any you can take on your phone now. If you can't, just send the form and we'll get photos from you later.</div>
     <div class="ph" id="ph"></div>
     <label>More damage photos <i>(close up, as many as you like)</i></label><input type="file" id="more" accept="image/*" multiple>
     <div class="hint" id="moreN"></div>
@@ -130,7 +130,7 @@ const PICK = {};
 // 14 Dec: Sarah / the Chats page send this link with ?name=&tel=&reg= so the customer types less
 try { const q = new URLSearchParams(location.search), F = document.getElementById('f');
   [['name', 'ownName'], ['tel', 'ownTel'], ['reg', 'reg']].forEach(([p, n]) => { const v = q.get(p), el = F && F.elements[n]; if (v && el && !el.value) el.value = p === 'reg' ? v.toUpperCase() : v; }); } catch (e) {}
-document.getElementById('ph').innerHTML = SLOTS.map(([k, l, h]) => `<div class="slot" id="s_${k}"><b>${l} <span class="req">*</span></b><div class="hint" style="margin:2px 0">${h}</div><div id="v_${k}">📷 Tap to add</div>
+document.getElementById('ph').innerHTML = SLOTS.map(([k, l, h]) => `<div class="slot" id="s_${k}"><b>${l}</b><div class="hint" style="margin:2px 0">${h}</div><div id="v_${k}">📷 Tap to add</div>
   <input type="file" accept="image/*" capture="environment" onchange="pick('${k}',this.files[0])"></div>`).join('');
 function pick(k, f) { if (!f) return; PICK[k] = f; document.getElementById('s_' + k).classList.add('ok');
   document.getElementById('v_' + k).innerHTML = '<img src="' + URL.createObjectURL(f) + '">'; }
@@ -145,9 +145,8 @@ async function up(id, name, f) { const b = await shrink(f), path = 'amc/' + id +
   if (!r.ok) throw new Error('photo upload failed (' + r.status + ')'); return SB + '/storage/v1/object/public/' + BUCKET + '/' + path; }
 async function send(e) {
   e.preventDefault(); const err = document.getElementById('err'), btn = document.getElementById('go'); err.textContent = '';
-  const miss = SLOTS.filter(([k]) => !PICK[k]).map(x => x[1]);
-  if (miss.length) { err.textContent = 'Please add these photos: ' + miss.join(', ') + '.'; document.getElementById('ph').scrollIntoView({ behavior: 'smooth' }); return; }
-  btn.disabled = true; btn.textContent = 'Sending… (uploading photos)';
+  const miss = SLOTS.filter(([k]) => !PICK[k]).map(x => x[1]);   // 14 Dec (Logan): photos are optional — note what's missing on the claim
+  btn.disabled = true; btn.textContent = Object.keys(PICK).length || document.getElementById('more').files.length ? 'Sending… (uploading photos)' : 'Sending…';
   const fd = new FormData(document.getElementById('f')), a = {}; fd.forEach((v, k) => { if (k !== 'consent' && String(v).trim()) a[k] = String(v).trim(); });
   a.reg = String(a.reg || '').toUpperCase().replace(/\s+/g, ''); if (a.tpReg) a.tpReg = a.tpReg.toUpperCase().replace(/\s+/g, '');
   if (a.injDetail) a.injured = 'Yes — ' + a.injDetail;
@@ -155,18 +154,18 @@ async function send(e) {
   const id = 'acc-af-' + Date.now().toString(36);
   try {
     const photos = {}, damage = [];
-    for (const [k] of SLOTS) photos[k] = await up(id, k, PICK[k]);
+    for (const [k] of SLOTS) if (PICK[k]) photos[k] = await up(id, k, PICK[k]);
     for (const f of Array.from(document.getElementById('more').files).slice(0, 20)) damage.push(await up(id, 'damage', f));
     const now = new Date().toISOString();
     const job = { name: a.ownName, phone: a.ownTel, email: a.ownEmail || '', reg: a.reg, make: a.make || '', model: a.model || '', mileage: a.mileage || '',
       stage: 'intake', source: 'Accident claim (at fault)', jobType: 'accident', createdAt: now, by: 'At-fault claim form',
       work: 'Submitted an accident claim — AT FAULT (claiming on own insurer ' + (a.insurer || '') + '). ' + String(a.desc || '').slice(0, 400),
-      photos: [photos.front, photos.back, photos.left, photos.right].concat(damage).join(' '),
-      accidentClaim: { type: 'at-fault', answers: a, photos, damage, submittedAt: now, signed: a.signed, consent: true } };
+      photos: [photos.front, photos.back, photos.left, photos.right].concat(damage).filter(Boolean).join(' '),
+      accidentClaim: { type: 'at-fault', answers: a, photos, damage, photosMissing: miss, submittedAt: now, signed: a.signed, consent: true } };
     const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ id, data: job, updated_at: now }) });
     if (!r.ok) throw new Error('could not save (' + r.status + ')');
-    document.getElementById('main').innerHTML = '<div class="done"><h2 style="margin-top:0">✓ Sent — thank you</h2><p>We\'ve got your claim and all the photos. We\'ll be in touch shortly about the next steps with your insurer.</p><p class="hint">Your reference: ' + id.toUpperCase() + '<br>Questions? Call 020 4629 9469.</p></div>';
+    document.getElementById('main').innerHTML = '<div class="done"><h2 style="margin-top:0">✓ Sent — thank you</h2><p>We\'ve got your claim' + (miss.length ? '' : ' and all the photos') + '.' + (miss.length ? ' We\'ll ask you for photos of the car when we call.' : '') + ' We\'ll be in touch shortly about the next steps with your insurer.</p><p class="hint">Your reference: ' + id.toUpperCase() + '<br>Questions? Call 020 4629 9469.</p></div>';
     window.scrollTo(0, 0);
   } catch (x) { err.textContent = 'Something went wrong: ' + x.message + '. Please try again, or call 020 4629 9469.'; btn.disabled = false; btn.textContent = 'Send to KITH Cars'; }
 }

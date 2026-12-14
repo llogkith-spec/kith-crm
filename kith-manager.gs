@@ -2499,7 +2499,8 @@ function mgClaimAlertStep(R, rows, live) {
     var who = [j.name || a.ownName, j.reg || a.reg, j.phone || a.ownTel].filter(Boolean).join(' · ');
     var what = apOneLine(a.desc || a.dmgDesc || j.work || '', 140);
     var text = '🚨 NEW ACCIDENT CLAIM — ' + (af ? 'AT FAULT (their own insurer' + (a.insurer ? ': ' + a.insurer : '') + ')' : 'NON-FAULT') +
-      '\n' + (who || 'no name given') + (what ? '\n' + what : '') + '\nOpen it: ' + MG_AMC_URL;
+      '\n' + (who || 'no name given') + (what ? '\n' + what : '') +
+      (c.photosMissing && c.photosMissing.length ? '\n📷 No photos of: ' + c.photosMissing.join(', ') + ' — ask them' : '') + '\nOpen it: ' + MG_AMC_URL;
     j.id = id;
     if (!R.sayNow(R.logan, text, j, 'Joseph') || !live) return;
     if (af) apSafe(function () { mgClaimEmail(R, j, c, a, text); });
