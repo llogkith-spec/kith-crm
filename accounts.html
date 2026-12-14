@@ -4121,18 +4121,22 @@ var SHEETS_URL = 'https://script.google.com/macros/s/AKfycbxn70bYufAL0Ig8ssP70ji
 // Send a request to Anthropic via the Apps Script proxy.
 // Sending no Content-Type keeps it a "simple" CORS request — no preflight
 // OPTIONS call, which Apps Script Web Apps don't handle.
+// 14 Dec 2026: the old Apps Script proxy now runs Gemini and rejects these — ask Claude through the KITH relay instead
+var _relayCh = null;
+async function relayChannel() {
+  if (_relayCh) return _relayCh;
+  var r = await fetch(KithCore.URL + '/rest/v1/jobs?id=eq.__channels__&select=data', { headers: { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY } });
+  var rows = await r.json(), ch = rows && rows[0] && rows[0].data && rows[0].data.channels || {};
+  var secret = ''; try { secret = localStorage.getItem('kith_relay_secret') || ''; } catch (e) {}
+  _relayCh = { url: ch.relay, secret: secret || String(ch.secret || '') };
+  if (!_relayCh.url || !_relayCh.secret) throw new Error('the relay is not set up on this device (pipeline → Settings → Channels)');
+  return _relayCh;
+}
 async function callClaude(payload) {
-  if (PROXY_URL.indexOf('PASTE') !== -1) {
-    throw new Error('Proxy URL not configured — see anthropic-proxy.gs');
-  }
-  var resp = await fetch(PROXY_URL, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-    redirect: 'follow'
-  });
-  if (!resp.ok) throw new Error('Proxy HTTP ' + resp.status);
+  var ch = await relayChannel();
+  var resp = await fetch(ch.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'ai', secret: ch.secret, payload: payload }), redirect: 'follow' });
   var data = await resp.json();
-  if (data && data.error) throw new Error(data.error.message || 'API error');
+  if (!data || data.ok === false) throw new Error((data && data.error) || ('relay HTTP ' + resp.status));
   return data;
 }
 
