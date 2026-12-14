@@ -5915,7 +5915,7 @@ function lastActivityMs(j){
   let t=+(j.stageAt||0);
   // 14 Dec (Logan: "why are there so many old jobs here"): Joseph / Aisha / Sarah / the autopilot chasing a job wrote a log
   // line, and that counted as someone working on it — 390 dead jobs looked "active". Only a person's line counts now.
-  try{const l=[...(j.log||[])].reverse().find(x=>{const v=String(x&&x.s||'');return !/^\W*(Joseph|Aisha|Sarah)\b|autopilot|by Sarah|\(AI/i.test(v)&&(/\[[A-Z][a-zA-Z]+[^\]]*\]\s*$/.test(v)||/^\W*▶/.test(v));});const p=l&&typeof parseLogTime==='function'?parseLogTime(l.t):null;if(p&&+p>t)t=+p;}catch(e){}
+  try{const l=[...(j.log||[])].reverse().find(x=>{const v=String(x&&x.s||'');return !/^\W*(Joseph|Aisha|Sarah)\b|autopilot|by Sarah|\(AI|Logan undid/i.test(v)&&/\[[A-Z][a-zA-Z]+[^\]]*\]\s*$/.test(v);});const p=l&&typeof parseLogTime==='function'?parseLogTime(l.t):null;if(p&&+p>t)t=+p;}catch(e){}
   return t;
 }
 function quietDays(j){const t=lastActivityMs(j);return t?Math.floor((Date.now()-t)/864e5):0;}
@@ -5974,7 +5974,7 @@ function cleanupGroups(){
   const live=jobs.filter(j=>j&&!j.mergedInto&&!CLEAN_CLOSED.includes(j.stage)&&!used.has(j.id));
   const C=live.filter(j=>copyFurtherOf(j));C.forEach(j=>used.add(j.id));
   const past=d=>{if(!d)return false;const t=new Date(d+'T00:00:00').getTime();return !isNaN(t)&&Date.now()-t>30*864e5;};
-  const D=live.filter(j=>!used.has(j.id)&&['booked','po','so','raised','soraised','checkin','ready','inprog'].includes(j.stage)&&(past(j.bookedFor)||!j.bookedFor)&&quietDays(j)>=30);
+  const D=live.filter(j=>!used.has(j.id)&&['booked','po','so','raised','soraised','checkin','ready','inprog'].includes(j.stage)&&((j.bookedFor&&Date.now()-new Date(j.bookedFor+'T00:00:00').getTime()>14*864e5)||(!j.bookedFor&&quietDays(j)>=30)));
   D.forEach(j=>used.add(j.id));
   const E=live.filter(j=>!used.has(j.id)&&['intake','range','labour','parts','financial','signoff','disapproved','contact','contacted','waiting','waiting2','review'].includes(j.stage)&&quietDays(j)>=30);
   return [
