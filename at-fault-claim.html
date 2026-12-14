@@ -165,6 +165,10 @@ async function send(e) {
     const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ id, data: job, updated_at: now }) });
     if (!r.ok) throw new Error('could not save (' + r.status + ')');
+    // 14 Dec 2026 (Logan: "all the leads must go through the unified inbox") — the claim also lands in the KITH Inbox, linked to its job
+    try { await fetch(SB + '/functions/v1/inbox-ingest', { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'website', sender_name: a.ownName, sender_phone: a.ownTel, sender_email: a.ownEmail || '', reg: a.reg, make: a.make || '', model: a.model || '',
+        message_text: 'Accident claim (at fault) — ' + String(a.desc || '').slice(0, 400), source_detail: 'At-fault claim form', job_id: id }) }); } catch (e) {}
     document.getElementById('main').innerHTML = '<div class="done"><h2 style="margin-top:0">✓ Sent — thank you</h2><p>We\'ve got your claim' + (miss.length ? '' : ' and all the photos') + '.' + (miss.length ? ' We\'ll ask you for photos of the car when we call.' : '') + ' We\'ll be in touch shortly about the next steps with your insurer.</p><p class="hint">Your reference: ' + id.toUpperCase() + '<br>Questions? Call 020 4629 9469.</p></div>';
     window.scrollTo(0, 0);
   } catch (x) { err.textContent = 'Something went wrong: ' + x.message + '. Please try again, or call 020 4629 9469.'; btn.disabled = false; btn.textContent = 'Send to KITH Cars'; }

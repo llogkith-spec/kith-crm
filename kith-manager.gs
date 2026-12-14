@@ -351,6 +351,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgUndoStep(R, jobs, live); });   // 0e. "undo" — puts back Joseph's last invoice / estimate change (2 Dec 2026)
   apSafe(function () { mgCallStep(R, leads, cfg, live); });     // 0f. Sarah followed up, no reply → Elvis calls them (Logan 3 Dec)
   apSafe(function () { mgClaimAlertStep(R, rows, live); });    // 0j. a new accident claim form → Logan told at once (Logan 14 Dec)
+  apSafe(function () { mgServiceStep(R, live); });             // 0j. each new lead → its service pipeline (AI, Logan 14 Dec)
   apSafe(function () { mgEmailStep(R, live); });               // 0i. every inbox email sorted and given to someone (Logan 14 Dec)
   apSafe(function () { mgTaskStep(R, cfg, live); });            // 0h. tasks people gave Joseph: chase the owner, report back (Logan 3 Dec)
   apSafe(function () { mgGarageStep(R, jobs, cfg, live); });    // 0g. car already in the workshop, job stuck in estimating / sign-off → Sudha (Logan 3 Dec)
@@ -2555,6 +2556,49 @@ function mgEmailWho(R, cat) {
   var p = staff.filter(function (s) { return mgHas(s, c.role) && (!R.logan || s.wa !== R.logan.wa); })[0];
   return p ? p.name : (R.logan ? R.logan.name : 'Logan');
 }
+// ── 14 Dec 2026 (Logan: "there must be an agent to decipher where and which job pipeline it will go in — also all the
+// leads must go through the unified inbox"). Joseph reads each new lead in the KITH Inbox (__leads__, last 14 days, not yet
+// sorted) and decides its service pipeline with the AI: mech / body / tyres / sub (MOT, tuning, alignment, DPF, AdBlue) /
+// amc (accident claim) / recovery / rentals / dealer (buying a car) / other (not a work enquiry). Saved on the lead as
+// service + serviceWhy; the Chats page groups by it and the job made from the chat goes in that pipeline.
+var MG_SERVICES = { mech: 'Mechanical & servicing', body: 'Bodywork', tyres: 'Tyres', sub: 'MOT, tuning, alignment, DPF, AdBlue',
+  amc: 'Accident management', recovery: 'Recovery', rentals: 'Rentals', dealer: 'Car sales', other: 'Not a work enquiry' };
+function mgServiceStep(R, live) {
+  if (!live) return;
+  var P = PropertiesService.getScriptProperties();
+  if (R.now - (parseInt(P.getProperty('MG_SVC_AT') || '0', 10) || 0) < 3 * 60e3) return;
+  P.setProperty('MG_SVC_AT', String(R.now));
+  var leads = (apSafe(function () { return apGetRow('__leads__').data; }, null) || {}).leads || [];
+  var staffNums = {}; (R.staff || []).forEach(function (s) { if (s.wa) staffNums[String(s.wa).replace(/\D/g, '')] = 1; });
+  var todo = leads.filter(function (l) {
+    if (!l || l.deleted || l.service || l.state === 'junk' || l.staff || l.jobId) return false;
+    if (staffNums[String(l.phone || '').replace(/\D/g, '')]) return false;      // the team texting Joseph isn't a lead
+    var last = (l.messages || []).slice(-1)[0] || {}; var t = last.t || l.t || 0;
+    return t > R.now - 14 * 864e5 && (l.messages || []).some(function (m) { return m && m.dir === 'in' && m.text; });
+  }).slice(0, 10);
+  if (!todo.length) return;
+  var out = apSafe(function () {
+    return mgLLM('You sort new customer enquiries for KITH Cars (garage, bodyshop, accident management, recovery, van rentals and used car sales in Hackbridge, London) into the right service pipeline. ' +
+      'Services: mech (repairs, servicing, diagnostics, brakes, clutch, engine, exhaust, aircon, electrics), body (dents, scratches, bumpers, paint, panels, alloy refurb), tyres, ' +
+      'sub (MOT, remap/tuning, wheel alignment, DPF, AdBlue), amc (accident claim / not my fault / insurance claim / hire car after an accident), recovery (breakdown, towing, car won\'t start where they are), ' +
+      'rentals (hiring a van or car from us), dealer (wants to buy one of our cars, viewing, part-exchange), other (not a work enquiry: supplier, job seeker, spam, chat). ' +
+      'If several apply, pick the one the customer most wants first. Reply ONLY with JSON: [{"i":0,"service":"mech","why":"3-8 words"}]',
+      todo.map(function (l, i) {
+        var ins = (l.messages || []).filter(function (m) { return m && m.dir === 'in' && m.text; }).slice(0, 4).map(function (m) { return String(m.text).slice(0, 300); });
+        return i + '. ' + (l.what ? 'Form: ' + String(l.what).slice(0, 200) + '\n' : '') + 'Customer said: ' + ins.join(' / ');
+      }).join('\n\n'));
+  }, null);
+  if (!out) return;
+  var s = String(out), arr = apSafe(function () { return JSON.parse(s.slice(s.indexOf('['), s.lastIndexOf(']') + 1)); }, []) || [];
+  var set = {};
+  arr.forEach(function (a) { var l = todo[a && a.i]; if (l && MG_SERVICES[a.service]) set[l.id] = { service: a.service, why: String(a.why || '').slice(0, 80) }; });
+  if (!Object.keys(set).length) return;
+  apCasRow('__leads__', function (d) {
+    d = d || {}; (d.leads || []).forEach(function (l) { var x = l && set[l.id]; if (x && !l.service) { l.service = x.service; l.serviceWhy = x.why; l.serviceAt = R.now; } });
+    return d;
+  });
+  Object.keys(set).forEach(function (id) { mgAct(R, 'service', null, '-', 'Lead ' + id + ' → ' + MG_SERVICES[set[id].service] + ' (' + set[id].why + ')', null, null, 'Joseph'); });
+}
 function mgEmailStep(R, live) {
   if (typeof GmailApp === 'undefined' || !GmailApp || !GmailApp.search || !live) return;
   var row = apSafe(function () { return apGetRow('__emails__').data; }, null) || {};
@@ -2588,7 +2632,16 @@ function mgEmailStep(R, live) {
   });
   fresh.forEach(function (e) {
     if (!MG_EMAIL_CATS[e.cat]) e.cat = 'other';
-    e.to = mgEmailWho(R, e.cat); e.status = 'new'; e.sortedAt = R.now; delete e.body;
+    e.to = mgEmailWho(R, e.cat); e.status = 'new'; e.sortedAt = R.now;
+    // 14 Dec 2026 (Logan: "all the leads must go through the unified inbox"): a customer email becomes a lead in the KITH Inbox
+    if (e.cat === 'customer') apSafe(function () {
+      var m = String(e.from).match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>/), addr = m ? m[2] : String(e.from).trim(), nm = m ? m[1].trim() : '';
+      var r = UrlFetchApp.fetch(apFn('inbox-ingest'), { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: apHeaders(),
+        payload: JSON.stringify({ channel: 'email', sender_email: addr, sender_name: nm, message_text: (e.subject ? e.subject + '\n' : '') + String(e.body || '').slice(0, 1500),
+          received_at: new Date(e.at).toISOString(), source_detail: 'KITH inbox email' }) });
+      e.inbox = r.getResponseCode() < 300 ? 'added' : 'failed ' + r.getResponseCode();
+    });
+    delete e.body;
     var c = MG_EMAIL_CATS[e.cat], p = (R.staff || []).filter(function (s) { return s.name === e.to; })[0];
     if (c.ping && p) {
       R.sayNow(p, '📧 Email for you (' + c.label + ')\nFrom: ' + e.from + '\n"' + e.subject + '"\n' + apOneLine(e.snippet, 200) +
