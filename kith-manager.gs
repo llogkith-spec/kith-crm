@@ -348,6 +348,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { alStep(R, leads, cfg, live); });
   apSafe(function () { mgUndoStep(R, jobs, live); });   // 0e. "undo" — puts back Joseph's last invoice / estimate change (2 Dec 2026)
   apSafe(function () { mgCallStep(R, leads, cfg, live); });     // 0f. Sarah followed up, no reply → Elvis calls them (Logan 3 Dec)
+  apSafe(function () { mgEmailStep(R, live); });               // 0i. every inbox email sorted and given to someone (Logan 14 Dec)
   apSafe(function () { mgTaskStep(R, cfg, live); });            // 0h. tasks people gave Joseph: chase the owner, report back (Logan 3 Dec)
   apSafe(function () { mgGarageStep(R, jobs, cfg, live); });    // 0g. car already in the workshop, job stuck in estimating / sign-off → Sudha (Logan 3 Dec)
   apSafe(function () { ciStep(R, jobs, cfg, live); });   // 0d. Logan tells Joseph which old check-in cars are really still here
@@ -2463,6 +2464,84 @@ function mgTaskDigest(R, T) {
       (g.done.length ? '\n\n✅ Done today:\n' + g.done.slice(0, 20).map(function (t) { return '• ' + line(t) + (t.doneSaid && t.doneSaid !== 'reminded' ? ' — "' + apOneLine(t.doneSaid, 60) + '"' : ''); }).join('\n') : '') +
       (g.open.length ? '\n\nReply "T12 done" to close one, or tell me who to chase.' : '');
     R.sayNow(p, txt, null, 'Joseph');
+  });
+}
+// ── 14 Dec 2026 (Logan: "an agent for emails to allocate communication… I need all emails to show on this dashboard and who
+// they're assigned to"). Every 5 minutes Joseph reads the KITH inbox (kithcarsinfo@gmail.com): each new email is sorted
+// (customer / money / parts & suppliers / insurance & claims / recruitment / reviews / other), given to the right person,
+// and that person is told (not for customer emails — those are Sarah's and the advisers' already — or junk). Saved in
+// __emails__ (last 400) for agents.html → 📧 Emails. An email counts as answered once the last message in it is ours.
+var MG_EMAIL_CATS = {
+  customer: { label: 'Customer', role: 'adviser', ping: false },
+  money:    { label: 'Money & accounts', role: 'accounts', ping: false },   // supplier invoices already reach Accounts (aiInv…)
+  parts:    { label: 'Parts & suppliers', role: 'parts', ping: true },
+  claims:   { label: 'Insurance & claims', role: 'director', ping: true },
+  hiring:   { label: 'Recruitment', role: 'director', ping: true },
+  reviews:  { label: 'Reviews', role: 'director', ping: true },
+  other:    { label: 'Other / no action', role: '', ping: false }
+};
+function mgEmailRule(from, subject, body) {
+  var t = (from + ' ' + subject + ' ' + String(body || '').slice(0, 600)).toLowerCase();
+  if (/no-?reply|newsletter|unsubscribe|mailer-daemon|notifications?@/.test(String(from).toLowerCase()) && !/invoice|statement|claim|review/.test(t)) return 'other';
+  if (/\b(cv|curriculum vitae|vacancy|job application|applying for|indeed|reed\.co|totaljobs)\b/.test(t)) return 'hiring';
+  if (/\b(claim|insurer|insurance|liability|qdos|kindertons|accident|engineer'?s report|total loss|write.?off)\b/.test(t)) return 'claims';
+  if (/\b(invoice|statement|remittance|receipt|payment|paid|direct debit|hmrc|vat return|bank|overdue|credit note)\b/.test(t)) return 'money';
+  if (/\b(gsf|euro ?car ?parts|part ?panel|panel direct|sva|pearly|tyres? order|parts order|delivery|despatch|dispatch|back ?order)\b/.test(t)) return 'parts';
+  if (/\b(review|rated you)\b/.test(t) && /google|trustpilot/.test(t)) return 'reviews';
+  if (/\b(quote|booking|book in|service|mot|repair|my car|my van|bodywork|dent|scratch|bumper|brakes?|clutch|estimate|price|how much)\b/.test(t)) return 'customer';
+  return '';
+}
+function mgEmailWho(R, cat) {
+  var c = MG_EMAIL_CATS[cat] || MG_EMAIL_CATS.other, staff = R.staff || [];
+  if (cat === 'customer') return 'Sarah + advisers';
+  if (!c.role) return '';
+  if (c.role === 'director') return R.logan ? R.logan.name : 'Logan';
+  var p = staff.filter(function (s) { return mgHas(s, c.role) && (!R.logan || s.wa !== R.logan.wa); })[0];
+  return p ? p.name : (R.logan ? R.logan.name : 'Logan');
+}
+function mgEmailStep(R, live) {
+  if (typeof GmailApp === 'undefined' || !GmailApp || !GmailApp.search || !live) return;
+  var row = apSafe(function () { return apGetRow('__emails__').data; }, null) || {};
+  if (row.scanAt && R.now - row.scanAt < 5 * 60e3) return;
+  var me = String(apSafe(function () { return Session.getEffectiveUser().getEmail(); }, '') || 'kithcarsinfo@gmail.com').toLowerCase();
+  var threads = apSafe(function () { return GmailApp.search('in:inbox newer_than:3d -category:promotions -category:social', 0, 40); }, []) || [];
+  var known = {}; (row.list || []).forEach(function (e) { known[e.id] = e; });
+  var fresh = [], seen = {};
+  threads.forEach(function (th) {
+    var id = th.getId(), msgs = th.getMessages(); if (!msgs || !msgs.length) return;
+    var last = msgs[msgs.length - 1], ours = String(last.getFrom() || '').toLowerCase().indexOf(me) >= 0;
+    seen[id] = { answered: ours, lastAt: last.getDate().getTime(), n: msgs.length };
+    if (known[id]) return;
+    var inMsg = msgs.filter(function (m) { return String(m.getFrom() || '').toLowerCase().indexOf(me) < 0; })[0];
+    if (!inMsg) return;                                                       // we started it and nobody's answered
+    var body = String(inMsg.getPlainBody() || '');
+    fresh.push({ id: id, from: String(inMsg.getFrom() || '').slice(0, 120), subject: String(inMsg.getSubject() || '(no subject)').slice(0, 160),
+      snippet: apOneLine(body.replace(/^>.*$/gm, ''), 240), at: inMsg.getDate().getTime(), body: body.slice(0, 800) });
+  });
+  // sort: the rules first, then the AI for anything the rules can't place (one call for up to 15)
+  var unsure = [];
+  fresh.forEach(function (e) { e.cat = mgEmailRule(e.from, e.subject, e.body); if (!e.cat) unsure.push(e); });
+  if (unsure.length) apSafe(function () {
+    var out = mgLLM('You sort emails for KITH Cars, a garage and bodyshop in Hackbridge, London. For each email give one category: customer (a customer or business asking about work on a vehicle), money (invoices, payments, bank, tax), parts (suppliers, orders, deliveries), claims (insurers, accident claims, engineers), hiring (job applications), reviews, other (marketing, spam, nothing to do). Reply ONLY with JSON: [{"i":0,"cat":"...","why":"5-10 words"}]',
+      unsure.slice(0, 15).map(function (e, i) { return i + '. From: ' + e.from + '\nSubject: ' + e.subject + '\n' + e.body.slice(0, 500); }).join('\n\n---\n\n'));
+    var s = String(out || '[]'), arr = JSON.parse(s.slice(s.indexOf('['), s.lastIndexOf(']') + 1) || '[]');
+    arr.forEach(function (a) { var e = unsure[a.i]; if (e && MG_EMAIL_CATS[a.cat]) { e.cat = a.cat; e.why = String(a.why || '').slice(0, 80); } });
+  });
+  fresh.forEach(function (e) {
+    if (!MG_EMAIL_CATS[e.cat]) e.cat = 'other';
+    e.to = mgEmailWho(R, e.cat); e.status = 'new'; e.sortedAt = R.now; delete e.body;
+    var c = MG_EMAIL_CATS[e.cat], p = (R.staff || []).filter(function (s) { return s.name === e.to; })[0];
+    if (c.ping && p) {
+      R.sayNow(p, '📧 Email for you (' + c.label + ')\nFrom: ' + e.from + '\n"' + e.subject + '"\n' + apOneLine(e.snippet, 200) +
+        '\n\nIt\'s in the KITH inbox (kithcarsinfo@gmail.com). Please deal with it — or tell me who should have it.', null, 'Joseph');
+      e.pinged = R.now;
+    }
+    mgAct(R, 'email', null, e.to || '-', 'Email from ' + apOneLine(e.from, 60) + ' "' + apOneLine(e.subject, 70) + '" → ' + c.label + (e.to ? ' → ' + e.to : ''), null, null, 'Joseph');
+  });
+  apCasRow('__emails__', function (d) {
+    d = d || {}; var list = fresh.concat(d.list || []);
+    list.forEach(function (e) { var s = seen[e.id]; if (s) { e.lastAt = s.lastAt; e.n = s.n; if (s.answered && e.status !== 'answered') { e.status = 'answered'; e.answeredAt = R.now; } } });
+    d.list = list.slice(0, 400); d.scanAt = R.now; return d;
   });
 }
 // A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.

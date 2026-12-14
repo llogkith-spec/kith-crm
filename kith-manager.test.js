@@ -2527,6 +2527,32 @@ console.log('127. Supplier invoice emails → matched to the PO → FILE puts it
   ok(po.invoices && po.invoices[0].gross === 120 && po.pay && po.pay.state === 'to-pay', 'filed on the PO, Accounts to pay');
 }
 
+console.log('139. Email agent: every inbox email sorted, given to someone, shown on agents.html; answered when we reply (Logan 14 Dec)');
+{
+  const w = world({ jobs: [] });
+  const mk = (id, from, sub, body, at) => ({ getId: () => id, getFrom: () => from, getSubject: () => sub, getPlainBody: () => body, getDate: () => new Date(T(at)) });
+  let replied = false;
+  const th = (id, msgs) => ({ getId: () => id, getMessages: () => replied && id === 'tA' ? msgs.concat([mk('r1', 'KITH Cars <kithcarsinfo@gmail.com>', 'Re', 'Thanks', '2026-12-14T10:20:00Z')]) : msgs });
+  w.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'kithcarsinfo@gmail.com' }) };
+  w.ctx.GmailApp = { search: q => /in:inbox/.test(q) ? [
+    th('tA', [mk('a1', 'Jo Bloggs <jo@test.com>', 'Quote for my car', 'Hi can I get a price for front brakes on my Golf', '2026-12-14T09:00:00Z')]),
+    th('tB', [mk('b1', 'Claims <claims@insurer.test>', 'Claim 12345 engineer report', 'Please find the engineer report attached for the claim', '2026-12-14T09:05:00Z')]),
+    th('tC', [mk('c1', 'Sam <sam@test.com>', 'Application for mechanic vacancy', 'Please find my CV attached', '2026-12-14T09:10:00Z')]),
+    th('tD', [mk('d1', 'Bob <bob@test.com>', 'Hello', 'Quick question about something', '2026-12-14T09:15:00Z')])] : [] };
+  w.ctx.mgLLM = (sys, user) => /You sort emails/.test(sys) ? '[{"i":0,"cat":"other","why":"general hello"}]' : null;
+  w.run('2026-12-14T10:00:00Z');
+  const list = () => ((w.rows.__emails__ || {}).data || {}).list || [];
+  const by = id => list().find(e => e.id === id) || {};
+  ok(list().length === 4, 'all 4 emails saved: ' + list().length);
+  ok(by('tA').cat === 'customer' && by('tA').to === 'Sarah + advisers', 'customer email → Sarah + advisers');
+  ok(by('tB').cat === 'claims' && by('tB').to === 'Logan' && by('tC').cat === 'hiring' && by('tC').to === 'Logan', 'claim and CV → Logan');
+  ok(by('tD').cat === 'other' && by('tD').why === 'general hello', 'the AI sorts what the rules can\'t');
+  ok(to(w, L).some(m => /📧 Email for you \(Insurance & claims\)/.test(m.text) && /Claim 12345/.test(m.text)), 'Logan told about the claim email');
+  ok(!w.outbox().some(m => /📧 Email for you \(Customer\)/.test(m.text)), 'no ping for customer emails (Sarah has them)');
+  replied = true; w.run('2026-12-14T10:30:00Z');
+  ok(by('tA').status === 'answered' && list().length === 4, 'our reply → answered, nothing added twice');
+}
+
 console.log('128. Marketing pack: lead sources + posts from real jobs with photos, no names/regs (Logan 8 Dec, item 21)');
 {
   const w = world({ settings: { marketing: '10:00' }, jobs: [{ id: 'MK1', reg: 'MK19AAA', name: 'Mo Khan', make: 'BMW', model: '320d', stage: 'review', stageAt: T('2026-12-06T10:00:00Z'), work: 'front bumper respray', photos: 'https://p/a.jpg https://p/b.jpg' }],
