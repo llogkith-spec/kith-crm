@@ -2567,6 +2567,7 @@ function renderInbox(){
   '</div>';
 }
 
+function isAccidentClaimJob(j){return !!j&&(/^acc-/.test(String(j.id||''))||!!j.accidentClaim||/accident claim/i.test(String(j.source||'')));}
 function fil(){
   const q=(document.getElementById('search-bar')?.value||'').toLowerCase().trim();
   let list=jobs.filter(j=>{
@@ -2574,6 +2575,9 @@ function fil(){
     // read 0. Keep the last 7 days visible there as confirmation.
     // done/accounts/review/followup are still live work — only the very
     // last stage ages off the board.
+    // 14 Dec 2026 (Logan: accident claims "shouldn't be showing in the CRM mechanical/bodywork pipeline — should be in
+    // their own pipeline"): claim jobs live in Accident Management (amc.html). Search still finds them.
+    if(!q&&isAccidentClaimJob(j))return false;
     if(j.stage==='followup'){
       if(q)return true;                 // searching finds old finished jobs too
       if(j.closedAt)return false;       // closed: off the board
