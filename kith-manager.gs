@@ -284,7 +284,7 @@ function mgrStep(out, now, fast) {
     if (res.data.length < MG_PAGE) break;
   }
   var jobs = rows.map(function (r) { var j = r.data || {}; j.id = j.id || r.id; return j; })
-    .filter(function (j) { return j && !j.mergedInto && !j.deleted && String(j.id).indexOf('__') !== 0; });
+    .filter(function (j) { return j && !j.mergedInto && !j.deleted && String(j.id).indexOf('__') !== 0 && !/^acc-/.test(String(j.id)); });   // 14 Dec: accident claims are chased on their own board (mgBoards), not as pipeline jobs
 
   var R = { msgs: [], acts: [], escal: [], jobLog: {}, now: now, live: live, key: live ? 'mgr' : 'mgrTest', staff: staff, logan: mgLogan(staff), S: S,
             pending: mgCopy(cfg.pending, []), leadPings: mgCopy(cfg.leadPings, {}), daily: mgCopy(cfg.daily, {}), items: mgCopy(cfg.items, {}),
