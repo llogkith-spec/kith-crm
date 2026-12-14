@@ -105,6 +105,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+- 14 Dec (Logan): sales pipelines are **separate per service** on their own pages; speed is number one. Speed targets: service/MOT + tyres 10 min, mechanical + bodywork + recovery 15 min, fleet 30 min, accident/rentals 60 min. The job board stays THE pipeline — sales.html only reads it (and can mark Lost).
   3. **One page for everything** — chats, jobs, chases, sign-offs, all three agents in one view. → "KITH Chats" chat.
   4. **Sarah on Facebook / Instagram / email.** → "KITH Chats" chat.
   5. **Phone deletes / edits synced into KITH Chats** (needs a relay paste). → "KITH Chats" chat.
@@ -348,6 +349,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 14 Dec: **Sales by service** — `sales.html` = hub with one pipeline per service (Servicing & MOT, Mechanical repairs, Bodywork, Tyres/tuning/exhaust, Fleet & trade, Accident management, Recovery, Rentals); `sales.html?line=<key>` opens one. Each card: wait timer (red past the speed target), next step, Call / WhatsApp / Open / Lost. 30-day win rate per service. Link "🎯 Sales by service" in the pipeline's More menu.
 - 14 Dec: **Emails tab shows all emails + their attachments** (Logan: "must show all emails, attached etc") — every inbox email (Promotions/Social too, 7 days), each email's attachments listed (tap → the email in Gmail), '📎 With attachments' filter, no 200 cap. Opening attachments / full text on the page itself is NOT built: it needs a private store (asked Logan). kith-manager.gs `mgEmailAtts`, agents.html; test 139b.
 - 14 Dec (Logan: "make the pictures not compulsory"): `at-fault-claim.html` — the six photos are **optional**; the form sends without them and saves `accidentClaim.photosMissing`; thank-you says we'll ask for photos when we call. Joseph's new-claim text adds "📷 No photos of: … — ask them". Sarah's and the Chats button wording now say "photos if you can take them" (Sarah's needs the adviser.ts redeploy).
 - 14 Dec (Logan: "will this form come to me… get this sorted"): `kith-manager.gs` `mgClaimAlertStep` — every new accident claim form (`acc-…`: at-fault form or website non-fault form) → Joseph texts Logan at once (🚨 NEW ACCIDENT CLAIM, at-fault/non-fault, name · reg · mobile, what happened, amc.html link). At-fault ones are also **emailed** with all answers + photo links (to Logan's staff email, else Script Property `CLAIM_EMAIL`, else the script's own inbox kithcarsinfo@gmail.com). Once per claim (`claimAlertAt`), only claims from the last 24 h. Test 139. Note: the text only reaches Logan once Twilio texts are set up (WhatsApp paused) — the email works now.
