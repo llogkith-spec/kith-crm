@@ -81,7 +81,7 @@
 //   __leads__             — the customer chats: what customers sent in
 // The activity log keeps the last 1,200 actions (about 5 days), the outbox about 2,000 messages.
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
-let TASKS = [], FB = {}, JOBS = {}, HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
+let EMAILS = [], EMWHO = 'all', TASKS = [], FB = {}, JOBS = {}, HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
 const AG = {
   Sarah: { icon: '💬', role: 'Customers on WhatsApp — replies, prices, bookings, reminders' },
   Joseph: { icon: '🧭', role: 'Workshop manager — chases the team, sign-offs, reports' },
@@ -124,6 +124,7 @@ async function load() {
     ACT = (md.activity || []).map(a => Object.assign({}, a, { t: a.t || tms(a.at) }));
     STAFF = md.staff || [];
     TASKS = ((md.tasks || {}).list || []);
+    try { const em = await get('jobs?id=eq.__emails__&select=data'); EMAILS = (((em[0] && em[0].data) || {}).list || []); } catch (e) { EMAILS = []; }
     OB = (((o[0] && o[0].data) || {}).msgs || []).map(x => Object.assign({}, x, { t: x.t || tms(x.at) }));
     LEADS = (((l[0] && l[0].data) || {}).leads || []);
     render();
@@ -144,6 +145,28 @@ function agentOf(m) {
 }
 // 14 Dec 2026 (Logan: "I want to see what jobs the agents are doing"): every task Joseph is handling — who asked, who has it,
 // how long it's been, how many chases, and what was said when it was done. From __manager__.tasks (kept 2 weeks).
+// 14 Dec 2026 (Logan: "I need all emails to show… and who they're assigned to"): every email in the KITH inbox, as Joseph
+// sorted it (__emails__, kith-manager.gs mgEmailStep, every 5 min): from, subject, what it's about, who has it, answered or not.
+const EM_CAT = { customer: '🚗 Customer', money: '💷 Money', parts: '📦 Parts & suppliers', claims: '🛡️ Insurance & claims', hiring: '👷 Recruitment', reviews: '⭐ Reviews', other: '· Other' };
+function emailsView() {
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; };
+  const all = EMAILS.filter(e => match(e.from, e.subject, e.snippet, e.to, e.cat));
+  const people = {}; all.filter(e => e.status !== 'answered' && e.cat !== 'other').forEach(e => people[e.to || '—'] = (people[e.to || '—'] || 0) + 1);
+  const list = all.filter(e => EMWHO === 'all' || (EMWHO === 'open' ? e.status !== 'answered' && e.cat !== 'other' : (e.to || '—') === EMWHO))
+    .sort((a, b) => (a.status === 'answered') - (b.status === 'answered') || (b.at || 0) - (a.at || 0));
+  const link = id => 'https://mail.google.com/mail/u/?authuser=kithcarsinfo@gmail.com#all/' + encodeURIComponent(id);
+  const chip = (k, t) => `<button class="tab${EMWHO === k ? ' on' : ''}" onclick="EMWHO='${esc(k)}';render()">${esc(t)}</button>`;
+  let h = '<h2>Who has which emails (not answered yet)</h2><div class="kpis">' + (Object.keys(people).length ? Object.entries(people).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<div class="kpi"><b>${c}</b><span>${esc(n)}</span></div>`).join('') : '<div class="kpi"><b>0</b><span>all answered</span></div>') + '</div>';
+  h += '<div class="tabs" style="margin:10px 0">' + chip('all', 'All') + chip('open', 'Not answered') + Object.keys(people).map(n => chip(n, n)).join('') + '</div>';
+  h += list.length ? list.slice(0, 200).map(e => `<div class="item"><span class="t">${new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>` +
+    `<span class="pill">${EM_CAT[e.cat] || esc(e.cat)}</span> <b>${esc(e.subject)}</b> <span class="sub">from ${esc(e.from)}</span>` +
+    `<div class="sub" style="margin-top:4px">${esc(e.snippet || '')}</div>` +
+    `<div style="margin-top:6px">→ <b>${esc(e.to || 'no one (no action)')}</b>${e.why ? ' <span class="sub">(' + esc(e.why) + ')</span>' : ''} · ` +
+    (e.status === 'answered' ? '<span class="pill green">answered ' + ago(e.answeredAt || e.lastAt || e.at) + ' ago</span>' : e.cat === 'other' ? '<span class="sub">no action</span>' : '<span class="pill' + (Date.now() - e.at > 24 * 36e5 ? ' red' : ' amber') + '">waiting ' + ago(e.at) + '</span>') +
+    (e.n > 1 ? ` · ${e.n} messages` : '') + ` · <a href="${link(e.id)}" target="_blank" rel="noopener">open in Gmail</a></div></div>`).join('')
+    : '<div class="empty">' + (EMAILS.length ? 'Nothing here.' : 'No emails yet — Joseph reads the KITH inbox every 5 minutes; the first ones show after his next run.') + '</div>';
+  return h;
+}
 function tasksView() {
   const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; };
   const open = TASKS.filter(t => (t.status === 'open' || t.status === 'stale') && match(t.text, t.to, t.by, t.id)).sort((a, b) => (b.chases || 0) - (a.chases || 0) || a.at - b.at);
@@ -162,13 +185,14 @@ const SARAH_PING = /AI handover|Needs you|HIRE CAR|Booked in|Sarah booked|Sarah'
 const match = (...xs) => !Q || xs.join(' ').toLowerCase().includes(Q);
 function render() {
   document.getElementById('dayname').textContent = new Date(DAY + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) + (DAY === today() ? ' (today)' : '');
-  document.getElementById('tabs').innerHTML = [['all', 'All three'], ['tasks', '📋 Tasks (' + TASKS.filter(t => t.status === 'open' || t.status === 'stale').length + ' open)'], ['Sarah', '💬 Sarah'], ['Joseph', '🧭 Joseph'], ['Aisha', '💷 Aisha'], ['staff', '👥 Team']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
+  document.getElementById('tabs').innerHTML = [['all', 'All three'], ['emails', '📧 Emails (' + EMAILS.filter(e => e.status !== 'answered' && e.cat !== 'other').length + ' to answer)'], ['tasks', '📋 Tasks (' + TASKS.filter(t => t.status === 'open' || t.status === 'stale').length + ' open)'], ['Sarah', '💬 Sarah'], ['Joseph', '🧭 Joseph'], ['Aisha', '💷 Aisha'], ['staff', '👥 Team']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
   const act = ACT.filter(a => dayOf(a.t) === DAY), ob = OB.filter(m => dayOf(m.t) === DAY);
   const inbound = []; LEADS.forEach(l => (l.messages || []).forEach(m => { if (m.dir === 'in' && dayOf(m.t) === DAY) inbound.push({ l, m }); }));
   const oldest = ACT.length ? Math.min(...ACT.map(a => a.t || Infinity)) : 0;
   const note = oldest && new Date(DAY + 'T23:59:59Z').getTime() < oldest ? '<p class="sub">⚠ The activity log only goes back to ' + new Date(oldest).toLocaleDateString('en-GB') + ' — older days show messages only.</p>' : '';
   let h = health() + note;
-  if (TAB === 'tasks') h = health() + tasksView();
+  if (TAB === 'emails') h = health() + emailsView();
+  else if (TAB === 'tasks') h = health() + tasksView();
   else if (TAB === 'all') h += overview(act, ob, inbound);
   else if (TAB === 'Sarah') h += sarah(ob, inbound, act);
   else if (TAB === 'staff') h += team(act, ob);
