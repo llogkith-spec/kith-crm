@@ -916,6 +916,19 @@ function relayAi(body) {
   var c = CacheService.getScriptCache(), k = 'aicalls:' + Utilities.formatDate(new Date(), 'Europe/London', 'yyyyMMddHH'), n = +(c.get(k) || 0);
   if (n >= 300) return { ok: false, error: 'too many AI calls this hour — try again shortly' };
   c.put(k, String(n + 1), 3700);
+  // 14 Dec: scanners (PO invoices, receipts, returns notes) send a photo too — read it with Claude directly
+  if (body.image) {
+    try {
+      var key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'); if (!key) return { ok: false, error: 'the AI key is not set on the relay' };
+      var mime = /pdf/i.test(body.mimeType || '') ? 'application/pdf' : (/png|webp|gif/i.test(body.mimeType || '') ? String(body.mimeType) : 'image/jpeg');
+      var block = mime === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: mime, data: String(body.image) } } : { type: 'image', source: { type: 'base64', media_type: mime, data: String(body.image) } };
+      var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+        payload: JSON.stringify({ model: PropertiesService.getScriptProperties().getProperty('JOSEPH_MODEL') || 'claude-sonnet-4-6', max_tokens: 3000, temperature: 0, messages: [{ role: 'user', content: [block, { type: 'text', text: prompt }] }] }) });
+      if (res.getResponseCode() >= 300) return { ok: false, error: 'AI ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 120) };
+      return { ok: true, text: (JSON.parse(res.getContentText()).content || []).map(function (c) { return c.text || ''; }).join('') };
+    } catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+  }
   try { var t = mgLLM(String(body.system || 'You are the KITH Cars garage assistant. Answer exactly in the format asked.').slice(0, 8000), prompt);
     return t ? { ok: true, text: t } : { ok: false, error: 'the AI key is not set on the relay' }; }
   catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
