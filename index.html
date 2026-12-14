@@ -16076,6 +16076,9 @@ function pullSysLists(rows){
   try{
     const sdir=rows.find(r=>r.id==='__directory__');
     if(sdir&&sdir.data&&Array.isArray(sdir.data.DIRECTORY)){ try{adoptServerDirectory(sdir.data.DIRECTORY);}catch(e){console.warn('directory pull',e);} }
+    // 14 Dec: mechanics added elsewhere (Logan: "Mr X doesn't show") come in without a reload
+    const sm=rows.find(r=>r.id==='__mechanics__');
+    if(sm&&sm.data&&Array.isArray(sm.data.mechanics)&&sm.data.mechanics.length&&JSON.stringify(sm.data.mechanics)!==JSON.stringify(MECHANICS)){MECHANICS=sm.data.mechanics;try{localStorage.setItem('kith_mechanics',JSON.stringify(MECHANICS));}catch(e){}}
     const sp=rows.find(r=>r.id==='__pos__');
     if(sp&&sp.data&&Array.isArray(sp.data.pos)){
       const server=sp.data.pos;
