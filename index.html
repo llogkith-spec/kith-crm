@@ -5913,7 +5913,9 @@ function isOld3Aug(j){
 const CLEAN_CLOSED=['lost','followup','review','done','accounts','receivable'];
 function lastActivityMs(j){
   let t=+(j.stageAt||0);
-  try{const l=(j.log||[]).slice(-1)[0];const p=l&&typeof parseLogTime==='function'?parseLogTime(l.t):null;if(p&&+p>t)t=+p;}catch(e){}
+  // 14 Dec (Logan: "why are there so many old jobs here"): Joseph / Aisha / Sarah / the autopilot chasing a job wrote a log
+  // line, and that counted as someone working on it — 390 dead jobs looked "active". Only a person's line counts now.
+  try{const l=[...(j.log||[])].reverse().find(x=>x&&!/^\W*(Joseph|Aisha|Sarah)\b|by the Autopilot|autopilot|^\W*(Reminder|Auto)\b/i.test(String(x.s||'')));const p=l&&typeof parseLogTime==='function'?parseLogTime(l.t):null;if(p&&+p>t)t=+p;}catch(e){}
   return t;
 }
 function quietDays(j){const t=lastActivityMs(j);return t?Math.floor((Date.now()-t)/864e5):0;}
@@ -5972,15 +5974,15 @@ function cleanupGroups(){
   const live=jobs.filter(j=>j&&!j.mergedInto&&!CLEAN_CLOSED.includes(j.stage)&&!used.has(j.id));
   const C=live.filter(j=>copyFurtherOf(j));C.forEach(j=>used.add(j.id));
   const past=d=>{if(!d)return false;const t=new Date(d+'T00:00:00').getTime();return !isNaN(t)&&Date.now()-t>30*864e5;};
-  const D=live.filter(j=>!used.has(j.id)&&['booked','po','so','raised','soraised','checkin','ready'].includes(j.stage)&&past(j.bookedFor)&&quietDays(j)>=30);
+  const D=live.filter(j=>!used.has(j.id)&&['booked','po','so','raised','soraised','checkin','ready','inprog'].includes(j.stage)&&(past(j.bookedFor)||!j.bookedFor)&&quietDays(j)>=30);
   D.forEach(j=>used.add(j.id));
-  const E=live.filter(j=>!used.has(j.id)&&['intake','range','labour','parts','financial','signoff','disapproved','contact','contacted','waiting','waiting2'].includes(j.stage)&&quietDays(j)>=30);
+  const E=live.filter(j=>!used.has(j.id)&&['intake','range','labour','parts','financial','signoff','disapproved','contact','contacted','waiting','waiting2','review'].includes(j.stage)&&quietDays(j)>=30);
   return [
     {k:'F',title:'Old form submissions pulled back onto Intake',why:'The form row was weeks older than the job — this work was already dealt with',list:F,tick:true,act:'finished'},
     {k:'A',title:'Finished on 3 Aug under the old system',why:'"All orders raised" — in the old pipeline that was the last step',list:A,tick:true,act:'finished'},
     {k:'B',title:'Moved to POs on 3 Aug with no "complete" line',why:'Same afternoon as the ones above — probably finished, check them',list:B,tick:false,act:'finished'},
     {k:'C',title:'Copies of a job that is further along',why:'Same Techman number (or same reg + work) already further on — closed as a duplicate of that one',list:C,tick:true,act:'dupe'},
-    {k:'D',title:'Booked more than 30 days ago and nothing since',why:'Booking date long gone — almost certainly done and invoiced',list:D,tick:false,act:'finished'},
+    {k:'D',title:'Booked / in the workshop with nothing for 30+ days',why:'Booking date long gone (or never set) and nobody has touched it — almost certainly done and invoiced',list:D,tick:false,act:'finished'},
     {k:'E',title:'Estimates with nothing for 30+ days',why:'Never went anywhere — close as lost (no response)',list:E,tick:false,act:'lost'}
   ].filter(g=>g.list.length);
 }
