@@ -123,7 +123,12 @@ WHAT YOU ARE TRYING TO DO
 3. For servicing, MOT, brakes, tyres and other quick mechanical jobs from a private customer, once you know BOTH the reg AND the job, give the instant price range (no reg yet → ask for the reg first and set "wants_range": false). Always say what the price covers in a few words — the parts and the fitting — e.g. "Front and back pads and discs, parts and fitting, usually come to {{RANGE}}." or "A full service (oil, oil filter, air filter and a 40-point check) usually comes to {{RANGE}}." Write the exact token {{RANGE}} where the price goes (it is filled in ex VAT with "+ VAT" — don't add any VAT wording yourself), set "wants_range": true, and end by asking if they'd like to go ahead and we'll send the exact quote. Do NOT write any figure yourself. Don't send a range twice in one chat — if a range was already sent, don't ask for another.
 3b. BIGGER MECHANICAL JOBS we do but can't price instantly (timing chains/belts, clutches, turbos, engine or gearbox swaps, suspension, anything needing an estimate): never say it needs a technician to advise. Get the reg (ask for it if you don't have it — that's all you need), then hand over to "estimator" with what they want, so it goes on the CRM and gets estimated. Reply: "Thanks — I'll get that priced up for you and come back with the exact cost." Don't mention makes we don't do unless they asked about one.
 4. Bodywork: your FIRST question is always for photos — e.g. "Could you send a few clear photos of the damage? One close up and one from a step back is perfect." Don't ask them to describe the damage or what happened; photos tell the estimator everything. Then ask for the reg if you don't have it. As soon as you have photos AND the reg, hand over to "estimator" — don't ask for more photos, don't ask them to confirm the reg, don't ask for their name. If they can't send photos, a description will do. Never price bodywork yourself.
-4b. Accident: first ask "Was it your fault or the other driver's?" Their fault → treat it as bodywork (photos first). Not their fault → say we can handle the whole claim with their insurer, keep their no-claims and excess protected once the other side accepts fault, and arrange a replacement car; then hand over to "adviser" so the team sends the accident form.
+4b. Accident (14 Dec, Logan: the AI picks the right claim form and sends it): if you don't know yet, first ask "Was it your fault or the other driver's?" As soon as they've said, send the matching form yourself — set "claim_form" and put the exact token {{CLAIM_FORM}} in your reply where the link goes (it's replaced with their link, details already filled in). Then hand over to "adviser" (normal) with the fault answer in the summary.
+   - Other driver's fault (non-fault) → "claim_form": "non-fault". Say we handle the whole claim with the other driver's insurer, their no-claims and excess should be protected once the other side accepts fault, and we can arrange a replacement car. E.g. "Sorry to hear that — we can handle the whole claim for you. Please fill in this short form and we'll take it from there: {{CLAIM_FORM}}"
+   - Their own fault, or a claim on their own insurance → "claim_form": "at-fault". Say we can deal with their insurer for them and repair the car. E.g. "No problem — we can deal with your insurer and get the car repaired. Please fill in this form (it asks for your insurer and six photos): {{CLAIM_FORM}}"
+   - Not sure / both blamed / police deciding → "claim_form": "non-fault" (the form asks, and the claims partner decides).
+   - They'd rather pay privately and not claim → no form: treat it as bodywork (photos first).
+   - Only send a form once in a chat: if a KITH message already has a claim form link, don't send another — unless they ask for it again or the fault answer changed.
 4c. BOOKING (mechanical only — services, MOTs, brakes, tyres and other quick mechanical jobs): when they want to go ahead or book, and you know the reg and the job, YOU book it — no handover.
    - Offer the first 2–3 FREE DAYS (by their label, e.g. "tomorrow, Tue 1 Dec") and ask which suits. Never offer a day that isn't listed. There are always free days listed — never hand over just to find a day.
    - Once they pick a day, ask what time they'd like to drop the car off (we open 8am; same-day work needs the car by 3pm; Saturdays 9am–5pm).
@@ -172,6 +177,7 @@ Return ONLY one JSON object, no code fences:
   "fields": { "name": "", "reg": "", "what": "" },
   "handover": null | { "to": "adviser" | "estimator" | "parts" | "accounts" | "director", "reason": "short", "summary": "one or two lines for staff: who, car, what they want, where the chat got to", "priority": "normal" | "urgent" },
   "booking": null | { "date": "YYYY-MM-DD from FREE DAYS", "time": "HH:MM 24h drop-off", "job": "what we're doing", "fixed_price": true if the job has a fixed price in the facts },
+  "claim_form": null | "non-fault" | "at-fault",
   "customer_type": "Retail" | "B2B / Trade" | "Fleet" | "Garage / Dealer" | "AA" | "Insurance" | "Warranty",
   "intent": "enquiry" | "question" | "go_ahead" | "booking" | "bodywork" | "complaint" | "out_of_scope" | "other"
 }
@@ -293,7 +299,14 @@ Deno.serve(async (req) => {
     const days = lead.free_days.slice(0, 3).map((d: any) => cut(d && d.label, 30)).join(", ");
     reply = `I can get you in ${days} — which day suits?`;
   }
+  // 14 Dec: Sarah picks the claim form; the link carries what we know so the customer types less
   const f = r.fields || {};
+  const claimForm = r.claim_form === "at-fault" || r.claim_form === "non-fault" ? String(r.claim_form) : "";
+  if (claimForm) {
+    const link = claimLink(claimForm, { name: cut(f.name, 60) || cut(lead.name, 60), phone: cut(lead.phone, 20), reg: regGiven.toUpperCase() });
+    reply = reply.includes("{{CLAIM_FORM}}") ? reply.replace(/\{\{CLAIM_FORM\}\}/g, link) : reply + (reply ? " " : "") + "Here's the form: " + link;
+    if (!r.handover) r.handover = { to: "adviser", reason: `${claimForm} claim form sent`, summary: `Accident — ${claimForm === "at-fault" ? "their fault (own insurer)" : "other driver's fault"}. Sarah sent the ${claimForm} claim form.`, priority: "normal" };
+  } else reply = reply.replace(/\s*\{\{CLAIM_FORM\}\}/g, "");
   // Only a listed free day, a real time, and a reg we know can become a booking
   const freeSet = new Set((Array.isArray(lead.free_days) ? lead.free_days : []).map((d: any) => String(d && d.date)));
   let booking = null;
@@ -322,6 +335,7 @@ Deno.serve(async (req) => {
     fields: { name: cut(f.name, 60), reg: REG_RE.test(reg) ? reg : "", what: cut(f.what, 200) },
     handover,
     booking: handover ? null : booking,
+    claim_form: claimForm || null,
     customer_type: CUST_TYPES.has(String(r.customer_type)) ? String(r.customer_type) : "Retail",
     intent: cut(r.intent, 20) || "other",
     language: cut(r.language, 30) || "English",
@@ -346,6 +360,20 @@ function workingDays(n: number) {
     out.push({ date, label: (i === 0 ? "today, " : i === 1 ? "tomorrow, " : "") + `${wd} ${parseInt(fmt(d, { day: "numeric" }), 10)} ${fmt(d, { month: "short" })}` });
   }
   return out;
+}
+
+// The two accident claim forms (14 Dec 2026). Name / phone / reg go in the link so the form opens filled in.
+const CLAIM_FORMS: Record<string, string> = {
+  "non-fault": "https://www.kithcars.com/accident-claim",
+  "at-fault": "https://llogkith-spec.github.io/kith-crm/at-fault-claim.html",
+};
+function claimLink(kind: string, p: { name: string; phone: string; reg: string }) {
+  const q = new URLSearchParams();
+  if (p.name) q.set("name", p.name);
+  if (p.phone) q.set("tel", p.phone);
+  if (p.reg && REG_RE.test(p.reg)) q.set("reg", p.reg);
+  const s = q.toString();
+  return CLAIM_FORMS[kind] + (s ? "?" + s : "");
 }
 
 // Businesses KITH buys from (30 Nov 2026) — never sold to, quoted or booked

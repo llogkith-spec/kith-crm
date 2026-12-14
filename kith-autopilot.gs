@@ -1483,7 +1483,7 @@ function apStepAgent(out, now) {
     } else {
       var r = apPost(apFn('adviser'), {
         now: apTs(),
-        lead: { name: apGreetName(l), reg: l.reg || '', vehicle: [l.year, l.make, l.model].filter(Boolean).join(' '),
+        lead: { name: apGreetName(l), phone: l.phone || '', reg: l.reg || '', vehicle: [l.year, l.make, l.model].filter(Boolean).join(' '),
                 what: l.what || '', returning: !!l.returningJobId,
                 range_sent: a.rangeSent || apSafe(function () { var rg = apSarahRouted(l) && apLeadRange(l); return rg ? '£' + apExRange(rg.lo, rg.hi).lo + '–£' + apExRange(rg.lo, rg.hi).hi + ' + VAT (shown on the website)' : ''; }, ''),
                 came_from: l.channel || '',
