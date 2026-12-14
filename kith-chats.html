@@ -316,7 +316,8 @@ const SVCS = [
   ['mech', '⚙️ Mechanical & servicing', /./]
 ];
 const jobOf = l => (l && l.jobId && JOBS[l.jobId]) || null;
-const svcOf = l => { const j = jobOf(l) || {}, first = msgsOf(l).find(m => m.dir === 'in') || {};
+const svcOf = l => { if (l && l.service) { const s = SVCS.find(x => x[0] === l.service); if (s) return s; }   // Joseph's AI pick first (14 Dec)
+  const j = jobOf(l) || {}, first = msgsOf(l).find(m => m.dir === 'in') || {};
   const t = [j.work, j.notes, l.what, first.text].filter(Boolean).join(' '); return (SVCS.find(s => s[2].test(t)) || SVCS[SVCS.length - 1]); };
 const estSent = l => { const j = jobOf(l); return !!(j && (j.estimateSentMs || (j.stage && PRE_EST.indexOf(j.stage) < 0))); };
 const recent = l => tOf(lastOf(l)) > Date.now() - 30 * 864e5;
@@ -360,7 +361,7 @@ function renderList() {
   let lastSvc = '';
   const head = l => { if (TAB !== 'pipe' || q) return ''; const s = svcOf(l); if (s[0] === lastSvc) return ''; lastSvc = s[0];
     return '<div class="empty" style="text-align:left;padding:.6rem .9rem .3rem;font-weight:700;color:var(--ink,#111)">' + esc(s[1]) + ' · ' + rows.filter(x => svcOf(x)[0] === s[0]).length + '</div>'; };
-  const sub = l => { if (TAB === 'new' && !q) return '<div class="td">' + (untouched(l) ? '☎ Contact them · get name, reg, what they need' : '📝 Take their details → put it in the ' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + ' pipeline') + '</div>';
+  const sub = l => { if (TAB === 'new' && !q) return '<div class="td">' + (untouched(l) ? '☎ Contact them · get name, reg, what they need' : '📝 Take their details → put it in the ' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + ' pipeline') + (l.serviceWhy ? ' · 🧭 ' + esc(l.serviceWhy) : '') + '</div>';
     if (TAB === 'pipe' && !q) { const j = jobOf(l) || {}; return '<div class="td">' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + ' · ' + esc(j.stage ? ('stage: ' + j.stage) : 'in the CRM') + ' · estimate not sent yet</div>'; }
     return ''; };
   $('list').innerHTML = rows.length ? rows.slice(0, 300).map(l => {

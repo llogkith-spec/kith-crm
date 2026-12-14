@@ -2893,5 +2893,30 @@ console.log('140. Payments as ONE numbered list, one reply for all (Logan 14 Dec
   ok(w.ctx.aiPayListParse('1 2 3 card', 5).length === 3 && w.ctx.aiPayListParse('all paid cash', 2).length === 2 && w.ctx.aiPayListParse('4 part £50 cash', 5)[0].a === 'part £50 cash', 'parser: grouped numbers, "all", amounts kept');
 }
 
+console.log('141. Joseph sorts each new lead into its service pipeline; customer emails go into the KITH Inbox (Logan 14 Dec)');
+{
+  const w = world({ jobs: [] });
+  const L0 = w.rows.__leads__.data.leads;
+  L0.push({ id: 'Lc1', phone: '+447700111111', messages: [{ dir: 'in', t: T('2026-12-14T09:00:00Z'), text: 'my car got hit from behind at the lights not my fault' }] });
+  L0.push({ id: 'Lc2', phone: '+447700222222', what: 'Front bumper scuffed', messages: [{ dir: 'in', t: T('2026-12-14T09:01:00Z'), text: 'how much to fix' }] });
+  L0.push({ id: 'Lc3', phone: '+447700333333', service: 'mech', messages: [{ dir: 'in', t: T('2026-12-14T09:02:00Z'), text: 'van hire?' }] });
+  L0.push({ id: 'Lst', phone: L, messages: [{ dir: 'in', t: T('2026-12-14T09:03:00Z'), text: 'Joseph today' }] });
+  const seen = [], ingest = []; const f0 = w.ctx.UrlFetchApp.fetch;
+  w.ctx.UrlFetchApp.fetch = (u, o) => { if (/functions\/v1\/inbox-ingest/.test(u)) { ingest.push(JSON.parse(o.payload)); return { getResponseCode: () => 200, getContentText: () => '{}' }; } return f0(u, o); };
+  w.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'kithcarsinfo@gmail.com' }) };
+  const mk = (id, from, sub, body, at) => ({ getId: () => id, getFrom: () => from, getSubject: () => sub, getPlainBody: () => body, getDate: () => new Date(T(at)) });
+  w.ctx.GmailApp = { search: q => /in:inbox/.test(q) ? [{ getId: () => 'tA', getMessages: () => [mk('a1', 'Jo Bloggs <jo@test.com>', 'Quote for my car', 'Hi can I get a price for front brakes on my Golf', '2026-12-14T09:00:00Z')] }] : [] };
+  w.ctx.mgLLM = (sys, user) => { if (/right service pipeline/.test(sys)) { seen.push(user); return '[{"i":0,"service":"amc","why":"non-fault accident"},{"i":1,"service":"body","why":"bumper scuff"}]'; } return null; };
+  w.run('2026-12-14T10:00:00Z');
+  const by = id => w.rows.__leads__.data.leads.find(l => l.id === id) || {};
+  ok(by('Lc1').service === 'amc' && by('Lc1').serviceWhy === 'non-fault accident', 'accident lead → accident management');
+  ok(by('Lc2').service === 'body', 'bumper lead → bodywork');
+  ok(by('Lc3').service === 'mech', 'already sorted lead left alone');
+  ok(seen.length === 1 && !/Joseph today/.test(seen[0]) && !/van hire/.test(seen[0]), 'staff messages and sorted leads not sent to the AI');
+  ok(ingest.length === 1 && ingest[0].channel === 'email' && ingest[0].sender_email === 'jo@test.com' && ingest[0].sender_name === 'Jo Bloggs' && /front brakes/.test(ingest[0].message_text), 'customer email → KITH Inbox lead');
+  w.run('2026-12-14T10:30:00Z');
+  ok(ingest.length === 1 && seen.length === 1, 'nothing sent twice');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
