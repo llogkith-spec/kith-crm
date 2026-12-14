@@ -65,7 +65,7 @@ function world(opts) {
     { name: 'Elvis', wa: '447700900004', roles: ['estimator'], days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '17:00' },
     { name: 'Ali', wa: '2348126024190', roles: ['adviser'], days: [1, 2, 3, 4, 5], start: '09:00', end: '18:00', tz: 'Africa/Lagos' }
   ];
-  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', billsDigest: '', vatPack: false, marketing: '', stuckRoll: [], kpiMonday: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
+  put('__manager__', { staff: opts.staff || staff, settings: Object.assign({ daily: [], reports: [], loganCheck: '', scorecard: '', cashForecast: '', tillCount: '', billsDigest: '', vatPack: false, payList: false, marketing: '', stuckRoll: [], kpiMonday: '', aishaAsks: '', signoffReminders: true, customerMsgs: true, customerMsgsFrom: '', autoSendLimit: 0, limits: { po: 120 } }, opts.settings || {}) });
   if (opts.pos) put('__pos__', { pos: opts.pos });
   if (opts.subs) put('__subs__', { subs: opts.subs });
   if (opts.mechanics) put('__mechanics__', { mechanics: opts.mechanics });
@@ -2868,6 +2868,29 @@ console.log('139. New accident claim form → Logan texted once; at-fault also e
   ok(!!w.job('acc-af-x1').claimAlertAt && !!w.job('acc-nf1').claimAlertAt, 'marked as told');
   const n = w.outbox().length; w.run('2026-12-14T10:10:00Z');
   ok(!w.outbox().slice(0, w.outbox().length - n).some(x => /NEW ACCIDENT CLAIM/.test(x.text)) && globalThis.__mails.length === 1, 'told once only');
+}
+
+console.log('140. Payments as ONE numbered list, one reply for all (Logan 14 Dec: "how am I supposed to message each one individually")');
+{
+  const old = T('2026-12-10T10:00:00Z');
+  const w = world({ settings: { payList: true, aishaAsks: 'Logan' }, jobs: [
+    { id: 'P1', reg: 'PA11AAA', name: 'Ann', stage: 'receivable', stageAt: old, quote: 100 },
+    { id: 'P2', reg: 'PA22BBB', name: 'Bob', stage: 'receivable', stageAt: T('2026-12-11T10:00:00Z'), quote: 200 },
+    { id: 'P3', reg: 'PA33CCC', name: 'Cat', stage: 'receivable', stageAt: T('2026-12-12T10:00:00Z'), quote: 300 },
+    { id: 'P4', reg: 'PA44DDD', name: 'Dan', stage: 'receivable', stageAt: T('2026-12-13T10:00:00Z'), quote: 400 } ] });
+  w.run('2026-12-14T09:00:00Z'); w.run('2026-12-14T10:01:00Z'); w.run('2026-12-14T10:30:00Z');
+  const lists = to(w, L).filter(m => /have these been paid\?/.test(m.text));
+  ok(lists.length === 1 && /1\) .*PA44DDD/.test(lists[0].text) && /4\) .*PA11AAA/.test(lists[0].text), 'one list, newest first');
+  ok(!w.outbox().some(m => /has the customer paid/.test(m.text)), 'no one-job-at-a-time "has the customer paid?"');
+  w.staffSays(L, '2026-12-14T10:40:00Z', '1 cash, 2 card 3 not paid friday\n4 paid');
+  w.run('2026-12-14T10:41:00Z');
+  ok(w.job('P4').paid && /cash/i.test(w.job('P4').payMethod || ''), '1 → P4 paid cash');
+  ok(w.job('P3').paid && /card/i.test(w.job('P3').payMethod || ''), '2 → P3 paid card');
+  ok(w.job('P2').payStatus === 'Not paid' && /^2026-12-1[89]$/.test(w.job('P2').payPromise || ''), '3 → P2 not paid, promised Friday (' + w.job('P2').payPromise + ')');
+  ok(w.job('P1').payStatus === 'Paid', '4 → P1 paid');
+  const rep = to(w, L).filter(m => /^💷 Saved 4/.test(m.text))[0];
+  ok(rep && /Still need:[^]*4\) PA11AAA: How did they pay/.test(rep.text), 'one reply back, asks how 4 was paid');
+  ok(w.ctx.aiPayListParse('1 2 3 card', 5).length === 3 && w.ctx.aiPayListParse('all paid cash', 2).length === 2 && w.ctx.aiPayListParse('4 part £50 cash', 5)[0].a === 'part £50 cash', 'parser: grouped numbers, "all", amounts kept');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
