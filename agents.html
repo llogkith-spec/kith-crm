@@ -81,7 +81,7 @@
 //   __leads__             — the customer chats: what customers sent in
 // The activity log keeps the last 1,200 actions (about 5 days), the outbox about 2,000 messages.
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
-let FB = {}, JOBS = {}, HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
+let TASKS = [], FB = {}, JOBS = {}, HB = null, ME = null, TAB = 'all', DAY = today(), Q = '', ACT = [], OB = [], LEADS = [], STAFF = [];
 const AG = {
   Sarah: { icon: '💬', role: 'Customers on WhatsApp — replies, prices, bookings, reminders' },
   Joseph: { icon: '🧭', role: 'Workshop manager — chases the team, sign-offs, reports' },
@@ -123,6 +123,7 @@ async function load() {
     const md = (m[0] && m[0].data) || {};
     ACT = (md.activity || []).map(a => Object.assign({}, a, { t: a.t || tms(a.at) }));
     STAFF = md.staff || [];
+    TASKS = ((md.tasks || {}).list || []);
     OB = (((o[0] && o[0].data) || {}).msgs || []).map(x => Object.assign({}, x, { t: x.t || tms(x.at) }));
     LEADS = (((l[0] && l[0].data) || {}).leads || []);
     render();
@@ -141,17 +142,34 @@ function agentOf(m) {
   }
   return '';
 }
+// 14 Dec 2026 (Logan: "I want to see what jobs the agents are doing"): every task Joseph is handling — who asked, who has it,
+// how long it's been, how many chases, and what was said when it was done. From __manager__.tasks (kept 2 weeks).
+function tasksView() {
+  const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; };
+  const open = TASKS.filter(t => (t.status === 'open' || t.status === 'stale') && match(t.text, t.to, t.by, t.id)).sort((a, b) => (b.chases || 0) - (a.chases || 0) || a.at - b.at);
+  const done = TASKS.filter(t => t.status === 'done' && t.doneSaid !== 'reminded' && match(t.text, t.to, t.by, t.id)).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 60);
+  const people = {}; open.forEach(t => people[t.to] = (people[t.to] || 0) + 1);
+  const row = (t, isOpen) => `<div class="item"><span class="t">${esc(t.id)}</span><b>${esc(t.by)} → ${esc(t.to)}</b>: ${esc(t.text)}` +
+    `<div class="sub" style="margin-top:4px">${isOpen ? 'set ' + ago(t.at) + ' ago' + (t.due ? ' · due ' + new Date(t.due).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '') +
+      (t.chases ? ' · chased ' + t.chases + '×' : ' · not chased yet') + (t.status === 'stale' ? ' · <span class="pill red">' + esc(t.to) + ' not answering — Joseph stopped chasing</span>' : t.chases >= 3 ? ' · <span class="pill amber">slow</span>' : '')
+      : '✅ done ' + ago(t.doneAt || t.at) + ' ago by ' + esc(t.doneBy || t.to) + (t.doneSaid ? ' — "' + esc(String(t.doneSaid).slice(0, 160)) + '"' : '')}</div></div>`;
+  let h = '<h2>Who has what</h2><div class="kpis">' + (Object.keys(people).length ? Object.entries(people).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<div class="kpi"><b>${c}</b><span>${esc(n)}</span></div>`).join('') : '<div class="kpi"><b>0</b><span>nothing open</span></div>') + '</div>';
+  h += '<h2>Open tasks (' + open.length + ')</h2>' + (open.length ? open.map(t => row(t, true)).join('') : '<div class="empty">No open tasks. Tell Joseph what needs doing and who should do it.</div>');
+  h += '<h2>Done (last 2 weeks)</h2>' + (done.length ? done.map(t => row(t, false)).join('') : '<div class="empty">Nothing done yet.</div>');
+  return h;
+}
 const SARAH_PING = /AI handover|Needs you|HIRE CAR|Booked in|Sarah booked|Sarah's chats|Voicemail|answered a call|Courtesy car|KITH inbox ·/;
 const match = (...xs) => !Q || xs.join(' ').toLowerCase().includes(Q);
 function render() {
   document.getElementById('dayname').textContent = new Date(DAY + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) + (DAY === today() ? ' (today)' : '');
-  document.getElementById('tabs').innerHTML = [['all', 'All three'], ['Sarah', '💬 Sarah'], ['Joseph', '🧭 Joseph'], ['Aisha', '💷 Aisha'], ['staff', '👥 Team']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
+  document.getElementById('tabs').innerHTML = [['all', 'All three'], ['tasks', '📋 Tasks (' + TASKS.filter(t => t.status === 'open' || t.status === 'stale').length + ' open)'], ['Sarah', '💬 Sarah'], ['Joseph', '🧭 Joseph'], ['Aisha', '💷 Aisha'], ['staff', '👥 Team']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
   const act = ACT.filter(a => dayOf(a.t) === DAY), ob = OB.filter(m => dayOf(m.t) === DAY);
   const inbound = []; LEADS.forEach(l => (l.messages || []).forEach(m => { if (m.dir === 'in' && dayOf(m.t) === DAY) inbound.push({ l, m }); }));
   const oldest = ACT.length ? Math.min(...ACT.map(a => a.t || Infinity)) : 0;
   const note = oldest && new Date(DAY + 'T23:59:59Z').getTime() < oldest ? '<p class="sub">⚠ The activity log only goes back to ' + new Date(oldest).toLocaleDateString('en-GB') + ' — older days show messages only.</p>' : '';
   let h = health() + note;
-  if (TAB === 'all') h += overview(act, ob, inbound);
+  if (TAB === 'tasks') h = health() + tasksView();
+  else if (TAB === 'all') h += overview(act, ob, inbound);
   else if (TAB === 'Sarah') h += sarah(ob, inbound, act);
   else if (TAB === 'staff') h += team(act, ob);
   else h += staffAgent(TAB, act, ob);
