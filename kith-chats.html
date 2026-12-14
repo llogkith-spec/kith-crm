@@ -428,7 +428,7 @@ function claimFormText(l, kind) {
   const reg = String(l.reg || '').toUpperCase().replace(/\s+/g, ''); if (/^[A-Z0-9]{2,8}$/.test(reg)) q.set('reg', reg);
   const link = CLAIM_FORMS[kind] + (q.toString() ? '?' + q : '');
   $('txt').value = kind === 'at-fault'
-    ? 'Hi' + (first ? ' ' + first : '') + ', we can deal with your insurer and get the car repaired for you. Please fill in this form — it asks for your insurer details and six photos: ' + link + ' — KITH Cars'
+    ? 'Hi' + (first ? ' ' + first : '') + ', we can deal with your insurer and get the car repaired for you. Please fill in this form — it asks for your insurer details, and photos if you can take them: ' + link + ' — KITH Cars'
     : 'Hi' + (first ? ' ' + first : '') + ', sorry to hear about the accident. We can handle the whole claim with the other driver\'s insurer for you. Please fill in this short form and we\'ll take it from there: ' + link + ' — KITH Cars';
   $('txt').focus(); $('txt').dispatchEvent(new Event('input'));
 }
