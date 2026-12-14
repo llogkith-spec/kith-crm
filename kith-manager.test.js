@@ -2824,5 +2824,25 @@ console.log('138. Stuck-jobs lists: each person gets one list of jobs not moving
   ok(/Still not moved after 3 lists:[^]*ST11UCK/.test(all) && /⚠️ on list 3/.test(all), 'third list unmoved → Logan by reg');
 }
 
+console.log('139. New accident claim form → Logan texted once; at-fault also emailed; old claims left alone (Logan 14 Dec)');
+{
+  globalThis.__mails = [];
+  const w = world({ jobs: [
+    { id: 'acc-af-x1', name: 'Ann', reg: 'AF11AUL', phone: '07700900111', stage: 'intake', createdAt: '2026-12-14T09:50:00Z',
+      accidentClaim: { type: 'at-fault', submittedAt: '2026-12-14T09:50:00Z', answers: { ownName: 'Ann', reg: 'AF11AUL', insurer: 'Admiral', desc: 'Went into the back of a van' }, photos: { front: 'https://x/f.jpg' } } },
+    { id: 'acc-nf1', name: 'Bob', reg: 'NF22AUL', stage: 'intake', accidentClaim: { submittedAt: '2026-12-14T09:40:00Z', answers: { dmgDesc: 'Rear ended at lights' } } },
+    { id: 'acc-old', name: 'Cat', reg: 'OL33DDD', stage: 'intake', accidentClaim: { submittedAt: '2026-12-10T09:00:00Z', answers: {} } } ] });
+  { const orig = w.ctx.apProp; w.ctx.apProp = (k, d) => (k === 'CLAIM_EMAIL' ? 'claims@test' : orig(k, d)); }
+  w.run('2026-12-14T10:00:00Z');
+  const t = to(w, L).map(x => x.text).join('\n---\n');
+  ok(/NEW ACCIDENT CLAIM — AT FAULT \(their own insurer: Admiral\)[^]*AF11AUL[^]*back of a van[^]*amc\.html/.test(t), 'Logan texted about the at-fault claim');
+  ok(/NEW ACCIDENT CLAIM — NON-FAULT[^]*NF22AUL/.test(t), 'and the non-fault one');
+  ok(!/OL33DDD/.test(t), 'old claim left alone');
+  ok(globalThis.__mails.length === 1 && /AT FAULT/.test(globalThis.__mails[0].subj) && /insurer: Admiral/.test(globalThis.__mails[0].body) && /front: https:\/\/x\/f\.jpg/.test(globalThis.__mails[0].body), 'at-fault emailed with answers + photos');
+  ok(!!w.job('acc-af-x1').claimAlertAt && !!w.job('acc-nf1').claimAlertAt, 'marked as told');
+  const n = w.outbox().length; w.run('2026-12-14T10:10:00Z');
+  ok(!w.outbox().slice(0, w.outbox().length - n).some(x => /NEW ACCIDENT CLAIM/.test(x.text)) && globalThis.__mails.length === 1, 'told once only');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

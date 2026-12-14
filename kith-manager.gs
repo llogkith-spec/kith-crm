@@ -348,6 +348,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { alStep(R, leads, cfg, live); });
   apSafe(function () { mgUndoStep(R, jobs, live); });   // 0e. "undo" — puts back Joseph's last invoice / estimate change (2 Dec 2026)
   apSafe(function () { mgCallStep(R, leads, cfg, live); });     // 0f. Sarah followed up, no reply → Elvis calls them (Logan 3 Dec)
+  apSafe(function () { mgClaimAlertStep(R, rows, live); });    // 0j. a new accident claim form → Logan told at once (Logan 14 Dec)
   apSafe(function () { mgEmailStep(R, live); });               // 0i. every inbox email sorted and given to someone (Logan 14 Dec)
   apSafe(function () { mgTaskStep(R, cfg, live); });            // 0h. tasks people gave Joseph: chase the owner, report back (Logan 3 Dec)
   apSafe(function () { mgGarageStep(R, jobs, cfg, live); });    // 0g. car already in the workshop, job stuck in estimating / sign-off → Sudha (Logan 3 Dec)
@@ -2480,6 +2481,46 @@ var MG_EMAIL_CATS = {
   reviews:  { label: 'Reviews', role: 'director', ping: true },
   other:    { label: 'Other / no action', role: '', ping: false }
 };
+// ── 14 Dec 2026 (Logan: "will this form come to me… get this sorted"). Every new accident claim form (acc-… job: the
+// at-fault form or the website non-fault form) → Logan gets a text straight away with the key details and the board link.
+// At-fault ones are emailed too (the website already emails the non-fault ones). Said once: claimAlertAt on the claim.
+// Only claims from the last day — older ones (before this went live) are left alone.
+var MG_CLAIM_ALERT_HOURS = 24;
+var MG_AMC_URL = 'https://llogkith-spec.github.io/kith-crm/amc.html';
+function mgClaimAlertStep(R, rows, live) {
+  if (!R.logan) return;
+  (rows || []).forEach(function (r) {
+    var j = (r && r.data) || {}, id = String(j.id || (r && r.id) || '');
+    if (!/^acc-/.test(id) || j.claimAlertAt || j.deleted || j.mergedInto) return;
+    var c = j.accidentClaim || {}, a = c.answers || {};
+    var at = Date.parse(c.submittedAt || j.createdAt || j.enquiredAt || '') || 0;
+    if (!at || R.now - at > MG_CLAIM_ALERT_HOURS * 3600e3) return;
+    var af = c.type === 'at-fault' || /^acc-af-/.test(id);
+    var who = [j.name || a.ownName, j.reg || a.reg, j.phone || a.ownTel].filter(Boolean).join(' · ');
+    var what = apOneLine(a.desc || a.dmgDesc || j.work || '', 140);
+    var text = '🚨 NEW ACCIDENT CLAIM — ' + (af ? 'AT FAULT (their own insurer' + (a.insurer ? ': ' + a.insurer : '') + ')' : 'NON-FAULT') +
+      '\n' + (who || 'no name given') + (what ? '\n' + what : '') + '\nOpen it: ' + MG_AMC_URL;
+    j.id = id;
+    if (!R.sayNow(R.logan, text, j, 'Joseph') || !live) return;
+    if (af) apSafe(function () { mgClaimEmail(R, j, c, a, text); });
+    apCasJob(id, function (x) {
+      x.claimAlertAt = new Date(R.now).toISOString();
+      x.log = (x.log || []).concat([{ t: apTs(), s: '🚨 Logan told about the new claim' + (af ? ' (text + email)' : ' (text)') }]);
+      return x;
+    });
+  });
+}
+function mgClaimEmail(R, j, c, a, text) {
+  if (typeof MailApp === 'undefined') return;
+  var to = (R.logan && R.logan.email) || apProp('CLAIM_EMAIL') ||
+    apSafe(function () { return Session.getEffectiveUser().getEmail(); }, '');
+  if (!to) return;
+  var photos = c.photos || {}, lines = Object.keys(a).map(function (k) { return k + ': ' + String(a[k]).slice(0, 500); });
+  var pics = Object.keys(photos).map(function (k) { return k + ': ' + photos[k]; }).concat((c.damage || []).map(function (u, i) { return 'damage ' + (i + 1) + ': ' + u; }));
+  MailApp.sendEmail(to, 'NEW ACCIDENT CLAIM (AT FAULT) — ' + [j.reg || a.reg, j.name || a.ownName].filter(Boolean).join(' · '),
+    text + '\n\n— Their answers —\n' + lines.join('\n') + (pics.length ? '\n\n— Photos —\n' + pics.join('\n') : '') + '\n\nClaim ref: ' + String(j.id).toUpperCase());
+}
+
 function mgEmailRule(from, subject, body) {
   var t = (from + ' ' + subject + ' ' + String(body || '').slice(0, 600)).toLowerCase();
   if (/no-?reply|newsletter|unsubscribe|mailer-daemon|notifications?@/.test(String(from).toLowerCase()) && !/invoice|statement|claim|review/.test(t)) return 'other';
