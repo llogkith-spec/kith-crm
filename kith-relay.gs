@@ -912,7 +912,7 @@ function sendEmail(b) {
 }
 
 function relayAi(body) {
-  var prompt = String(body.prompt || '').slice(0, 30000); if (!prompt.trim()) return { ok: false, error: 'nothing to ask' };
+  var prompt = String(body.prompt || '').slice(0, 30000); if (!prompt.trim() && !(body.payload && body.payload.messages)) return { ok: false, error: 'nothing to ask' };
   var c = CacheService.getScriptCache(), k = 'aicalls:' + Utilities.formatDate(new Date(), 'Europe/London', 'yyyyMMddHH'), n = +(c.get(k) || 0);
   if (n >= 300) return { ok: false, error: 'too many AI calls this hour — try again shortly' };
   c.put(k, String(n + 1), 3700);
