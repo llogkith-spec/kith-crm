@@ -21642,12 +21642,18 @@ async function prepImage(file,maxPx){
   }
 }
 // Shared call so every scanner behaves the same way
+// 14 Dec 2026 (PO invoice scan said "Could not read invoice — Load failed"): the old Gemini proxy is gone — scanners ask
+// Claude through the KITH relay (action 'ai' with the photo). text/plain so the browser sends it without a pre-check.
+async function aiScanRaw(prompt,image,mimeType){
+  const url=relayUrl(),secret=RELAY_SECRET_LOCAL||CHANNELS.secret||'';
+  if(!url||!secret)throw new Error('the relay isn\'t set up on this device (Settings → Channels)');
+  const resp=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'ai',secret,prompt,image,mimeType})});
+  const data=await resp.json().catch(()=>({}));
+  if(!data.ok)throw new Error(data.error||('relay '+resp.status));
+  return data.text||'';
+}
 async function aiScan(prep,prompt){
-  const resp=await fetch(AI_PROXY,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({prompt,image:prep.base64,mimeType:prep.mimeType})});
-  if(!resp.ok)throw new Error('AI proxy HTTP '+resp.status);
-  const data=await resp.json();
-  const raw=(data.response||data.text||'').replace(/```json|```/g,'').trim();
+  const raw=(await aiScanRaw(prompt,prep.base64,prep.mimeType)).replace(/```json|```/g,'').trim();
   if(!raw)throw new Error('Empty response from AI');
   const a=raw.indexOf('{'),b=raw.lastIndexOf('}');
   return JSON.parse(a>=0&&b>a?raw.slice(a,b+1):raw);
@@ -21704,10 +21710,8 @@ async function scanRONote(input){
   try{
     const prep=await prepImage(file);
     const base64=prep.base64;
-    const resp=await fetch(AI_PROXY,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({prompt:'Extract from this returns note: {"ref":"return reference or RMA number","notes":"any notes or instructions visible"}. Return only valid JSON.',image:base64,mimeType:prep.mimeType})});
-    const data=await resp.json();
-    const parsed=JSON.parse((data.response||data.text||'').replace(/```json|```/g,'').trim());
+    const txt=await aiScanRaw('Extract from this returns note: {"ref":"return reference or RMA number","notes":"any notes or instructions visible"}. Return only valid JSON.',base64,prep.mimeType);
+    const parsed=JSON.parse(txt.replace(/```json|```/g,'').trim().replace(/^[^{]*/,'').replace(/[^}]*$/,''));
     if(parsed.ref){const r=document.getElementById('po-ret-ref');if(r)r.value=parsed.ref;}
     if(parsed.notes){const n=document.getElementById('po-ret-note');if(n)n.value=parsed.notes;}
     status.textContent='Scanned OK';status.style.color='var(--green)';
