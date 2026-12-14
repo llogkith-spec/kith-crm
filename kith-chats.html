@@ -392,6 +392,7 @@ function renderChat(scroll) {
   h += '</div><div class="compose">' +
     (l.channel === 'whatsapp' && !windowOpen ? '<div class="warn">⚠ Their last message was over 24 hours ago — WhatsApp may not deliver a free-typed reply. Call them, or wait for them to message.</div>' : '') +
     (l.channel !== 'whatsapp' ? '<div class="warn">This came in by ' + esc(l.channel || 'another channel') + ' — your reply goes to their phone by WhatsApp/text.</div>' : '') +
+    '<div class="r" style="gap:.4rem;margin-bottom:.4rem"><button class="btn" id="cfNon" title="Fills the box with the non-fault claim form link — check it, then Send">📝 Non-fault form</button><button class="btn" id="cfAt" title="Fills the box with the at-fault claim form link — check it, then Send">📝 At-fault form</button></div>' +
     '<div class="r"><textarea id="txt" rows="1" placeholder="Type a reply to ' + esc(nameOf(l).split(' ')[0]) + '…"></textarea><button class="btn gold" id="send">Send</button></div>' +
     (l.channel === 'whatsapp' && !a.paused ? '<label><input type="checkbox" id="stopAi"> Take over — Sarah stops on this chat</label>' : '') + '</div>';
   const keep = $('txt') && $('txt').value, keepNote = $('cnote') && $('cnote').value;
@@ -416,6 +417,20 @@ function renderChat(scroll) {
   ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; };
   ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(l.id); };
   $('send').onclick = () => send(l.id);
+  $('cfNon').onclick = () => claimFormText(l, 'non-fault');
+  $('cfAt').onclick = () => claimFormText(l, 'at-fault');
+}
+// 14 Dec (Logan: at-fault form the AI can toggle and send): same two links Sarah uses (adviser.ts CLAIM_FORMS)
+const CLAIM_FORMS = { 'non-fault': 'https://www.kithcars.com/accident-claim', 'at-fault': 'https://llogkith-spec.github.io/kith-crm/at-fault-claim.html' };
+function claimFormText(l, kind) {
+  const q = new URLSearchParams(), first = String(nameOf(l) || '').split(' ')[0];
+  if (l.name) q.set('name', l.name); if (l.phone) q.set('tel', l.phone);
+  const reg = String(l.reg || '').toUpperCase().replace(/\s+/g, ''); if (/^[A-Z0-9]{2,8}$/.test(reg)) q.set('reg', reg);
+  const link = CLAIM_FORMS[kind] + (q.toString() ? '?' + q : '');
+  $('txt').value = kind === 'at-fault'
+    ? 'Hi' + (first ? ' ' + first : '') + ', we can deal with your insurer and get the car repaired for you. Please fill in this form — it asks for your insurer details and six photos: ' + link + ' — KITH Cars'
+    : 'Hi' + (first ? ' ' + first : '') + ', sorry to hear about the accident. We can handle the whole claim with the other driver\'s insurer for you. Please fill in this short form and we\'ll take it from there: ' + link + ' — KITH Cars';
+  $('txt').focus(); $('txt').dispatchEvent(new Event('input'));
 }
 
 /* ---------- actions ---------- */
