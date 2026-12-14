@@ -2522,6 +2522,17 @@ function mgClaimEmail(R, j, c, a, text) {
     text + '\n\n— Their answers —\n' + lines.join('\n') + (pics.length ? '\n\n— Photos —\n' + pics.join('\n') : '') + '\n\nClaim ref: ' + String(j.id).toUpperCase());
 }
 
+// 14 Dec (Logan: "must show all emails, attached etc"): the attachments of every message in the thread — name, type,
+// size and which message — so the Emails tab lists them. The files themselves stay in Gmail (not copied anywhere).
+function mgEmailAtts(msgs) {
+  var out = [];
+  msgs.forEach(function (m, i) {
+    (apSafe(function () { return m.getAttachments({ includeInlineImages: false }) || []; }, []) || []).forEach(function (b) {
+      out.push({ m: i, name: String(b.getName() || 'file').slice(0, 120), type: String(b.getContentType() || ''), size: b.getSize ? b.getSize() : 0 });
+    });
+  });
+  return out.slice(0, 30);
+}
 function mgEmailRule(from, subject, body) {
   var t = (from + ' ' + subject + ' ' + String(body || '').slice(0, 600)).toLowerCase();
   if (/no-?reply|newsletter|unsubscribe|mailer-daemon|notifications?@/.test(String(from).toLowerCase()) && !/invoice|statement|claim|review/.test(t)) return 'other';
@@ -2546,13 +2557,16 @@ function mgEmailStep(R, live) {
   var row = apSafe(function () { return apGetRow('__emails__').data; }, null) || {};
   if (row.scanAt && R.now - row.scanAt < 5 * 60e3) return;
   var me = String(apSafe(function () { return Session.getEffectiveUser().getEmail(); }, '') || 'kithcarsinfo@gmail.com').toLowerCase();
-  var threads = apSafe(function () { return GmailApp.search('in:inbox newer_than:3d -category:promotions -category:social', 0, 40); }, []) || [];
+  // 14 Dec (Logan: "this must show all emails, attached etc"): every inbox email (Promotions / Social too), last 7 days
+  var threads = apSafe(function () { return GmailApp.search('in:inbox newer_than:7d', 0, 60); }, []) || [];
+  var saves = [];
   var known = {}; (row.list || []).forEach(function (e) { known[e.id] = e; });
   var fresh = [], seen = {};
   threads.forEach(function (th) {
     var id = th.getId(), msgs = th.getMessages(); if (!msgs || !msgs.length) return;
     var last = msgs[msgs.length - 1], ours = String(last.getFrom() || '').toLowerCase().indexOf(me) >= 0;
     seen[id] = { answered: ours, lastAt: last.getDate().getTime(), n: msgs.length };
+    if (!known[id] || known[id].savedN !== msgs.length) saves.push({ id: id, msgs: msgs, prev: known[id] || null });
     if (known[id]) return;
     var inMsg = msgs.filter(function (m) { return String(m.getFrom() || '').toLowerCase().indexOf(me) < 0; })[0];
     if (!inMsg) return;                                                       // we started it and nobody's answered
@@ -2580,10 +2594,13 @@ function mgEmailStep(R, live) {
     }
     mgAct(R, 'email', null, e.to || '-', 'Email from ' + apOneLine(e.from, 60) + ' "' + apOneLine(e.subject, 70) + '" → ' + c.label + (e.to ? ' → ' + e.to : ''), null, null, 'Joseph');
   });
+  var saved = {};
+  saves.forEach(function (sv) { saved[sv.id] = { atts: apSafe(function () { return mgEmailAtts(sv.msgs); }, []) || [], n: sv.msgs.length }; });
   apCasRow('__emails__', function (d) {
     d = d || {}; var list = fresh.concat(d.list || []);
-    list.forEach(function (e) { var s = seen[e.id]; if (s) { e.lastAt = s.lastAt; e.n = s.n; if (s.answered && e.status !== 'answered') { e.status = 'answered'; e.answeredAt = R.now; } } });
-    d.list = list.slice(0, 400); d.scanAt = R.now; return d;
+    list.forEach(function (e) { var s = seen[e.id]; if (s) { e.lastAt = s.lastAt; e.n = s.n; if (s.answered && e.status !== 'answered') { e.status = 'answered'; e.answeredAt = R.now; } }
+      var sv = saved[e.id]; if (sv) { e.atts = sv.atts; e.savedN = sv.n; } });
+    d.list = list.slice(0, 600); d.scanAt = R.now; return d;
   });
 }
 // A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.

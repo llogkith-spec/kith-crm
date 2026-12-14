@@ -2553,6 +2553,32 @@ console.log('139. Email agent: every inbox email sorted, given to someone, shown
   ok(by('tA').status === 'answered' && list().length === 4, 'our reply → answered, nothing added twice');
 }
 
+
+console.log('139b. Emails tab: every email (promotions too), each email\'s attachments listed — files stay in Gmail (Logan 14 Dec: "must show all emails, attached")');
+{
+  const w = world({ jobs: [], props: { SB_URL: 'https://sb.test', SB_KEY: 'k' } });
+  const puts = []; const f0 = w.ctx.UrlFetchApp.fetch;
+  w.ctx.UrlFetchApp.fetch = (u, o) => { if (/storage\/v1\/object\//.test(u)) puts.push(u); return f0(u, o); };
+  let q = ''; let att2 = false;
+  const blob = (name, type, size) => ({ getName: () => name, getContentType: () => type, getSize: () => size, getBytes: () => Buffer.from('x') });
+  const mk = (from, sub, body, at, atts) => ({ getFrom: () => from, getSubject: () => sub, getPlainBody: () => body, getDate: () => new Date(T(at)), getAttachments: () => atts || [] });
+  const msgs1 = [mk('Jo <jo@test.com>', 'Photos of my bumper', 'Here are the photos', '2026-12-14T09:00:00Z', [blob('front.jpg', 'image/jpeg', 2e5), blob('huge.mov', 'video/quicktime', 50e6)])];
+  w.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'kithcarsinfo@gmail.com' }) };
+  w.ctx.GmailApp = { search: x => { if (/in:inbox newer/.test(x)) q = x; return [{ getId: () => 'tX', getMessages: () => att2 ? msgs1.concat([mk('Jo <jo@test.com>', 'Re: Photos', 'and the logbook', '2026-12-14T11:00:00Z', [blob('v5c.pdf', 'application/pdf', 1e5)])]) : msgs1 },
+    { getId: () => 'tP', getMessages: () => [mk('Deals <offers@shop.test>', '50% off', 'big sale', '2026-12-14T08:00:00Z')] }]; } };
+  w.ctx.mgLLM = () => '[{"i":0,"cat":"other","why":"marketing"}]';
+  w.run('2026-12-14T10:00:00Z');
+  const list = () => ((w.rows.__emails__ || {}).data || {}).list || [];
+  const e = () => list().find(x => x.id === 'tX') || {};
+  ok(!/category/.test(q) && /newer_than:7d/.test(q), 'promotions / social not skipped, last 7 days');
+  ok(list().some(x => x.id === 'tP' && x.cat === 'other'), 'a promotion shows (as no action)');
+  ok(e().atts && e().atts.length === 2 && e().atts[0].name === 'front.jpg' && e().atts[1].size === 50e6, 'attachments listed with type and size');
+  ok(!puts.length && !e().thread && !JSON.stringify(list()).includes('Here are the photos the'), 'nothing copied to storage');
+  att2 = true; w.run('2026-12-14T11:05:00Z');
+  ok(e().atts.length === 3 && e().atts[2].name === 'v5c.pdf' && e().atts[2].m === 1, 'new message → its attachment added');
+  ok(list().filter(x => x.id === 'tX').length === 1, 'still one entry for the thread');
+}
+
 console.log('128. Marketing pack: lead sources + posts from real jobs with photos, no names/regs (Logan 8 Dec, item 21)');
 {
   const w = world({ settings: { marketing: '10:00' }, jobs: [{ id: 'MK1', reg: 'MK19AAA', name: 'Mo Khan', make: 'BMW', model: '320d', stage: 'review', stageAt: T('2026-12-06T10:00:00Z'), work: 'front bumper respray', photos: 'https://p/a.jpg https://p/b.jpg' }],
