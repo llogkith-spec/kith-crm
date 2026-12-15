@@ -63,12 +63,13 @@ const LINES = {
   service:    { label: 'Servicing & MOT', speed: 10, test: c => c.line === 'mechanical' && (c.sub === 'servicing' || c.sub === 'mot'), cols: JOB_COLS('Price', 'Fixed price — send it straight away, no estimate needed') },
   mechanical: { label: 'Mechanical repairs', speed: 15, test: c => c.line === 'mechanical' && c.sub === 'repairs', cols: JOB_COLS('Estimate (labour + parts)', 'Get labour + parts priced, sign off, send the estimate') },
   bodywork:   { label: 'Bodywork', speed: 15, test: c => c.line === 'bodywork', cols: JOB_COLS('Photos & estimate', 'Get photos of the damage, price per panel, send the estimate') },
-  tyres:      { label: 'Tyres · tuning · exhaust', speed: 10, test: c => ['tyres', 'tuning', 'exhaust'].includes(c.line), cols: JOB_COLS('Supplier price', 'Get the supplier / subcontractor price, send the quote') },
+  exhaust:    { label: 'Exhaust', speed: 10, test: c => c.line === 'exhaust', cols: JOB_COLS('Price', 'Price the exhaust parts + fitting, send the quote') },   // own pipeline (Logan 15 Dec)
+  tyres:      { label: 'Tyres · tuning', speed: 10, test: c => ['tyres', 'tuning'].includes(c.line), cols: JOB_COLS('Supplier price', 'Get the supplier / subcontractor price, send the quote') },
   fleet:      { label: 'Fleet & trade', speed: 30, fleet: true, cols: JOB_COLS('Estimate', 'Price it and email/WhatsApp the account contact') },
   accident:   { label: 'Accident management', board: 'amc.html', speed: 60 },
   recovery:   { label: 'Recovery', board: 'recovery.html', speed: 15 },
   rental:     { label: 'Rentals', board: 'rentals.html', speed: 60 } };
-const ORDER = ['service', 'mechanical', 'bodywork', 'tyres', 'fleet', 'accident', 'recovery', 'rental'];
+const ORDER = ['service', 'mechanical', 'bodywork', 'exhaust', 'tyres', 'fleet', 'accident', 'recovery', 'rental'];
 const SALES_STAGES = ['intake', 'range', 'labour', 'parts', 'financial', 'signoff', 'disapproved', 'contact', 'contacted', 'waiting', 'waiting2', 'later', 'ready'];
 const WON = ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog', 'done', 'accounts', 'receivable', 'review', 'followup'];
 let ME = null, LINE = new URLSearchParams(location.search).get('line') || '', JOBS = [], ALL = [], OTHER = {};
@@ -100,7 +101,7 @@ function lineOf(j) {
   const c = KITHLines.classify(j);
   if (c.by === 'default' && /body/i.test((j.jobType || '') + ' ' + (j.serviceType || ''))) return 'bodywork';
   if (c.by === 'default' && /service|mot/i.test(j.serviceType || '')) return 'service';
-  for (const k of ['service', 'mechanical', 'bodywork', 'tyres']) if (LINES[k].test(c)) return k;
+  for (const k of ['service', 'mechanical', 'bodywork', 'exhaust', 'tyres']) if (LINES[k].test(c)) return k;
   return 'mechanical'; // anything unclear goes to mechanical repairs
 }
 function createdMs(j) {

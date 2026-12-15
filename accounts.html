@@ -2649,7 +2649,7 @@ function slLineOf(j) {
 async function _renderLines() {
   var el = document.getElementById('report-view');
   el.innerHTML = '<div style="padding:40px;text-align:center;color:#888">Working out the margins…</div>';
-  var set = await _fcLoadSet(), costHr = parseFloat(set.labourCostHr) || 18;
+  var set = await _fcLoadSet(), costHr = parseFloat(set.labourCostHr) || 20;   // Logan 15 Dec: £20/hr
   var allJobs = await fetchCRMJobsFull(), allPOs = await fetchCRMPos(), range = monthRange(reportMonth + '-15');
   var poByJob = {}; allPOs.forEach(function (p) { if (p.jobId) (poByJob[p.jobId] = poByJob[p.jobId] || []).push(p); });
   var jobs = allJobs.filter(function (j) {
