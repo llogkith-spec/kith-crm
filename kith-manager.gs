@@ -1759,6 +1759,10 @@ function mgNewJobReg(t) {
 // "it should go into the inbox and get things sorted, and the estimate sent out so I can chase up"). A message with a
 // reg + a UK mobile + the work is a NEW job card — no "new job" words needed. Name = the words that aren't the reg,
 // the number or the work (the line with the number, or the words between reg and number).
+// 15 Dec 2026: a reg that already has a live job never gets a second one from a job card (the YR20KVE double)
+function mgRegLive(R, reg) {
+  return (R.jobs || []).some(function (j) { return mgReg(j) === reg && !j.mergedInto && !j.deleted && ['lost', 'done', 'followup', 'accounts', 'receivable', 'review'].indexOf(j.stage) < 0; });
+}
 function mgJobCard(text) {
   var t = String(text || '').replace(/\[job [^\]]*\]/g, '').trim(); if (!t) return null;
   var reg = (t.toUpperCase().replace(/[^A-Z0-9 \n]/g, ' ').match(/\b([A-Z]{2}\s?\d{2}\s?[A-Z]{3})\b/) || [])[1]; if (!reg) return null;
@@ -1823,7 +1827,7 @@ function mgInvMsg(R, p, text) {
   // 4 Dec 2026 (live, Logan: "BW19 OFU new job. Needs DPF solution and AdBlue solution" → "BW19OFU has 7 open jobs — which one?").
   // "new job" means a NEW job — never one of the car's old ones.
   if (MG_NEWJOB_RX.test(String(text || ''))) { var nr = mgNewJobReg(text); if (nr) return { newJob: true, reg: nr, rest: String(text) }; }
-  if (!/\bKC\s*[-–#]?\s*\d{3,6}\b/i.test(String(text || ''))) { var jc = mgJobCard(text); if (jc) return { newJob: true, reg: jc.reg, rest: String(text), card: jc }; }   // 15 Dec: reg + mobile + work = new job
+  if (!/\bKC\s*[-–#]?\s*\d{3,6}\b/i.test(String(text || ''))) { var jc = mgJobCard(text); if (jc && !mgRegLive(R, jc.reg)) return { newJob: true, reg: jc.reg, rest: String(text), card: jc }; }   // 15 Dec: reg + mobile + work = new job
   var kc = mgKcJobs(R, text);
   // 3 Dec 2026 (live): "KC-1963 remove …" got no answer at all — the job wasn't on the live board (paid / closed / lost)
   if (!kc.length) { var kn = (String(text || '').match(/\bKC\s*[-–#]?\s*(\d{3,6})\b/i) || [])[1];
