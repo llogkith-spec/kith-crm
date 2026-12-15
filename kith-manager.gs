@@ -2561,6 +2561,30 @@ function mgEmailWho(R, cat) {
 // sorted) and decides its service pipeline with the AI: mech / body / tyres / sub (MOT, tuning, alignment, DPF, AdBlue) /
 // amc (accident claim) / recovery / rentals / dealer (buying a car) / other (not a work enquiry). Saved on the lead as
 // service + serviceWhy; the Chats page groups by it and the job made from the chat goes in that pipeline.
+// The routing SOP Joseph sorts with (Logan 15 Dec: "super concise, super precise — all SOPs must be in here"). Built from
+// adviser.ts (what we do / don't do), the service-line split and Logan's profile rules. Logan's house rules are added on top.
+var MG_ROUTE_SOP = [
+  'You route new enquiries for KITH Cars (Hackbridge, SM6) to ONE service pipeline. Be exact. Never guess past the words.',
+  'PIPELINES:',
+  'mech = servicing (oil, interim, full, major), brakes, clutch, cambelt/timing belt, turbo, engine swap, suspension (shocks, springs, arms, bushes, drop links, ball joints), wheel bearings, alternator, battery, standard exhaust (flexi to back box), engine noise/running faults.',
+  'body = dents, scratches, scuffs, bumpers, panels, paint/respray, cracked bumper or light, kerbed/scuffed alloy refurb, private (non-claim) accident repair.',
+  'tyres = tyres, punctures, balancing (tyres from Croydon Pearly Tyres).',
+  'sub = MOT, remap/tuning, wheel alignment/tracking, DPF, AdBlue (all subcontracted).',
+  'amc = accident claim: not my fault, third party, insurer, claim, hire car after an accident, at-fault claim on own insurance.',
+  'recovery = breakdown, tow, stuck at the roadside, won\'t start where they are (subcontracted).',
+  'rentals = wants to hire a van or car from us.',
+  'dealer = wants to buy one of our cars, viewing, part-exchange, selling us their car.',
+  'other = not a customer job: supplier, invoice/payment, job seeker, spam, staff, wrong number, chat.',
+  'RULES:',
+  '1. Accident + claim/insurer/third party → amc, even if they ask about paint. Accident and paying privately → body.',
+  '2. "Won\'t start" at our garage or they can bring it → mech; stranded/needs collecting → recovery.',
+  '3. MOT with repairs → sub (the MOT is booked first). Service + MOT → mech.',
+  '4. Several jobs → the first or main one they want.',
+  '5. Only greeting/price with no job → sure "low", best guess from any detail, else mech.',
+  '6. Work we DON\'T do → still route it, and put the item in notDone: diagnostics/warning lights, electrical faults, gearbox rebuilds, JLR timing chains, air con re-gas, valeting/ceramic, wraps/tints/PPF, paintless dent removal or SMART repair, bent/buckled/cracked alloys, custom exhaust (straight pipe, deletes, welding), customer-supplied parts, high-voltage hybrid/EV work.',
+  'OUTPUT: JSON only, one per enquiry: [{"i":0,"service":"body","why":"rear bumper scuff","sure":"high","notDone":""}]',
+  'why = max 5 words, the customer\'s job in plain words. sure = "high" or "low".'
+].join('\n');
 var MG_SERVICES = { mech: 'Mechanical & servicing', body: 'Bodywork', tyres: 'Tyres', sub: 'MOT, tuning, alignment, DPF, AdBlue',
   amc: 'Accident management', recovery: 'Recovery', rentals: 'Rentals', dealer: 'Car sales', other: 'Not a work enquiry' };
 function mgServiceStep(R, live) {
@@ -2578,11 +2602,8 @@ function mgServiceStep(R, live) {
   }).slice(0, 10);
   if (!todo.length) return;
   var out = apSafe(function () {
-    return mgLLM('You sort new customer enquiries for KITH Cars (garage, bodyshop, accident management, recovery, van rentals and used car sales in Hackbridge, London) into the right service pipeline. ' +
-      'Services: mech (repairs, servicing, diagnostics, brakes, clutch, engine, exhaust, aircon, electrics), body (dents, scratches, bumpers, paint, panels, alloy refurb), tyres, ' +
-      'sub (MOT, remap/tuning, wheel alignment, DPF, AdBlue), amc (accident claim / not my fault / insurance claim / hire car after an accident), recovery (breakdown, towing, car won\'t start where they are), ' +
-      'rentals (hiring a van or car from us), dealer (wants to buy one of our cars, viewing, part-exchange), other (not a work enquiry: supplier, job seeker, spam, chat). ' +
-      'If several apply, pick the one the customer most wants first. Reply ONLY with JSON: [{"i":0,"service":"mech","why":"3-8 words"}]',
+    var rules = apSafe(function () { return apHouseRules('joseph'); }, '') || '';
+    return mgLLM(MG_ROUTE_SOP + (rules ? '\nLOGAN\'S HOUSE RULES (follow):\n' + rules + '\n' : ''),
       todo.map(function (l, i) {
         var ins = (l.messages || []).filter(function (m) { return m && m.dir === 'in' && m.text; }).slice(0, 4).map(function (m) { return String(m.text).slice(0, 300); });
         return i + '. ' + (l.what ? 'Form: ' + String(l.what).slice(0, 200) + '\n' : '') + 'Customer said: ' + ins.join(' / ');
@@ -2591,10 +2612,11 @@ function mgServiceStep(R, live) {
   if (!out) return;
   var s = String(out), arr = apSafe(function () { return JSON.parse(s.slice(s.indexOf('['), s.lastIndexOf(']') + 1)); }, []) || [];
   var set = {};
-  arr.forEach(function (a) { var l = todo[a && a.i]; if (l && MG_SERVICES[a.service]) set[l.id] = { service: a.service, why: String(a.why || '').slice(0, 80) }; });
+  arr.forEach(function (a) { var l = todo[a && a.i]; if (l && MG_SERVICES[a.service]) set[l.id] = { service: a.service, why: String(a.why || '').split(/\s+/).slice(0, 6).join(' ').slice(0, 50),
+    sure: a.sure === 'low' ? 'low' : 'high', notDone: a.notDone ? String(a.notDone).slice(0, 60) : '' }; });
   if (!Object.keys(set).length) return;
   apCasRow('__leads__', function (d) {
-    d = d || {}; (d.leads || []).forEach(function (l) { var x = l && set[l.id]; if (x && !l.service) { l.service = x.service; l.serviceWhy = x.why; l.serviceAt = R.now; } });
+    d = d || {}; (d.leads || []).forEach(function (l) { var x = l && set[l.id]; if (x && !l.service) { l.service = x.service; l.serviceWhy = x.why; l.serviceSure = x.sure; l.notDone = x.notDone || undefined; l.serviceAt = R.now; } });
     return d;
   });
   Object.keys(set).forEach(function (id) { mgAct(R, 'service', null, '-', 'Lead ' + id + ' → ' + MG_SERVICES[set[id].service] + ' (' + set[id].why + ')', null, null, 'Joseph'); });
