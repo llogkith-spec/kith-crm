@@ -2931,5 +2931,14 @@ console.log('142. A text with reg + name + mobile + work = a new job, no "new jo
   ok(to(w, L).some(m => /^🆕 .*AB12CDE/.test(m.text) && /Customer: Sam · 07700900123/.test(m.text)), 'Joseph confirms to Logan');
 }
 
+console.log('143. A job card for a reg that already has a live job does not make a second job (15 Dec)');
+{
+  const w2 = world({ jobs: [{ id: 'LV1', reg: 'YR20KVE', name: 'N', phone: '07700900222', stage: 'po', stageAt: T('2026-12-15T08:00:00Z'), work: 'MOT' }] });
+  w2.run('2026-12-15T14:00:00Z');
+  w2.staffSays(L, '2026-12-15T14:00:20Z', 'YR20KVE\nNeil 07700900333\nOil and filter change');
+  w2.ctx.mgrStep({ notes: [] }, T('2026-12-15T14:00:25Z'), true);
+  ok(!Object.keys(w2.rows).map(id => w2.rows[id].data).some(d => d && d.reg === 'YR20KVE' && d.stage === 'intake'), 'live job for that reg → no duplicate made');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

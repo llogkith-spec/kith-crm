@@ -355,6 +355,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 15 Dec: staff **texts** now get Joseph's fast reply like WhatsApp (relay `sms` → `mgFastReply`); a job card for a reg that already has a **live** job no longer makes a second job (`mgRegLive`, test 143).
 - 15 Dec: **text Joseph a job card (reg, name, mobile, work) → new job at Intake** (`mgJobCard`, test 142). Manager ✓, autopilot ✓.
 - 15 Dec: "💰 Sales by service" added to the phone All views → Related apps menu (first button).
 - 15 Dec: lead sorter now runs on the full routing SOP; Chats shows ❓check and ⛔ don't-do flags. Test 141 extended.
