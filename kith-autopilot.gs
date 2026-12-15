@@ -2193,6 +2193,13 @@ function apStepRange(out, now) {
 }
 
 // Why this job should NOT get an automatic range ('' = it should)
+// When the job reached its stage: stageAt, else createdAt, else its first log line (website jobs carry only an ISO 'at').
+function apJobStartMs(j) {
+  var n = parseFloat(j && j.stageAt); if (n > 1e12) return n;
+  var c = Date.parse((j && j.createdAt) || ''); if (c > 1e12) return c;
+  var lg = (j && j.log && j.log[0]) || {}, a = Date.parse(lg.at || '') || (typeof lg.t === 'number' ? lg.t : 0);
+  return a > 1e12 ? a : 0;
+}
 function apRangeWhyNot(j, leads, now) {
   if (!j || j.mergedInto || j.saidNo) return 'closed';
   if (j.stage !== 'intake' && j.stage !== 'range') return 'not at intake';
@@ -2200,7 +2207,7 @@ function apRangeWhyNot(j, leads, now) {
   var ar = j.autopilotRange || {};
   if (ar.skipped && (ar.tries || 0) >= 3) return 'tried three times';
   if (ar.skipped && /safety|could not tell/.test(ar.skipped)) return 'left for a person';
-  var at = parseFloat(j.stageAt) || 0;
+  var at = apJobStartMs(j);   // 15 Dec 2026: website instant-quote jobs have no stageAt — they were all 'too old'
   if (!at || now - at > apMaxAgeMs()) return 'too old';
   if (!String(j.work || '').trim()) return 'no work description';
   // Customer types that never get a rapid fire range
