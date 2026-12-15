@@ -103,15 +103,18 @@ function jobId() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', d = new Date();
   return 'J' + String(d.getFullYear() % 100).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + r; }
 function outMsg(kind, to, text, jobIdV) { return { id: 'MSG' + Date.now() + '-' + Math.floor(Math.random() * 999), kind, jobId: jobIdV || '', leadId: '', to: intl(to), email: '', route: ['whatsapp', 'sms'], text, smsText: text, status: 'queued', tries: 0, sentVia: '', error: '', by: 'Recovery page', at: new Date().toISOString(), t: Date.now() }; }
 
+// 15 Dec 2026 (Logan): recovery uncle's prices — £120 within 5 miles, £150 up to 8, £180 over 8. Used until Settings has a call-out price.
+const BANDS = [[5, 120], [8, 150], [Infinity, 180]];
+function bandOf(miles) { return BANDS.find(b => miles <= b[0]); }
 function priceOf(miles) {
   const base = num(CFG.base), inc = num(CFG.inc), per = num(CFG.mile);
-  if (!base && !per) return null;
+  if (!base && !per) return bandOf(miles)[1];
   return Math.round((base + Math.max(0, miles - inc) * per) * 100) / 100;
 }
 function showPrice() {
   const p = priceOf(num($('mi').value));
   $('price').textContent = p == null ? '£—' : '£' + p.toFixed(2);
-  $('priceHow').textContent = p == null ? 'Set the prices in Settings first — or type the price below.' : '£' + num(CFG.base).toFixed(2) + ' call-out (first ' + num(CFG.inc) + ' miles) + £' + num(CFG.mile).toFixed(2) + ' a mile after that';
+  $('priceHow').textContent = p == null ? 'Set the prices in Settings first — or type the price below.' : (!num(CFG.base) && !num(CFG.mile)) ? 'Price bands: £120 within 5 miles · £150 up to 8 · £180 over 8' : '£' + num(CFG.base).toFixed(2) + ' call-out (first ' + num(CFG.inc) + ' miles) + £' + num(CFG.mile).toFixed(2) + ' a mile after that';
   if (p != null && !$('pOver').dataset.touched) $('pOver').value = p.toFixed(2);
 }
 $('mi').oninput = showPrice; $('pOver').oninput = () => $('pOver').dataset.touched = '1';
@@ -119,7 +122,7 @@ $('mi').oninput = showPrice; $('pOver').oninput = () => $('pOver').dataset.touch
 async function load() {
   try { const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__recovery__&select=data', { headers: H })).json(); const d = (rows[0] || {}).data || {}; CFG = d.cfg || {}; LIST = d.list || []; }
   catch (e) { $('list').textContent = 'Could not load — check the connection.'; return; }
-  $('sName').value = CFG.name || ''; $('sPhone').value = CFG.phone || ''; $('sBase').value = CFG.base || ''; $('sInc').value = CFG.inc || ''; $('sMile').value = CFG.mile || ''; $('sClaim').value = CFG.claim || '';
+  $('sName').value = CFG.name || 'Recovery uncle'; $('sPhone').value = CFG.phone || ''; $('sBase').value = CFG.base || ''; $('sInc').value = CFG.inc || ''; $('sMile').value = CFG.mile || ''; $('sClaim').value = CFG.claim || '';
   if (!CFG.phone) $('setbox').open = true;
   showPrice(); render();
 }

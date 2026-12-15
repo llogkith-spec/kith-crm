@@ -2601,7 +2601,8 @@ function mgEmailWho(R, cat) {
 var MG_ROUTE_SOP = [
   'You route new enquiries for KITH Cars (Hackbridge, SM6) to ONE service pipeline. Be exact. Never guess past the words.',
   'PIPELINES:',
-  'mech = servicing (oil, interim, full, major), brakes, clutch, cambelt/timing belt, turbo, engine swap, suspension (shocks, springs, arms, bushes, drop links, ball joints), wheel bearings, alternator, battery, standard exhaust (flexi to back box), engine noise/running faults.',
+  'mech = servicing (oil, interim, full, major), brakes, clutch, cambelt/timing belt, turbo, engine swap, suspension (shocks, springs, arms, bushes, drop links, ball joints), wheel bearings, alternator, battery, engine noise/running faults.',
+  'exhaust = standard exhaust parts: flexi, back box, silencer, cat, downpipe, blowing/loud exhaust, tail pipe (own pipeline).',
   'body = dents, scratches, scuffs, bumpers, panels, paint/respray, cracked bumper or light, kerbed/scuffed alloy refurb, private (non-claim) accident repair.',
   'tyres = tyres, punctures, balancing (tyres from Croydon Pearly Tyres).',
   'sub = MOT, remap/tuning, wheel alignment/tracking, DPF, AdBlue (all subcontracted).',
@@ -2621,7 +2622,7 @@ var MG_ROUTE_SOP = [
   'why = max 5 words, the customer\'s job in plain words. sure = "high" or "low".'
 ].join('\n');
 var MG_SERVICES = { mech: 'Mechanical & servicing', body: 'Bodywork', tyres: 'Tyres', sub: 'MOT, tuning, alignment, DPF, AdBlue',
-  amc: 'Accident management', recovery: 'Recovery', rentals: 'Rentals', dealer: 'Car sales', other: 'Not a work enquiry' };
+  exhaust: 'Exhaust', amc: 'Accident management', recovery: 'Recovery', rentals: 'Rentals', dealer: 'Car sales', other: 'Not a work enquiry' };
 function mgServiceStep(R, live) {
   if (!live) return;
   var P = PropertiesService.getScriptProperties();
