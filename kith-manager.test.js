@@ -2920,5 +2920,16 @@ console.log('141. Joseph sorts each new lead into its service pipeline; customer
   ok(ingest.length === 1 && seen.length === 1, 'nothing sent twice');
 }
 
+console.log('142. A text with reg + name + mobile + work = a new job, no "new job" words (Logan 15 Dec)');
+{
+  const w = world({ jobs: [{ id: 'OLD1', reg: 'AB12CDE', name: 'Old Owner', phone: '07111111111', stage: 'lost', stageAt: T('2026-10-01T10:00:00Z') }] });
+  w.run('2026-12-15T14:30:00Z');
+  w.staffSays(L, '2026-12-15T14:38:00Z', 'Ab12cde\n\nSam 07700900123.\n\nOil and filter and brake fluid replacement');
+  w.run('2026-12-15T14:39:00Z');
+  const nj = Object.values(w.rows).map(r => r.data).find(d => d && d.reg === 'AB12CDE' && d.stage === 'intake');
+  ok(nj && nj.name === 'Sam' && nj.phone === '07700900123' && /Oil and filter and brake fluid/.test(nj.work), 'job made at Intake with name, number and work (' + JSON.stringify(nj && [nj.name, nj.phone, nj.work]) + ')');
+  ok(to(w, L).some(m => /^🆕 .*AB12CDE/.test(m.text) && /Customer: Sam · 07700900123/.test(m.text)), 'Joseph confirms to Logan');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
