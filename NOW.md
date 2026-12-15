@@ -105,6 +105,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+- 15 Dec (Logan): communication goes by text (Twilio) and shows in one place. Staff can text Joseph / Aisha back. A reg that already has a live job never gets a second job from a text.
 - 14 Dec (Logan): sales pipelines are **separate per service** on their own pages; speed is number one. Speed targets: service/MOT + tyres 10 min, mechanical + bodywork + recovery 15 min, fleet 30 min, accident/rentals 60 min. The job board stays THE pipeline — sales.html only reads it (and can mark Lost).
   3. **One page for everything** — chats, jobs, chases, sign-offs, all three agents in one view. → "KITH Chats" chat.
   4. **Sarah on Facebook / Instagram / email.** → "KITH Chats" chat.
@@ -354,6 +355,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 15 Dec: **Texting Joseph works like WhatsApp.** Staff texts get the fast reply (relay `sms` channel → `mgFastReply`). A text with a reg + a customer's mobile + the work, for a car with no live job, makes a new job (no "new job" words needed) with that name and mobile (`mgNewJobFromCard`). Team texts now end "Reply to this text, or on the KITH Team page" (was "not by text"). Test 142.
 - 15 Dec: "💰 Sales by service" added to the phone All views → Related apps menu (first button).
 - 15 Dec: lead sorter now runs on the full routing SOP; Chats shows ❓check and ⛔ don't-do flags. Test 141 extended.
 - 14 Dec: lead service-sorting agent (Joseph), customer emails + at-fault claims into the KITH Inbox, Chats shows the AI's reason. Test 141. Lead sources checked: website form, funnel, intake already go via the inbox; photo-quote, leadgen, b2b, recovery, rentals are staff tools, not lead forms. The website non-fault claim form lives in kithcars-v2 — not checked here.

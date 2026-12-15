@@ -2920,5 +2920,24 @@ console.log('141. Joseph sorts each new lead into its service pipeline; customer
   ok(ingest.length === 1 && seen.length === 1, 'nothing sent twice');
 }
 
+console.log('142. Logan texts "BL74LBV / Shaqeel 07960…  / Oil and filter…" (no "new job") → a new job with that name + mobile (15 Dec)');
+{
+  const w = world({ jobs: [{ id: 'OLD1', reg: 'BL74LBV', name: 'Someone Else', phone: '07700900111', make: 'Audi', model: 'A3', stage: 'lost', stageAt: T('2026-10-01T08:00:00Z'), work: 'Old' }] });
+  w.rows.__jobnos__ = { data: { map: {}, next: 3200 }, updated_at: 'x' };
+  w.run('2026-12-15T14:00:00Z');
+  w.staffSays(L, '2026-12-15T14:00:20Z', 'Bl74lbv\n\nShaqeel 07700900555.\n\nOil and filter and brake fluid replacement');
+  w.ctx.mgrStep({ notes: [] }, T('2026-12-15T14:00:25Z'), true);
+  const nj = Object.keys(w.rows).map(id => w.rows[id].data).find(d => d && d.reg === 'BL74LBV' && d.stage === 'intake');
+  ok(nj && nj.name === 'Shaqeel' && nj.phone === '07700900555' , 'new job: name + mobile from the text ' + JSON.stringify(nj && [nj.name, nj.phone, nj.make]));
+  ok(nj && /^Oil and filter and brake fluid replacement$/i.test(nj.work), 'work is just the work: ' + (nj && nj.work));
+  ok(to(w, L).some(m => /🆕 KC-3201 · BL74LBV/.test(m.text) && /Shaqeel · 07700900555/.test(m.text)), 'Logan gets the KC number and the customer');
+  // a car that already has a live job is NOT given a second one from a message like this
+  const w2 = world({ jobs: [{ id: 'LV1', reg: 'YR20KVE', name: 'N', phone: '07700900222', stage: 'po', stageAt: T('2026-12-15T08:00:00Z'), work: 'MOT' }] });
+  w2.run('2026-12-15T14:00:00Z');
+  w2.staffSays(L, '2026-12-15T14:00:20Z', 'YR20KVE Neil 07700900333 oil and filter');
+  w2.ctx.mgrStep({ notes: [] }, T('2026-12-15T14:00:25Z'), true);
+  ok(!Object.keys(w2.rows).map(id => w2.rows[id].data).some(d => d && d.reg === 'YR20KVE' && d.stage === 'intake'), 'live job for that reg → no duplicate made');
+}
+
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
