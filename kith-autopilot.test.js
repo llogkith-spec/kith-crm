@@ -182,6 +182,10 @@ console.log('3. Intake jobs: who gets a range');
   ok(/trade/.test(why(w.get('J2'), L, NOW)) && /walk-in/.test(why(w.get('J3'), L, NOW)) && /fixed price/.test(why(w.get('J4'), L, NOW)), 'reasons: trade, walk-in, fixed price');
   ok(/too old/.test(why(w.get('J5'), L, NOW)) && /UK mobile/.test(why(w.get('J6'), L, NOW)) && /inbox/.test(why(w.get('J7'), L, NOW)), 'reasons: old, landline, inbox handled');
   ok(/safety/.test(why(w.get('J8'), L, NOW)) && /bodywork/.test(why(w.get('J10'), L, NOW)) && /recovery/.test(why(w.get('J12'), L, NOW)), 'reasons: safety, bodywork, recovery');
+  // 15 Dec 2026: a website instant-quote job has no stageAt — only an ISO time on its first log line. It's new, not "too old".
+  const web = { stage: 'intake', work: 'Starlight headliner', custType: 'Retail', phone: '07700 900123', log: [{ at: new Date(NOW - 60e3).toISOString(), by: 'Website', text: 'Estimate sent' }] };
+  ok(!/too old/.test(why(web, L, NOW)), 'website job with no stageAt is not "too old" (' + why(web, L, NOW) + ')');
+  ok(w.ctx.apJobStartMs({ stageAt: NOW - 5 }) === NOW - 5 && w.ctx.apJobStartMs({ createdAt: new Date(NOW).toISOString() }) === NOW && w.ctx.apJobStartMs({}) === 0, 'start time: stageAt, createdAt, none');
 }
 
 console.log('4. On: the intake range goes out, template outside the window');
