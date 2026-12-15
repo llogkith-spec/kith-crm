@@ -354,6 +354,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 15 Dec: "💰 Sales by service" added to the phone All views → Related apps menu (first button).
 - 15 Dec: lead sorter now runs on the full routing SOP; Chats shows ❓check and ⛔ don't-do flags. Test 141 extended.
 - 14 Dec: lead service-sorting agent (Joseph), customer emails + at-fault claims into the KITH Inbox, Chats shows the AI's reason. Test 141. Lead sources checked: website form, funnel, intake already go via the inbox; photo-quote, leadgen, b2b, recovery, rentals are staff tools, not lead forms. The website non-fault claim form lives in kithcars-v2 — not checked here.
 - 14 Dec: **Aisha's payment questions as one numbered list, one reply for all** (kith-manager.gs `aiPayList`, test 140). Manager ✓, autopilot ✓, relay ✓.
