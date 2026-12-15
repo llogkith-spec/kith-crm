@@ -2497,7 +2497,7 @@ function apSmsReady() { return !!(apProp('TWILIO_SID') && apProp('TWILIO_TOKEN')
 var AP_TEAM_PAGE = 'https://llogkith-spec.github.io/kith-crm/kith-team.html';
 function apTeamSmsText(m) {
   var t = String(m.text || '').trim(); if (t.length > 1300) t = t.slice(0, 1297) + '…';
-  return t + '\n\nReply on the KITH Team page (not by text): ' + AP_TEAM_PAGE;
+  return t + '\n\nReply here by text, or on the KITH Team page: ' + AP_TEAM_PAGE;   // 15 Dec: texts now reach Joseph (Twilio inbound)
 }
 function apSendSms(to, text, doc) {
   if (typeof sendSms !== 'function') return { ok: false, error: 'kith-relay.gs v4 is not in this project', permanent: true };

@@ -1755,8 +1755,36 @@ function mgNewJobReg(t) {
   var m = flat.match(/\b([A-Z]{2}\s?\d{2}\s?[A-Z]{3})\b/) || flat.match(/\b([A-Z]{1,3}\s?\d{1,4}\s?[A-Z]{0,3})\b(?=.*\bNEW\b)/);
   return m ? m[1].replace(/\s+/g, '') : '';
 }
+// 15 Dec 2026 (Logan texted Joseph "Ab12cde / Sam 07700900123. / Oil and filter and brake fluid replacement":
+// "it should go into the inbox and get things sorted, and the estimate sent out so I can chase up"). A message with a
+// reg + a UK mobile + the work is a NEW job card — no "new job" words needed. Name = the words that aren't the reg,
+// the number or the work (the line with the number, or the words between reg and number).
+function mgJobCard(text) {
+  var t = String(text || '').replace(/\[job [^\]]*\]/g, '').trim(); if (!t) return null;
+  var reg = (t.toUpperCase().replace(/[^A-Z0-9 \n]/g, ' ').match(/\b([A-Z]{2}\s?\d{2}\s?[A-Z]{3})\b/) || [])[1]; if (!reg) return null;
+  var pm = t.match(/(?:\+?44\s?7|\b07)\d{3}\s?\d{3}\s?\d{3}\b/); if (!pm) return null;
+  var phone = pm[0].replace(/\D/g, '').replace(/^447/, '07').replace(/^44/, '0');
+  var regRx = new RegExp(reg.replace(/\s/g, '').split('').join('\\s*'), 'i');
+  var lines = t.split(/\n+/).map(function (l) { return l.trim(); }).filter(Boolean), name = '', work = [];
+  if (lines.length > 1) {
+    lines.forEach(function (l) {
+      var rest = l.replace(regRx, ' ').replace(pm[0], ' ').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '').replace(/\s{2,}/g, ' ');
+      if (!rest) return;
+      if (!name && (l.indexOf(pm[0]) >= 0 || (/^[A-Za-z][A-Za-z .'-]{0,30}$/.test(rest) && rest.split(/\s+/).length <= 3 && !/\b(oil|filter|brake|service|mot|tyre|clutch|fluid|repair|replace|check|diag|noise|light)/i.test(rest)))) name = rest;
+      else work.push(rest);
+    });
+  } else {
+    var after = t.replace(regRx, '\u0001').split(pm[0]);
+    var before = after[0].replace('\u0001', ' ').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, ''), aft = (after[1] || '').replace('\u0001', ' ').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '');
+    if (before.split(/\s+/).length <= 3) { name = before; work = [aft]; } else { work = [before, aft]; }
+  }
+  name = name.replace(/\b(mr|mrs|ms|miss)\.?\s*/i, function (m0) { return m0; }).replace(/[.,]+$/, '').trim();
+  var w = work.join('. ').replace(/^[\s.,:;-]+|[\s.,:;-]+$/g, '').replace(/\s{2,}/g, ' ');
+  if (!w || w.split(/\s+/).length < 2) return null;
+  return { reg: reg.replace(/\s/g, ''), phone: phone, name: name ? name.charAt(0).toUpperCase() + name.slice(1) : '', work: w.charAt(0).toUpperCase() + w.slice(1) };
+}
 // Make the new job: customer + car copied from that reg's latest job, the work from the message, a KC number straight away.
-function mgNewJob(R, p, reg, text) {
+function mgNewJob(R, p, reg, text, card) {
   var all = (R.jobs || []).concat([]).filter(function (j) { return mgReg(j) === reg; }).sort(function (a, b) { return (b.stageAt || 0) - (a.stageAt || 0); });
   var prev = all[0] || null;
   var work = String(text || '').replace(/\bjoseph\b[,:]?/ig, ' ').replace(new RegExp(reg.split('').join('\\s*'), 'ig'), ' ')
@@ -1764,6 +1792,7 @@ function mgNewJob(R, p, reg, text) {
     .replace(/\b(needs to|needs|need to|need|please|pls|for|it)\b/ig, ' ').replace(/\badd\s*blue\b/ig, 'AdBlue').replace(/\bdpf\b/ig, 'DPF')
     .replace(/\s+([.,])/g, '$1').replace(/^[\s.,:-]+|[\s.,:-]+$/g, '').replace(/\s{2,}/g, ' ');
   work = work ? work.charAt(0).toUpperCase() + work.slice(1) : 'New job — work to confirm';
+  if (card && card.work) work = card.work;
   var here = /\b(come in|came in|arrived|here now|is here|on site|in the garage|dropped off|in today)\b/i.test(text);
   var now = new Date(R.now), A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', r = '';
   for (var i = 0; i < 5; i++) r += A[Math.floor(Math.random() * 32)];
@@ -1772,6 +1801,7 @@ function mgNewJob(R, p, reg, text) {
   var j = { id: id, reg: reg, work: work, stage: 'intake', stageAt: R.now, createdAt: now.toISOString(), source: 'Joseph (WhatsApp)', by: p.name,
     parts: [], payments: [], log: [{ t: apTs(now), s: '🆕 New job made by Joseph — ' + p.name + ' on WhatsApp: "' + apOneLine(text, 160) + '"' + (prev ? ' · customer and car copied from ' + (mgKc(R, prev) || prev.id) : '') }] };
   if (prev) copy.forEach(function (k) { if (prev[k] != null && prev[k] !== '') j[k] = prev[k]; });
+  if (card) { if (card.name) j.name = card.name; if (card.phone) { j.phone = card.phone; if (prev && prev.phone !== card.phone) { delete j.waNumber; } } j.source = 'Joseph (' + p.name + ' sent the job card)'; }
   if (prev) j.linkedJobId = prev.id;
   if (here) { j.arrivedAt = apTs(now); j.onSiteConfirmedAt = apTs(now); j.log.push({ t: apTs(now), s: '📍 ' + p.name + ' says the car is here' }); }
   var kc = '';
@@ -1785,7 +1815,7 @@ function mgNewJob(R, p, reg, text) {
   R.jobs.push(j); R.jobsById[id] = j;
   mgAct(R, 'note', j, p.name, mgT(R) + 'New job ' + (kc || id) + ' · ' + reg + ' made for ' + p.name + ': ' + apOneLine(work, 80));
   return R.sayNow(p, '🆕 ' + (kc || id) + ' · ' + reg + (j.make ? ' ' + [j.make, j.model].filter(Boolean).join(' ') : '') + (j.name ? ' · ' + j.name : '') + ' — new job made at 1 · Intake' +
-    '\nWork: ' + work + (prev ? '\nCustomer and car copied from ' + (mgKc(R, prev) || prev.id) + '.' : '\nNo earlier job for this reg — add the customer\'s name and number on the job.') +
+    '\nWork: ' + work + (card ? '\nCustomer: ' + [j.name, j.phone].filter(Boolean).join(' · ') + '\nNext: the estimator prices it, the quote goes to the customer by text, and I chase it.' : prev ? '\nCustomer and car copied from ' + (mgKc(R, prev) || prev.id) + '.' : '\nNo earlier job for this reg — add the customer\'s name and number on the job.') +
     (here ? '\nMarked as here, so it\'ll be pushed to get priced.' : '') + '\nTo add to it: "' + (kc || id) + ' add …". Open it: ' + MG_CRM_URL + encodeURIComponent(id), j, 'Joseph');
 }
 function mgInvMsg(R, p, text) {
@@ -1793,6 +1823,7 @@ function mgInvMsg(R, p, text) {
   // 4 Dec 2026 (live, Logan: "BW19 OFU new job. Needs DPF solution and AdBlue solution" → "BW19OFU has 7 open jobs — which one?").
   // "new job" means a NEW job — never one of the car's old ones.
   if (MG_NEWJOB_RX.test(String(text || ''))) { var nr = mgNewJobReg(text); if (nr) return { newJob: true, reg: nr, rest: String(text) }; }
+  if (!/\bKC\s*[-–#]?\s*\d{3,6}\b/i.test(String(text || ''))) { var jc = mgJobCard(text); if (jc) return { newJob: true, reg: jc.reg, rest: String(text), card: jc }; }   // 15 Dec: reg + mobile + work = new job
   var kc = mgKcJobs(R, text);
   // 3 Dec 2026 (live): "KC-1963 remove …" got no answer at all — the job wasn't on the live board (paid / closed / lost)
   if (!kc.length) { var kn = (String(text || '').match(/\bKC\s*[-–#]?\s*(\d{3,6})\b/i) || [])[1];
@@ -1903,7 +1934,7 @@ function mgQuestions(R, cfg) {
           m.used = true; R.usedMsgs[p.wa + ':' + m.t] = R.now;
           if (hit.closed) { R.sayNow(p, '🧾 ' + hit.closed + (hit.id ? ' is closed (paid, finished or lost), so I can\'t change it from WhatsApp. Open it in the CRM to change it: ' + MG_CRM_URL + encodeURIComponent(hit.id) : ' — I can\'t find that job number. Check the number, or send the reg instead.'), null, 'Joseph'); return; }
           if (hit.many) { mgAskWhich(R, p, { kind: 'invoice', text: hit.rest, said: m.text }, hit.many); return; }
-          if (hit.newJob) { mgNewJob(R, p, hit.reg, m.text); return; }
+          if (hit.newJob) { mgNewJob(R, p, hit.reg, m.text, hit.card); return; }
           if (hit.pdf) { mgPdfReply(R, p, hit.j); mgAct(R, 'answer', hit.j, p.name, mgT(R) + 'Joseph sent ' + p.name + ' the PDF: "' + apOneLine(m.text, 60) + '"'); return; }
           if (hit.ask) { R.sayNow(p, mgJobAnswer(hit.j, hit.rest), null, 'Joseph'); mgAct(R, 'answer', hit.j, p.name, mgT(R) + 'Joseph answered ' + p.name + ': "' + apOneLine(m.text, 60) + '"'); return; }
           if (R.live) apSafe(function () { apCasJob(hit.j.id, function (x) {
