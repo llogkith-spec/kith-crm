@@ -468,7 +468,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
         <button onclick="window.location.href='amc.html'">🚨 Accident Mgmt</button>
         <button onclick="window.location.href='kith-master.html'">🎯 Master Pipeline</button>
         <button onclick="window.location.href='kith-manager.html'">🧭 Joseph &amp; Aisha</button>
-        <button onclick="window.location.href='kith-inbox.html'">📨 Unified Inbox</button>
+        <button onclick="window.location.href='kith-chats.html'">📨 Inbox</button>
         <button onclick="window.location.href='kith-sop.html'">⚙ SOP Editor</button>
         <button onclick="window.location.href='kith-parts.html'">🔩 Parts App</button>
         <button onclick="window.location.href='kith-estimator.html'">📋 Estimator App</button>
@@ -6393,6 +6393,7 @@ function renderDetail(){
       '<div class="preg">'+j.reg+(jobNo(j)?' <span style="font-size:14px;color:var(--dim);letter-spacing:0">Job '+jobNo(j)+'</span>':'')+'</div>'+
       '<div class="psub">'+escHtml(j.name||'—')+' · '+escHtml(vehDesc(j,false))+' · '+escHtml(jobPhone(j)||'no number')+
         ' <button class="btn btn-ghost btn-xs" style="margin-left:6px;vertical-align:middle" onclick="editCustomer(\''+j.id+'\')">✏ Edit</button>'+
+        ' <button class="btn btn-ghost btn-xs" style="margin-left:4px;vertical-align:middle" onclick="openJobMessages(\''+j.id+'\')" title="This customer\'s conversation — read and reply">💬 Messages</button>'+
         (function(){const k=custKind(j);
           return ' <button class="btn btn-ghost btn-xs" style="margin-left:4px;vertical-align:middle;'+(k?'color:'+k.col+';border-color:'+k.col:'color:var(--amber);border-color:var(--amber)')+'" onclick="openCustType(\''+j.id+'\')">'+
             (k?k.icon+' '+escHtml(k.label):'\u26a0 Set customer type')+'</button>';})()+
@@ -15524,8 +15525,15 @@ function updateLeadBadge(){
 // 29 Nov 2026: ONE INBOX. The tab now opens the Lead Inbox (kith-inbox.html);
 // the old screen below is kept only so nothing breaks while old messages move.
 function openInbox(){
-  const w=window.open('kith-inbox.html','_blank');
-  if(!w)location.href='kith-inbox.html';
+  // 16 Dec 2026 (Logan): ONE Inbox = the read-and-reply page (kith-chats.html). Leads arrive there and you answer there.
+  const w=window.open('kith-chats.html','_blank');
+  if(!w)location.href='kith-chats.html';
+}
+// 16 Dec 2026: the job's conversation — opens the Inbox on this customer (by the job, else the phone number)
+function openJobMessages(id){
+  const j=jobs.find(x=>x.id===id);if(!j)return;
+  const u='kith-chats.html?job='+encodeURIComponent(j.id)+'&phone='+encodeURIComponent(String(jobPhone(j)||j.phone||'').replace(/\D/g,''));
+  const w=window.open(u,'_blank');if(!w)location.href=u;
 }
 function setLeadFilter(f){ leadFilter=f; renderInboxList(); }
 function setLeadSource(s){ leadSource=s; renderInboxList(); }

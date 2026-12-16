@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>KITH · Chats</title>
+<title>KITH · Inbox</title>
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
@@ -124,10 +124,10 @@ button,input,textarea{font:inherit;color:inherit}
 </head>
 <body>
 <header class="top">
-  <h1>KITH Chats</h1>
+  <h1>KITH Inbox</h1>
   <span class="dot" id="sync" title=""></span>
   <span class="sp"></span>
-  <a class="pill" href="kith-inbox.html">Old inbox</a>
+  <a class="pill" href="kith-inbox.html" title="Lead sorting and settings — the messages are all here">⚙ Lead sorting</a>
   <button class="pill" id="me" hidden></button>
 </header>
 
@@ -809,6 +809,14 @@ async function load() {
     // ?chat=<id> (Joseph's "Needs you" link) opens that chat straight away
     const want = new URLSearchParams(location.search).get('chat');
     if (want && !SEL && LEADS.some(x => x.id === want)) { SEL = want; $('app').classList.add('chat'); history.replaceState(null, '', location.pathname); }
+    // 16 Dec 2026: ?job=<job id>&phone=<digits> (the pipeline's 💬 Messages button) opens that customer's conversation
+    const wantJob = new URLSearchParams(location.search).get('job'), wantPh = digits(new URLSearchParams(location.search).get('phone') || '');
+    if ((wantJob || wantPh) && !SEL) {
+      const hits = LEADS.filter(x => x && !x.mergedInto && ((wantJob && (x.jobId === wantJob || x.linkedJob === wantJob)) || (wantPh.length >= 10 && digits(x.phone) === wantPh)));
+      const pick = hits.sort((a, b) => (tOf((msgsOf(b).slice(-1)[0]) || {}) || 0) - (tOf((msgsOf(a).slice(-1)[0]) || {}) || 0))[0];
+      if (pick) { SEL = pick.id; $('app').classList.add('chat'); history.replaceState(null, '', location.pathname); }
+      else if (!window._toldNoChat) { window._toldNoChat = 1; setTimeout(() => toast('No messages with this customer yet'), 300); }
+    }
     OUT = sys('__outbox__').msgs || []; OUT_BASE = clone(OUT);
     LIVE = sys('__msgcfg__').live || {};   // 11 Dec: WhatsApp paused? texts on?
     loadJobs().then(() => render(false));   // 14 Dec: stages + work of the chats' jobs → the two sections
