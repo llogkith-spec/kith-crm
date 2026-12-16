@@ -185,7 +185,7 @@
     estimator: { label: '⏱ Labour hours',    href: 'kith-estimator.html' }
   };
   var DASH_FOR = {               // who sees which — by name first, then by role
-    Elvis: ['adviser', 'parts', 'estimator'],
+    Elvis: [],                   // 16 Dec 2026 (Logan): "just give him one view" — Elvis works from the pipeline only
     Ali:   ['adviser'],
     Joel:  ['adviser', 'estimator']
   };
