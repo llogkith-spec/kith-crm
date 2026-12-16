@@ -107,6 +107,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+- 16 Dec (Logan): the flow is **Inbox → Pipeline**. The Inbox (kith-chats.html) is where leads arrive and where staff read and reply; the pipeline holds the job, with 💬 Messages on each job.
 - 16 Dec (Logan): bodywork is quoted per panel, not per damage. Panel prices are typed ex VAT.
 - 16 Dec (Logan): a clutch job's parts = one 3-piece clutch kit (not separate disc / plate / bearing).
 - 16 Dec (Logan): a reply to our email is a response, not a job.
@@ -365,6 +366,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 16 Dec: **One Inbox.** The read-and-reply page (`kith-chats.html`) is now called **KITH Inbox** and every Inbox link goes there (pipeline Inbox tab + menu, Sales, Master). The old `kith-inbox.html` stays as "⚙ Lead sorting" (its automatic first replies untouched). Each job has **💬 Messages** (`openJobMessages`) → `kith-chats.html?job=<id>&phone=<digits>` opens that customer's conversation.
 - 16 Dec: the Brain's "waiting" flag is no longer saved with the job (non-enumerable), so other people's pages don't load a job stuck on "Brain pre-fill loading…".
 - 16 Dec: **"Brain pre-fill loading…" for ever — fixed again.** Two functions were both called `brainStale`; the later one (is the cached answer out of date) replaced the one that clears a stuck pending flag. Renamed that one `brainPendingClear`. Don't reuse the name.
 - 16 Dec: **Bodywork = one price per panel** (`brainMergePanels`): two damages on the same panel (e.g. scratches both sides of the front bumper) become one line; doors / wings / quarters stay one per side. **The per-panel price box is now + VAT** (was inc VAT, so £250 typed became £208.33). **Labour Done with nothing typed uses the Brain's lines** for the description, SRT and total (applies them first).

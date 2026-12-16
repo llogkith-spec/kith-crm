@@ -284,7 +284,7 @@ const POLL_MS = 20000;
 // stage ids where applicable; lead inbox / brain / techman are system
 // boundaries that don't correspond to a CRM stage.
 const GROUPS = [
-  { id:'inbox', label:'LEAD INBOX', system:'Lead Inbox', link:'kith-inbox.html', stages:[
+  { id:'inbox', label:'LEAD INBOX', system:'Inbox', link:'kith-chats.html', stages:[
     { id:'_leads_new',        label:'Needs details',     pseudo:true, source:'leads_new' },
     { id:'_leads_triaged',    label:'Triaged · open',    pseudo:true, source:'leads_triaged' },
     { id:'_leads_rapid',      label:'⚡ Range sent · open', pseudo:true, source:'leads_rapid' },
@@ -693,7 +693,7 @@ function renderRegister(){
   const intake7 = JOBS.filter(j => cameIn(j) >= Date.now()-7*DAY).length;
   const SYS = [
     // Sales
-    { n:'Lead Inbox', role:'Every channel into one place', st:'live', link:'kith-inbox.html', stat:n(leadsOpen,'leads not yet a job') },
+    { n:'Inbox', role:'Every channel into one place — read and reply', st:'live', link:'kith-chats.html', stat:n(leadsOpen,'leads not yet a job') },
     { n:'Website form', role:'Enquiries from kithcars.com', st:'live', link:'kith-website-form.html' },
     { n:'Intake form', role:'Turns a lead into a job card', st:'live', link:'kith-intake.html', stat:n(intake7,'jobs in · 7 days') },
     { n:'Brain + SOP', role:'Pricing rules and AI', st:'live', link:'kith-sop.html', stat:n(BRAIN.length,'AI calls · 24h') },
@@ -868,7 +868,7 @@ function renderAlerts(){
   // Leads unassigned
   const leadsNew = pseudoCount('leads_new');
   if(leadsNew > 5){
-    alerts.push({cls:'warn', icon:'📬', txt:leadsNew+' lead'+(leadsNew===1?'':'s')+' unassigned in the inbox', n:leadsNew, action:()=>window.location='kith-inbox.html'});
+    alerts.push({cls:'warn', icon:'📬', txt:leadsNew+' lead'+(leadsNew===1?'':'s')+' unassigned in the inbox', n:leadsNew, action:()=>window.location='kith-chats.html'});
   }
   // Brain cache cold
   const brainFirmPct = BRAIN.length > 0 ? (100 * BRAIN.filter(b=>(b.srt_hits||0)>0&&(b.srt_misses||0)===0).length / BRAIN.length) : 0;
