@@ -362,6 +362,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 16 Dec 10:40: **fix — Joseph's runs were hitting the 6-minute limit** (timed out 10:08, 10:20; the inbox page then showed "Autopilot has stopped" and began triaging/replying itself). Cause: the email step opened every conversation of the last 7 days every 5 min, and Logan's Gmail now forwards everything. Now it opens only new / changed conversations, max 45 s and 25 new a run (`mgEmailStep`, test 139d).
 - 16 Dec: **B2B never waits at 1b · Price Range** — the autopilot (every run) moves trade / fleet jobs at Intake or Price Range with no range sent straight to **2 · Labour Estimate** (`apIsTradeJob`: type / fleet account / trade source, or a company email address when no type is set; `rangeSkipped:'B2B'`).
 - 16 Dec: **Email replies go on the car's open job** — `apOpenJobFor` now matches the reg written in the message ("RE: Estimate for <reg>") and the email address before the mobile. Before, a customer replying "OK" to an emailed estimate made a brand-new job.
 - 16 Dec: **One pipeline per service on the main board** — chips above the board: All · Servicing & MOT · Mechanical repairs · Bodywork · Tyres · Exhaust · Tuning · Fleet & trade (`svcLineOf`, remembered per device). Search still looks everywhere.
