@@ -179,7 +179,8 @@ console.log('3. Intake jobs: who gets a range');
   ok(w.calls.brain.length === 2, 'drafts are not repeated');
   const why = w.ctx.apRangeWhyNot;
   const L = w.get('__leads__').leads;
-  ok(/trade/.test(why(w.get('J2'), L, NOW)) && /walk-in/.test(why(w.get('J3'), L, NOW)) && /fixed price/.test(why(w.get('J4'), L, NOW)), 'reasons: trade, walk-in, fixed price');
+  ok(w.get('J2').stage === 'labour' && w.get('J2').rangeSkipped === 'B2B' && /Trade \/ B2B/.test(w.get('J2').log.slice(-1)[0].s), 'trade job: no range, straight to 2 · Labour Estimate (16 Dec)');
+  ok(/trade/.test(why(Object.assign({}, w.get('J2'), { stage: 'intake', rangeSkipped: '' }), L, NOW)) && /walk-in/.test(why(w.get('J3'), L, NOW)) && /fixed price/.test(why(w.get('J4'), L, NOW)), 'reasons: trade, walk-in, fixed price');
   ok(/too old/.test(why(w.get('J5'), L, NOW)) && /UK mobile/.test(why(w.get('J6'), L, NOW)) && /inbox/.test(why(w.get('J7'), L, NOW)), 'reasons: old, landline, inbox handled');
   ok(/safety/.test(why(w.get('J8'), L, NOW)) && /bodywork/.test(why(w.get('J10'), L, NOW)) && /recovery/.test(why(w.get('J12'), L, NOW)), 'reasons: safety, bodywork, recovery');
   // 15 Dec 2026: a website instant-quote job has no stageAt — only an ISO time on its first log line. It's new, not "too old".
@@ -1456,6 +1457,13 @@ console.log('S1. Mechanical enquiries from the website / email / social go to Sa
   w.put('__outbox__', { msgs: [] });
   const o = w.run();
   ok(!o.error && w.get('__leads__').leads.every(l => l.triage), 'a blank message in one chat doesn\'t stop the run');
+}
+console.log('B2B. Company email = trade, freemail = not (16 Dec)');
+{
+  const w = world(); const T = w.ctx.apIsTradeJob;
+  ok(T({ email: 'clive@wallingtoncars.com' }) && !T({ email: 'someone@gmail.com' }) && !T({ email: 'x@hotmail.co.uk' }), 'company email → trade; gmail / hotmail → not');
+  ok(!T({ email: 'clive@wallingtoncars.com', custType: 'Retail' }), 'a set customer type wins over the email');
+  ok(T({ custType: 'B2B' }) && T({ fleetAccount: 'true' }) && !T({}), 'type / fleet account → trade');
 }
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
