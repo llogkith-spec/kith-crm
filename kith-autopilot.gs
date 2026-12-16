@@ -220,6 +220,22 @@ function autopilotSetup() {
   return msg;
 }
 
+// 16 Dec 2026 (live: runs hitting Google's 6-minute limit every ~5 min since at least 07:25). Diagnostic only — sends
+// nothing: every step that takes over 3 s is logged (Executions → the run → Cloud logs: "slow step …") and the run's
+// totals go in the heartbeat (autopilot.last.slow). Remove once the slow step is found and fixed.
+var AP_TIMED_STEPS = ['apStepAgent', 'apStepCallEmails', 'apStepCourtesy', 'apStepFollowUp', 'apStepLeadCalls', 'apStepLoganFeed', 'apStepMissedCalls', 'apStepOnWay', 'apStepPaymentNews', 'apStepPhoneBookings', 'apStepQuotePicks', 'apStepRange', 'apStepReminders', 'apStepSend', 'apStepSpinWins', 'apStepSupplierJobs', 'apStepTerms', 'apStepToCrm', 'apStepTriage', 'apStepVoicemails', 'apStepWebDupes', 'apEnsureTemplates', 'apJosephQuick', 'mgrStep', 'alStep', 'ciStep', 'mgAnswers', 'mgArrivalAsk', 'mgBadReviews', 'mgBoards', 'mgBookedNews', 'mgCallStep', 'mgCapacity', 'mgChats', 'mgClaimAlertStep', 'mgCollection', 'mgCourtesyDay', 'mgDaily', 'mgDepositStep', 'mgEmailStep', 'mgEveSend', 'mgGarageStep', 'mgHcOffer', 'mgInbound', 'mgInvoiceNews', 'mgInvoiceServer', 'mgKpi', 'mgLeads', 'mgLifecycle', 'mgLogan', 'mgMarketing', 'mgMechanics', 'mgNoShows', 'mgPdfWaiters', 'mgPhotoQuote', 'mgPlanTomorrow', 'mgPoChecks', 'mgPriceCheck', 'mgProblems', 'mgProgress', 'mgQcStep', 'mgQuestions', 'mgQuoteRescue', 'mgReferralCredits', 'mgRegLookup', 'mgReports', 'mgReschedule', 'mgReviewAsk', 'mgReviewPush', 'mgSafety', 'mgScopeStep', 'mgScorecard', 'mgSeedDirectory', 'mgServiceStep', 'mgSetupCheck', 'mgSignoffDigest', 'mgSop', 'mgSpinAsk', 'mgStuckRoll', 'mgSubs', 'mgSupplierChase', 'mgTaskStep', 'mgTasks', 'mgTeamLessons', 'mgUndoStep', 'mgUpsellYes', 'mgVoiceBrief', 'mgWarn', 'mgWhichRemind', 'mgXmas', 'aiBankMatch', 'aiBillsStep', 'aiCarFinance', 'aiCashForecast', 'aiChaseCall', 'aiClaimCheck', 'aiInvoiceMail', 'aiMoneySummary', 'aiMonthEnd', 'aiPayList', 'aiPayReminders', 'aiReturns', 'aiTillCount', 'aiVatPack', 'aiWarranty'];
+var _apTimed = false, _apSlowOut = null;
+function apTimeSteps(out) {
+  out.slow = {}; _apSlowOut = out;
+  if (_apTimed) return; _apTimed = true;
+  var g = (function () { return this; })() || {};
+  AP_TIMED_STEPS.forEach(function (k) {
+    var f = g[k]; if (typeof f !== 'function' || f._timed) return;
+    var w = function () { var t = Date.now(); try { return f.apply(this, arguments); } finally {
+      var ms = Date.now() - t; if (ms > 3000) { console.log('slow step ' + k + ' ' + ms + ' ms'); if (_apSlowOut) _apSlowOut.slow[k] = (_apSlowOut.slow[k] || 0) + ms; } } };
+    w._timed = true; g[k] = w;
+  });
+}
 function autopilotRun() {
   // Its own "running" marker, NOT the script lock: kith-relay.gs takes the
   // script lock for every incoming customer message, and holding it here for
@@ -236,6 +252,7 @@ function autopilotRun() {
     if (out.mode === 'on' && !apWhatsAppReady()) out.notes.push('AUTOPILOT is on but META_TOKEN / PHONE_ID are missing — working in test mode until they are set');
     var now = Date.now();
     _apCal = null; _apLastIn = null; _apRowMemo = {}; _apRowMemoOn = true; _apFetchN = 0;
+    apSafe(function () { apTimeSteps(out); });
     // 2 Dec 2026 (Logan: "Joseph takes forever"): staff WhatsApps that came in while the last run was busy are
     // answered FIRST (Joseph's quick pass, before Sarah's slower AI work), and again at the end of this run.
     apJosephQuick(out, cache);
@@ -2534,7 +2551,7 @@ function apHeartbeat(out) {
     data.autopilot = { at: out.at, mode: out.mode, version: AP_VERSION, last: { agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges,
       sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '', managerError: mgErr.join(' | ').slice(0, 500),   // 3 Dec 2026: Joseph's error shows here
       freeDays: apSafe(function () { return apFreeDays('mechanical', 6, Date.now()).map(function (f) { return f.label; }); }, []),
-      cap: apSafe(function () { return apCalendar(Date.now()).cap; }, null), fetches: out.fetches || 0, fetchToday: out.fetchToday || 0 }, history: hist };
+      cap: apSafe(function () { return apCalendar(Date.now()).cap; }, null), fetches: out.fetches || 0, fetchToday: out.fetchToday || 0, slow: out.slow || {} }, history: hist };
     return data;
   });
 }
