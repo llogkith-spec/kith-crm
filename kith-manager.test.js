@@ -2599,6 +2599,30 @@ console.log('139c. Other inboxes forward into info: each email tagged with its i
   ok(by('l1').status === 'answered', "Logan replying from his own Gmail counts as answered");
 }
 
+
+console.log('139d. Emails: only new / changed conversations are opened, so Joseph stays well inside the 6-minute limit (live 16 Dec)');
+{
+  const w = world({ jobs: [] });
+  let opened = 0, extra = false;
+  const mk = (from, sub, at) => ({ getFrom: () => from, getSubject: () => sub, getPlainBody: () => 'hi', getDate: () => new Date(T(at)), getAttachments: () => [], getTo: () => 'kithcarsinfo@gmail.com', getCc: () => '', getHeader: () => '' });
+  const th = (id, msgsFn) => ({ getId: () => id, getMessageCount: () => msgsFn().length, getMessages: () => { opened++; return msgsFn(); } });
+  const many = []; for (let i = 0; i < 40; i++) many.push(th('n' + i, () => [mk('News ' + i + ' <news@shop' + i + '.test>', 'Offer ' + i, '2026-12-16T08:00:00Z')]));
+  w.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'kithcarsinfo@gmail.com' }) };
+  w.ctx.GmailApp = { search: x => /in:inbox newer/.test(x) ? many.concat([
+    th('c1', () => [mk('Jo <jo@test.com>', 'Brakes quote', '2026-12-16T09:00:00Z')].concat(extra ? [mk('Jo <jo@test.com>', 'Re', '2026-12-16T10:30:00Z')] : [])),
+    th('o1', () => [mk('KITH <kithcarsinfo@gmail.com>', 'Your estimate', '2026-12-16T09:05:00Z')])]) : [] };
+  w.ctx.mgLLM = () => '[]';
+  w.run('2026-12-16T10:00:00Z');
+  const list = () => ((w.rows.__emails__ || {}).data || {}).list || [];
+  ok(list().length === 25, 'at most 25 new a run (' + list().length + ')');
+  w.run('2026-12-16T10:06:00Z');
+  ok(list().length === 41, 'the rest next run (' + list().length + ')');
+  opened = 0; w.run('2026-12-16T10:12:00Z');
+  ok(opened === 0, 'nothing new → no conversation opened (' + opened + ')');
+  extra = true; opened = 0; w.run('2026-12-16T10:31:00Z');
+  ok(opened === 1 && list().find(e => e.id === 'c1').n === 2, 'a new message → only that one opened');
+}
+
 console.log('128. Marketing pack: lead sources + posts from real jobs with photos, no names/regs (Logan 8 Dec, item 21)');
 {
   const w = world({ settings: { marketing: '10:00' }, jobs: [{ id: 'MK1', reg: 'MK19AAA', name: 'Mo Khan', make: 'BMW', model: '320d', stage: 'review', stageAt: T('2026-12-06T10:00:00Z'), work: 'front bumper respray', photos: 'https://p/a.jpg https://p/b.jpg' }],

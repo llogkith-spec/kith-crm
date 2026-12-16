@@ -2676,15 +2676,23 @@ function mgEmailStep(R, live) {
   var threads = apSafe(function () { return GmailApp.search('in:inbox newer_than:7d', 0, 60); }, []) || [];
   var saves = [];
   var known = {}; (row.list || []).forEach(function (e) { known[e.id] = e; });
+  // 16 Dec (live: Joseph's runs hit Google's 6-minute limit once Logan's Gmail forwarded everything — the page then thought
+  // the autopilot was down and started replying itself): a conversation is only OPENED when it's new or has a new
+  // message (its message count changed); threads we started are remembered (row.ours); at most 45 s and 25 new a run.
+  var t0 = Date.now(), MG_EMAIL_BUDGET = 45e3, ourT = row.ours || {}, ourKeep = {};
   var fresh = [], seen = {};
   threads.forEach(function (th) {
-    var id = th.getId(), msgs = th.getMessages(); if (!msgs || !msgs.length) return;
+    if (Date.now() - t0 > MG_EMAIL_BUDGET || fresh.length >= 25) return;
+    var id = th.getId(), k = known[id], cnt = apSafe(function () { return th.getMessageCount(); }, 0) || 0;
+    if (cnt && k && k.n === cnt) return;                                   // nothing new in it
+    if (cnt && !k && ourT[id] === cnt) { ourKeep[id] = cnt; return; }       // ours, still no reply
+    var msgs = th.getMessages(); if (!msgs || !msgs.length) return;
     var last = msgs[msgs.length - 1], ours = mgEmailOurs(last.getFrom(), me);
     seen[id] = { answered: ours, lastAt: last.getDate().getTime(), n: msgs.length };
-    if (!known[id] || known[id].savedN !== msgs.length) saves.push({ id: id, msgs: msgs, prev: known[id] || null });
-    if (known[id]) return;
+    if (k) { if (k.savedN !== msgs.length) saves.push({ id: id, msgs: msgs, prev: k }); return; }
     var inMsg = msgs.filter(function (m) { return !mgEmailOurs(m.getFrom(), me); })[0];
-    if (!inMsg) return;                                                       // we started it and nobody's answered
+    if (!inMsg) { ourKeep[id] = msgs.length; return; }                      // we started it and nobody's answered
+    saves.push({ id: id, msgs: msgs, prev: null });
     var body = String(inMsg.getPlainBody() || '');
     fresh.push({ id: id, from: String(inMsg.getFrom() || '').slice(0, 120), subject: String(inMsg.getSubject() || '(no subject)').slice(0, 160),
       snippet: apOneLine(body.replace(/^>.*$/gm, ''), 240), at: inMsg.getDate().getTime(), body: body.slice(0, 800), box: mgEmailBox(inMsg) });
@@ -2719,12 +2727,12 @@ function mgEmailStep(R, live) {
     mgAct(R, 'email', null, e.to || '-', 'Email from ' + apOneLine(e.from, 60) + ' "' + apOneLine(e.subject, 70) + '" → ' + c.label + (e.to ? ' → ' + e.to : ''), null, null, 'Joseph');
   });
   var saved = {};
-  saves.forEach(function (sv) { saved[sv.id] = { atts: apSafe(function () { return mgEmailAtts(sv.msgs); }, []) || [], n: sv.msgs.length }; });
+  saves.forEach(function (sv) { if (Date.now() - t0 > MG_EMAIL_BUDGET + 15e3) return; saved[sv.id] = { atts: apSafe(function () { return mgEmailAtts(sv.msgs); }, []) || [], n: sv.msgs.length }; });
   apCasRow('__emails__', function (d) {
     d = d || {}; var list = fresh.concat(d.list || []);
     list.forEach(function (e) { var s = seen[e.id]; if (s) { e.lastAt = s.lastAt; e.n = s.n; if (s.answered && e.status !== 'answered') { e.status = 'answered'; e.answeredAt = R.now; } }
       var sv = saved[e.id]; if (sv) { e.atts = sv.atts; e.savedN = sv.n; } });
-    d.list = list.slice(0, 600); d.scanAt = R.now; return d;
+    d.list = list.slice(0, 600); d.scanAt = R.now; d.ours = ourKeep; return d;
   });
 }
 // A question, or just a reg / a couple of words ("Joseph, the Golf") → answer. Anything longer is a note.
