@@ -2579,6 +2579,26 @@ console.log('139b. Emails tab: every email (promotions too), each email\'s attac
   ok(list().filter(x => x.id === 'tX').length === 1, 'still one entry for the thread');
 }
 
+
+console.log('139c. Other inboxes forward into info: each email tagged with its inbox; a reply from any KITH address = answered (Logan 16 Dec)');
+{
+  const w = world({ jobs: [] });
+  let replied = false;
+  const mk = (from, sub, hdr, to, at) => ({ getFrom: () => from, getSubject: () => sub, getPlainBody: () => 'hello', getDate: () => new Date(T(at)), getAttachments: () => [], getTo: () => to, getCc: () => '', getHeader: h => hdr[h] || '' });
+  w.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'kithcarsinfo@gmail.com' }) };
+  w.ctx.GmailApp = { search: x => /in:inbox newer/.test(x) ? [
+    { getId: () => 'a1', getMessages: () => [mk('GSF <inv@gsf.test>', 'Invoice 123', { 'X-Forwarded-For': 'kithcarsacc@gmail.com kithcarsinfo@gmail.com' }, 'kithcarsacc@gmail.com', '2026-12-16T09:00:00Z')] },
+    { getId: () => 'l1', getMessages: () => [mk('Meta <leads@facebookmail.com>', 'New lead: brakes', {}, 'llogkith@gmail.com', '2026-12-16T09:01:00Z')].concat(replied ? [mk('Logan <llogkith@gmail.com>', 'Re', {}, 'x', '2026-12-16T09:30:00Z')] : []) },
+    { getId: () => 'i1', getMessages: () => [mk('Jo <jo@test.com>', 'Quote please', {}, 'kithcarsinfo@gmail.com', '2026-12-16T09:02:00Z')] }] : [] };
+  w.ctx.mgLLM = () => '[]';
+  w.run('2026-12-16T09:10:00Z');
+  const list = () => ((w.rows.__emails__ || {}).data || {}).list || [];
+  const by = id => list().find(e => e.id === id) || {};
+  ok(by('a1').box === 'accounts' && by('l1').box === 'logan' && by('i1').box === 'info', 'inbox tags: accounts / Logan / info');
+  replied = true; w.run('2026-12-16T09:40:00Z');
+  ok(by('l1').status === 'answered', "Logan replying from his own Gmail counts as answered");
+}
+
 console.log('128. Marketing pack: lead sources + posts from real jobs with photos, no names/regs (Logan 8 Dec, item 21)');
 {
   const w = world({ settings: { marketing: '10:00' }, jobs: [{ id: 'MK1', reg: 'MK19AAA', name: 'Mo Khan', make: 'BMW', model: '320d', stage: 'review', stageAt: T('2026-12-06T10:00:00Z'), work: 'front bumper respray', photos: 'https://p/a.jpg https://p/b.jpg' }],

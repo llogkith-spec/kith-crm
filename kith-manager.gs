@@ -2657,6 +2657,16 @@ function mgServiceStep(R, live) {
   });
   Object.keys(set).forEach(function (id) { mgAct(R, 'service', null, '-', 'Lead ' + id + ' → ' + MG_SERVICES[set[id].service] + ' (' + set[id].why + ')', null, null, 'Joseph'); });
 }
+// 16 Dec (Logan: "we have more emails … get these all sorted"): the accounts inbox and Logan's personal Gmail forward
+// everything into kithcarsinfo. Each email is tagged with the inbox it was sent to, and a reply from ANY of the three
+// counts as ours (answered).
+var MG_KITH_EMAILS = /kithcarsinfo@gmail\.com|kithcarsacc@gmail\.com|llogkith@gmail\.com/i;
+function mgEmailOurs(from, me) { var f = String(from || '').toLowerCase(); return (me && f.indexOf(me) >= 0) || MG_KITH_EMAILS.test(f); }
+function mgEmailBox(m) {
+  var h = [apSafe(function () { return m.getHeader('X-Forwarded-For'); }, ''), apSafe(function () { return m.getHeader('Delivered-To'); }, ''),
+    apSafe(function () { return m.getTo(); }, ''), apSafe(function () { return m.getCc(); }, '')].join(' ').toLowerCase();
+  return /kithcarsacc@/.test(h) ? 'accounts' : /llogkith@/.test(h) ? 'logan' : 'info';
+}
 function mgEmailStep(R, live) {
   if (typeof GmailApp === 'undefined' || !GmailApp || !GmailApp.search || !live) return;
   var row = apSafe(function () { return apGetRow('__emails__').data; }, null) || {};
@@ -2669,15 +2679,15 @@ function mgEmailStep(R, live) {
   var fresh = [], seen = {};
   threads.forEach(function (th) {
     var id = th.getId(), msgs = th.getMessages(); if (!msgs || !msgs.length) return;
-    var last = msgs[msgs.length - 1], ours = String(last.getFrom() || '').toLowerCase().indexOf(me) >= 0;
+    var last = msgs[msgs.length - 1], ours = mgEmailOurs(last.getFrom(), me);
     seen[id] = { answered: ours, lastAt: last.getDate().getTime(), n: msgs.length };
     if (!known[id] || known[id].savedN !== msgs.length) saves.push({ id: id, msgs: msgs, prev: known[id] || null });
     if (known[id]) return;
-    var inMsg = msgs.filter(function (m) { return String(m.getFrom() || '').toLowerCase().indexOf(me) < 0; })[0];
+    var inMsg = msgs.filter(function (m) { return !mgEmailOurs(m.getFrom(), me); })[0];
     if (!inMsg) return;                                                       // we started it and nobody's answered
     var body = String(inMsg.getPlainBody() || '');
     fresh.push({ id: id, from: String(inMsg.getFrom() || '').slice(0, 120), subject: String(inMsg.getSubject() || '(no subject)').slice(0, 160),
-      snippet: apOneLine(body.replace(/^>.*$/gm, ''), 240), at: inMsg.getDate().getTime(), body: body.slice(0, 800) });
+      snippet: apOneLine(body.replace(/^>.*$/gm, ''), 240), at: inMsg.getDate().getTime(), body: body.slice(0, 800), box: mgEmailBox(inMsg) });
   });
   // sort: the rules first, then the AI for anything the rules can't place (one call for up to 15)
   var unsure = [];

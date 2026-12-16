@@ -147,6 +147,8 @@ function agentOf(m) {
 // how long it's been, how many chases, and what was said when it was done. From __manager__.tasks (kept 2 weeks).
 // 14 Dec 2026 (Logan: "I need all emails to show… and who they're assigned to"): every email in the KITH inbox, as Joseph
 // sorted it (__emails__, kith-manager.gs mgEmailStep, every 5 min): from, subject, what it's about, who has it, answered or not.
+// 16 Dec: which inbox the email was sent to (accounts + Logan's Gmail forward into info)
+const EM_BOX = { info: '📥 Info inbox', accounts: '💷 Accounts inbox', logan: '👤 Logan\'s Gmail' };
 const EM_CAT = { customer: '🚗 Customer', money: '💷 Money', parts: '📦 Parts & suppliers', claims: '🛡️ Insurance & claims', hiring: '👷 Recruitment', reviews: '⭐ Reviews', other: '· Other' };
 // 14 Dec (Logan: "this must show all emails, attached etc"): each email's attachments listed (name, type, size); tap one
 // to open the email in Gmail. The files stay in Gmail — not copied anywhere public.
@@ -161,15 +163,15 @@ function emailsView() {
   const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 90 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; };
   const all = EMAILS.filter(e => match(e.from, e.subject, e.snippet, e.to, e.cat));
   const people = {}; all.filter(e => e.status !== 'answered' && e.cat !== 'other').forEach(e => people[e.to || '—'] = (people[e.to || '—'] || 0) + 1);
-  const list = all.filter(e => EMWHO === 'all' || (EMWHO === 'open' ? e.status !== 'answered' && e.cat !== 'other' : EMWHO === 'att' ? (e.atts || []).length : (e.to || '—') === EMWHO))
+  const list = all.filter(e => EMWHO === 'all' || (EMWHO === 'open' ? e.status !== 'answered' && e.cat !== 'other' : EMWHO === 'att' ? (e.atts || []).length : /^box:/.test(EMWHO) ? (e.box || 'info') === EMWHO.slice(4) : (e.to || '—') === EMWHO))
     .sort((a, b) => (a.status === 'answered') - (b.status === 'answered') || (b.at || 0) - (a.at || 0));
   const link = id => 'https://mail.google.com/mail/u/?authuser=kithcarsinfo@gmail.com#all/' + encodeURIComponent(id);
   const chip = (k, t) => `<button class="tab${EMWHO === k ? ' on' : ''}" onclick="EMWHO='${esc(k)}';render()">${esc(t)}</button>`;
   let h = '<h2>Who has which emails (not answered yet)</h2><div class="kpis">' + (Object.keys(people).length ? Object.entries(people).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<div class="kpi"><b>${c}</b><span>${esc(n)}</span></div>`).join('') : '<div class="kpi"><b>0</b><span>all answered</span></div>') + '</div>';
-  h += '<div class="tabs" style="margin:10px 0">' + chip('all', 'All') + chip('open', 'Not answered') + chip('att', '📎 With attachments (' + all.filter(e => (e.atts || []).length).length + ')') + Object.keys(people).map(n => chip(n, n)).join('') + '</div>';
+  h += '<div class="tabs" style="margin:10px 0">' + chip('all', 'All') + chip('open', 'Not answered') + chip('att', '📎 With attachments (' + all.filter(e => (e.atts || []).length).length + ')') + Object.keys(EM_BOX).filter(b => all.some(e => (e.box || 'info') === b)).map(b => chip('box:' + b, EM_BOX[b] + ' (' + all.filter(e => (e.box || 'info') === b).length + ')')).join('') + Object.keys(people).map(n => chip(n, n)).join('') + '</div>';
   h += '<div class="sub" style="margin:0 0 8px">' + list.length + ' emails' + (list.length > EMSHOW ? ' — showing the newest ' + EMSHOW : '') + '</div>';
   h += list.length ? list.slice(0, EMSHOW).map(e => `<div class="item"><span class="t">${new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>` +
-    `<span class="pill">${EM_CAT[e.cat] || esc(e.cat)}</span> <b>${esc(e.subject)}</b> <span class="sub">from ${esc(e.from)}</span>` +
+    `<span class="pill">${EM_BOX[e.box || 'info'] || ''}</span> <span class="pill">${EM_CAT[e.cat] || esc(e.cat)}</span> <b>${esc(e.subject)}</b> <span class="sub">from ${esc(e.from)}</span>` +
     `<div class="sub" style="margin-top:4px">${esc(e.snippet || '')}</div>` +
     `<div style="margin-top:6px">→ <b>${esc(e.to || 'no one (no action)')}</b>${e.why ? ' <span class="sub">(' + esc(e.why) + ')</span>' : ''} · ` +
     (e.status === 'answered' ? '<span class="pill green">answered ' + ago(e.answeredAt || e.lastAt || e.at) + ' ago</span>' : e.cat === 'other' ? '<span class="sub">no action</span>' : '<span class="pill' + (Date.now() - e.at > 24 * 36e5 ? ' red' : ' amber') + '">waiting ' + ago(e.at) + '</span>') +
