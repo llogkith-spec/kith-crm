@@ -1726,6 +1726,20 @@ function apOpenJobFor(l) {
       var rj = apGetRow(l.returningJobId).data;
       if (rj && ok(l.returningJobId, rj.stage, rj.mergedInto || rj.deleted)) return l.returningJobId;
     }
+    // 16 Dec 2026: an email reply ("RE: Estimate for DS22LSZ … OK") made a NEW job — match the reg written in the
+    // message, and the email address, to the car's open job first.
+    var said = String(l.reg || '') + ' ' + String(l.subject || '') + ' ' + String(l.what || l.message_text || '');
+    var rm = said.toUpperCase().match(/\b([A-Z]{2}\d{2}\s?[A-Z]{3})\b/);
+    var tryQ = function (q) {
+      var r0 = apSb('jobs?select=id,stage:data->>stage,merged:data->>mergedInto,del:data->>deleted,up:data->>updatedAt&' + q + '&limit=20');
+      if (r0.code >= 300 || !Array.isArray(r0.data)) return '';
+      var h0 = r0.data.filter(function (x) { return ok(x.id, x.stage, x.merged || (x.del && x.del !== 'false')); })
+        .sort(function (a, b) { return String(b.up || '').localeCompare(String(a.up || '')); })[0];
+      return h0 ? h0.id : '';
+    };
+    if (rm) { var byReg = tryQ('data->>reg=eq.' + encodeURIComponent(rm[1].replace(/\s/g, ''))); if (byReg) return byReg; }
+    var em = String(l.email || '').trim().toLowerCase();
+    if (/^[^@\s,()]+@[^@\s,()]+\.[a-z]{2,}$/.test(em)) { var byEm = tryQ('data->>email=ilike.' + encodeURIComponent(em)); if (byEm) return byEm; }
     var n = apIntl(l.phone); if (!n || n.length < 10) return '';
     var last = n.slice(-10);
     var r = apSb('jobs?select=id,stage:data->>stage,merged:data->>mergedInto,del:data->>deleted,up:data->>updatedAt&or=(data->>phone.ilike.*' + last + '*,data->>waNumber.ilike.*' + last + '*)&limit=20');
@@ -2103,6 +2117,21 @@ function apStepRange(out, now) {
       }
     }
     var whyNot = apRangeWhyNot(j, leads, now), viaSms = false;
+    if (whyNot === 'trade / B2B' && noteWrites < 20) {
+      noteWrites++;
+      apCasJob(j.id, function (x) {
+        if (x.rangeSentAt || (x.stage !== 'intake' && x.stage !== 'range')) return null;
+        var nowMs = Date.now(); x.stageHistory = x.stageHistory || [];
+        var last = x.stageHistory[x.stageHistory.length - 1]; if (last && !last.left) last.left = nowMs;
+        x.stageHistory.push({ stage: 'labour', at: nowMs, by: 'Autopilot' });
+        x.rangeSkipped = 'B2B'; x.stage = 'labour'; x.stageAt = nowMs;
+        if (!x.custType && !x.isB2B) { x.isB2B = true; x.custTypeBy = 'Autopilot (company email)'; }
+        x.log = (x.log || []).concat([{ t: apTs(), s: '🏢 Trade / B2B — no price range. Moved straight to 2 · Labour Estimate by the Autopilot' }]);
+        return x;
+      });
+      out.b2bOn = (out.b2bOn || 0) + 1;
+      return;
+    }
     // 30 Nov 2026: no WhatsApp → the range goes by text when Twilio is set up
     if (whyNot === 'customer has no WhatsApp' && apSmsReady() && /^447\d{9}$/.test(apJobNumber(j))) { whyNot = ''; viaSms = true; }
     if (whyNot) {
@@ -2200,6 +2229,19 @@ function apJobStartMs(j) {
   var lg = (j && j.log && j.log[0]) || {}, a = Date.parse(lg.at || '') || (typeof lg.t === 'number' ? lg.t : 0);
   return a > 1e12 ? a : 0;
 }
+// 16 Dec 2026 (Logan: "don't let B2B be waiting at the price range"): a trade / fleet customer never gets a range —
+// straight to 2 · Labour Estimate. Trade = the type says so, a fleet account, a trade source, or a company email
+// address (not gmail / hotmail / icloud …) on a job with no customer type set yet.
+var AP_FREE_MAIL = /@(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|btinternet|btopenworld|sky|talktalk|virginmedia|ntlworld|blueyonder|protonmail|proton|gmx|mail|zoho|tiscali|orange|plus\.net|hotmail\.co|yahoo\.co)\./i;
+function apIsTradeJob(j) {
+  var ct = String(j.custType || '');
+  if (j.isB2B === true || j.isB2B === 'true' || j.fleetAccount === true || j.fleetAccount === 'true') return true;
+  if (/b2b|trade|fleet|dealer|garage/i.test(ct)) return true;
+  if (/b2b|trade|fleet|dealer/i.test(String(j.source || ''))) return true;
+  var em = String(j.email || '').trim();
+  if (!ct && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em) && !AP_FREE_MAIL.test(em) && !/kith/i.test(em)) return true;
+  return false;
+}
 function apRangeWhyNot(j, leads, now) {
   if (!j || j.mergedInto || j.saidNo) return 'closed';
   if (j.stage !== 'intake' && j.stage !== 'range') return 'not at intake';
@@ -2214,7 +2256,7 @@ function apRangeWhyNot(j, leads, now) {
   var ct = String(j.custType || '');
   if (j.isInternal) return 'internal';
   if (j.isAA || /^aa/i.test(ct)) return 'AA';
-  if (j.isB2B || /b2b|trade|fleet/i.test(ct)) return 'trade / B2B';
+  if (apIsTradeJob(j)) return 'trade / B2B';
   if (/insurance/i.test(ct)) return 'insurance';
   if (j.isWarrantyCo || /warranty/i.test(ct)) return 'warranty';
   if (ct && !/retail|b2c|private/i.test(ct)) return 'not retail';

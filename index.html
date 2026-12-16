@@ -397,6 +397,7 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
   </div>
 </div>
 <div id="v-pipe" style="display:none;padding:10px 10px 90px"></div>
+<div id="svc-bar" style="display:flex;gap:6px;overflow-x:auto;padding:6px 16px;border-bottom:1px solid var(--border);background:var(--surface2)"></div>
 <div id="v-board"><div class="board-wrap"><div class="board" id="board"></div></div></div>
 <div id="v-list" style="display:none"><div class="list-wrap"><table class="ltable"><thead><tr><th>Reg</th><th>Customer</th><th>Vehicle</th><th>Stage</th><th>Job no.</th><th>Work</th><th></th></tr></thead><tbody id="list-body"></tbody></table></div></div>
 
@@ -2615,8 +2616,38 @@ function fil(){
     if(j.stage==='lost') return (j.stageAt||0)>wk;
     return true;
   });
+  if(!q&&SVC_LINE) list=list.filter(j=>svcLineOf(j)===SVC_LINE);   // 16 Dec: one pipeline per service
   if(!q) return list;
   return list.filter(j=>[j.reg,j.name,j.make,j.model,j.work,j.phone,jobNo(j),String(JOBNOS[j.id]||'')].join(' ').toLowerCase().includes(q));
+}
+
+// ── ONE PIPELINE PER SERVICE (16 Dec 2026, Logan: "there should be a different pipeline for each service") ──
+// Chips above the board: All · Servicing & MOT · Mechanical repairs · Bodywork · Tyres · Exhaust · Tuning · Fleet & trade.
+// Picking one shows only that service's jobs on every column (and the phone list). Searching always looks everywhere.
+const SVC_LINES=[['','All services'],['service','🛢 Servicing & MOT'],['mechanical','🔧 Mechanical repairs'],['bodywork','🎨 Bodywork'],
+  ['tyres','🛞 Tyres'],['exhaust','💨 Exhaust'],['tuning','⚡ Tuning'],['fleet','🏢 Fleet & trade']];
+let SVC_LINE=(()=>{try{return localStorage.getItem('kith_svc_line')||'';}catch(e){return '';}})();
+function svcLineOf(j){
+  if(!j)return '';
+  if(j._svc&&j._svcW===j.work)return j._svc;
+  let k='mechanical';
+  try{
+    if(isTradeCustomer(j))k='fleet';
+    else{const c=KITHLines.classify(j);k=c.line==='mechanical'?((c.sub==='servicing'||c.sub==='mot')?'service':'mechanical'):(c.line||'mechanical');}
+  }catch(e){}
+  try{Object.defineProperty(j,'_svc',{value:k,writable:true,configurable:true,enumerable:false});Object.defineProperty(j,'_svcW',{value:j.work,writable:true,configurable:true,enumerable:false});}catch(e){}
+  return k;
+}
+function setSvcLine(k){SVC_LINE=k;try{localStorage.setItem('kith_svc_line',k);}catch(e){}
+  renderSvcBar();try{if(document.getElementById('v-list').style.display==='block'){if(typeof renderList==='function')renderList();}else renderBoard();}catch(e){}}
+function renderSvcBar(){
+  const bar=document.getElementById('svc-bar');if(!bar)return;
+  const live=jobs.filter(j=>j&&!j.mergedInto&&!['lost','followup'].includes(j.stage)&&!isAccidentClaimJob(j));
+  const n={};live.forEach(j=>{const k=svcLineOf(j);n[k]=(n[k]||0)+1;});
+  bar.innerHTML=SVC_LINES.map(([k,l])=>{const on=k===SVC_LINE;
+    return '<button onclick="setSvcLine(\''+k+'\')" style="white-space:nowrap;padding:5px 11px;border-radius:999px;font:600 12px system-ui;cursor:pointer;'+
+      (on?'background:var(--gold);color:#fff;border:1px solid var(--gold)':'background:#fff;color:var(--text);border:1px solid var(--border)')+'">'+l+
+      ' <span style="opacity:.7">'+(k?(n[k]||0):live.length)+'</span></button>';}).join('');
 }
 
 // ── BOARD ────────────────────────────────────────────────
@@ -2630,6 +2661,7 @@ function setBoardTop(){
 }
 window.addEventListener('resize',()=>{clearTimeout(window._btT);window._btT=setTimeout(setBoardTop,150);});
 function renderBoard(){
+  try{renderSvcBar();}catch(e){}
   document.getElementById('cnt-all').textContent='('+jobs.length+')';
   const board=document.getElementById('board');
   // keep each column where the person had scrolled it — the board redraws often

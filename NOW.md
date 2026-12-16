@@ -107,6 +107,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+- 16 Dec (Logan): **B2B / trade jobs skip the price range** — straight to the labour estimate. **Each service has its own pipeline** on the main board (service chips) as well as on sales.html.
 - 16 Dec (Logan): Elvis works from the pipeline only — no separate Service Adviser / Parts / Labour dashboards for him.
 - 14 Dec (Logan): sales pipelines are **separate per service** on their own pages; speed is number one. Speed targets: service/MOT + tyres 10 min, mechanical + bodywork + recovery 15 min, fleet 30 min, accident/rentals 60 min. The job board stays THE pipeline — sales.html only reads it (and can mark Lost).
   3. **One page for everything** — chats, jobs, chases, sign-offs, all three agents in one view. → "KITH Chats" chat.
@@ -361,6 +362,9 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 16 Dec: **B2B never waits at 1b · Price Range** — the autopilot (every run) moves trade / fleet jobs at Intake or Price Range with no range sent straight to **2 · Labour Estimate** (`apIsTradeJob`: type / fleet account / trade source, or a company email address when no type is set; `rangeSkipped:'B2B'`).
+- 16 Dec: **Email replies go on the car's open job** — `apOpenJobFor` now matches the reg written in the message ("RE: Estimate for <reg>") and the email address before the mobile. Before, a customer replying "OK" to an emailed estimate made a brand-new job.
+- 16 Dec: **One pipeline per service on the main board** — chips above the board: All · Servicing & MOT · Mechanical repairs · Bodywork · Tyres · Exhaust · Tuning · Fleet & trade (`svcLineOf`, remembered per device). Search still looks everywhere.
 - 16 Dec: **every inbox into kithcarsinfo** — Logan's personal Gmail forwarding switched on (everything, keep copy); Emails tab tags each email by inbox + filter; replies from any KITH address = answered. kith-manager.gs `mgEmailBox`/`mgEmailOurs`, agents.html; test 139c. Accounts inbox forwarding + Twilio/Fairfield missed-call forwarding → Waiting on Logan.
 - 16 Dec: **Elvis has one view** — the top strip (Pipeline / Service Adviser / Parts / Labour hours) is gone for him (`kith-core.js` DASH_FOR.Elvis = []). He keeps all three roles, so he can still raise POs and move his stages on the pipeline.
 - 15 Dec: **website leads get their first text again** — fixed 'too old' on every website job (`apJobStartMs`, kith-autopilot.gs). Autopilot ✓.
