@@ -107,6 +107,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+- 16 Dec (Logan): a clutch job's parts = one 3-piece clutch kit (not separate disc / plate / bearing).
 - 16 Dec (Logan): a reply to our email is a response, not a job.
 - 16 Dec (Logan): **B2B / trade jobs skip the price range** — straight to the labour estimate. **Each service has its own pipeline** on the main board (service chips) as well as on sales.html.
 - 16 Dec (Logan): Elvis works from the pipeline only — no separate Service Adviser / Parts / Labour dashboards for him.
@@ -363,6 +364,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 16 Dec: **Clutch = one 3-piece clutch kit** part line (disc, pressure plate, release bearing). `clutchKitTidy` folds the Brain's separate disc / plate / bearing / clutch kit / release bearing-CSC / alignment-tool lines into one (unpriced lines only); the clutch rule list now adds the kit + flywheel & pressure plate bolts + gearbox oil.
 - 16 Dec: **Bodywork prices on the pipeline now follow the 1 Dec rulebook** (the Brain already did; the page was overwriting it): dent on top of paint +£50 small / +£100 big (coin-size = no charge), blends £50 each incl. doors, no age discount, trade/fleet −£50 a panel. Was £70/£150/£220/£300 dents, 25% off over 10 yrs, £100 door blends.
 - 16 Dec: **Email replies to our own emails never make a new job** (`apIsReplyToUs`: subject RE:/FW:, or quotes kithcarsinfo / Kith Cars Service Team). With an open job for that car/email it goes on that job; otherwise the lead is marked `state:'reply'` and stays in the inbox.
 - 16 Dec: B2B check now runs **before** the "too old" check (old B2B jobs sat at 1b forever), and the board's own Intake → 1b move (`skipsRange`) treats a company email as trade too.
