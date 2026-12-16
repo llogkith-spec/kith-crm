@@ -1156,7 +1156,8 @@ function apStepTerms(out, now) {
 function apStepCourtesy(out, now) {
   _apAmcJobs = null;
   var leads = (apGetRow('__leads__').data || {}).leads || [], msgs = [], P = PropertiesService.getScriptProperties();
-  var team = function (text, jobId, tag) { var seen = {}; (AP_STAFF_BY_ROLE.workshop || []).concat(AP_STAFF_BY_ROLE.director || []).filter(function (p) { if (!p || !p.wa || seen[p.wa]) return false; seen[p.wa] = 1; return true; })
+  // 16 Dec 2026 (Logan): Logan IS the accident management rental team (07470114333) — claim hire cars go to the director only.
+  var team = function (text, jobId, tag, dirOnly) { var seen = {}; (dirOnly ? [] : (AP_STAFF_BY_ROLE.workshop || [])).concat(AP_STAFF_BY_ROLE.director || []).filter(function (p) { if (!p || !p.wa || seen[p.wa]) return false; seen[p.wa] = 1; return true; })
     .forEach(function (p, i) { msgs.push(apMsg({ kind: 'staff_ping', jobId: jobId, phone: p.wa, route: ['whatsapp'], idSuffix: '-cc' + tag + i, text: text })); }); };
   // 2) customer wants one
   _apThreads = _apThreads || apThreadsByPhone(leads);
@@ -1180,7 +1181,7 @@ function apStepCourtesy(out, now) {
       apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { rental: true, rentalAt: apTs(), asked: apOneLine(last.text, 120) }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer wants a hire car on their claim — passed to the accident management rental team' }]); return x; });
       msgs.push(apMsg({ kind: 'courtesy_terms', leadId: l.id, jobId: jobId, phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-ccr' + last.t,
         text: 'No problem' + (apFirst(l.name) ? ' ' + apFirst(l.name) : '') + ' — as this is going through your claim, the hire car is arranged by our accident management rental team rather than our own courtesy car. I\'ve passed your details to them and they\'ll be in touch to sort it (they\'ll check your licence and age then). — Sarah, KITH Cars' }));
-      team('🚗 HIRE CAR on a claim — ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + ' · ' + apIntl(l.phone) + '\nThey asked: "' + apOneLine(last.text, 120) + '"\nPlease pass to the accident management rental team (not our courtesy car — Sarah has told the customer).', jobId, 'r' + last.t);
+      team('🚗 HIRE CAR on a claim — ' + (j.name || l.name || 'customer') + ' · ' + (j.reg || '') + ' · ' + apIntl(l.phone) + '\nThey asked: "' + apOneLine(last.text, 120) + '"\nPlease pass to the accident management rental team (not our courtesy car — Sarah has told the customer).\nYou run the claim hire cars — arrange it with the claim partner.', jobId, 'r' + last.t, true);
       return;
     }
     apCasJob(jobId, function (x) { x.courtesy = Object.assign({}, x.courtesy || {}, { requested: apTs(), asked: apOneLine(last.text, 120) }); x.log = (x.log || []).concat([{ t: apTs(), s: '🚗 Customer wants a courtesy car — T&Cs link sent by Sarah' }]); return x; });
