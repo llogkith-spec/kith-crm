@@ -12894,7 +12894,8 @@ async function brainSupabase(j){
   brainPendingClear(j);
   if(j._brainAIPending||j.brainAI)return j.brainAI||null;
   if(!String(brainComplaint(j)||'').trim())return null;
-  j._brainAIPending = true;BRAIN_INFLIGHT.add(j.id);setTimeout(()=>BRAIN_INFLIGHT.delete(j.id),130000);
+  // 16 Dec 2026: not saved with the job (it was, so a page reload kept showing "Brain pre-fill loading…")
+  Object.defineProperty(j,'_brainAIPending',{value:true,writable:true,configurable:true,enumerable:false});BRAIN_INFLIGHT.add(j.id);setTimeout(()=>BRAIN_INFLIGHT.delete(j.id),130000);
   try{
     const res = await brainFetch({
       method:'POST',
