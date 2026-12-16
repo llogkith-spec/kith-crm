@@ -12877,7 +12877,9 @@ function _brainVeh(j){
 // 10 Dec (live: "Brain pre-fill loading…" for ever): the 'pending' flag got saved onto the job with it, so every
 // device thought a call was running and never asked again. Only a call running in THIS page counts.
 const BRAIN_INFLIGHT=new Set();
-function brainStale(j){if(j&&j._brainAIPending&&!BRAIN_INFLIGHT.has(j.id))delete j._brainAIPending;}
+// 16 Dec 2026: was ALSO called brainStale — a second brainStale (is the cached answer out of date?) further down replaced
+// it, so a stuck "waiting for the Brain" flag was never cleared and the job showed "Brain pre-fill loading…" for ever.
+function brainPendingClear(j){if(j&&j._brainAIPending&&!BRAIN_INFLIGHT.has(j.id))delete j._brainAIPending;}
 async function brainFetch(opts){
   for(let a=0;a<2;a++){
     const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),50000);
@@ -12889,7 +12891,7 @@ async function brainFetch(opts){
 }
 async function brainSupabase(j){
   if(!j||!j.id)return null;
-  brainStale(j);
+  brainPendingClear(j);
   if(j._brainAIPending||j.brainAI)return j.brainAI||null;
   if(!String(brainComplaint(j)||'').trim())return null;
   j._brainAIPending = true;BRAIN_INFLIGHT.add(j.id);setTimeout(()=>BRAIN_INFLIGHT.delete(j.id),130000);
@@ -12960,7 +12962,7 @@ function brainRetry(id){
   brainSupabase(j);try{renderDetail();}catch(e){}
 }
 function brainMaybeFire(j){
-  brainStale(j);
+  brainPendingClear(j);
   if(!j||j.brainAI||j._brainAIPending)return;
   if(j.adblueAnswer==='topup'||j.adblueAnswer==='solution'||j.bodyKitPriced)return;
   if(j._brainTriedMs&&Date.now()-j._brainTriedMs<3*60*1000)return;   // failed just now — don't hammer it
@@ -13980,7 +13982,7 @@ function brainPrefillH(j){
   if(ensureBodyAI(j)){try{save(j);}catch(e){}}
   if(!(j.brainAI&&j.brainAI.fromDamage)&&brainStale(j)){delete j.brainAI;delete j._brainTriedMs;}
   brainMaybeFire(j);  // kick it off if it hasn't run
-  brainStale(j);if(j._brainAIPending){
+  brainPendingClear(j);if(j._brainAIPending){
     return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:11px 14px;margin-bottom:14px;font-size:12px;color:var(--dim)">'+
       '⚙ Brain pre-fill loading…</div>';
   }
@@ -14396,7 +14398,7 @@ function brainPartsPrefillH(j){
   if(!j||j.stage!=='parts')return '';
   if(j.brainPartsAppliedAt||j.brainPartsDismissedAt)return '';
   brainMaybeFire(j);
-  brainStale(j);if(j._brainAIPending){
+  brainPendingClear(j);if(j._brainAIPending){
     return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:11px 14px;margin-bottom:14px;font-size:12px;color:var(--dim)">'+
       '⚙ Brain parts pre-fill loading…</div>';
   }
