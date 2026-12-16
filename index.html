@@ -13620,6 +13620,39 @@ function vehAgeYears(j){
 }
 // SOP bodywork prices (panels, dents, blends) are quoted INC VAT — the job holds ex VAT.
 function bodyExVat(inc){return Math.round(inc/1.2*100)/100;}
+// 16 Dec 2026 (Logan: "only quote per panel, not each damage — two scratches on either side of the bumper is ONE panel"):
+// bodywork lines on the same panel become one line at one panel price. Bumpers, bonnet, roof and boot are one panel
+// whatever the side; doors, wings and quarters are one panel per side (and front / rear for doors).
+function _bodyPanelKey(bj){
+  const p=bj.bodyPanel||'';if(!p)return '';
+  const t=String(bj.job_label||'').toLowerCase();
+  if(/door|quarter|wing/i.test(p)){
+    const side=/\b(n\/?s|nearside|left|passenger)\b/.test(t)?'L':/\b(o\/?s|offside|right|driver)\b/.test(t)?'R':'?';
+    const fr=/door/i.test(p)?(/\brear\b/.test(t)?'R':/\bfront\b/.test(t)?'F':'?'):'';
+    return p+'|'+side+fr;
+  }
+  return p;
+}
+function brainMergePanels(j){
+  const ai=j&&j.brainAI;if(!ai||!Array.isArray(ai.jobs))return false;
+  let ch=false;const seen={};
+  ai.jobs.forEach(bj=>{
+    if(!bj.fixedBody||bj.bodyNote==='included')return;
+    const k=_bodyPanelKey(bj);if(!k||k.indexOf('?')>=0&&!/^[^|]+$/.test(k))return;
+    if(bj.excluded&&bj.excludedWhy&&/same panel/.test(bj.excludedWhy))return;
+    if(bj.excluded)return;
+    const first=seen[k];
+    if(!first){seen[k]=bj;return;}
+    // keep the line with the dearer extras (a dent beats a scratch); the other is left out, not lost
+    const keep=(parseFloat(bj.labour_ex_vat)||0)>(parseFloat(first.labour_ex_vat)||0)?bj:first, drop=keep===bj?first:bj;
+    if(!/both sides|whole panel/i.test(String(keep.job_label||''))&&keep.bodyPanel&&!/door|quarter|wing/i.test(keep.bodyPanel))
+      keep.job_label=String(keep.job_label||keep.bodyPanel).replace(/\s*[—-]\s*(offside|nearside|o\/s|n\/s|left|right)\b\s*:?/i,' (whole panel):');
+    drop.excluded=true;drop.excludedWhy='same panel as "'+String(keep.job_label||keep.bodyPanel).slice(0,60)+'" — one price per panel';
+    if(!/one price per panel/.test(drop.srt_source||''))drop.srt_source=(drop.srt_source||'')+' — same panel as the line above, priced once';
+    seen[k]=keep;ch=true;
+  });
+  return ch;
+}
 function brainFixBody(j){
   const ai=j&&j.brainAI;if(!ai||!Array.isArray(ai.jobs))return false;
   const BODY_LINE=/paint|respray|refinish|scratch|scuff|dent|panel|bodywork|blend|lacquer/i;
@@ -13748,10 +13781,11 @@ function brainApplyLessons(j){
 }
 function brainSetBodyPrice(id,i,v){
   const j=jobs.find(x=>x.id===id);const b=j&&j.brainAI&&j.brainAI.jobs[i];if(!b)return;
-  const inc=parseFloat(v);if(!(inc>=0))return;
+  // 16 Dec 2026: the box is EX VAT, like every SOP panel price (it used to be inc VAT, so £250 became £208.33)
+  const ex=parseFloat(v);if(!(ex>=0))return;
   if(b.aiPrice==null)b.aiPrice=Math.round((parseFloat(b.labour_ex_vat)||0)*1.2*100)/100;
-  b.labour_ex_vat=bodyExVat(inc);b.bodyManual=true;
-  b.srt_source=(b.bodyPanel||'Panel')+' £'+inc.toFixed(2)+' inc VAT → £'+b.labour_ex_vat.toFixed(2)+' ex VAT — set by '+brainWho()+' (SOP said £'+b.aiPrice+')';
+  b.labour_ex_vat=Math.round(ex*100)/100;b.bodyManual=true;
+  b.srt_source=(b.bodyPanel||'Panel')+' £'+b.labour_ex_vat.toFixed(2)+' + VAT (£'+(b.labour_ex_vat*1.2).toFixed(2)+' inc) — set by '+brainWho()+' (SOP said £'+(b.aiPrice/1.2).toFixed(2)+' + VAT)';
   save(j);renderDetail();
   try{brainLearn(j,b);}catch(e){}
 }
@@ -13959,7 +13993,7 @@ function brainPrefillH(j){
       '<div style="font-size:11.5px;color:var(--dim);margin:4px 0 8px">Price it by hand below (+ Add an operation), or try again. It retries by itself every few minutes.</div>'+
       '<button class="btn btn-ghost btn-sm" onclick="brainRetry(\''+j.id+'\')">\u21bb Try the Brain again</button>'+brainTellMoreH(j)+'</div>';
   }
-  if(brainFixTyres(j)|brainFixBulbs(j)|brainFixRockers(j)|brainFixDiag(j)|brainFixSop(j)|brainMergeSides(j)|brainFixService(j)|brainTurboOil(j)|brainPairRule(j)|brainRecalcAll(j)|brainFixAlloy(j)|brainFixBody(j)|brainApplyLessons(j)){try{save(j);}catch(e){}}
+  if(brainFixTyres(j)|brainFixBulbs(j)|brainFixRockers(j)|brainFixDiag(j)|brainFixSop(j)|brainMergeSides(j)|brainFixService(j)|brainTurboOil(j)|brainPairRule(j)|brainRecalcAll(j)|brainFixAlloy(j)|brainFixBody(j)|brainMergePanels(j)|brainApplyLessons(j)){try{save(j);}catch(e){}}
   const applied = !!j.brainAppliedAt;
   const firmN = ai.jobs.filter(b=>b.is_firm).length;
   const totN = ai.jobs.length;
@@ -14000,7 +14034,7 @@ function brainPrefillH(j){
       (bj.fixedAlloy&&!bj.excluded)?'<div style="text-align:right;font-size:11px;color:var(--dim)">\u00a3<input type="number" min="'+alloyEach().min+'" max="'+alloyEach().max+'" step="5" value="'+(bj.alloyEach||100)+'" '+(applied?'disabled':'')+' onchange="brainSetAlloyEach(\''+j.id+'\','+i+',this.value)" style="width:52px;background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:3px;font-size:12px;color:var(--fg);text-align:right"> each</div>':
       bj.fixedMot?'<div style="text-align:right;font-size:11px;color:var(--dim)">fixed \u00b7 no VAT</div>':
       bj.fixedBody?(bj.bodyNote==='included'?'<div style="text-align:right;font-size:11px;color:var(--dim)">included</div>':
-        '<div style="text-align:right;font-size:11px;color:var(--dim)">\u00a3<input type="number" step="any" inputmode="decimal" min="0" value="'+(Math.round((parseFloat(bj.labour_ex_vat)||0)*1.2*100)/100)+'" '+(applied?'disabled':'')+' onchange="brainSetBodyPrice(\''+j.id+'\','+i+',this.value)" style="width:70px;background:var(--surface);border:1px solid '+(bj.bodyManual?'var(--gold)':'var(--border)')+';border-radius:3px;padding:3px 5px;font-size:12px;color:var(--fg);text-align:right"><div style="font-size:10px">per panel inc VAT</div></div>'):
+        '<div style="text-align:right;font-size:11px;color:var(--dim)">\u00a3<input type="number" step="any" inputmode="decimal" min="0" value="'+(Math.round((parseFloat(bj.labour_ex_vat)||0)*100)/100)+'" '+(applied?'disabled':'')+' onchange="brainSetBodyPrice(\''+j.id+'\','+i+',this.value)" style="width:70px;background:var(--surface);border:1px solid '+(bj.bodyManual?'var(--gold)':'var(--border)')+';border-radius:3px;padding:3px 5px;font-size:12px;color:var(--fg);text-align:right"><div style="font-size:10px">per panel + VAT</div></div>'):
       '<div style="text-align:right">'+
         '<input type="number" step="0.1" min="0" value="'+srtH.toFixed(1)+'" '+(applied?'disabled':'')+' '+
           'style="width:70px;background:var(--surface);border:1px solid var(--border);border-radius:3px;padding:4px 6px;font-family:inherit;font-size:13px;color:var(--fg);text-align:right" '+
@@ -14284,7 +14318,7 @@ window.brainAutoPartsNow=function(id){
 // Roll up the pre-fill to the job's single labour fields
 window.brainApplyToJob = function(jobId){
   const j = _brainJob(jobId); if(!j||!j.brainAI)return;
-  try{brainFixTyres(j);brainFixBulbs(j);brainFixRockers(j);brainFixDiag(j);brainFixSop(j);brainMergeSides(j);brainFixService(j);brainTurboOil(j);brainPairRule(j);brainRecalcAll(j);brainFixAlloy(j);brainFixBody(j);brainApplyLessons(j);}catch(e){}
+  try{brainFixTyres(j);brainFixBulbs(j);brainFixRockers(j);brainFixDiag(j);brainFixSop(j);brainMergeSides(j);brainFixService(j);brainTurboOil(j);brainPairRule(j);brainRecalcAll(j);brainFixAlloy(j);brainFixBody(j);brainMergePanels(j);brainApplyLessons(j);}catch(e){}
   const inc = j.brainAI.jobs.filter(b=>!b.excluded&&!(b.fixedDiag&&b.diagIncluded&&!(parseFloat(b.labour_ex_vat)>0)));
   const totSrt = inc.reduce((s,b)=>s+(parseFloat(b.srt_hours)||0),0);
   const totLabour = inc.reduce((s,b)=>s+(parseFloat(b.labour_ex_vat)||0),0);
@@ -16764,6 +16798,20 @@ function renderAutoSettings(){
 
 function labourDone(){
   const j=gj();if(!j)return;
+  // 16 Dec 2026 (Logan: "use the brain estimate to add the description"): nothing typed but the Brain has lines →
+  // apply them (description, SRT and labour total come from the Brain), then carry on.
+  try{
+    const dEl=document.getElementById('a-labour-desc'), cEl=document.getElementById('a-labour-cost');
+    const noDesc=!(dEl&&dEl.value.trim()), noCost=!(cEl&&parseFloat(cEl.value)>0);
+    if((noDesc||noCost)&&j.brainAI&&Array.isArray(j.brainAI.jobs)&&j.brainAI.jobs.some(b=>!b.excluded)){
+      if(!j.brainAppliedAt&&typeof brainApplyToJob==='function')brainApplyToJob(j.id);
+      if(!String(j.labourDesc||'').trim()&&typeof labourDescFromLines==='function')j.labourDesc=labourDescFromLines(j);
+      const d2=document.getElementById('a-labour-desc'),c2=document.getElementById('a-labour-cost'),s2=document.getElementById('a-srt');
+      if(d2&&!d2.value.trim()&&j.labourDesc)d2.value=j.labourDesc;
+      if(c2&&!(parseFloat(c2.value)>0)&&j.labourCost>0)c2.value=j.labourCost;
+      if(s2&&!(parseFloat(s2.value)>0)){if(j.srt>0)s2.value=j.srt;else{const fx=document.getElementById('a-fixed');if(fx)fx.checked=true;}}
+    }
+  }catch(e){}
   // 16 Nov 2026: whoever is logged in and doing it is the estimator — never ask
   const estimator=document.getElementById('a-estimator')?.value||j.assignedEstimator||(currentUser&&currentUser.name)||'';
   const tj=document.getElementById('a-tj')?.value.trim();
