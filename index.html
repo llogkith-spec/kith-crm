@@ -13073,6 +13073,28 @@ function partDupKey(name){
 function partHasWork(p){
   return ['price1','price2','price3','price','cost','supplier1','supplier2','supplier3','num','partNo','po','poId'].some(k=>p[k]!=null&&String(p[k]).trim()!==''&&String(p[k])!=='0');
 }
+// 16 Dec 2026 (Logan: "it's usually a three piece clutch kit"): a clutch job is ONE part line - the 3-piece kit
+// (friction disc + pressure plate + release bearing). The Brain was listing the disc, plate and bearing one by one AND
+// a clutch kit AND a release bearing / slave cylinder AND an alignment tool (a tool - it comes in the kit).
+// Lines a person has already priced are left alone.
+const CLUTCH_KIT_NAME='Clutch kit (3-piece: disc, pressure plate, release bearing)';
+const CLUTCH_PIECE=/^(clutch\s*(kit|friction disc|disc|plate|pressure plate|release bearing|cover)|pressure plate|friction disc|release bearing( \/ concentric slave cylinder)?|clutch alignment tool.*|clutch release bearing.*|3[- ]?piece clutch kit.*)$/i;
+function clutchKitTidy(j){
+  if(!j||!Array.isArray(j.parts))return 0;
+  const isPiece=p=>p&&!partHasWork(p)&&(CLUTCH_PIECE.test(String(p.name||'').trim())||/^clutch kit \(3-piece/i.test(String(p.name||'')));
+  const pieces=j.parts.filter(isPiece);
+  if(!pieces.length)return 0;
+  if(pieces.length===1&&/^clutch kit \(3-piece/i.test(String(pieces[0].name||'')))return 0;
+  if(j.parts.some(p=>p&&partHasWork(p)&&/clutch kit/i.test(String(p.name||''))))return 0;   // a priced kit is already there
+  const first=pieces[0], gone=pieces.length-1;
+  first.name=CLUTCH_KIT_NAME;first.qty=1;first.num='';
+  first.brainWhy=(first.brainWhy||'clutch replacement')+' — one 3-piece kit (disc, pressure plate, release bearing)';
+  const drop=new Set(pieces.slice(1));
+  j.parts=j.parts.filter(p=>!drop.has(p));
+  j.log=j.log||[];
+  if(gone>0)j.log.push({t:ts2(),s:'🧹 Clutch parts put together as one 3-piece clutch kit ('+(gone+1)+' lines → 1)'});
+  return gone;
+}
 function dedupeParts(j){
   if(!j||!Array.isArray(j.parts)||j.parts.length<2)return 0;
   const keep=[],gone=[];
@@ -14097,7 +14119,7 @@ const PART_RULES=[
   [/thermostat/i,['Thermostat gasket / seal','Coolant']],
   [/radiator(?! (hose|cap))/i,['Coolant','Hose clips']],
   [/(coolant|radiator|heater) hose/i,['Hose clips ×2','Coolant']],
-  [/clutch/i,['Clutch kit','Release bearing / concentric slave cylinder','Flywheel and pressure plate bolts','Gearbox oil']],
+  [/clutch/i,['Clutch kit (3-piece: disc, pressure plate, release bearing)','Flywheel and pressure plate bolts','Gearbox oil']],   // 16 Dec: one 3-piece kit (Logan)
   [/flywheel/i,['Flywheel bolts']],
   [/injector/i,['Injector copper washers',{n:'Injector return pipe seals',diesel:1},'Injector clamp bolts']],
   [/\begr\b/i,['EGR valve gasket']],
@@ -14245,6 +14267,7 @@ function brainAutoParts(j){
   j.brainPartsAutoAt=ts();
   try{oilPartsTidy(j);}catch(e){}
   try{serviceTidyParts(j);}catch(e){}
+  try{n-=clutchKitTidy(j);}catch(e){}
   if(n){
     j.brainPartsAppliedAt=j.brainPartsAppliedAt||ts();  // parts stage won't add them twice
     j.log=j.log||[];
@@ -14473,6 +14496,7 @@ window.brainApplyPartsToJob = function(jobId){
     });
   });
   try{dedupeParts(j);}catch(e){}
+  try{clutchKitTidy(j);}catch(e){}
   try{serviceTidyParts(j);}catch(e){}
   try{oilPartsTidy(j);}catch(e){}
   j.brainPartsAppliedAt = ts();
@@ -16611,7 +16635,7 @@ function autoPilot(){
       j.log=j.log||[];j.log.push({t:ts2(),s:'\u2713 Work completed \u2014 sent to Accounts (Logan, 16 Nov)'});
       try{stageMoved(j,from,'accounts');}catch(e){}save(j);}});}catch(e){}
   // v16.7: one line per part — merge copies the Brain added twice
-  try{jobs.forEach(j=>{if(j&&!j.mergedInto&&['labour','parts','signoff'].includes(j.stage)&&dedupeParts(j))save(j);});}catch(e){}
+  try{jobs.forEach(j=>{if(j&&!j.mergedInto&&['labour','parts','signoff'].includes(j.stage)&&(dedupeParts(j)+clutchKitTidy(j)))save(j);});}catch(e){}
   // v18.0: brake labour on one line, not left + right (jobs not yet sent to the customer)
   try{jobs.forEach(j=>{try{if(mergeSidesForJob(j))save(j);}catch(e){}});}catch(e){}
   // v20.1: discount / referral code from the intake goes on the job
