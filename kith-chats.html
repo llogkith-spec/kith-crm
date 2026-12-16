@@ -362,7 +362,7 @@ function renderList() {
   let lastSvc = '';
   const head = l => { if (TAB !== 'pipe' || q) return ''; const s = svcOf(l); if (s[0] === lastSvc) return ''; lastSvc = s[0];
     return '<div class="empty" style="text-align:left;padding:.6rem .9rem .3rem;font-weight:700;color:var(--ink,#111)">' + esc(s[1]) + ' · ' + rows.filter(x => svcOf(x)[0] === s[0]).length + '</div>'; };
-  const sub = l => { if (TAB === 'new' && !q) return '<div class="td">' + (untouched(l) ? '☎ Contact them · get name, reg, what they need' : '📝 Take their details → put it in the ' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + ' pipeline') + (l.serviceWhy ? ' · 🧭 ' + esc(l.serviceWhy) + (l.serviceSure === 'low' ? ' ❓check' : '') : '') + (l.notDone ? ' · ⛔ we don\'t do: ' + esc(l.notDone) : '') + '</div>';
+  const sub = l => { if (TAB === 'new' && !q) return '<div class="td">' + (untouched(l) ? '☎ Contact them · get name, reg, what they need' : '📝 Take their details → put it in the ' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + ' pipeline') + (l.owner ? ' · 👤 ' + esc(l.owner) : '') + (l.serviceWhy ? ' · 🧭 ' + esc(l.serviceWhy) + (l.serviceSure === 'low' ? ' ❓check' : '') : '') + (l.notDone ? ' · ⛔ we don\'t do: ' + esc(l.notDone) : '') + '</div>';
     if (TAB === 'pipe' && !q) { const j = jobOf(l) || {}; return '<div class="td">' + esc(svcOf(l)[1].replace(/^\S+\s/, '')) + (l.notDone ? ' · ⛔ ' + esc(l.notDone) : '') + ' · ' + esc(j.stage ? ('stage: ' + j.stage) : 'in the CRM') + ' · estimate not sent yet</div>'; }
     return ''; };
   $('list').innerHTML = rows.length ? rows.slice(0, 300).map(l => {

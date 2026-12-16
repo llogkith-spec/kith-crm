@@ -2621,6 +2621,9 @@ var MG_ROUTE_SOP = [
   'OUTPUT: JSON only, one per enquiry: [{"i":0,"service":"body","why":"rear bumper scuff","sure":"high","notDone":""}]',
   'why = max 5 words, the customer\'s job in plain words. sure = "high" or "low".'
 ].join('\n');
+// 16 Dec 2026 (Logan): who calls a new lead first. Elvis: mechanical, bodywork, exhaust, MOT, tyres (and tuning etc).
+// Logan: car sales, accident management, rentals (and recovery, which he subcontracts).
+var MG_SVC_OWNER = { mech: 'elvis', body: 'elvis', exhaust: 'elvis', tyres: 'elvis', sub: 'elvis', dealer: 'logan', amc: 'logan', rentals: 'logan', recovery: 'logan' };
 var MG_SERVICES = { mech: 'Mechanical & servicing', body: 'Bodywork', tyres: 'Tyres', sub: 'MOT, tuning, alignment, DPF, AdBlue',
   exhaust: 'Exhaust', amc: 'Accident management', recovery: 'Recovery', rentals: 'Rentals', dealer: 'Car sales', other: 'Not a work enquiry' };
 function mgServiceStep(R, live) {
@@ -2652,9 +2655,13 @@ function mgServiceStep(R, live) {
     sure: a.sure === 'low' ? 'low' : 'high', notDone: a.notDone ? String(a.notDone).slice(0, 60) : '' }; });
   if (!Object.keys(set).length) return;
   apCasRow('__leads__', function (d) {
-    d = d || {}; (d.leads || []).forEach(function (l) { var x = l && set[l.id]; if (x && !l.service) { l.service = x.service; l.serviceWhy = x.why; l.serviceSure = x.sure; l.notDone = x.notDone || undefined; l.serviceAt = R.now; } });
+    d = d || {}; (d.leads || []).forEach(function (l) { var x = l && set[l.id]; if (x && !l.service) { var o = mgSvcOwner(R, x.service); x.who = o; x.lead = l; l.owner = o ? (o === R.logan ? 'Logan' : o.name) : undefined; l.service = x.service; l.serviceWhy = x.why; l.serviceSure = x.sure; l.notDone = x.notDone || undefined; l.serviceAt = R.now; } });
     return d;
   });
+  Object.keys(set).forEach(function (id) { var x = set[id], l = x.lead; if (!x.who || !l) return;
+    R.sayNow(x.who, '🧭 New lead for you — ' + MG_SERVICES[x.service] + '\n' + (l.name || 'New customer') + (l.phone ? ' · ' + l.phone : '') + (l.email ? ' · ' + l.email : '') +
+      '\nWants: ' + x.why + (x.notDone ? '\n⛔ We don\'t do: ' + x.notDone : '') + (x.sure === 'low' ? '\n❓ Not sure of the service — check when you call.' : '') +
+      '\nCall them now, then take their details in the KITH Inbox.', null, 'Joseph'); });
   Object.keys(set).forEach(function (id) { mgAct(R, 'service', null, '-', 'Lead ' + id + ' → ' + MG_SERVICES[set[id].service] + ' (' + set[id].why + ')', null, null, 'Joseph'); });
 }
 // 16 Dec (Logan: "we have more emails … get these all sorted"): the accounts inbox and Logan's personal Gmail forward
@@ -2667,6 +2674,7 @@ function mgEmailBox(m) {
     apSafe(function () { return m.getTo(); }, ''), apSafe(function () { return m.getCc(); }, '')].join(' ').toLowerCase();
   return /kithcarsacc@/.test(h) ? 'accounts' : /llogkith@/.test(h) ? 'logan' : 'info';
 }
+function mgSvcOwner(R, svc) { var k = MG_SVC_OWNER[svc]; if (!k) return null; return k === 'logan' ? (R.logan || null) : mgByName(R, k, 'adviser'); }
 function mgEmailStep(R, live) {
   if (typeof GmailApp === 'undefined' || !GmailApp || !GmailApp.search || !live) return;
   var row = apSafe(function () { return apGetRow('__emails__').data; }, null) || {};

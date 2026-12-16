@@ -2958,6 +2958,8 @@ console.log('141. Joseph sorts each new lead into its service pipeline; customer
   ok(by('Lc1').serviceWhy.split(' ').length <= 6, 'reason kept short');
   ok(/paintless dent removal/.test(sysSeen) && /MOT with repairs/.test(sysSeen) && /not my fault/.test(sysSeen), 'the routing SOP is given to the AI');
   ok(by('Lc3').service === 'mech', 'already sorted lead left alone');
+  ok(by('Lc1').owner === 'Logan' && to(w, L).some(m => /🧭 New lead for you — Accident management/.test(m.text)), 'accident lead → Logan calls first');
+  ok(by('Lc2').owner === 'Elvis' && w.outbox().some(m => /New lead for you — Bodywork/.test(m.text) && /SMART repair/.test(m.text)), 'bodywork lead → Elvis, told what we don\'t do');
   ok(seen.length === 1 && !/Joseph today/.test(seen[0]) && !/van hire/.test(seen[0]), 'staff messages and sorted leads not sent to the AI');
   ok(ingest.length === 1 && ingest[0].channel === 'email' && ingest[0].sender_email === 'jo@test.com' && ingest[0].sender_name === 'Jo Bloggs' && /front brakes/.test(ingest[0].message_text), 'customer email → KITH Inbox lead');
   w.run('2026-12-14T10:30:00Z');
