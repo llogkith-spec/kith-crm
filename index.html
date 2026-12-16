@@ -13603,7 +13603,7 @@ function brainFixBody(j){
   const BODY_LINE=/paint|respray|refinish|scratch|scuff|dent|panel|bodywork|blend|lacquer/i;
   const anyBody=ai.jobs.some(b=>b.tier==='BODY'&&!b.fixedBody||(!b.fixedBody&&BODY_LINE.test(String(b.job_label||''))&&panelOf(b.job_label)));
   if(!(typeof isBodyJob==='function'&&isBodyJob(j))&&!anyBody)return false;
-  const E=bodyEng(), cat=BODY_CAT[j.bodySize]||'5-seater', up=E.uplift[cat]||0, old=vehAgeYears(j)>10;
+  const E=bodyEng(), cat=BODY_CAT[j.bodySize]||'5-seater', up=E.uplift[cat]||0, old=false;   // 1 Dec 2026 rulebook: no age discount
   let ch=false;const painted=[];
   ai.jobs.forEach(bj=>{
     const lab=String(bj.job_label||bj.job_normalised||'');
@@ -13617,15 +13617,20 @@ function brainFixBody(j){
       ch=true;return;
     }
     if(!paint&&panel!=='Trim / moulding')return;
+    // 16 Dec 2026 (Logan: "the rate is wrong") — the 1 Dec bodywork rulebook, same as brain.ts:
+    // dent on top of the paint small +£50 / big (bigger than a fist, creased, on an edge) +£100; blends £50 each,
+    // doors included; NO age discount; trade / fleet £50 less a panel (£200 base). It used to add £70/£150/£300 dents,
+    // 25% off over 10 years and £100 door blends here, overwriting the Brain's correct figures.
     let price=(E.base[panel]!=null?E.base[panel]:300)+up;
-    if(old)price=Math.round(price*0.75*100)/100;
+    const trade=typeof isTradeCustomer==='function'&&isTradeCustomer(j);
+    if(trade)price=Math.max(0,price-50);
     let dent=0;
     if(/dent/i.test(lab)){
-      dent=/shallow|small|ding|minor|light/i.test(lab)?70:/large|bad|deep|crease|severe|big/i.test(lab)?300:150;
+      dent=/shallow|small|ding|minor|light|tiny/i.test(lab)?50:100;
       try{const d=(j.damage||[]).find(x=>panelOf(x.label)===panel&&x.mark&&x.mark.size);
-        if(d)dent={small:70,medium:150,large:300}[String(d.mark.size).toLowerCase()]||dent;}catch(e){}
+        if(d)dent={s:0,small:0,m:50,medium:50}[String(d.mark.size).toLowerCase()]??100;}catch(e){}
     }
-    const blend=/blend/i.test(lab)?(/door/i.test(lab.split(/blend/i)[1]||'')?100:50):0;
+    const blend=/blend/i.test(lab)?50:0;
     bj.fixedBody=true;bj.bodyPanel=panel;bj.panelPrice=price;bj.dentPrice=dent;bj.blendPrice=blend;
     bj.srt_hours=0;bj.tier='BODY';
     painted.push(bj);
@@ -13638,7 +13643,7 @@ function brainFixBody(j){
     // estimator app and engine.js. They used to be read as inc VAT here (÷1.2), so
     // a £320 bumper came out at £320 to the customer instead of £384.
     const ex=Math.round((p+bj.dentPrice+bj.blendPrice)*100)/100;bj.labour_ex_vat=ex;
-    bj.srt_source=bj.bodyPanel+' ('+cat+') £'+p.toFixed(2)+(E.base[bj.bodyPanel]==null?' (not on the SOP panel list — check the price)':'')+(old?' · 25% off, over 10 years old':'')+
+    bj.srt_source=bj.bodyPanel+' ('+cat+') £'+p.toFixed(2)+(E.base[bj.bodyPanel]==null?' (not on the SOP panel list — check the price)':'')+(isTradeCustomer(j)?' · trade (−£50)':'')+
       (bj.dentPrice?' + dent straightening £'+bj.dentPrice:'')+(bj.blendPrice?' + blend £'+bj.blendPrice:'')+' = £'+ex.toFixed(2)+' ex VAT (£'+(ex*1.2).toFixed(2)+' inc VAT) — SOP panel price, not hours';
   });
   return ch;
@@ -13785,17 +13790,17 @@ function brainSetAlloyEach(id,i,v){
 // When the intake / website damage picker says which panels and how bad,
 // the full estimate is worked out from the SOP — panel by panel, blends,
 // dents, alloys — and shown as the pre-fill to audit and apply. No AI guess.
-const DENT_BY_MARK={s:70,m:150,l:220,xl:300};
+const DENT_BY_MARK={s:0,m:50,l:100,xl:100};   // 16 Dec 2026, 1 Dec/3 Dec rulebook: under a 10p coin no dent charge, up to fist +£50, bigger +£100
 function bodyAIFromDamage(j){
   const dm=(j.damage||[]).filter(d=>d&&(d.panel||d.type||d.wheel));
   if(!dm.length)return null;
-  const E=bodyEng(), cat=BODY_CAT[j.bodySize]||'5-seater', up=E.uplift[cat]||0, old=vehAgeYears(j)>10;
+  const E=bodyEng(), cat=BODY_CAT[j.bodySize]||'5-seater', up=E.uplift[cat]||0, old=false;   // 1 Dec 2026 rulebook: no age discount
   const jobsOut=[];
   const panels=dm.filter(d=>!d.wheel&&d.type!=='alloy');
   const priced=panels.map(d=>{
     const panel=panelOf(d.label)||'Door (each)';
-    let price=(E.base[panel]!=null?E.base[panel]:300)+up;if(old)price=Math.round(price*0.75*100)/100;
-    const dent=d.type==='dent'?(DENT_BY_MARK[(d.mark&&d.mark.size)||'m']||150):0;
+    let price=(E.base[panel]!=null?E.base[panel]:300)+up;if(isTradeCustomer(j))price=Math.max(0,price-50);
+    const dent=d.type==='dent'?(DENT_BY_MARK[(d.mark&&d.mark.size)||'m']||100):0;
     const blend=d.blend?50:0;
     return {d,panel,price,dent,blend};
   }).sort((a,b)=>b.price-a.price);
@@ -13805,7 +13810,7 @@ function bodyAIFromDamage(j){
     jobsOut.push({job_label:(p.d.label||p.panel)+' — '+(p.d.type==='dent'?'dent repair, prep and paint full panel':'prep and paint full panel'),job_normalised:'body_'+(p.d.panel||ix),
       srt_hours:0,labour_ex_vat:tot,tier:'BODY',fixedBody:true,fromDamage:true,bodyPanel:p.panel,
       srt_source:'Full panel: '+p.panel+' ('+cat+') £'+paint.toFixed(2)+(p.d.type?'':' · damage type not marked, priced as full panel paint')+(old?' · 25% off, over 10 years old':'')+
-        (p.dent?' + dent straightening £'+p.dent+' ('+(p.d.markSize||'size not marked')+')':'')+(p.blend?' + blend into the next panel £'+p.blend+' (£100 if into a door)':'')+' = £'+inc.toFixed(2)+' inc VAT → £'+tot.toFixed(2)+' ex VAT'});
+        (p.dent?' + dent straightening £'+p.dent+' ('+(p.d.markSize||'size not marked')+')':'')+(p.blend?' + blend into the next panel £'+p.blend+'':'')+' = £'+inc.toFixed(2)+' inc VAT → £'+tot.toFixed(2)+' ex VAT'});
   });
   const wheels=dm.filter(d=>d.wheel||d.type==='alloy').length;
   if(wheels){const e=alloyEach(),each=Math.round((e.min+e.max)/2);
@@ -13892,9 +13897,9 @@ function brainAddLine(id){
     line={job_label:'Alloy wheel refurb \u00d71',job_normalised:'alloy_refurb',srt_hours:0,labour_ex_vat:each,tier:'BODY',fixedAlloy:true,fromDamage:true,manual:true,alloyQty:1,alloyEach:each,
       srt_source:'1 alloy \u00d7 \u00a3'+each+' + VAT (SOP \u00a3'+e.min+'\u2013\u00a3'+e.max+') \u2014 added by hand'};
   }else{
-    const E=bodyEng(),cat=BODY_CAT[j.bodySize]||'5-seater',up=E.uplift[cat]||0,old=vehAgeYears(j)>10;
-    let price=(E.base[panel]!=null?E.base[panel]:300)+up;if(old)price=Math.round(price*0.75*100)/100;
-    const w=v('bal-work'),dent=w==='paint'?0:(DENT_BY_MARK[w]||150),blend=v('bal-blend')?50:0;
+    const E=bodyEng(),cat=BODY_CAT[j.bodySize]||'5-seater',up=E.uplift[cat]||0,old=false;   // 1 Dec 2026 rulebook: no age discount
+    let price=(E.base[panel]!=null?E.base[panel]:300)+up;if(isTradeCustomer(j))price=Math.max(0,price-50);
+    const w=v('bal-work'),dent=w==='paint'?0:(DENT_BY_MARK[w]||100),blend=v('bal-blend')?50:0;
     const tot=Math.round((price+dent+blend)*100)/100,inc=Math.round(tot*1.2*100)/100;   // SOP prices are ex VAT
     const side=v('bal-side'),name=(side?side+' ':'')+panel.replace(/\s*\(each\)/,'').toLowerCase();
     line={job_label:name.charAt(0).toUpperCase()+name.slice(1)+' \u2014 '+(dent?'dent repair, prep and paint full panel':'prep and paint full panel'),job_normalised:'body_manual',
