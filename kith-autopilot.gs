@@ -2765,13 +2765,16 @@ function apSb(path, opt) {
   if (opt.prefer) h.Prefer = opt.prefer;
   // 8 Dec 2026 (live heartbeat: "Invalid argument: …data->>phone.ilike.*786…*" stopped a whole run): UrlFetchApp can refuse
   // raw > * " | and spaces in a URL — send them encoded (PostgREST reads them the same).
-  _apFetchN++;
+  _apFetchN++; var t0 = Date.now();
   path = String(path).replace(/>/g, '%3E').replace(/\*/g, '%2A').replace(/"/g, '%22').replace(/\|/g, '%7C').replace(/ /g, '%20');
   var res = UrlFetchApp.fetch(apProp('SB_URL').replace(/\/$/, '') + '/rest/v1/' + path, {
     method: opt.method || 'get', headers: h, muteHttpExceptions: true,
     payload: opt.body ? JSON.stringify(opt.body) : undefined });
   var t = res.getContentText();
-  try { return { code: res.getResponseCode(), data: t ? JSON.parse(t) : null }; } catch (e) { return { code: res.getResponseCode(), data: null }; }
+  try { var parsed = t ? JSON.parse(t) : null; } catch (e) { parsed = null; }
+  // 16 Dec diagnostic (with apTimeSteps): a database call over 1.5 s is logged with its row and size
+  if (_apSlowOut) { var ms = Date.now() - t0; if (ms > 1500) console.log('slow db ' + (opt.method || 'get') + ' ' + String(path).slice(0, 70) + ' ' + ms + ' ms ' + Math.round(t.length / 1024) + ' KB'); }
+  return { code: res.getResponseCode(), data: parsed };
 }
 function apPost(url, body) {
   try {
