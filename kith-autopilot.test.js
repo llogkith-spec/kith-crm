@@ -1465,5 +1465,16 @@ console.log('B2B. Company email = trade, freemail = not (16 Dec)');
   ok(!T({ email: 'clive@wallingtoncars.com', custType: 'Retail' }), 'a set customer type wins over the email');
   ok(T({ custType: 'B2B' }) && T({ fleetAccount: 'true' }) && !T({}), 'type / fleet account → trade');
 }
+{
+  // 16 Dec: step timing is diagnostic only — a slow step is recorded in the heartbeat, nothing else changes
+  const w = world({ props: { AUTOPILOT: 'on' } });
+  w.put('__leads__', { leads: [] }); w.put('__outbox__', { msgs: [] });
+  const real = Date.now; let fake = 0; const f0 = w.ctx.apStepMissedCalls;
+  w.ctx.apStepMissedCalls = function () { fake += 5000; return f0.apply(this, arguments); };
+  w.ctx.Date.now = () => real() + fake;
+  const o = w.run();
+  w.ctx.Date.now = real;
+  ok(!o.error && o.slow && o.slow.apStepMissedCalls >= 5000, 'a slow step is named in the run report');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
