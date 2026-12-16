@@ -1690,6 +1690,7 @@ function apStepAgent(out, now) {
 var AP_TOCRM_DAYS = 7, AP_TOCRM_MAX = 6;
 function apToCrmWhyNot(l, now) {
   if (!l || !l.id || l.deleted || l.junk || l.state === 'junk' || l.mergedInto) return 'junk/deleted';
+  if (l.state === 'reply' && !l.jobId) return 'reply to our email';
   if (l.jobId) return 'already on the CRM';
   if (apIsStaff(l.phone)) return 'staff';
   if (l.quiet || apIsSupplier(l)) return 'trade contact / supplier';
@@ -1706,13 +1707,24 @@ function apToCrmWhyNot(l, now) {
   if (!t.category && !a.custType && !a.rangeSent && !l.reg && l.channel !== 'website') return 'not triaged yet';
   return '';
 }
+function apIsReplyToUs(l) {
+  if (String(l.channel || '') !== 'email') return false;
+  var t = String(l.subject || '') + '\n' + String(l.what || l.message_text || '');
+  (l.msgs || l.messages || []).forEach(function (m) { if (m && m.dir !== 'out') t += '\n' + String(m.text || ''); });
+  return /^\s*(re|fw|fwd)\s*:/i.test(String(l.subject || l.what || l.message_text || '')) ||
+    /From:\s*Kith Cars|kithcarsinfo@gmail\.com|kithcarsacc@gmail\.com|wrote:\s*$/im.test(t);
+}
 function apStepToCrm(out, now) {
   var leads = (apGetRow('__leads__').data || {}).leads || [];
   var due = leads.filter(function (l) { return !apToCrmWhyNot(l, now); }).slice(0, AP_TOCRM_MAX);
-  var made = {};
+  var made = {}, replies = {};
   due.forEach(function (l) {
     try {
       var open = apOpenJobFor(l), jobId = open || 'JL' + String(l.id).replace(/[^A-Za-z0-9]/g, '');
+      // 16 Dec 2026 (Logan: "this is just a response, why is it here"): a reply to OUR email ("RE: …", quoting
+      // kithcarsinfo / Kith Cars Service Team) is part of a conversation, never a new job. It goes on the car's
+      // open job when one is found; otherwise it stays in the inbox for a person.
+      if (!open && apIsReplyToUs(l)) { replies[l.id] = 1; return; }
       var ch = String(l.channel || 'inbox'), chName = { whatsapp: 'WhatsApp', sms: 'Text', website: 'Website', email: 'Email', instagram: 'Instagram', facebook: 'Facebook', messenger: 'Facebook', tiktok: 'TikTok' }[ch] || ch;
       var reg = String(l.reg || '').toUpperCase().replace(/\s+/g, '');
       apAgentToCrm(l, { jobId: jobId, isNew: !open, reg: reg, source: chName, sarahLead: !open,
@@ -1721,10 +1733,11 @@ function apStepToCrm(out, now) {
       made[l.id] = jobId;
     } catch (e) { out.notes.push('to CRM failed for ' + l.id + ': ' + e.message); }
   });
-  if (!Object.keys(made).length) return;
+  if (!Object.keys(made).length && !Object.keys(replies).length) return;
   apCasRow('__leads__', function (data) {
     data = data || {};
     data.leads = (data.leads || []).map(function (x) {
+      if (x && replies[x.id] && !x.jobId) { x = JSON.parse(JSON.stringify(x)); x.state = 'reply'; x.replyAt = apTs(); return x; }
       if (!x || !made[x.id] || x.jobId) return x;
       x = JSON.parse(JSON.stringify(x)); x.jobId = made[x.id]; x.state = 'job'; x.jobAt = apTs(); x.jobBy = 'Autopilot (every customer on the CRM)';
       return x;
@@ -2263,6 +2276,8 @@ function apRangeWhyNot(j, leads, now) {
   if (!j || j.mergedInto || j.saidNo) return 'closed';
   if (j.stage !== 'intake' && j.stage !== 'range') return 'not at intake';
   if (j.rangeSentAt || j.rangeSkipped) return 'range already dealt with';
+  // 16 Dec 2026: checked BEFORE age — a B2B job older than the range window was 'too old' and sat at 1b forever
+  if (apIsTradeJob(j) && !j.isInternal && !j.isAA) return 'trade / B2B';
   var ar = j.autopilotRange || {};
   if (ar.skipped && (ar.tries || 0) >= 3) return 'tried three times';
   if (ar.skipped && /safety|could not tell/.test(ar.skipped)) return 'left for a person';

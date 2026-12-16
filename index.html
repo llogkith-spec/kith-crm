@@ -14612,7 +14612,9 @@ function skipsRange(j){
   if(!j)return '';
   if(j.isInternal)return 'Internal job';
   if(j.isAA||/^aa/i.test(String(j.custType||'')))return 'AA job';
-  if(j.isB2B||/b2b|trade|fleet/i.test(String(j.custType||'')))return 'Trade / B2B customer';
+  if(j.isB2B||j.fleetAccount||/b2b|trade|fleet|dealer/i.test(String(j.custType||'')))return 'Trade / B2B customer';
+  // 16 Dec 2026: a company email address (not gmail/hotmail/…) with no customer type = trade, same as the autopilot
+  if(!j.custType&&/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(j.email||'').trim())&&!/@(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|btinternet|btopenworld|sky|talktalk|virginmedia|ntlworld|blueyonder|proton(mail)?|gmx|mail|zoho|tiscali|orange|plus\.net)\./i.test(j.email)&&!/kith/i.test(j.email))return 'Trade / B2B customer (company email)';
   if(/insurance/i.test(String(j.custType||'')))return 'Insurance job';
   if(/warranty/i.test(String(j.custType||'')))return 'Warranty job';
   if(j.isComeback||/^COMEBACK/i.test(String(j.work||'')))return 'Comeback';

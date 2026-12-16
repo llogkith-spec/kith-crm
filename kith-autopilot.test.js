@@ -1464,6 +1464,7 @@ console.log('B2B. Company email = trade, freemail = not (16 Dec)');
   ok(T({ email: 'clive@wallingtoncars.com' }) && !T({ email: 'someone@gmail.com' }) && !T({ email: 'x@hotmail.co.uk' }), 'company email → trade; gmail / hotmail → not');
   ok(!T({ email: 'clive@wallingtoncars.com', custType: 'Retail' }), 'a set customer type wins over the email');
   ok(T({ custType: 'B2B' }) && T({ fleetAccount: 'true' }) && !T({}), 'type / fleet account → trade');
+  ok(w.ctx.apRangeWhyNot({ id: 'X', stage: 'range', email: 'clive@wallingtoncars.com', work: 'x', stageAt: 1 }, [], Date.now()) === 'trade / B2B', 'an OLD B2B job at 1b is still moved on (not "too old")');
 }
 {
   // 16 Dec: step timing is diagnostic only — a slow step is recorded in the heartbeat, nothing else changes
@@ -1475,6 +1476,12 @@ console.log('B2B. Company email = trade, freemail = not (16 Dec)');
   const o = w.run();
   w.ctx.Date.now = real;
   ok(!o.error && o.slow && o.slow.apStepMissedCalls >= 5000, 'a slow step is named in the run report');
+}
+console.log('RE. A reply to our email never becomes a new job (16 Dec)');
+{
+  const w = world(); const R = w.ctx.apIsReplyToUs;
+  ok(R({ channel: 'email', subject: 'RE: OBD and ODV', what: 'Thanks Sudha' }) && R({ channel: 'email', what: 'OK\nFrom: Kith Cars Service Team <kithcarsinfo@gmail.com>' }), 'RE: / quoted Kith email → reply');
+  ok(!R({ channel: 'email', subject: 'Service for my Golf', what: 'Hi, can you book me in' }) && !R({ channel: 'whatsapp', what: 'RE: hi' }), 'a fresh email / a WhatsApp → not a reply');
 }
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
