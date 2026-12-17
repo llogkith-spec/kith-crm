@@ -2148,16 +2148,17 @@ function apStepRange(out, now) {
       }
     }
     var whyNot = apRangeWhyNot(j, leads, now), viaSms = false;
-    if (whyNot === 'trade / B2B' && noteWrites < 20) {
+    if ((whyNot === 'trade / B2B' || whyNot === 'phone call') && noteWrites < 20) {
+      var isPhone = whyNot === 'phone call';
       noteWrites++;
       apCasJob(j.id, function (x) {
         if (x.rangeSentAt || (x.stage !== 'intake' && x.stage !== 'range')) return null;
         var nowMs = Date.now(); x.stageHistory = x.stageHistory || [];
         var last = x.stageHistory[x.stageHistory.length - 1]; if (last && !last.left) last.left = nowMs;
         x.stageHistory.push({ stage: 'labour', at: nowMs, by: 'Autopilot' });
-        x.rangeSkipped = 'B2B'; x.stage = 'labour'; x.stageAt = nowMs;
-        if (!x.custType && !x.isB2B) { x.isB2B = true; x.custTypeBy = 'Autopilot (company email)'; }
-        x.log = (x.log || []).concat([{ t: apTs(), s: '🏢 Trade / B2B — no price range. Moved straight to 2 · Labour Estimate by the Autopilot' }]);
+        x.rangeSkipped = isPhone ? 'phone call' : 'B2B'; x.stage = 'labour'; x.stageAt = nowMs;
+        if (!isPhone && !x.custType && !x.isB2B) { x.isB2B = true; x.custTypeBy = 'Autopilot (company email)'; }
+        x.log = (x.log || []).concat([{ t: apTs(), s: (isPhone ? '📞 Phone call' : '🏢 Trade / B2B') + ' — no price range. Moved straight to 2 · Labour Estimate by the Autopilot' }]);
         return x;
       });
       out.b2bOn = (out.b2bOn || 0) + 1;
@@ -2264,6 +2265,11 @@ function apJobStartMs(j) {
 // straight to 2 · Labour Estimate. Trade = the type says so, a fleet account, a trade source, or a company email
 // address (not gmail / hotmail / icloud …) on a job with no customer type set yet.
 var AP_FREE_MAIL = /@(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|btinternet|btopenworld|sky|talktalk|virginmedia|ntlworld|blueyonder|protonmail|proton|gmx|mail|zoho|tiscali|orange|plus\.net|hotmail\.co|yahoo\.co)\./i;
+function apIsPhoneJob(j) {
+  if (/phone\s*call|^phone$|^call$/i.test(String(j.source || '').trim())) return true;
+  if (/^phone$/i.test(String(j.channel || ''))) return true;
+  try { return /"channel"\s*:\s*"phone"/i.test(JSON.stringify(j.intakeAnswers || {}) + JSON.stringify(j.guidedAnswers || {})); } catch (e) { return false; }
+}
 function apIsTradeJob(j) {
   var ct = String(j.custType || '');
   if (j.isB2B === true || j.isB2B === 'true' || j.fleetAccount === true || j.fleetAccount === 'true') return true;
@@ -2279,6 +2285,8 @@ function apRangeWhyNot(j, leads, now) {
   if (j.rangeSentAt || j.rangeSkipped) return 'range already dealt with';
   // 16 Dec 2026: checked BEFORE age — a B2B job older than the range window was 'too old' and sat at 1b forever
   if (apIsTradeJob(j) && !j.isInternal && !j.isAA) return 'trade / B2B';
+  // 17 Dec 2026 (Logan): a phone-call job needs no price range — straight to the labour estimate
+  if (apIsPhoneJob(j)) return 'phone call';
   var ar = j.autopilotRange || {};
   if (ar.skipped && (ar.tries || 0) >= 3) return 'tried three times';
   if (ar.skipped && /safety|could not tell/.test(ar.skipped)) return 'left for a person';

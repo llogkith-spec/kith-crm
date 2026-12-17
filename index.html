@@ -14684,6 +14684,12 @@ function rangeSentLine(j){
   let d='';try{d=ms?new Date(ms).toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' '+new Date(ms).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):String(j.rangeSentAt||'');}catch(e){d=String(j.rangeSentAt||'');}
   return '\ud83d\udcb7 Range sent \u00a3'+j.rangeLow+'\u2013\u00a3'+j.rangeHigh+' \u00b7 '+escHtml(d)+' \u00b7 by '+escHtml(j.rangeSentBy||'Bot');
 }
+function isPhoneCallJob(j){
+  if(!j)return false;
+  if(/phone\s*call|^phone$|^call$/i.test(String(j.source||'').trim()))return true;
+  if(/^phone$/i.test(String(j.channel||'')))return true;
+  try{return /"channel"\s*:\s*"phone"/i.test(JSON.stringify(j.intakeAnswers||{})+JSON.stringify(j.guidedAnswers||{}));}catch(e){return false;}
+}
 function skipsRange(j){
   if(!j)return '';
   if(j.isInternal)return 'Internal job';
@@ -14691,6 +14697,8 @@ function skipsRange(j){
   if(j.isB2B||j.fleetAccount||/b2b|trade|fleet|dealer/i.test(String(j.custType||'')))return 'Trade / B2B customer';
   // 16 Dec 2026: a company email address (not gmail/hotmail/…) with no customer type = trade, same as the autopilot
   if(!j.custType&&/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(String(j.email||'').trim())&&!/@(gmail|googlemail|hotmail|outlook|live|msn|yahoo|ymail|icloud|me|mac|aol|btinternet|btopenworld|sky|talktalk|virginmedia|ntlworld|blueyonder|proton(mail)?|gmx|mail|zoho|tiscali|orange|plus\.net)\./i.test(j.email)&&!/kith/i.test(j.email))return 'Trade / B2B customer (company email)';
+  // 17 Dec 2026 (Logan: "no need for a range when it's via phone call") — the adviser is already talking to them
+  if(isPhoneCallJob(j))return 'Phone call';
   if(/insurance/i.test(String(j.custType||'')))return 'Insurance job';
   if(/warranty/i.test(String(j.custType||'')))return 'Warranty job';
   if(j.isComeback||/^COMEBACK/i.test(String(j.work||'')))return 'Comeback';
