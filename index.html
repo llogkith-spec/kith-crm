@@ -13550,6 +13550,15 @@ function motPrice(j){
   // the class asked at intake, or written on the job ("MOT class 7")
   const said=(String(j.work||'')+' '+String(j.labourDesc||'')+' '+String(j.judgement&&j.judgement.customer_words||'')).match(/class\s*([457])\b/i);
   const cls=(said&&said[1])||String((j.judgement&&j.judgement.mot_class)||'4').replace(/\D/g,'')||'4';
+  // 17 Dec 2026 (Logan): an MOT done with a FULL or MAJOR service is £21 — the same as the website. The figure comes
+  // from the SOP (any MOT key that mentions "service", e.g. withService, set by Joseph's "SOP …"), else £21.
+  if(cls==='4'){
+    const words=[j.work,j.labourDesc,j.serviceType,j.serviceLabel].concat(((j.brainAI&&j.brainAI.jobs)||[]).filter(b=>!b.excluded).map(b=>b.job_label)).join(' ');
+    if(/\b(full|major)\s+service\b/i.test(words)){
+      const k=Object.keys(T).find(x=>/serv/i.test(x));const v=k!=null?parseFloat(T[k]):NaN;
+      return {cls,price:v>0?v:21,bundle:true};
+    }
+  }
   return {cls,price:parseFloat(T[cls]||T['4']||50)};
 }
 function brainFixSop(j){
@@ -13563,7 +13572,7 @@ function brainFixSop(j){
       const m=motPrice(j);
       if(!bj.fixedMot||bj.labour_ex_vat!==m.price){
         bj.fixedMot=true;bj.srt_hours=0;bj.labour_ex_vat=m.price;bj.tier='MOT';bj.noVat=true;
-        bj.srt_source='MOT Class '+m.cls+' \u2014 fixed \u00a3'+m.price.toFixed(2)+', outside VAT (SOP)';
+        bj.srt_source='MOT Class '+m.cls+' \u2014 fixed \u00a3'+m.price.toFixed(2)+(m.bundle?' with a full / major service':'')+', outside VAT (SOP)';
         if((j.parts||[]).some(p=>/\bmot\b/i.test(String(p.name||'')))&&bj.excluded==null){bj.excluded=true;bj.srt_source+=' \u2014 already on the parts list, left out';}
         ch=true;
       }
