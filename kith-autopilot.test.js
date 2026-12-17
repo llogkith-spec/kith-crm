@@ -109,7 +109,7 @@ const lead = (o) => Object.assign({ id: 'L1', name: 'Sam Jones', phone: '07700 9
   channel: 'website', what: 'front brakes grinding', t: NOW - 60e3,
   messages: [{ dir: 'in', channel: 'website', text: 'front brakes grinding', t: NOW - 60e3, at: 'now' }] }, o || {});
 const job = (o) => Object.assign({ id: 'J100001', name: 'Mr Alex Brown', phone: '07700 900456', reg: 'XY34ZZZ', make: 'BMW', model: '320d',
-  work: 'Front brake pads and discs', stage: 'intake', stageAt: NOW - 5 * 60e3, custType: 'Retail', source: 'Phone Call',
+  work: 'Front brake pads and discs', stage: 'intake', stageAt: NOW - 5 * 60e3, custType: 'Retail', source: 'Website',   /* 17 Dec: was 'Phone Call' — phone-call jobs now get no range */
   fromIntakeApp: true, wa: true, log: [] }, o || {});
 
 /* ------------------------------------------------------------------------ */
@@ -1463,6 +1463,8 @@ console.log('B2B. Company email = trade, freemail = not (16 Dec)');
   const w = world(); const T = w.ctx.apIsTradeJob;
   ok(T({ email: 'clive@wallingtoncars.com' }) && !T({ email: 'someone@gmail.com' }) && !T({ email: 'x@hotmail.co.uk' }), 'company email → trade; gmail / hotmail → not');
   ok(!T({ email: 'clive@wallingtoncars.com', custType: 'Retail' }), 'a set customer type wins over the email');
+  ok(w.ctx.apIsPhoneJob({ source: 'Phone Call' }) && w.ctx.apIsPhoneJob({ intakeAnswers: { channel: 'phone' } }) && !w.ctx.apIsPhoneJob({ source: 'WhatsApp' }), 'phone-call jobs are spotted (17 Dec)');
+  ok(w.ctx.apRangeWhyNot({ id: 'P', stage: 'range', source: 'Phone Call', work: 'x', stageAt: 1 }, [], Date.now()) === 'phone call', 'a phone-call job gets no range');
   ok(T({ custType: 'B2B' }) && T({ fleetAccount: 'true' }) && !T({}), 'type / fleet account → trade');
   ok(w.ctx.apRangeWhyNot({ id: 'X', stage: 'range', email: 'clive@wallingtoncars.com', work: 'x', stageAt: 1 }, [], Date.now()) === 'trade / B2B', 'an OLD B2B job at 1b is still moved on (not "too old")');
 }

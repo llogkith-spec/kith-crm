@@ -106,6 +106,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+- 17 Dec (Logan): no price range when the job came in by phone call.
 - 17 Dec (Logan): tyre fitting **£20 + VAT** always (website shows £24); servicing labour **£60 + VAT**/hr; collection & delivery deliberately dear — website £100/£150/£200 + VAT and NOT taken from the SOP.
 - 17 Dec (Logan): **website and SOP prices must be exactly the same** — the SOP (editor / Joseph "SOP …") is the master; the website reads it. MOT is £21 with a full or major service.
 - 16 Dec (Logan): the flow is **Inbox → Pipeline**. The Inbox (kith-chats.html) is where leads arrive and where staff read and reply; the pipeline holds the job, with 💬 Messages on each job.
@@ -369,6 +370,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 17 Dec: **Phone-call jobs skip the price range** — straight to 2 · Labour Estimate (board `skipsRange` → `isPhoneCallJob`; autopilot `apIsPhoneJob`, moves any phone job still at Intake / 1b with no range sent). Spotted by source "Phone Call" or intake channel = phone.
 - 17 Dec: **Live SOP saved as v4** (Logan said yes): LOW labour (servicing + brakes) £50 → **£60**/hr, collection & delivery £30/45/60/75 → **£100 / £150 / £200** + VAT (3 / 5 / 10 miles), tyre fit £20 + VAT unchanged. History row written; v3 kept.
 - 17 Dec: **Website follows the SOP.** kithcars-v2 `quote.js` reads `kith_sop_config` on load (3 s timeout, else its own figures) and lays it over the catalogue: MOT class 4, MOT with a full/major service, Stage 1/2 remaps (ex VAT × 1.2), recovery bands, oil per litre. **CRM: MOT with a full or major service = £21** (`motPrice`; the SOP's MOT key mentioning "service" wins, else 21) — same as the website.
 - 16 Dec: lead owners per pipeline + Joseph pings them. Test 141.
