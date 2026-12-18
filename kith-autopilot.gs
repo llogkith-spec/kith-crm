@@ -2378,7 +2378,23 @@ function apStepSend(out, now) {
     var kept = due.filter(function (m) { var rt = m.route || []; if (smsOk && rt.indexOf('sms') >= 0 && AP_TEAM_KINDS.indexOf(m.kind) < 0) { m._smsOnly = true; return true; }
       if (teamSms && AP_TEAM_KINDS.indexOf(m.kind) >= 0 && m.to) { m._smsOnly = true; m._teamSms = true; return true; }
       return rt[0] === 'email' || (staffOk && AP_TEAM_KINDS.indexOf(m.kind) >= 0); });
-    out.waPaused = waHeld; out.wouldSend += due.length - kept.length;
+    // 18 Dec 2026 (Logan: "get the Twilio messages to stop spamming — important stuff only"): a team message goes by TEXT
+    // only when it matters (apTeamSmsImportant) or answers someone who texted in the last 30 min. Everything else stays
+    // on the KITH Team page (status 'team-page') — nothing is lost, it just doesn't buzz anyone's phone.
+    var teamPageOnly = [];
+    kept = kept.filter(function (m) {
+      if (!m._teamSms) return true;
+      if (apTeamSmsImportant(m.text)) return true;
+      var lds = leads || (leads = ((apGetRow('__leads__').data || {}).leads || [])), to = apIntl(m.to), since = (m.t || now) - 30 * 60e3;
+      var talking = lds.some(function (l) { return l && apIntl(l.phone) === to && (l.messages || []).some(function (x) { return x && x.dir === 'in' && (x.t || 0) > since; }); });
+      if (talking) return true;
+      teamPageOnly.push(m.id); return false;
+    });
+    if (teamPageOnly.length) {
+      apCasRow('__outbox__', function (d) { var hit = false; (d && d.msgs || []).forEach(function (x) { if (x && teamPageOnly.indexOf(x.id) >= 0 && x.status === 'queued') { x.status = 'team-page'; x.teamPageAt = now; hit = true; } }); return hit ? d : null; });
+      out.teamPageOnly = (out.teamPageOnly || 0) + teamPageOnly.length;
+    }
+    out.waPaused = waHeld; out.wouldSend += due.length - kept.length - teamPageOnly.length;
     if (due.length > kept.length) out.notes.push('WhatsApp paused (' + waHeld + ') — ' + (due.length - kept.length) + ' message(s) held');
     due = kept; if (!due.length) return;
   }
@@ -2585,6 +2601,16 @@ function apWhatsAppReady() { return !!(apProp('META_TOKEN') && apProp('PHONE_ID'
 function apSmsReady() { return !!(apProp('TWILIO_SID') && apProp('TWILIO_TOKEN') && apProp('TWILIO_FROM')); }
 // 11 Dec 2026: a team message sent by text while WhatsApp is paused — staff reply on the Team page, not by text
 var AP_TEAM_PAGE = 'https://llogkith-spec.github.io/kith-crm/kith-team.html';
+// What is worth a text to a staff phone (18 Dec 2026). Chases, nudges, "opened their quote", reports and summaries are NOT —
+// they wait on the Team page. Kept: anything waiting on a yes/no (sign-off, approval, YES SOP), a customer booking, an
+// unhappy customer / complaint, money in, safety, a customer at the counter, and things marked urgent.
+var AP_TEAM_SMS_IMPORTANT = /sign[ -]?off|approve|approval|\bYES\b|BOOKED|BOOKING request|NOT happy|unhappy|complain|refund|paid|payment (received|in)|deposit (received|paid)|safety|unsafe|dangerous|urgent|🚨|at the counter|waiting (here|at|in reception)|arrived|accident|breakdown|recovery request|new lead.*(call|ring) (now|them)|missed call/i;
+var AP_TEAM_SMS_NOISE = /following up|has just opened|opened their quote|not chasing|morning briefing|daily (report|summary)|weekly|reminder:|nudge|still waiting on|has it been invoiced|chasing/i;
+function apTeamSmsImportant(text) {
+  var t = String(text || '');
+  if (AP_TEAM_SMS_NOISE.test(t) && !/🚨|urgent|safety|NOT happy|complain/i.test(t)) return false;
+  return AP_TEAM_SMS_IMPORTANT.test(t);
+}
 function apTeamSmsText(m) {
   var t = String(m.text || '').trim(); if (t.length > 1300) t = t.slice(0, 1297) + '…';
   return t + '\n\nReply here by text, or on the KITH Team page: ' + AP_TEAM_PAGE;   // 15 Dec: texts now reach Joseph (Twilio inbound)
