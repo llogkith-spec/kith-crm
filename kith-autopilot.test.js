@@ -1262,15 +1262,17 @@ console.log('Item 14. WhatsApp paused: team messages go by text with the Team pa
   const props = { WA_PAUSE: 'Account in review', AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' };
   const w = world({ props });
   w.put('__outbox__', { msgs: [
-    { id: 'T1', kind: 'staff_ping', to: '447700900111', route: ['whatsapp'], text: 'Joseph: KC-1 needs pricing', status: 'queued', t: NOW - 60e3 },
+    { id: 'T1', kind: 'staff_ping', to: '447700900111', route: ['whatsapp'], text: 'Joseph: KC-1 needs your sign-off', status: 'queued', t: NOW - 60e3 },
+    { id: 'T3', kind: 'manager', to: '447700900111', route: ['whatsapp'], text: '💷 Logan, following up: KC-2 has it been invoiced?', status: 'queued', t: NOW - 60e3 },
     { id: 'C1', kind: 'message', to: '447700900222', route: ['whatsapp', 'sms'], text: 'Your car is ready', status: 'queued', t: NOW - 60e3 } ] });
   w.run();
   const sms = w.calls.sms.map(x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } });
-  ok(sms.some(x => /KC-1 needs pricing/.test(x) && /kith-team\.html/.test(x)), 'team message went by text with the Team page link');
+  ok(sms.some(x => /KC-1 needs your sign-off/.test(x) && /kith-team\.html/.test(x)), 'important team message went by text with the Team page link');
+  ok(!sms.some(x => /KC-2/.test(x)), 'a chase is NOT texted (18 Dec: important stuff only)');
   ok(sms.some(x => /Your car is ready/.test(x)), 'customer message went by text');
   ok(!w.calls.meta.length, 'nothing went to WhatsApp while paused');
   const box = (w.get('__outbox__').msgs || []);
-  ok(box.every(m => m.status === 'sent'), 'both marked sent');
+  ok(box.filter(m => m.id !== 'T3').every(m => m.status === 'sent') && box.find(m => m.id === 'T3').status === 'team-page', 'important ones sent, the chase left on the Team page');
   const live = (w.get('__msgcfg__') || {}).live || {};
   ok(/review/i.test(live.waPaused || '') && live.teamSms === true, 'heartbeat tells the Chats page WhatsApp is paused and team texts are on');
 }
