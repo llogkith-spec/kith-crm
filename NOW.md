@@ -106,6 +106,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
   1. ✅ **Joseph makes WhatsApp invoice changes with NO CRM page open** — DONE 2 Dec 00:30 (`mgInvoiceServer` in
      kith-manager.gs; needs the paste). Parts added/removed still need an open CRM (markup rules live there).
   2. **Handover routing (Sarah)** — see the new rule under Decisions. → "KITH Chats" chat.
+- 21 Dec (Logan): Twilio is OFF until he says otherwise. To restart: set `TWILIO_STOPPED = false` in kith-relay.gs.
 - 18 Dec (Logan): "stop the Twilio spam — important stuff only". Everything else lives on the KITH Team page.
 - 17 Dec (Logan): no price range when the job came in by phone call.
 - 17 Dec (Logan): tyre fitting **£20 + VAT** always (website shows £24); servicing labour **£60 + VAT**/hr; collection & delivery deliberately dear — website £100/£150/£200 + VAT and NOT taken from the SOP.
@@ -371,6 +372,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 21 Dec: **TWILIO STOPPED** (Logan: "Stop Twilio now") — `var TWILIO_STOPPED = true` in kith-relay.gs: `smsReady()` / `apSmsReady()` false, `lcPlace` (calls) refused. No texts or calls go out; while WhatsApp is also paused, customer and team messages stay queued (drop after 24 h) and show on the Inbox / Team page. kith-feeds.gs has its own Twilio send and is not auto-deployed — check it isn't scheduled.
 - 18 Dec: **Team texts = important only** (`apTeamSmsImportant` in `apStepSend`): while WhatsApp is paused, Joseph / Aisha / Sarah only TEXT a staff phone for sign-offs / approvals / YES questions, bookings, unhappy customers & complaints, money in, safety, urgent, customer at the counter — or when replying to someone who texted in the last 30 min. Chases, "opened their quote", reports and nudges get status `team-page` (still on the Team page, no text). Test Item 14.
 - 17 Dec: **Phone-call jobs skip the price range** — straight to 2 · Labour Estimate (board `skipsRange` → `isPhoneCallJob`; autopilot `apIsPhoneJob`, moves any phone job still at Intake / 1b with no range sent). Spotted by source "Phone Call" or intake channel = phone.
 - 17 Dec: **Live SOP saved as v4** (Logan said yes): LOW labour (servicing + brakes) £50 → **£60**/hr, collection & delivery £30/45/60/75 → **£100 / £150 / £200** + VAT (3 / 5 / 10 miles), tyre fit £20 + VAT unchanged. History row written; v3 kept.

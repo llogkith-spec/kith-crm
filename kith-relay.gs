@@ -224,6 +224,7 @@ function lcOnline(cfg, now) {
 function lcLoad() { var d = Utilities.formatDate(new Date(), 'Europe/London', 'yyyy-MM-dd'), o = {}; try { o = JSON.parse(P('LC_LOAD') || '{}'); } catch (e) {} return o.d === d ? o : { d: d, n: {} }; }
 function lcLoadAdd(name) { var o = lcLoad(); o.n[name] = (o.n[name] || 0) + 1; PropertiesService.getScriptProperties().setProperty('LC_LOAD', JSON.stringify(o)); }
 function lcPlace(jobId, who, number) {
+  if (typeof TWILIO_STOPPED !== 'undefined' && TWILIO_STOPPED) return { ok: false, error: 'Twilio stopped (21 Dec)' };
   var to = String(number || '').replace(/[^\d+]/g, ''); if (to.indexOf('0') === 0) to = '+44' + to.slice(1); if (to.indexOf('+') !== 0) to = '+' + to;
   var res = UrlFetchApp.fetch('https://api.twilio.com/2010-04-01/Accounts/' + P('TWILIO_SID') + '/Calls.json', { method: 'post', muteHttpExceptions: true,
     payload: { To: to, From: lcFrom(), Url: lcUrl('say', jobId, who), Method: 'POST', StatusCallback: lcUrl('status', jobId, who), StatusCallbackMethod: 'POST', Timeout: '25' },
@@ -395,7 +396,9 @@ function rowCas(id, fn) {
 // Text message for customers who aren't on WhatsApp. The estimate PDF goes as
 // a link in the text (texts can't carry a PDF).
 function smsOneWay() { var f = String(P('TWILIO_FROM') || ''); return !!f && !/^MG/.test(f) && /^[A-Za-z][A-Za-z0-9 ]{1,10}$/.test(f); }
-function smsReady() { return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && P('TWILIO_FROM')); }
+// 21 Dec 2026 (Logan: "Stop Twilio now"): every Twilio text and call is OFF. Set to false to switch it back on.
+var TWILIO_STOPPED = true;
+function smsReady() { if (TWILIO_STOPPED) return false; return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && P('TWILIO_FROM')); }
 function sendSms(b) {
   if (!smsReady()) return { ok: false, error: 'Text messages not set up — TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM missing', permanent: true };
   var to = toIntl(b.to);
