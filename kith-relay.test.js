@@ -18,6 +18,7 @@ function make(opts={}){
       if(opts.ingestDown) return {getResponseCode:()=>503}; db.ingest.push(JSON.parse(o.payload)); return {getResponseCode:()=>200}; }}};
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(''+require('path').join(__dirname,'kith-relay.gs')+'','utf8'),ctx);
+  ctx.TWILIO_STOPPED = false;   // 21 Dec: live Twilio is stopped; the tests still check the sending code
   // fake Supabase REST for the jobs row and kith_leads
   ctx.sb=function(path,o={}){
     if(path.startsWith('kith_leads')){ if(o.method==='post'){ if(opts.tableDown) return {code:503}; db.kith_leads.push(o.body[0]);} return {code:200,data:[]}; }

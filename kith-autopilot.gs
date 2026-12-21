@@ -2598,7 +2598,7 @@ function apHeartbeat(out) {
 
 /* ================================================================ helpers */
 function apWhatsAppReady() { return !!(apProp('META_TOKEN') && apProp('PHONE_ID')); }
-function apSmsReady() { return !!(apProp('TWILIO_SID') && apProp('TWILIO_TOKEN') && apProp('TWILIO_FROM')); }
+function apSmsReady() { if (typeof TWILIO_STOPPED !== 'undefined' && TWILIO_STOPPED) return false; return !!(apProp('TWILIO_SID') && apProp('TWILIO_TOKEN') && apProp('TWILIO_FROM')); }
 // 11 Dec 2026: a team message sent by text while WhatsApp is paused — staff reply on the Team page, not by text
 var AP_TEAM_PAGE = 'https://llogkith-spec.github.io/kith-crm/kith-team.html';
 // What is worth a text to a staff phone (18 Dec 2026). Chases, nudges, "opened their quote", reports and summaries are NOT —

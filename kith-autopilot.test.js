@@ -99,6 +99,7 @@ function world(opts) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'kith-relay.gs'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'kith-autopilot.gs'), 'utf8'), ctx);
+  ctx.TWILIO_STOPPED = false;   // 21 Dec: live Twilio is stopped; the tests still check the sending code
   // the fake Meta knows which numbers are inside the 24-hour window; the real code works it out from the chats
   if (!opts.realWindow) ctx.apWindowOpen = (to) => W.open.has(String(to).replace(/\D/g, ''));
   return { ctx, cache, rows, put, calls, props, W, run: () => ctx.autopilotRun(), get: id => rows[id] && rows[id].data };
