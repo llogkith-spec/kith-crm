@@ -112,12 +112,23 @@ async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { head
 
 function isClaim(j) { return /^acc-/.test(j.id) || /accident claim/i.test(j.source || ''); }
 function isFleet(j) { return !!(j.isB2B === 'true' || j.fleetAccount === 'true' || /^(b2b|fleet|trade|dealer|aa|aa fleet|aa customer)$/i.test(j.custType || '')); }
+const REPAIR_WORDS = /\b(shocks?|struts?|springs?|wishbones?|arms?|bush(es)?|ball ?joints?|track ?rods?|steering|rack|bearings?|drop ?links?|brakes?|pads?|discs?|clutch|gearbox|cam ?belt|turbo|suspension|subframe|drive ?shafts?)\b/i;
+// Invoiced but not paid: it can sit in a column called Paid on the shorter boards, so the card must say so
+const UNPAID = ['accounts', 'receivable'];
+const isOpen = (f, j) => { const c = colOf(f, j); return c >= 0 && (!f.cols[c].won || UNPAID.includes(j.stage)); };
 function lineOf(j) {
   if (isClaim(j)) return 'accident';
   if (isFleet(j)) return 'fleet';
-  const txt = [j.work, j.notes, j.enquiry, j.serviceType].join(' ');
-  if (/\b(dpf|adblue|ad blue|remap|stage ?[12]|tuning|alignment|tracking|egr delete)\b/i.test(txt)) return 'sub';
-  const c = KITHLines.classify(j);
+  // The work first; the notes only when the work says nothing useful
+  let c = KITHLines.classify({ line: j.line, sub: j.sub, work: j.work });
+  if (c.by === 'default' && !REPAIR_WORDS.test(j.work || '')) c = KITHLines.classify(j);
+  // A line set by hand always wins (23 Dec): the words below must never move it to another board
+  if (c.by === 'set') return c.line === 'tuning' ? 'sub' : c.line === 'mechanical' ? (c.sub === 'servicing' || c.sub === 'mot' ? 'service' : 'mechanical') : c.line;
+  // Read from the work itself — a note that mentions tracking doesn't make it a subcontractor job
+  const txt = [j.work || j.enquiry, j.serviceType].join(' ');
+  if (/\b(dpf|adblue|ad blue|remap|stage ?[12]|tuning|egr delete)\b/i.test(txt)) return 'sub';
+  // Alignment on its own is a subcontractor job; alignment after a repair stays with the repair
+  if (/\b(alignment|tracking)\b/i.test(txt)) return REPAIR_WORDS.test(txt) ? 'mechanical' : c.line === 'bodywork' ? 'bodywork' : 'sub';
   if (c.by === 'default' && /body/i.test((j.jobType || '') + ' ' + (j.serviceType || ''))) return 'bodywork';
   if (c.by === 'default' && /service|mot/i.test(j.serviceType || '')) return 'service';
   if (c.line === 'mechanical') return (c.sub === 'servicing' || c.sub === 'mot') ? 'service' : 'mechanical';
@@ -165,14 +176,16 @@ function drawNav() {
     OWN_BOARDS.map(([u, l]) => '<a href="' + u + '">' + esc(l) + ' ↗</a>').join('') + '<a href="index.html">Pipeline</a>';
   document.getElementById('title').textContent = LINE && FLOWS[LINE] ? FLOWS[LINE].label : 'Service flows';
 }
+// 'Still interested' jobs that have no column on this board: counted so they are never lost from sight
+const laterOf = (f, list) => list.filter(j => j.stage === 'later' && colOf(f, j) < 0).length;
 function draw() {
   const m = document.getElementById('main');
   if (!LINE || !FLOWS[LINE]) {
     m.innerHTML = '<div class="hub">' + ORDER.map(k => {
       const f = FLOWS[k], mine = ALL.filter(j => j.ln === k), counts = f.cols.map(() => 0);
       mine.forEach(j => { const c = colOf(f, j); if (c >= 0) counts[c]++; });
-      const open = counts.reduce((a, n, i) => a + (f.cols[i].won ? 0 : n), 0);
-      return '<a class="tile" href="flows.html?line=' + k + '"><h2>' + esc(f.label) + '</h2><div class="n"><div><b>' + open + '</b>open jobs</div></div>' +
+      const open = mine.filter(j => isOpen(f, j)).length, owed = mine.filter(j => UNPAID.includes(j.stage)).length, later = laterOf(f, mine);
+      return '<a class="tile" href="flows.html?line=' + k + '"><h2>' + esc(f.label) + '</h2><div class="n"><div><b>' + open + '</b>open jobs</div>' + (owed ? '<div><b style="color:var(--red)">' + owed + '</b>to be paid</div>' : '') + (later ? '<div><b>' + later + '</b>call back later</div>' : '') + '</div>' +
         '<div style="font-size:12px;color:var(--dim);margin-top:6px">' + f.cols.map((c, i) => esc(c.l) + (counts[i] ? ' <b style="color:var(--ink)">' + counts[i] + '</b>' : '')).join(' → ') + '</div>' +
         (f.note ? '<div style="font-size:11px;color:var(--gold);margin-top:6px">' + esc(f.note) + '</div>' : '') + '</a>';
     }).join('') + OWN_BOARDS.map(([u, l]) => '<a class="tile" href="' + u + '"><h2>' + esc(l) + ' ↗</h2><div class="n">Its own board</div></a>').join('') + '</div>';
@@ -180,7 +193,10 @@ function draw() {
   }
   const f = FLOWS[LINE], mine = ALL.filter(j => j.ln === LINE), by = f.cols.map(() => []);
   mine.forEach(j => { const c = colOf(f, j); if (c >= 0) by[c].push(j); });
-  m.innerHTML = (f.note ? '<div class="stats"><div class="st"><span>' + esc(f.note) + '</span></div></div>' : '') +
+  const owed = mine.filter(j => UNPAID.includes(j.stage)).length, later = laterOf(f, mine);
+  m.innerHTML = '<div class="stats">' + (f.note ? '<div class="st"><span>' + esc(f.note) + '</span></div>' : '') +
+    (owed ? '<div class="st"><b style="color:var(--red)">' + owed + '</b><span>Done, not paid yet</span></div>' : '') +
+    (later ? '<a class="st" href="crm.html" style="text-decoration:none;color:inherit"><b>' + later + '</b><span>Call back later — open the call list</span></a>' : '') + '</div>' +
     '<div class="board">' + f.cols.map((c, i) => {
       const list = by[i].sort((a, b) => (a.stageAt || a.created) - (b.stageAt || b.created));
       return '<div class="col' + (c.won ? ' won' : '') + '"><h3>' + esc(c.l) + '<i>' + list.length + '</i></h3>' + (list.slice(0, 60).map(j => card(j, f, i)).join('') || '<div class="empty">Nothing here</div>') +
@@ -189,7 +205,8 @@ function draw() {
 }
 function card(j, f, i) {
   const c = f.cols[i], nx = f.cols[i + 1], wait = Date.now() - (j.stageAt || j.created || Date.now());
-  const cls = c.won ? 'ok' : wait > 3 * D ? 'red' : wait > D ? 'amber' : 'ok';
+  const unpaid = UNPAID.includes(j.stage);
+  const cls = c.won && !unpaid ? 'ok' : wait > 3 * D ? 'red' : wait > D ? 'amber' : 'ok';
   const car = [j.make, j.model].filter(Boolean).join(' '), ph = intl(j.phone);
   // a move inside the same pipeline stage (a sub-step) is done here; a move to a new stage is done on the job
   const subMove = nx && nx.st.includes(j.stage) && (nx.step || c.step);
@@ -200,6 +217,8 @@ function card(j, f, i) {
   return '<div class="card ' + cls + '"><div class="t"><span class="reg">' + esc(String(j.reg || '—').toUpperCase()) + '</span><span class="w">⏱ ' + ago(wait) + '</span></div>' +
     '<div class="sub">' + esc(j.name || '') + (car ? ' · ' + esc(car) : '') + (j.quote && +j.quote ? ' · £' + Math.round(+j.quote) : '') + '</div>' +
     '<div class="work">' + esc(String(j.work || '').slice(0, 100)) + '</div>' +
+    (unpaid ? '<div class="step" style="color:var(--red)">£ Not paid yet</div>' : '') +
+    (j.stage === 'authwait' ? '<div class="step" style="color:var(--red)">Waiting for the customer\'s yes: ring them</div>' : '') +
     (j.bookedFor ? '<div class="step">📅 ' + esc(j.bookedFor) + '</div>' : '') +
     '<div class="acts">' + nextBtn + photoBtn + (ph ? '<a href="tel:+' + ph + '">📞</a>' : '') +
     '<a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">Open</a></div></div>';
