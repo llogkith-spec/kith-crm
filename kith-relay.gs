@@ -398,9 +398,11 @@ function rowCas(id, fn) {
 function smsOneWay() { var f = String(P('TWILIO_FROM') || ''); return !!f && !/^MG/.test(f) && /^[A-Za-z][A-Za-z0-9 ]{1,10}$/.test(f); }
 // 21 Dec 2026 (Logan: "Stop Twilio now"): every Twilio text and call is OFF. Set to false to switch it back on.
 var TWILIO_STOPPED = true;
-function smsReady() { if (TWILIO_STOPPED) return false; return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && P('TWILIO_FROM')); }
+// 23 Dec 2026 (Logan: "just for sending quotes etc"): the ONE exception — texts Logan sends himself from the Latest Leads
+// Breakdown page (apStepLeadTexts passes allowWhenStopped). Everything else stays stopped.
+function smsReady(allowWhenStopped) { if (TWILIO_STOPPED && !allowWhenStopped) return false; return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && P('TWILIO_FROM')); }
 function sendSms(b) {
-  if (!smsReady()) return { ok: false, error: 'Text messages not set up — TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM missing', permanent: true };
+  if (!smsReady(b && b.allowWhenStopped === true)) return { ok: false, error: 'Text messages not set up — TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM missing', permanent: true };
   var to = toIntl(b.to);
   if (!to) return { ok: false, error: 'No number', permanent: true };
   var text = String(b.text || '').trim();

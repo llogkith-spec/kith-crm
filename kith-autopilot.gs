@@ -223,7 +223,7 @@ function autopilotSetup() {
 // 16 Dec 2026 (live: runs hitting Google's 6-minute limit every ~5 min since at least 07:25). Diagnostic only — sends
 // nothing: every step that takes over 3 s is logged (Executions → the run → Cloud logs: "slow step …") and the run's
 // totals go in the heartbeat (autopilot.last.slow). Remove once the slow step is found and fixed.
-var AP_TIMED_STEPS = ['apStepAgent', 'apStepCallEmails', 'apStepLeadBookings', 'apStepCourtesy', 'apStepFollowUp', 'apStepLeadCalls', 'apStepLoganFeed', 'apStepMissedCalls', 'apStepOnWay', 'apStepPaymentNews', 'apStepPhoneBookings', 'apStepQuotePicks', 'apStepRange', 'apStepReminders', 'apStepSend', 'apStepSpinWins', 'apStepSupplierJobs', 'apStepTerms', 'apStepToCrm', 'apStepTriage', 'apStepVoicemails', 'apStepWebDupes', 'apEnsureTemplates', 'apJosephQuick', 'mgrStep', 'alStep', 'ciStep', 'mgAnswers', 'mgArrivalAsk', 'mgBadReviews', 'mgBoards', 'mgBookedNews', 'mgCallStep', 'mgCapacity', 'mgChats', 'mgClaimAlertStep', 'mgCollection', 'mgCourtesyDay', 'mgDaily', 'mgDepositStep', 'mgEmailStep', 'mgEveSend', 'mgGarageStep', 'mgHcOffer', 'mgInbound', 'mgInvoiceNews', 'mgInvoiceServer', 'mgKpi', 'mgLeads', 'mgLifecycle', 'mgLogan', 'mgMarketing', 'mgMechanics', 'mgNoShows', 'mgPdfWaiters', 'mgPhotoQuote', 'mgPlanTomorrow', 'mgPoChecks', 'mgPriceCheck', 'mgProblems', 'mgProgress', 'mgQcStep', 'mgQuestions', 'mgQuoteRescue', 'mgReferralCredits', 'mgRegLookup', 'mgReports', 'mgReschedule', 'mgReviewAsk', 'mgReviewPush', 'mgSafety', 'mgScopeStep', 'mgScorecard', 'mgSeedDirectory', 'mgServiceStep', 'mgSetupCheck', 'mgSignoffDigest', 'mgSop', 'mgSpinAsk', 'mgStuckRoll', 'mgSubs', 'mgSupplierChase', 'mgTaskStep', 'mgTasks', 'mgTeamLessons', 'mgUndoStep', 'mgUpsellYes', 'mgVoiceBrief', 'mgWarn', 'mgWhichRemind', 'mgXmas', 'aiBankMatch', 'aiBillsStep', 'aiCarFinance', 'aiCashForecast', 'aiChaseCall', 'aiClaimCheck', 'aiInvoiceMail', 'aiMoneySummary', 'aiMonthEnd', 'aiPayList', 'aiPayReminders', 'aiReturns', 'aiTillCount', 'aiVatPack', 'aiWarranty'];
+var AP_TIMED_STEPS = ['apStepAgent', 'apStepCallEmails', 'apStepLeadBookings', 'apStepLeadTexts', 'apStepCourtesy', 'apStepFollowUp', 'apStepLeadCalls', 'apStepLoganFeed', 'apStepMissedCalls', 'apStepOnWay', 'apStepPaymentNews', 'apStepPhoneBookings', 'apStepQuotePicks', 'apStepRange', 'apStepReminders', 'apStepSend', 'apStepSpinWins', 'apStepSupplierJobs', 'apStepTerms', 'apStepToCrm', 'apStepTriage', 'apStepVoicemails', 'apStepWebDupes', 'apEnsureTemplates', 'apJosephQuick', 'mgrStep', 'alStep', 'ciStep', 'mgAnswers', 'mgArrivalAsk', 'mgBadReviews', 'mgBoards', 'mgBookedNews', 'mgCallStep', 'mgCapacity', 'mgChats', 'mgClaimAlertStep', 'mgCollection', 'mgCourtesyDay', 'mgDaily', 'mgDepositStep', 'mgEmailStep', 'mgEveSend', 'mgGarageStep', 'mgHcOffer', 'mgInbound', 'mgInvoiceNews', 'mgInvoiceServer', 'mgKpi', 'mgLeads', 'mgLifecycle', 'mgLogan', 'mgMarketing', 'mgMechanics', 'mgNoShows', 'mgPdfWaiters', 'mgPhotoQuote', 'mgPlanTomorrow', 'mgPoChecks', 'mgPriceCheck', 'mgProblems', 'mgProgress', 'mgQcStep', 'mgQuestions', 'mgQuoteRescue', 'mgReferralCredits', 'mgRegLookup', 'mgReports', 'mgReschedule', 'mgReviewAsk', 'mgReviewPush', 'mgSafety', 'mgScopeStep', 'mgScorecard', 'mgSeedDirectory', 'mgServiceStep', 'mgSetupCheck', 'mgSignoffDigest', 'mgSop', 'mgSpinAsk', 'mgStuckRoll', 'mgSubs', 'mgSupplierChase', 'mgTaskStep', 'mgTasks', 'mgTeamLessons', 'mgUndoStep', 'mgUpsellYes', 'mgVoiceBrief', 'mgWarn', 'mgWhichRemind', 'mgXmas', 'aiBankMatch', 'aiBillsStep', 'aiCarFinance', 'aiCashForecast', 'aiChaseCall', 'aiClaimCheck', 'aiInvoiceMail', 'aiMoneySummary', 'aiMonthEnd', 'aiPayList', 'aiPayReminders', 'aiReturns', 'aiTillCount', 'aiVatPack', 'aiWarranty'];
 var _apTimed = false, _apSlowOut = null;
 function apTimeSteps(out) {
   out.slow = {}; _apSlowOut = out;
@@ -261,6 +261,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
     apSafe(function () { apStepMissedCalls(out, now); });
     apSafe(function () { apEnsureTemplates(out, now); });   // 8 Dec: submit missing WhatsApp templates to Meta, tell Logan when approved
+    apSafe(function () { apStepLeadTexts(out, now); });     // 23 Dec: texts Logan sends from the Leads Breakdown page (Twilio's only exception)
     apSafe(function () { apStepLeadBookings(out, now); });  // 23 Dec: bookings made on the Leads Breakdown page → CRM calendar
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
@@ -1400,6 +1401,53 @@ function apStepLeadBookings(out, now) {
   var keep = {}; Object.keys(seen).forEach(function (k) { if (now - seen[k] < 20 * 864e5) keep[k] = seen[k]; });
   P.setProperty('LEADBOOK_SEEN', JSON.stringify(keep));
   if (n) out.leadBookings = n;
+}
+// 23 Dec 2026 (Logan: "the texting feature should auto send too"; Twilio only "for sending quotes etc"). The Latest Leads
+// Breakdown page emails each customer text Logan sends from it (tried to call / booking confirmation / photo request) to
+// this inbox: subject "[KITH-TEXT] …", details as base64 JSON between KITH-TEXT-START / KITH-TEXT-END. Every minute each
+// new one is texted by Twilio — the only Twilio sends allowed while TWILIO_STOPPED — and "[KITH-TEXT-OK] <ref> <kind>"
+// (or "[KITH-TEXT-FAIL] … reason") goes back so the page shows it. Guards: Logan's own address only, UK mobiles only,
+// sent within the last 30 min, the same text kind to the same number at most once in 30 min, 80 a day.
+var AP_LT_Q = 'subject:"KITH-TEXT" newer_than:2d -label:kith-text-done';
+function apLtParse(body) {
+  var m = String(body || '').match(/KITH-TEXT-START([\s\S]*?)KITH-TEXT-END/); if (!m) return null;
+  try { var b64 = m[1].replace(/[^A-Za-z0-9+\/=]/g, ''); return JSON.parse(Utilities.newBlob(Utilities.base64Decode(b64)).getDataAsString('UTF-8')); } catch (e) { return null; }
+}
+function apStepLeadTexts(out, now) {
+  if (typeof GmailApp === 'undefined' || typeof sendSms !== 'function') return;
+  var P = PropertiesService.getScriptProperties(), last = +(P.getProperty('LEADTEXT_AT') || 0);
+  if (now - last < 50e3) return; P.setProperty('LEADTEXT_AT', String(now));
+  var seen = {}, recent = {}; try { seen = JSON.parse(P.getProperty('LEADTEXT_SEEN') || '{}'); recent = JSON.parse(P.getProperty('LEADTEXT_RECENT') || '{}'); } catch (e) {}
+  var dayKey = 'LEADTEXT_' + apLondon(new Date(now), 'yyyy-MM-dd'), sentToday = +(P.getProperty(dayKey) || 0), n = 0;
+  var label = apSafe(function () { return GmailApp.getUserLabelByName('kith-text-done') || GmailApp.createLabel('kith-text-done'); }, null);
+  var th = apSafe(function () { return GmailApp.search(AP_LT_Q, 0, 20); }, []) || [];
+  var reply = function (subj, body) { apSafe(function () { GmailApp.sendEmail('llogkith@gmail.com', subj, body, { name: 'KITH CRM' }); }); };
+  th.forEach(function (t) {
+    t.getMessages().forEach(function (m) {
+      var id = m.getId(); if (seen[id]) return;
+      var raw = m.getPlainBody();
+      var b = /KITH-TEXT-START/.test(raw) && AP_LB_FROM.test(m.getFrom()) ? apLtParse(raw) : null;
+      seen[id] = now;
+      if (!b) return;                                                        // not from Logan / our own OK note
+      var tag = (b.ref || '') + ' ' + (b.kind || 'text'), to = apIntl(b.to || ''), text = String(b.text || '').trim();
+      var fail = function (why) { reply('[KITH-TEXT-FAIL] ' + tag, 'Not texted: ' + why); };
+      if (now - m.getDate().getTime() > 30 * 60e3) return fail('the request is over 30 minutes old');
+      if (!/^447\d{9}$/.test(to)) return fail('not a UK mobile number');
+      if (!text || text.length > 640) return fail('message empty or too long');
+      var key = (b.kind || 'text') + ':' + to;
+      if (recent[key] && now - recent[key] < 30 * 60e3) return fail('the same text went to this number in the last 30 minutes');
+      if (sentToday >= 80) return fail('80 texts already sent today');
+      var r = apSafe(function () { return sendSms({ to: to, text: text, allowWhenStopped: true }); }, null) || { ok: false, error: 'send failed' };
+      if (r.ok) { recent[key] = now; sentToday++; n++; reply('[KITH-TEXT-OK] ' + tag, 'Texted +' + to + ' (' + (r.id || '') + '):\n\n' + text); }
+      else fail(String(r.error || 'Twilio refused it'));
+    });
+    if (label) apSafe(function () { t.addLabel(label); });
+  });
+  var keepS = {}, keepR = {};
+  Object.keys(seen).forEach(function (k) { if (now - seen[k] < 4 * 864e5) keepS[k] = seen[k]; });
+  Object.keys(recent).forEach(function (k) { if (now - recent[k] < 864e5) keepR[k] = recent[k]; });
+  P.setProperty('LEADTEXT_SEEN', JSON.stringify(keepS)); P.setProperty('LEADTEXT_RECENT', JSON.stringify(keepR)); P.setProperty(dayKey, String(sentToday));
+  if (n) out.leadTexts = n;
 }
 // 7 Dec 2026: Sarah answered a call nobody picked up (relay voiceCall) and took a message → the team is told what they
 // said, and it goes on the Missed calls list (texted: Sarah replies in the chat herself).

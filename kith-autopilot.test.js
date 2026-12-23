@@ -1216,6 +1216,34 @@ console.log('Leads Breakdown bookings emailed in → CRM calendar (Logan 23 Dec)
   ok(w.get('OPEN1').bookedFor === '2027-01-08' && w.get('OPEN1').bookedTime === '09:30', 'booking changed on the page → CRM day moves');
 }
 
+console.log('Leads Breakdown texts go out by Twilio even while Twilio is stopped — nothing else does (Logan 23 Dec)');
+{
+  const w = world({ props: { TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } }), c = w.ctx, mails = [];
+  c.Utilities.base64Decode = b => Array.from(Buffer.from(b, 'base64'));
+  c.Utilities.newBlob = bytes => ({ getDataAsString: () => Buffer.from(bytes).toString('utf8') });
+  const body = o => 'Text from the Leads Breakdown\nKITH-TEXT-START\n' + Buffer.from(JSON.stringify(o), 'utf8').toString('base64').replace(/(.{64})/g, '$1\n') + '\nKITH-TEXT-END\n';
+  const msg = (id, b, from, age) => ({ getId: () => id, getPlainBody: () => b, getFrom: () => from || 'Logan <llogkith@gmail.com>', getDate: () => new Date(Date.now() - (age || 0)) });
+  let msgs = [];
+  c.GmailApp = { search: () => [{ getMessages: () => msgs, addLabel() {} }], getUserLabelByName: () => ({}), createLabel: () => ({}), sendEmail: (to, subj) => mails.push(subj) };
+  c.TWILIO_STOPPED = true;   // live setting
+  ok(c.smsReady() === false && c.apSmsReady() === false, 'Twilio still stopped for everything else');
+  msgs = [msg('t1', body({ v: 1, ref: 'web-a', kind: 'tried', to: '+447700900111', text: 'Hi Jo, it\'s Logan from KITH Cars. I tried to call you.' })),
+          msg('t2', body({ v: 1, ref: 'web-b', kind: 'tried', to: '+442071234567', text: 'landline' })),
+          msg('t3', body({ v: 1, ref: 'web-c', kind: 'tried', to: '+447700900333', text: 'stranger' }), 'x <evil@example.com>'),
+          msg('t4', body({ v: 1, ref: 'web-d', kind: 'tried', to: '+447700900444', text: 'old' }), null, 40 * 60e3)];
+  c.apStepLeadTexts({}, Date.now());
+  ok(w.calls.sms.length === 1 && /447700900111/.test(w.calls.sms[0]), 'only the UK mobile from Logan, sent in the last 30 min, is texted');
+  ok(mails.some(x => /^\[KITH-TEXT-OK\] web-a tried/.test(x)) && mails.some(x => /^\[KITH-TEXT-FAIL\] web-b/.test(x)) && mails.some(x => /^\[KITH-TEXT-FAIL\] web-d/.test(x)), 'OK / FAIL notes back to Logan');
+  msgs = [msg('t5', body({ v: 1, ref: 'web-a', kind: 'tried', to: '+447700900111', text: 'again' }))];
+  c.PropertiesService.getScriptProperties().setProperty('LEADTEXT_AT', '0');
+  c.apStepLeadTexts({}, Date.now() + 60e3);
+  ok(w.calls.sms.length === 1 && mails.some(x => /^\[KITH-TEXT-FAIL\] web-a/.test(x)), 'same text to the same number within 30 min is not sent twice');
+  msgs = [msg('t6', body({ v: 1, ref: 'web-a', kind: 'booked', to: '+447700900111', text: 'You are booked in' }))];
+  c.PropertiesService.getScriptProperties().setProperty('LEADTEXT_AT', '0');
+  c.apStepLeadTexts({}, Date.now() + 120e3);
+  ok(w.calls.sms.length === 2, 'a different text (booking confirmation) to the same customer does go');
+}
+
 console.log('WhatsApp templates: missing ones submitted to Meta, Logan told (8 Dec)');
 {
   const w = world({}), c = w.ctx, posts = [];
