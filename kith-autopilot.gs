@@ -223,7 +223,7 @@ function autopilotSetup() {
 // 16 Dec 2026 (live: runs hitting Google's 6-minute limit every ~5 min since at least 07:25). Diagnostic only — sends
 // nothing: every step that takes over 3 s is logged (Executions → the run → Cloud logs: "slow step …") and the run's
 // totals go in the heartbeat (autopilot.last.slow). Remove once the slow step is found and fixed.
-var AP_TIMED_STEPS = ['apStepAgent', 'apStepCallEmails', 'apStepCourtesy', 'apStepFollowUp', 'apStepLeadCalls', 'apStepLoganFeed', 'apStepMissedCalls', 'apStepOnWay', 'apStepPaymentNews', 'apStepPhoneBookings', 'apStepQuotePicks', 'apStepRange', 'apStepReminders', 'apStepSend', 'apStepSpinWins', 'apStepSupplierJobs', 'apStepTerms', 'apStepToCrm', 'apStepTriage', 'apStepVoicemails', 'apStepWebDupes', 'apEnsureTemplates', 'apJosephQuick', 'mgrStep', 'alStep', 'ciStep', 'mgAnswers', 'mgArrivalAsk', 'mgBadReviews', 'mgBoards', 'mgBookedNews', 'mgCallStep', 'mgCapacity', 'mgChats', 'mgClaimAlertStep', 'mgCollection', 'mgCourtesyDay', 'mgDaily', 'mgDepositStep', 'mgEmailStep', 'mgEveSend', 'mgGarageStep', 'mgHcOffer', 'mgInbound', 'mgInvoiceNews', 'mgInvoiceServer', 'mgKpi', 'mgLeads', 'mgLifecycle', 'mgLogan', 'mgMarketing', 'mgMechanics', 'mgNoShows', 'mgPdfWaiters', 'mgPhotoQuote', 'mgPlanTomorrow', 'mgPoChecks', 'mgPriceCheck', 'mgProblems', 'mgProgress', 'mgQcStep', 'mgQuestions', 'mgQuoteRescue', 'mgReferralCredits', 'mgRegLookup', 'mgReports', 'mgReschedule', 'mgReviewAsk', 'mgReviewPush', 'mgSafety', 'mgScopeStep', 'mgScorecard', 'mgSeedDirectory', 'mgServiceStep', 'mgSetupCheck', 'mgSignoffDigest', 'mgSop', 'mgSpinAsk', 'mgStuckRoll', 'mgSubs', 'mgSupplierChase', 'mgTaskStep', 'mgTasks', 'mgTeamLessons', 'mgUndoStep', 'mgUpsellYes', 'mgVoiceBrief', 'mgWarn', 'mgWhichRemind', 'mgXmas', 'aiBankMatch', 'aiBillsStep', 'aiCarFinance', 'aiCashForecast', 'aiChaseCall', 'aiClaimCheck', 'aiInvoiceMail', 'aiMoneySummary', 'aiMonthEnd', 'aiPayList', 'aiPayReminders', 'aiReturns', 'aiTillCount', 'aiVatPack', 'aiWarranty'];
+var AP_TIMED_STEPS = ['apStepAgent', 'apStepCallEmails', 'apStepLeadBookings', 'apStepCourtesy', 'apStepFollowUp', 'apStepLeadCalls', 'apStepLoganFeed', 'apStepMissedCalls', 'apStepOnWay', 'apStepPaymentNews', 'apStepPhoneBookings', 'apStepQuotePicks', 'apStepRange', 'apStepReminders', 'apStepSend', 'apStepSpinWins', 'apStepSupplierJobs', 'apStepTerms', 'apStepToCrm', 'apStepTriage', 'apStepVoicemails', 'apStepWebDupes', 'apEnsureTemplates', 'apJosephQuick', 'mgrStep', 'alStep', 'ciStep', 'mgAnswers', 'mgArrivalAsk', 'mgBadReviews', 'mgBoards', 'mgBookedNews', 'mgCallStep', 'mgCapacity', 'mgChats', 'mgClaimAlertStep', 'mgCollection', 'mgCourtesyDay', 'mgDaily', 'mgDepositStep', 'mgEmailStep', 'mgEveSend', 'mgGarageStep', 'mgHcOffer', 'mgInbound', 'mgInvoiceNews', 'mgInvoiceServer', 'mgKpi', 'mgLeads', 'mgLifecycle', 'mgLogan', 'mgMarketing', 'mgMechanics', 'mgNoShows', 'mgPdfWaiters', 'mgPhotoQuote', 'mgPlanTomorrow', 'mgPoChecks', 'mgPriceCheck', 'mgProblems', 'mgProgress', 'mgQcStep', 'mgQuestions', 'mgQuoteRescue', 'mgReferralCredits', 'mgRegLookup', 'mgReports', 'mgReschedule', 'mgReviewAsk', 'mgReviewPush', 'mgSafety', 'mgScopeStep', 'mgScorecard', 'mgSeedDirectory', 'mgServiceStep', 'mgSetupCheck', 'mgSignoffDigest', 'mgSop', 'mgSpinAsk', 'mgStuckRoll', 'mgSubs', 'mgSupplierChase', 'mgTaskStep', 'mgTasks', 'mgTeamLessons', 'mgUndoStep', 'mgUpsellYes', 'mgVoiceBrief', 'mgWarn', 'mgWhichRemind', 'mgXmas', 'aiBankMatch', 'aiBillsStep', 'aiCarFinance', 'aiCashForecast', 'aiChaseCall', 'aiClaimCheck', 'aiInvoiceMail', 'aiMoneySummary', 'aiMonthEnd', 'aiPayList', 'aiPayReminders', 'aiReturns', 'aiTillCount', 'aiVatPack', 'aiWarranty'];
 var _apTimed = false, _apSlowOut = null;
 function apTimeSteps(out) {
   out.slow = {}; _apSlowOut = out;
@@ -261,6 +261,7 @@ function autopilotRun() {
     if (apOn('AP_AGENT'))  apSafe(function () { apStepPaymentNews(out, now); });
     apSafe(function () { apStepMissedCalls(out, now); });
     apSafe(function () { apEnsureTemplates(out, now); });   // 8 Dec: submit missing WhatsApp templates to Meta, tell Logan when approved
+    apSafe(function () { apStepLeadBookings(out, now); });  // 23 Dec: bookings made on the Leads Breakdown page → CRM calendar
     apSafe(function () { apStepCallEmails(out, now); });     // 8 Dec: CircleLoop / phone-system missed-call emails → missed calls
     apSafe(function () { apStepVoicemails(out, now); });    // 7 Dec: Sarah took a message on the phone → team told
     apSafe(function () { apStepCourtesy(out, now); });
@@ -1328,6 +1329,77 @@ function apStepCallEmails(out, now) {
   var keep = {}; Object.keys(seen).forEach(function (k) { if (now - seen[k] < 4 * 864e5) keep[k] = seen[k]; });
   P.setProperty('CALLMAIL_SEEN', JSON.stringify(keep));
   if (n) out.callEmails = n;
+}
+// 23 Dec 2026 (Logan: "make sure that when I book someone on the leads breakdown — it goes to the CRM"; a booking made
+// only on that page cost him a job). The Latest Leads Breakdown page (a Claude page that reads llogkith@gmail.com) emails
+// every booking from Logan's Gmail to this project's inbox: subject "[KITH-BOOKING] …", the details as base64 JSON between
+// KITH-BOOKING-START and KITH-BOOKING-END. Every 2 min each new one → the car's open job (reg / email / mobile) or a new
+// job, set to Booked with the day and time (mgBookedNews then tells the team as usual), and a "[KITH-BOOKING-OK]" email
+// goes back so the page can show it's on the CRM calendar. Changing the booking on the page sends a new email and moves
+// the day. Only from Logan's own addresses; each email once. A job already past Booked keeps its day and gets a note.
+var AP_LB_Q = 'subject:"KITH-BOOKING" newer_than:14d -label:kith-booking-done';
+var AP_LB_FROM = /llogkith@gmail\.com|kithcarsinfo@gmail\.com/i;
+function apLbParse(body) {
+  var m = String(body || '').match(/KITH-BOOKING-START([\s\S]*?)KITH-BOOKING-END/); if (!m) return null;
+  try { var b64 = m[1].replace(/[^A-Za-z0-9+\/=]/g, ''); return JSON.parse(Utilities.newBlob(Utilities.base64Decode(b64)).getDataAsString('UTF-8')); } catch (e) { return null; }
+}
+function apLbSide(s) { return /body|dent|scratch|scuff|bumper|paint|panel|wing|door|quarter|starlight|headliner|accident|claim/i.test(String(s || '')) ? 'bodywork' : 'mechanical'; }
+function apLeadBook(b, now) {
+  if (!b || !/^\d{4}-\d\d-\d\d$/.test(b.date || '')) return null;
+  var reg = String(b.reg || '').toUpperCase().replace(/\s+/g, ''), phone = apIntl(b.phone || ''), at = new Date(now);
+  var jobId = apOpenJobFor({ reg: reg, email: b.email || '', phone: phone }) || ('JLB' + String(b.ref || phone || reg || now).replace(/[^A-Za-z0-9]/g, '')).slice(0, 40);
+  var price = String(b.price || '').replace(/[^\d.]/g, ''), time = /^\d\d:\d\d$/.test(b.time || '') ? b.time : '';
+  var veh = String(b.vehicle || '').replace(/^\d{4}\s+/, '').trim().split(/\s+/);
+  var note = '📅 Logan booked this in on the Leads Breakdown for ' + apLondon(new Date(b.date + 'T12:00:00Z'), 'EEE d MMM') + (time ? ' at ' + time : '') +
+    (b.job || b.service ? ' · ' + apOneLine(b.job || b.service, 120) : '') + (price ? ' · agreed £' + price + (b.pay === 'cash' ? ' cash' : ' + VAT') : '') +
+    (b.notes ? ' · notes: ' + apOneLine(b.notes, 160) : '');
+  var res = null;
+  apCasRow(jobId, function (job) {
+    var j = job || { id: jobId, reg: reg, name: String(b.name || ''), phone: phone, email: String(b.email || ''),
+      make: veh[0] || '', model: veh.slice(1).join(' '), work: String(b.job || b.service || ''), source: 'Website',
+      sourceDetail: 'Leads Breakdown', leadRef: String(b.ref || ''), by: 'Logan (Leads Breakdown)', parts: [], payments: [],
+      createdAt: at.toISOString(), log: [] };
+    var busy = job && job.stage !== 'booked' && ['po', 'raised', 'so', 'soraised', 'checkin', 'authwait', 'inprog'].concat(AP_DONE_STAGES).indexOf(job.stage) >= 0;
+    if (busy) { j.log = (j.log || []).concat([{ t: apTs(at), s: '⚠️ ' + note + ' — this job is already past Booked, so the day was not changed' }]); res = { id: jobId, busy: job.stage }; return j; }
+    if (!j.reg && reg) j.reg = reg; if (!j.phone && phone) j.phone = phone; if (!j.email && b.email) j.email = String(b.email); if (!j.name && b.name) j.name = String(b.name);
+    if (!j.leadRef && b.ref) j.leadRef = String(b.ref);
+    j.stage = 'booked'; j.stageAt = now; j.bookSide = j.bookSide || apLbSide((b.service || '') + ' ' + (b.job || ''));
+    j.bookedFor = b.date; j.bookedUntil = b.date; j.bookedTime = time; j.bookUnit = j.bookUnit || 'hours'; j.bookLen = j.bookLen || '';
+    j.bookedBy = 'Logan (Leads Breakdown)';
+    if (price) { j.agreedPrice = price; j.agreedPay = b.pay === 'cash' ? 'cash' : 'vat'; }
+    j.updatedAt = at.toISOString();
+    j.log = (j.log || []).concat([{ t: apTs(at), s: note }]);
+    res = { id: jobId, booked: true, isNew: !job }; return j;
+  });
+  return res;
+}
+function apStepLeadBookings(out, now) {
+  if (typeof GmailApp === 'undefined') return;
+  var P = PropertiesService.getScriptProperties(), last = +(P.getProperty('LEADBOOK_AT') || 0);
+  if (now - last < 2 * 60e3) return; P.setProperty('LEADBOOK_AT', String(now));
+  var seen = {}; try { seen = JSON.parse(P.getProperty('LEADBOOK_SEEN') || '{}'); } catch (e) {}
+  var label = apSafe(function () { return GmailApp.getUserLabelByName('kith-booking-done') || GmailApp.createLabel('kith-booking-done'); }, null);
+  var th = apSafe(function () { return GmailApp.search(AP_LB_Q, 0, 20); }, []) || [], n = 0;
+  th.forEach(function (t) {
+    var pending = false;
+    t.getMessages().forEach(function (m) {
+      var id = m.getId(); if (seen[id]) return;
+      var b = /KITH-BOOKING-START/.test(m.getPlainBody()) && AP_LB_FROM.test(m.getFrom()) ? apLbParse(m.getPlainBody()) : null;
+      if (!b) { seen[id] = now; return; }                                   // not a booking from Logan (or our own OK note)
+      var r = apSafe(function () { return apLeadBook(b, now); }, null);
+      if (!r) { pending = true; return; }                                   // database down: try again next run
+      seen[id] = now; n++;
+      apSafe(function () {
+        GmailApp.sendEmail('llogkith@gmail.com', '[KITH-BOOKING-OK] ' + (b.ref || '') + ' ' + b.date + ' ' + (b.time || ''),
+          (r.busy ? 'Already in the CRM past Booked (' + r.busy + ') — day not changed, note added. ' : 'On the CRM calendar: ') +
+          (b.name || '') + ' · ' + (b.reg || '') + ' · ' + b.date + ' ' + (b.time || '') + '\nJob: ' + r.id, { name: 'KITH CRM' });
+      });
+    });
+    if (label && !pending) apSafe(function () { t.addLabel(label); });
+  });
+  var keep = {}; Object.keys(seen).forEach(function (k) { if (now - seen[k] < 20 * 864e5) keep[k] = seen[k]; });
+  P.setProperty('LEADBOOK_SEEN', JSON.stringify(keep));
+  if (n) out.leadBookings = n;
 }
 // 7 Dec 2026: Sarah answered a call nobody picked up (relay voiceCall) and took a message → the team is told what they
 // said, and it goes on the Missed calls list (texted: Sarah replies in the chat herself).
