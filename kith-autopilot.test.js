@@ -1183,6 +1183,39 @@ console.log('Missed-call alert emails (CircleLoop) → Sarah\'s text-back (Logan
   c.apStepCallEmails({}, Date.now() + 5 * 60e3); ok(got.length === 1, 'each email once');
 }
 
+console.log('Leads Breakdown bookings emailed in → CRM calendar (Logan 23 Dec)');
+{
+  const w = world({}), c = w.ctx, sent = [];
+  c.Utilities.base64Decode = b => Array.from(Buffer.from(b, 'base64'));
+  c.Utilities.newBlob = bytes => ({ getDataAsString: () => Buffer.from(bytes).toString('utf8') });
+  const enc = o => Buffer.from(JSON.stringify(o), 'utf8').toString('base64').replace(/(.{64})/g, '$1\n');
+  const body = o => 'Booking from the Leads Breakdown\nKITH-BOOKING-START\n' + enc(o) + '\nKITH-BOOKING-END\n';
+  const msg = (id, b, from) => ({ getId: () => id, getPlainBody: () => b, getFrom: () => from || 'Logan <llogkith@gmail.com>', getDate: () => new Date() });
+  let msgs = [];
+  const labelled = [];
+  c.GmailApp = { search: () => [{ getMessages: () => msgs, addLabel: () => labelled.push(1) }], getUserLabelByName: () => ({}), createLabel: () => ({}),
+    sendEmail: (to, subj) => sent.push([to, subj]) };
+  w.put('OPEN1', job({ id: 'OPEN1', phone: '07700900111', reg: 'AB12CDE', work: 'bumper', stage: 'contacted' }));
+  msgs = [msg('b1', body({ v: 1, ref: 'web-abc', name: 'Jo Bloggs', phone: '+447700900111', reg: 'AB12 CDE', service: 'Bodywork', job: 'Front bumper dent', price: '450', pay: 'cash', date: '2027-01-04', time: '08:50' })),
+          msg('b2', body({ v: 1, ref: 'web-new', name: 'Sam Né', phone: '+447700900222', reg: 'XY34ZZZ', vehicle: '2016 BMW 116', service: 'Tuning', job: 'Stage 1 remap', date: '2027-01-05', time: '10:00' })),
+          msg('b3', body({ v: 1, ref: 'web-evil', name: 'X', phone: '+447700900333', date: '2027-01-06' }), 'Someone <evil@example.com>')];
+  c.apStepLeadBookings({}, Date.now());
+  const o = w.get('OPEN1');
+  ok(o.stage === 'booked' && o.bookedFor === '2027-01-04' && o.bookedTime === '08:50' && o.bookSide === 'bodywork' && o.agreedPrice === '450' && o.agreedPay === 'cash', 'open job for that car booked onto the calendar with day, time and price');
+  ok(/Leads Breakdown/.test(o.log[o.log.length - 1].s), 'job log says it came from the Leads Breakdown');
+  const nj = Object.keys(w.rows).map(id => w.get(id)).find(d => d && d.leadRef === 'web-new');
+  ok(nj && nj.stage === 'booked' && nj.bookSide === 'mechanical' && nj.make === 'BMW' && nj.name === 'Sam Né', 'no open job → new booked job (name with accents kept)');
+  ok(!Object.keys(w.rows).some(id => (w.get(id) || {}).phone === '447700900333'), 'a booking email from a stranger is ignored');
+  ok(sent.length === 2 && sent.every(x => x[0] === 'llogkith@gmail.com' && /^\[KITH-BOOKING-OK\]/.test(x[1])), 'OK email back to Logan for each booking');
+  c.PropertiesService.getScriptProperties().setProperty('LEADBOOK_AT', '0');
+  c.apStepLeadBookings({}, Date.now() + 3 * 60e3);
+  ok(sent.length === 2, 'each booking email handled once');
+  msgs = [msg('b4', body({ v: 1, ref: 'web-abc', phone: '+447700900111', reg: 'AB12CDE', date: '2027-01-08', time: '09:30' }))];
+  c.PropertiesService.getScriptProperties().setProperty('LEADBOOK_AT', '0');
+  c.apStepLeadBookings({}, Date.now() + 6 * 60e3);
+  ok(w.get('OPEN1').bookedFor === '2027-01-08' && w.get('OPEN1').bookedTime === '09:30', 'booking changed on the page → CRM day moves');
+}
+
 console.log('WhatsApp templates: missing ones submitted to Meta, Logan told (8 Dec)');
 {
   const w = world({}), c = w.ctx, posts = [];
