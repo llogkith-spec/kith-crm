@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KITH — Service flows</title>
+<title>KITH — Service CRMs</title>
 <meta name="theme-color" content="#ffffff">
 <script src="kith-core.js?v=20261214"></script>
 <script src="kith-lines.js"></script>
+<script src="kith-hc.js"></script>
 <link rel="stylesheet" href="kith-light.css">
 <!-- 23 Dec 2026 (Logan: "I need a CRM for all our services broken down, with each flow being different").
      One board per service, each with its OWN columns (the flows Logan approved 23 Dec). Columns sit on top of the
@@ -44,6 +45,21 @@
   #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#16181d;color:#fff;padding:9px 14px;border-radius:8px;display:none}
   .card .step{font-size:11px;font-weight:700;color:var(--gold);margin-top:3px}
   .col.won h3{color:var(--green)}
+  .tabs{display:flex;gap:6px;padding:10px 14px 0;flex-wrap:wrap}.tabs a{padding:7px 13px;border-radius:8px;border:1px solid var(--line);background:#fff;color:var(--ink);text-decoration:none;font-size:13px;font-weight:600}
+  .tabs a.on{background:var(--ink);color:#fff;border-color:var(--ink)}.tabs a i{font-style:normal;opacity:.6;margin-left:4px}
+  .wrap{padding:10px 14px 40px}.tbl{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:13px}
+  .tbl th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--dim);padding:8px;border-bottom:1px solid var(--line);background:#fafbfc}
+  .tbl td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}.tbl tr.c{cursor:pointer}.tbl tr.c:hover td{background:#fafbfc}
+  .pill{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);margin:1px 2px 1px 0;color:var(--dim)}
+  .pill.red{color:var(--red);border-color:var(--red)}.pill.green{color:var(--green);border-color:var(--green)}.pill.amber{color:var(--amber);border-color:var(--amber)}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-weight:700}.dim{color:var(--dim);font-size:12px}
+  .sec{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 12px}.sec h3{margin:0 0 4px;font-size:15px}
+  .bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px}.bar input{flex:1;min-width:160px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+  .btn{font:inherit;font-size:12px;padding:6px 10px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;text-decoration:none}.btn.g{background:var(--gold);border-color:var(--gold);color:#fff;font-weight:700}
+  #ov{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:20}#ov.open{display:block}
+  #panel{position:absolute;right:0;top:0;bottom:0;width:min(560px,100%);background:var(--bg);overflow-y:auto;padding:14px}
+  #panel textarea,#panel input.t{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px}#panel textarea{min-height:70px}
+  .visit{border-top:1px solid var(--line);padding:6px 0;font-size:13px}
 </style></head><body>
 <div id="gate" class="gate"><h2>KITH Service flows</h2><select id="who"></select><input id="pin" type="password" inputmode="numeric" placeholder="PIN"><button onclick="login()">Open</button><div id="gerr" style="color:var(--red)"></div></div>
 <div id="app" style="display:none">
@@ -51,6 +67,7 @@
   <nav id="nav"></nav>
   <div id="main"></div>
 </div>
+<div id="ov" onclick="if(event.target===this)closePanel()"><div id="panel"></div></div>
 <div id="toast"></div>
 <script>
 'use strict';
@@ -90,7 +107,24 @@ const FLOWS = {
     { l: 'Done', st: g('inws', 'auth', 'done') }, { l: 'Invoice (14-day terms)', st: g('inv') }, { l: 'Paid', st: g('paid', 'after'), won: 1 } ] } };
 const ORDER = ['service', 'mechanical', 'bodywork', 'tyres', 'sub', 'exhaust', 'fleet'];
 const OWN_BOARDS = [['amc.html', 'Accident management'], ['recovery.html', 'Recovery'], ['rentals.html', 'Rentals']];
-let ME = null, LINE = new URLSearchParams(location.search).get('line') || '', ALL = [];
+const QS = new URLSearchParams(location.search);
+let ME = null, LINE = QS.get('line') || '', TAB = QS.get('tab') || 'leads', ALL = [], NOTES = {}, CURK = null, Q = '';
+// 24 Dec 2026 (Logan: "a CRM attached to each service, separate"): every service page has 5 tabs —
+// Leads · Pipeline · Customers · Follow-ups · Reminders. Customer notes / tags / don't-contact are shared with
+// customers.html (row __customers__), so a note typed in one place shows in the other.
+const TABS = [['leads', 'Leads'], ['pipeline', 'Pipeline'], ['customers', 'Customers'], ['follow', 'Follow-ups'], ['remind', 'Reminders']];
+const SPEED = { service: 10, mechanical: 15, bodywork: 15, tyres: 10, sub: 10, exhaust: 10, fleet: 30 };   // minutes to first call
+const DAY = D, WONST = ['done', 'accounts', 'receivable', 'review', 'followup'];
+const won = j => WONST.includes(j.stage) || j.paid === true || /^paid/i.test(String(j.payStatus || ''));
+const phoneKey = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '44' + d.slice(1); if (d.startsWith('4407')) d = '44' + d.slice(3); return d.length >= 10 ? d : ''; };
+const gbp = n => '£' + Math.round(+n || 0).toLocaleString('en-GB');
+const dmy = t => t ? new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }) : '—';
+const regOf = j => String(j.reg || '').replace(/\s/g, '').toUpperCase();
+const miles = j => { const m = j.mileageOut || j.mileage || (j.checkIn && j.checkIn.mileage) || (j.healthCheck && j.healthCheck.mileage) || ''; const n = String(m).replace(/[^0-9]/g, ''); return n ? +n : 0; };
+const tyreSize = t => { const m = String(t || '').match(/\b(\d{3}\/\d{2}\s*Z?R\s?\d{2})/i); return m ? m[1].replace(/\s+/g, ' ').toUpperCase() : ''; };
+const txt = j => [j.work, j.labourDesc, j.serviceType, j.enquiry].join(' ');
+const doneAt = j => +j.stageAt || j.created || 0;
+
 (function () {
   const s = document.getElementById('who');
   Promise.resolve(KithCore.staff()).then(list => (list || []).filter(p => p && !(p.until && p.until <= new Date().toISOString().slice(0, 10)))
@@ -150,18 +184,20 @@ async function start() {
   document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = '';
   document.getElementById('me').textContent = ME === KithCore.BOSS ? 'Logan' : ME;
   drawNav(); document.getElementById('main').innerHTML = '<div class="empty">Loading…</div>';
-  await load(); draw(); setInterval(async () => { if (!document.hidden) { await load(); draw(); } }, 60000);
+  await load(); draw(); setInterval(async () => { if (!document.hidden && !CURK) { await load(); draw(); } }, 120000);
 }
 async function load() {
-  const F = 'id,updated_at,stage:data->>stage,stageAt:data->>stageAt,name:data->>name,phone:data->>phone,reg:data->>reg,make:data->>make,model:data->>model,work:data->>work,notes:data->>notes,line:data->>line,sub:data->>sub,source:data->>source,createdAt:data->>createdAt,enquiry:data->>enquiry,jobType:data->>jobType,serviceType:data->>serviceType,isB2B:data->>isB2B,custType:data->>custType,fleetAccount:data->>fleetAccount,quote:data->>quote,bookedFor:data->>bookedFor,mergedInto:data->>mergedInto,deleted:data->>deleted,isInternal:data->>isInternal,flowStep:data->>flowStep,log0:data->log->0->>t';
-  const rows = await getAll('jobs?select=' + F + '&order=id.desc');
+  const rows = await getAll('jobs?select=id,updated_at,data&order=id.desc');
+  const notes = await get('jobs?id=eq.__customers__&select=data').catch(() => []);
+  NOTES = (notes[0] && notes[0].data && notes[0].data.map) || {};
   const recent = Date.now() - 45 * D;
-  ALL = rows.filter(j => j && !String(j.id).startsWith('__') && !j.mergedInto && j.deleted !== 'true' && j.isInternal !== 'true' && j.stage !== 'lost' && j.stage !== 'disapproved')
-    .map(j => Object.assign(j, { stageAt: +j.stageAt || 0 }));
-  ALL.forEach(j => { j.created = createdMs(j); j.ln = lineOf(j); });
-  // paid / after-care jobs only for the last 45 days, so the last columns stay readable
-  ALL = ALL.filter(j => !['review', 'followup'].includes(j.stage) || (j.stageAt || j.created) > recent);
+  const all = rows.filter(r => r && r.id && !String(r.id).startsWith('__')).map(r => Object.assign({}, r.data || {}, { id: r.id, updated_at: r.updated_at }))
+    .filter(j => !j.mergedInto && j.deleted !== true && j.deleted !== 'true' && j.isInternal !== true && j.isInternal !== 'true' && !/^stock$/i.test(regOf(j)));
+  all.forEach(j => { j.stageAt = +j.stageAt || 0; j.log0 = (j.log || [])[0] && j.log[0].t; j.created = createdMs(j); j.isB2B = String(j.isB2B); j.fleetAccount = String(j.fleetAccount); j.ln = lineOf(j); });
+  HIST = all;   // every job, lost and paid included — for Customers / Follow-ups / Reminders
+  ALL = all.filter(j => j.stage !== 'lost' && j.stage !== 'disapproved' && (!['review', 'followup'].includes(j.stage) || (j.stageAt || j.created) > recent));
 }
+let HIST = [];
 function colOf(flow, j) {
   const cols = flow.cols;
   // a column with a matching sub-step wins; otherwise the first column (no step) holding the stage
@@ -174,23 +210,33 @@ function drawNav() {
   document.getElementById('nav').innerHTML = '<a href="flows.html"' + (LINE ? '' : ' class="on"') + '>All services</a>' +
     ORDER.map(k => '<a href="flows.html?line=' + k + '"' + (LINE === k ? ' class="on"' : '') + '>' + esc(FLOWS[k].label) + '</a>').join('') +
     OWN_BOARDS.map(([u, l]) => '<a href="' + u + '">' + esc(l) + ' ↗</a>').join('') + '<a href="index.html">Pipeline</a>';
-  document.getElementById('title').textContent = LINE && FLOWS[LINE] ? FLOWS[LINE].label : 'Service flows';
+  document.getElementById('title').textContent = LINE && FLOWS[LINE] ? FLOWS[LINE].label + ' CRM' : 'Service CRMs';
 }
 // 'Still interested' jobs that have no column on this board: counted so they are never lost from sight
 const laterOf = (f, list) => list.filter(j => j.stage === 'later' && colOf(f, j) < 0).length;
 function draw() {
   const m = document.getElementById('main');
-  if (!LINE || !FLOWS[LINE]) {
+  if (LINE && FLOWS[LINE]) {
+    const mine = HIST.filter(j => j.ln === LINE), counts = { leads: leadsOf(mine).length, follow: followOf(mine).total, remind: remindOf(mine).total, customers: custsOf(mine).length };
+    const tabs = '<div class="tabs">' + TABS.map(([k, l]) => '<a href="flows.html?line=' + LINE + '&tab=' + k + '"' + (TAB === k ? ' class="on"' : '') + '>' + l + (counts[k] != null ? '<i>' + counts[k] + '</i>' : '') + '</a>').join('') + '</div>';
+    if (TAB !== 'pipeline') { m.innerHTML = tabs + '<div class="wrap" id="tabout"></div>'; ({ leads: drawLeads, customers: drawCusts, follow: drawFollow, remind: drawRemind }[TAB] || drawLeads)(mine); return; }
+    m.innerHTML = tabs + '<div id="pipe"></div>'; drawPipe(document.getElementById('pipe')); return;
+  }
+  drawHub(m);
+}
+function drawHub(m) {
+  {
     m.innerHTML = '<div class="hub">' + ORDER.map(k => {
       const f = FLOWS[k], mine = ALL.filter(j => j.ln === k), counts = f.cols.map(() => 0);
       mine.forEach(j => { const c = colOf(f, j); if (c >= 0) counts[c]++; });
       const open = mine.filter(j => isOpen(f, j)).length, owed = mine.filter(j => UNPAID.includes(j.stage)).length, later = laterOf(f, mine);
-      return '<a class="tile" href="flows.html?line=' + k + '"><h2>' + esc(f.label) + '</h2><div class="n"><div><b>' + open + '</b>open jobs</div>' + (owed ? '<div><b style="color:var(--red)">' + owed + '</b>to be paid</div>' : '') + (later ? '<div><b>' + later + '</b>call back later</div>' : '') + '</div>' +
+      return '<a class="tile" href="flows.html?line=' + k + '"><h2>' + esc(f.label) + '</h2><div class="n"><div><b>' + open + '</b>open jobs</div>' + (owed ? '<div><b style="color:var(--red)">' + owed + '</b>to be paid</div>' : '') + (later ? '<div><b>' + later + '</b>call back later</div>' : '') + '<div><b>' + custsOf(HIST.filter(j => j.ln === k)).length + '</b>customers</div></div>' +
         '<div style="font-size:12px;color:var(--dim);margin-top:6px">' + f.cols.map((c, i) => esc(c.l) + (counts[i] ? ' <b style="color:var(--ink)">' + counts[i] + '</b>' : '')).join(' → ') + '</div>' +
         (f.note ? '<div style="font-size:11px;color:var(--gold);margin-top:6px">' + esc(f.note) + '</div>' : '') + '</a>';
-    }).join('') + OWN_BOARDS.map(([u, l]) => '<a class="tile" href="' + u + '"><h2>' + esc(l) + ' ↗</h2><div class="n">Its own board</div></a>').join('') + '</div>';
-    return;
+    }).join('') + OWN_BOARDS.map(([u, l]) => '<a class="tile" href="' + u + '"><h2>' + esc(l) + ' ↗</h2><div class="n">Its own CRM</div></a>').join('') + '</div>';
   }
+}
+function drawPipe(m) {
   const f = FLOWS[LINE], mine = ALL.filter(j => j.ln === LINE), by = f.cols.map(() => []);
   mine.forEach(j => { const c = colOf(f, j); if (c >= 0) by[c].push(j); });
   const owed = mine.filter(j => UNPAID.includes(j.stage)).length, later = laterOf(f, mine);
@@ -236,5 +282,160 @@ async function setStep(id, step, label) {
   if (!res.ok || !out.length) { toast('Someone just changed this job — try again'); return; }
   toast('Moved to ' + label); await load(); draw();
 }
+// ---------- Leads: new enquiries for this service, oldest first, timer against the speed target ----------
+function leadsOf(mine) { return mine.filter(j => ['intake', 'range'].includes(j.stage)).sort((a, b) => a.created - b.created); }
+function drawLeads(mine) {
+  const L = leadsOf(mine), sp = (SPEED[LINE] || 15) * MIN, now = Date.now();
+  const late = L.filter(j => now - j.created > sp).length;
+  document.getElementById('tabout').innerHTML = '<div class="stats" style="padding:0 0 10px"><div class="st"><b>' + L.length + '</b><span>new leads</span></div><div class="st"><b style="color:var(--red)">' + late +
+    '</b><span>over ' + (SPEED[LINE] || 15) + ' min</span></div></div>' + (L.length ? L.map(j => {
+      const w = now - (j.created || now), cls = w > sp ? 'red' : w > sp / 2 ? 'amber' : 'ok', ph = intl(j.phone);
+      return '<div class="card ' + cls + '"><div class="t"><span class="reg">' + esc(regOf(j) || '—') + '</span><span class="w">⏱ ' + ago(w) + '</span></div><div class="sub">' + esc(j.name || '') + ' · ' + esc(j.source || '') + (j.stage === 'range' ? ' · <b>price range</b>' : '') + '</div>' +
+        '<div class="work">' + esc(String(j.work || j.enquiry || '').slice(0, 140)) + '</div><div class="acts">' + (ph ? '<a class="g" href="tel:+' + ph + '">📞 Call</a><a href="https://wa.me/' + ph + '" target="_blank">WhatsApp</a>' : '') +
+        '<button onclick="openCust(\'' + esc(phoneKey(j.phone) || 'n:' + String(j.name || '').toLowerCase()) + '\')">Customer</button><a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">Open</a></div></div>';
+    }).join('') : '<div class="empty">No new leads for this service.</div>');
+}
+// ---------- Customers: everyone who's had this service ----------
+function custsOf(mine) {
+  const by = {};
+  mine.forEach(j => {
+    const k = phoneKey(j.phone) || (j.name ? 'n:' + String(j.name).trim().toLowerCase() : ''); if (!k) return;
+    const c = by[k] || (by[k] = { key: k, jobs: [], regs: {}, name: '', phone: '', email: '', company: '', spend: 0, won: 0, lost: 0, open: 0, last: 0, first: 0, unpaid: 0 });
+    c.jobs.push(j); const t = j.created;
+    if (t >= c.last) { c.last = t; c.name = j.name || c.name; }
+    if (!c.first || (t && t < c.first)) c.first = t;
+    if (j.phone && !c.phone) c.phone = j.phone; if (j.email && !c.email) c.email = j.email; if (j.company && !c.company) c.company = j.company;
+    const r = regOf(j); if (r && /\d/.test(r) && r.length <= 8) c.regs[r] = [j.make, j.model].filter(Boolean).join(' ');
+    if (j.stage === 'lost') c.lost++; else if (won(j)) { c.won++; c.spend += parseFloat(j.quote) || 0; } else c.open++;
+    if (['accounts', 'receivable'].includes(j.stage) && !j.paid) c.unpaid += parseFloat(j.quote) || 0;
+  });
+  return Object.values(by).map(c => { c.jobs.sort((a, b) => b.created - a.created); c.extra = extraOf(c); return c; });
+}
+// the service-specific facts on each customer
+function lastWon(c, re) { return c.jobs.find(j => won(j) && re.test(txt(j))); }
+function extraOf(c) {
+  const out = [], now = Date.now();
+  if (LINE === 'service') {
+    const mot = lastWon(c, /\bmot\b/i), svc = lastWon(c, /service|oil (change|and filter)/i), m = Math.max(0, ...c.jobs.map(miles));
+    if (mot) out.push('MOT due ' + dmy(doneAt(mot) + 365 * D)); if (svc) out.push('Service due ' + dmy(doneAt(svc) + 365 * D)); if (m) out.push(m.toLocaleString('en-GB') + ' mi');
+  } else if (LINE === 'mechanical') {
+    const adv = advisories(c); if (adv.length) out.push(adv.length + ' advisories to sell');
+    const w = c.jobs.map(j => String(j.work || '').toLowerCase().slice(0, 40)), rep = w.filter((x, i) => x && w.indexOf(x) !== i);
+    if (rep.length) out.push('Repeat fault: ' + rep[0]);
+  } else if (LINE === 'bodywork') {
+    const j = c.jobs[0]; if (j) out.push(/insur|claim|non.?fault/i.test(txt(j) + ' ' + (j.insurer || '')) ? 'Insurer' : 'Private');
+    const ph = c.jobs.reduce((a, x) => a + ((x.photos || x.damagePhotos || []).length || 0), 0); if (ph) out.push(ph + ' photos');
+  } else if (LINE === 'tyres') {
+    const sz = c.jobs.map(j => tyreSize(txt(j))).find(Boolean); if (sz) out.push(sz);
+    const t = lastWon(c, /tyre/i); if (t) out.push('Fitted ' + dmy(doneAt(t)));
+  } else if (LINE === 'sub') {
+    const t = c.jobs.map(j => (txt(j).match(/stage ?[12]|remap|dpf|adblue|ad blue|alignment|tracking|egr/i) || [''])[0]).find(Boolean); if (t) out.push(t.toUpperCase());
+  } else if (LINE === 'exhaust') {
+    const t = c.jobs[0]; if (t) out.push(String(t.work || '').slice(0, 40)); if (c.jobs.some(j => j.stage === 'later')) out.push('Waiting list');
+  } else if (LINE === 'fleet') {
+    out.push(Object.keys(c.regs).length + ' vehicles'); if (c.unpaid) out.push('Unpaid ' + gbp(c.unpaid));
+  }
+  return out;
+}
+function advisories(c) {
+  const j = c.jobs.find(x => x.healthCheck && x.healthCheck.level); if (!j || !window.KITHHC) return [];
+  try { return KITHHC.findings(j.healthCheck).filter(x => x.rag === 'red' || x.rag === 'amber').map(x => x.item.name); } catch (e) { return []; }
+}
+let CUSTS = [], BYKEY = {};
+function drawCusts(mine) {
+  CUSTS = custsOf(mine); BYKEY = {}; CUSTS.forEach(c => BYKEY[c.key] = c);
+  const q = Q.toLowerCase(), qd = q.replace(/\D/g, ''), qr = q.replace(/\s/g, '').toUpperCase();
+  let list = CUSTS.filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.company || '').toLowerCase().includes(q) || (qd.length >= 4 && c.key.includes(qd)) || Object.keys(c.regs).some(r => r.includes(qr)));
+  list.sort((a, b) => b.last - a.last);
+  const wonC = CUSTS.filter(c => c.won).length, rep = CUSTS.filter(c => c.won >= 2).length, spend = CUSTS.reduce((a, c) => a + c.spend, 0);
+  const head = LINE === 'fleet' ? 'Company / contact' : 'Customer';
+  document.getElementById('tabout').innerHTML = '<div class="stats" style="padding:0 0 10px"><div class="st"><b>' + CUSTS.length + '</b><span>customers</span></div><div class="st"><b>' + wonC + '</b><span>booked with us</span></div><div class="st"><b>' +
+    (wonC ? Math.round(rep / wonC * 100) : 0) + '%</b><span>came back</span></div><div class="st"><b>' + gbp(spend) + '</b><span>spend</span></div></div>' +
+    '<div class="bar"><input id="q" placeholder="Search name, phone, reg' + (LINE === 'fleet' ? ', company' : '') + '" value="' + esc(Q) + '" oninput="Q=this.value;clearTimeout(window._qt);window._qt=setTimeout(()=>{draw();const e=document.getElementById(\'q\');e.focus();e.setSelectionRange(e.value.length,e.value.length)},300)"><button class="btn" onclick="csv()">⬇ Export</button></div>' +
+    '<div style="overflow-x:auto"><table class="tbl"><tr><th>' + head + '</th><th>Cars</th><th>Jobs</th><th>Spend</th><th>Last seen</th><th>Details</th></tr>' +
+    list.slice(0, 300).map(c => { const n = NOTES[c.key] || {}; return '<tr class="c" onclick="openCust(\'' + esc(c.key) + '\')"><td><b>' + esc(LINE === 'fleet' && c.company ? c.company : c.name || '(no name)') + '</b>' + (n.dnc ? ' <span class="pill red">don\'t contact</span>' : '') +
+      (n.tags || []).map(t => ' <span class="pill">' + esc(t) + '</span>').join('') + '<div class="dim">' + esc(LINE === 'fleet' && c.company ? c.name : c.phone || '') + '</div></td><td>' + Object.keys(c.regs).slice(0, 3).map(r => '<span class="mono">' + esc(r) + '</span>').join('<br>') +
+      '</td><td>' + c.won + ' booked<div class="dim">' + c.lost + ' lost · ' + c.open + ' open</div></td><td>' + gbp(c.spend) + '</td><td>' + dmy(c.last) + '</td><td>' + c.extra.map(x => '<span class="pill' + (/due|unpaid|sell/i.test(x) ? ' amber' : '') + '">' + esc(x) + '</span>').join('') + '</td></tr>'; }).join('') +
+    '</table></div>' + (list.length > 300 ? '<p class="dim">Showing 300 of ' + list.length + ' — search to narrow down.</p>' : '');
+}
+function csv() {
+  const rows = [['Name', 'Company', 'Phone', 'Email', 'Cars', 'Booked', 'Spend', 'Last seen', 'Details', "Don't contact"]].concat(CUSTS.map(c => [c.name, c.company, c.phone, c.email, Object.keys(c.regs).join(' '), c.won, Math.round(c.spend), dmy(c.last), c.extra.join('; '), (NOTES[c.key] || {}).dnc ? 'yes' : '']));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(',')).join('\n')], { type: 'text/csv' }));
+  a.download = 'kith-' + LINE + '-customers.csv'; a.click();
+}
+function openCust(k) {
+  if (!BYKEY[k]) { CUSTS = custsOf(HIST.filter(j => j.ln === LINE)); BYKEY = {}; CUSTS.forEach(c => BYKEY[c.key] = c); }
+  const c = BYKEY[k]; if (!c) { toast('No customer record yet'); return; }
+  CURK = k; const n = NOTES[k] || {}, ph = intl(c.phone);
+  const other = {}; HIST.forEach(j => { if (j.ln !== LINE && (phoneKey(j.phone) || 'n:' + String(j.name || '').trim().toLowerCase()) === k) other[j.ln] = 1; });
+  const adv = LINE === 'mechanical' || LINE === 'service' ? advisories(c) : [];
+  document.getElementById('panel').innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px"><div><h2 style="margin:0">' + esc(c.company || c.name || '(no name)') + '</h2><div class="dim">' + esc([c.company ? c.name : '', c.phone, c.email].filter(Boolean).join(' · ')) + '</div></div><button class="btn" onclick="closePanel()">✕</button></div>' +
+    '<div class="sec" style="margin-top:10px"><div><b>' + c.won + '</b> booked · <b>' + c.lost + '</b> lost · <b>' + c.open + '</b> open · spend <b>' + gbp(c.spend) + '</b></div><div class="dim">Customer since ' + dmy(c.first) + ' · last seen ' + dmy(c.last) + '</div>' +
+    '<div style="margin-top:6px">' + c.extra.map(x => '<span class="pill amber">' + esc(x) + '</span>').join('') + Object.keys(other).map(l => '<a class="pill green" href="flows.html?line=' + l + '&tab=customers">also ' + esc((FLOWS[l] || { label: l }).label) + '</a>').join('') + '</div>' +
+    (adv.length ? '<div style="margin-top:6px;color:var(--amber);font-size:13px"><b>Still to sell from the last health check:</b> ' + esc(adv.join(', ')) + '</div>' : '') + '</div>' +
+    '<div class="sec"><h3>' + esc(FLOWS[LINE].label) + ' jobs</h3>' + c.jobs.map(j => '<div class="visit"><div style="display:flex;justify-content:space-between"><b>' + dmy(j.created) + ' · <span class="mono">' + esc(regOf(j)) + '</span></b><span>' + (j.quote && +j.quote ? gbp(j.quote) : '') + '</span></div>' +
+      '<div>' + esc(String(j.work || '').slice(0, 160)) + '</div><div class="dim">' + (j.stage === 'lost' ? '<span class="pill red">lost</span>' + esc(j.lostReason || '') : won(j) ? '<span class="pill green">done</span>' : '<span class="pill">' + esc(j.stage || '') + '</span>') +
+      (miles(j) ? ' · ' + miles(j).toLocaleString('en-GB') + ' mi' : '') + ' · <a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">open ↗</a></div></div>').join('') + '</div>' +
+    '<div class="sec"><h3>Notes &amp; tags</h3><div class="dim" style="margin-bottom:6px">Shared with the Customers page.</div><textarea id="cnotes" placeholder="Anything to remember…">' + esc(n.notes || '') + '</textarea>' +
+    '<input class="t" id="ctags" style="margin-top:6px" placeholder="Tags, comma separated" value="' + esc((n.tags || []).join(', ')) + '"><label style="display:block;margin-top:6px;font-size:13px"><input type="checkbox" id="cdnc"' + (n.dnc ? ' checked' : '') + "> Don't contact (no marketing)</label>" +
+    (n.at ? '<div class="dim">Last note ' + esc(n.at) + ' by ' + esc(n.by || '') + '</div>' : '') +
+    '<div class="acts" style="margin-top:8px"><button class="g" onclick="saveNotes()">💾 Save</button>' + (ph ? '<a href="tel:+' + ph + '">📞 Call</a><a href="https://wa.me/' + ph + '" target="_blank">WhatsApp</a>' : '') + '<a href="customers.html?phone=' + encodeURIComponent(c.phone || '') + '" target="_blank">Full history ↗</a></div></div>';
+  document.getElementById('ov').classList.add('open');
+}
+function closePanel() { document.getElementById('ov').classList.remove('open'); CURK = null; }
+async function saveNotes() {
+  const k = CURK, me = ME === KithCore.BOSS ? 'Logan' : ME, val = { notes: document.getElementById('cnotes').value.trim(), tags: document.getElementById('ctags').value.split(',').map(x => x.trim()).filter(Boolean), dnc: document.getElementById('cdnc').checked,
+    at: new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), by: me };
+  for (let i = 0; i < 6; i++) {
+    const rows = await get('jobs?id=eq.__customers__&select=data,updated_at');
+    const data = rows.length ? rows[0].data || {} : {}; data.map = data.map || {}; data.map[k] = Object.assign({}, data.map[k] || {}, val);
+    const r = rows.length ? await fetch(SB + '/rest/v1/jobs?id=eq.__customers__&updated_at=eq.' + encodeURIComponent(rows[0].updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data, updated_at: new Date().toISOString() }) })
+      : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ id: '__customers__', data, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) { NOTES = data.map; toast('Saved'); draw(); openCust(k); return; }
+    await new Promise(z => setTimeout(z, 150 + Math.random() * 250));
+  }
+  toast('Busy — try again');
+}
+// ---------- Follow-ups: win back lost quotes, "contact in a month", ask for reviews ----------
+function followOf(mine) {
+  const now = Date.now(), dnc = j => (NOTES[phoneKey(j.phone)] || {}).dnc;
+  const lost = mine.filter(j => j.stage === 'lost' && now - (j.stageAt || j.created) < 90 * D && !dnc(j)).sort((a, b) => (b.stageAt || b.created) - (a.stageAt || a.created));
+  const later = mine.filter(j => j.stage === 'later').sort((a, b) => (+a.laterDue || a.stageAt) - (+b.laterDue || b.stageAt));
+  const review = mine.filter(j => j.stage === 'review' && !dnc(j));
+  return { lost, later, review, total: lost.length + later.length + review.length };
+}
+function rowsH(list, why) {
+  return list.length ? '<table class="tbl"><tr><th>Customer</th><th>Car</th><th>Work</th><th>When</th><th></th></tr>' + list.slice(0, 150).map(j => { const ph = intl(j.phone); return '<tr><td><b>' + esc(j.name || '') + '</b><div class="dim">' + esc(j.phone || '') + '</div></td><td class="mono">' + esc(regOf(j)) +
+    '</td><td>' + esc(String(j.work || '').slice(0, 80)) + (why(j) ? '<div class="dim">' + esc(why(j)) + '</div>' : '') + '</td><td>' + dmy(j.stageAt || j.created) + '</td><td class="acts">' + (ph ? '<a href="tel:+' + ph + '">📞</a><a href="https://wa.me/' + ph + '" target="_blank">WA</a>' : '') +
+    '<a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">Open</a></td></tr>'; }).join('') + '</table>' : '<div class="empty">Nothing here.</div>';
+}
+function drawFollow(mine) {
+  const f = followOf(mine);
+  document.getElementById('tabout').innerHTML = '<div class="sec"><h3>⏰ Contact in a month <span class="dim">(' + f.later.length + ')</span></h3><div class="dim">Said they\'d go ahead later.</div></div>' + rowsH(f.later, j => j.laterDue ? 'Call on ' + dmy(+j.laterDue) : '') +
+    '<div class="sec" style="margin-top:14px"><h3>🔁 Win back — lost in the last 90 days <span class="dim">(' + f.lost.length + ')</span></h3><div class="dim">Two follow-ups max: one call, one text.</div></div>' + rowsH(f.lost, j => j.lostReason ? 'Lost: ' + j.lostReason : '') +
+    '<div class="sec" style="margin-top:14px"><h3>⭐ Ask for a review <span class="dim">(' + f.review.length + ')</span></h3><div class="dim">Paid and happy — ask for a Google review.</div></div>' + rowsH(f.review, () => '');
+}
+// ---------- Reminders / campaigns: who's due, per service. Lists only — nothing is sent from here. ----------
+function remindOf(mine) {
+  const now = Date.now(), cs = custsOf(mine).filter(c => !(NOTES[c.key] || {}).dnc), lists = [];
+  const due = (re, days, label) => { const L = cs.map(c => { const j = lastWon(c, re); return j && now - doneAt(j) > days * D ? { c, j, why: label + ' — last ' + dmy(doneAt(j)) } : null; }).filter(Boolean); lists.push([label, L]); };
+  if (LINE === 'service') { due(/\bmot\b/i, 330, 'MOT due'); due(/service|oil (change|and filter)/i, 330, 'Service due'); }
+  if (LINE === 'mechanical') { lists.push(['Health check advisories to sell', cs.map(c => { const a = advisories(c); return a.length ? { c, j: c.jobs[0], why: a.join(', ') } : null; }).filter(Boolean)]); lists.push(['Mechanical only — offer bodywork (20% off)', cs.filter(c => c.won && !HIST.some(j => j.ln === 'bodywork' && phoneKey(j.phone) === c.key)).map(c => ({ c, j: c.jobs[0], why: '' }))]); }
+  if (LINE === 'bodywork') { lists.push(['Done in the last 60 days — ask for a referral', cs.map(c => { const j = c.jobs.find(won); return j && now - doneAt(j) < 60 * D ? { c, j, why: 'Done ' + dmy(doneAt(j)) } : null; }).filter(Boolean)]); lists.push(['Bodywork only — offer a service / MOT', cs.filter(c => c.won && !HIST.some(j => ['service', 'mechanical'].includes(j.ln) && phoneKey(j.phone) === c.key)).map(c => ({ c, j: c.jobs[0], why: '' }))]); }
+  if (LINE === 'tyres') due(/tyre/i, 600, 'Tyres fitted 20+ months ago — check tread');
+  if (LINE === 'sub') { due(/stage ?1/i, 90, 'Stage 1 done — offer stage 2'); due(/dpf/i, 330, 'DPF clean a year ago'); }
+  if (LINE === 'exhaust') lists.push(['Custom work waiting list', mine.filter(j => j.stage === 'later').map(j => ({ c: { name: j.name, phone: j.phone, key: phoneKey(j.phone) }, j, why: 'Waiting for the bending machine' }))]);
+  if (LINE === 'fleet') { lists.push(['Unpaid invoices', cs.filter(c => c.unpaid).map(c => ({ c, j: c.jobs.find(j => ['accounts', 'receivable'].includes(j.stage)) || c.jobs[0], why: 'Owes ' + gbp(c.unpaid) }))]); lists.push(['No work in 60 days', cs.filter(c => c.won && now - c.last > 60 * D).map(c => ({ c, j: c.jobs[0], why: 'Last job ' + dmy(c.last) }))]); }
+  return { lists, total: lists.reduce((a, l) => a + l[1].length, 0) };
+}
+function drawRemind(mine) {
+  const r = remindOf(mine); window._RL = r.lists;
+  document.getElementById('tabout').innerHTML = '<div class="dim" style="margin-bottom:10px">Lists to call or text when they\'re due. Nothing is sent from here — "don\'t contact" customers are left out.</div>' +
+    (r.lists.map(([label, L], i) => '<div class="sec"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3>' + esc(label) + ' <span class="dim">(' + L.length + ')</span></h3><span><button class="btn" onclick="copyNums(' + i + ')">Copy numbers</button></span></div></div>' +
+      (L.length ? '<table class="tbl" style="margin-bottom:14px"><tr><th>Customer</th><th>Car</th><th>Why</th><th></th></tr>' + L.slice(0, 150).map(x => { const ph = intl(x.c.phone); return '<tr><td><b>' + esc(x.c.company || x.c.name || '') + '</b><div class="dim">' + esc(x.c.phone || '') + '</div></td><td class="mono">' + esc(regOf(x.j || {})) + '</td><td>' + esc(x.why) +
+        '</td><td class="acts">' + (ph ? '<a href="tel:+' + ph + '">📞</a><a href="https://wa.me/' + ph + '" target="_blank">WA</a>' : '') + (x.c.key ? '<button onclick="openCust(\'' + esc(x.c.key) + '\')">Customer</button>' : '') + '</td></tr>'; }).join('') + '</table>' : '<div class="empty">Nobody due.</div>')).join('') || '<div class="empty">No reminders for this service.</div>');
+}
+function copyNums(i) { const L = (window._RL[i] || [])[1] || []; const t = [...new Set(L.map(x => x.c.phone).filter(Boolean))].join('\n'); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied ' + t.split('\n').filter(Boolean).length + ' numbers'), () => prompt('Copy these:', t)); }
+
 </script>
 </body></html>
