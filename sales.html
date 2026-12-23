@@ -132,7 +132,7 @@ async function load() {
 function drawNav() {
   document.getElementById('nav').innerHTML = '<a href="sales.html"' + (LINE ? '' : ' class="on"') + '>All services</a>' +
     ORDER.map(k => '<a href="sales.html?line=' + k + '"' + (LINE === k ? ' class="on"' : '') + '>' + esc(LINES[k].label) + '</a>').join('') +
-    '<a href="crm.html">📞 Call list</a><a href="index.html">Workshop pipeline</a>';
+    '<a href="flows.html">🧭 Service flows</a><a href="crm.html">📞 Call list</a><a href="index.html">Workshop pipeline</a>';
   document.getElementById('title').textContent = LINE && LINES[LINE] ? LINES[LINE].label + ' — sales' : 'Sales pipelines';
 }
 // win rate: leads that came in over the last 30 days, and where they've got to
