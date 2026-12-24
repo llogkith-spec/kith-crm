@@ -79,32 +79,40 @@ const S = { lead: ['intake'], range: ['range'], est: ['labour', 'parts', 'financ
   paid: ['review'], after: ['followup'] };
 const g = (...ks) => [].concat(...ks.map(k => S[k]));
 // Each service's own flow (Logan approved 23 Dec). step = a sub-step inside those stages (data.flowStep).
+// Each service's own flow — matches FLOWS.md (agreed with Logan step by step, 24 Dec 2026).
+// step = a sub-step inside a pipeline stage (data.flowStep), moved on this board.
+const CALL = ['labour', 'parts', 'financial', 'signoff', 'contact', 'contacted', 'waiting', 'waiting2', 'ready'];
 const FLOWS = {
-  service: { label: 'Servicing & MOT', note: 'Fixed price — no range', cols: [
-    { l: 'Booking request', st: g('lead', 'range', 'est', 'chase') }, { l: 'Booked', st: g('booked', 'parts') }, { l: 'Car in', st: g('inws') },
-    { l: 'Health check + extras', st: g('auth') }, { l: 'Done', st: g('done') }, { l: 'Invoiced', st: g('inv') }, { l: 'Paid', st: g('paid'), won: 1 },
-    { l: 'Reminder next year', st: g('after'), won: 1 } ] },
-  mechanical: { label: 'Mechanical repairs', cols: [
-    { l: 'Lead', st: g('lead') }, { l: 'Price range', st: g('range') }, { l: 'Labour + parts estimate', st: g('est') }, { l: 'Signed off — with the customer', st: g('chase') },
-    { l: 'Parts ordered (PO)', st: g('parts') }, { l: 'Booked', st: g('booked') }, { l: 'On the ramp', st: g('inws') }, { l: 'Health check / upsell', st: g('auth') },
-    { l: 'Done', st: g('done') }, { l: 'Invoiced', st: g('inv') }, { l: 'Paid', st: g('paid', 'after'), won: 1 } ] },
-  bodywork: { label: 'Bodywork', cols: [
-    { l: 'Lead', st: g('lead') }, { l: 'Photos', st: g('lead'), step: 'photos' }, { l: 'Price range', st: g('range') }, { l: 'Inspection / strip', st: ['labour', 'parts'] },
-    { l: 'Final estimate', st: ['financial', 'signoff'].concat(S.chase) }, { l: 'Booked', st: g('booked') }, { l: 'Parts (Part Panel · SVA · Panel Direct)', st: g('parts') },
-    { l: 'Prep', st: g('inws') }, { l: 'Paint booth', st: ['inprog'], step: 'paint' }, { l: 'Reassemble', st: ['inprog'], step: 'reassemble' },
-    { l: 'Clean + QC', st: ['inprog'].concat(S.auth), step: 'qc' }, { l: 'Ready', st: g('done') }, { l: 'Paid', st: g('inv', 'paid', 'after'), won: 1 } ] },
-  tyres: { label: 'Tyres', note: 'Tyres only from Croydon Pearly Tyres', cols: [
-    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Size + price (Pearly)', st: g('est', 'chase') }, { l: 'Booked', st: g('booked') }, { l: 'Tyres ordered', st: g('parts') },
-    { l: 'Fitted', st: g('inws', 'auth', 'done') }, { l: 'Paid', st: g('inv', 'paid', 'after'), won: 1 } ] },
-  sub: { label: 'Tuning · DPF · AdBlue · alignment', note: 'Done by subcontractors (SO)', cols: [
-    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Fixed price', st: g('est', 'chase') }, { l: 'Booked', st: g('booked') }, { l: 'SO raised', st: g('parts') },
-    { l: 'Sub done', st: g('inws', 'auth', 'done') }, { l: 'Paid', st: g('inv', 'paid', 'after'), won: 1 } ] },
-  exhaust: { label: 'Exhaust', note: 'Custom work goes on the waiting list until the bending machine arrives', cols: [
-    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Quote', st: g('est', 'chase') }, { l: 'Booked', st: g('booked') }, { l: 'Parts', st: g('parts') },
-    { l: 'Fitted', st: g('inws', 'auth', 'done') }, { l: 'Paid', st: g('inv', 'paid', 'after'), won: 1 }, { l: 'Waiting list (custom)', st: ['later'] } ] },
-  fleet: { label: 'Fleet & trade', note: 'No range, no deposit, 14-day terms', cols: [
-    { l: 'Request', st: g('lead', 'range') }, { l: 'Estimate', st: g('est') }, { l: 'Approved', st: g('chase') }, { l: 'Booked', st: g('booked', 'parts') },
-    { l: 'Done', st: g('inws', 'auth', 'done') }, { l: 'Invoice (14-day terms)', st: g('inv') }, { l: 'Paid', st: g('paid', 'after'), won: 1 } ] } };
+  service: { label: 'Servicing & MOT', note: 'Fixed price from the reg · call within 10 min · MOT done outside · health check every time', cols: [
+    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked + deposit', st: g('booked') }, { l: 'Parts ordered', st: g('parts') },
+    { l: 'Car in (MOT taken out)', st: ['checkin'] }, { l: 'Service + health check', st: ['inprog', 'authwait'] }, { l: 'Done — invoice', st: ['done'].concat(S.inv) },
+    { l: 'Paid', st: g('paid'), won: 1 }, { l: 'Reminder in 11 months', st: g('after'), won: 1 } ] },
+  mechanical: { label: 'Mechanical repairs', note: 'Set jobs only · diagnostic £140 + VAT · call within 15 min · health check every time', cols: [
+    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Final estimate + sign-off', st: g('est') }, { l: 'With the customer', st: ['contact', 'contacted', 'waiting', 'waiting2'] },
+    { l: 'Yes — deposit + booked', st: ['ready'].concat(S.booked) }, { l: 'Parts ordered (PO)', st: g('parts') }, { l: 'On the ramp + health check', st: ['checkin', 'inprog', 'authwait'] },
+    { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid', 'after'), won: 1 } ] },
+  bodywork: { label: 'Bodywork', note: 'Per panel from photos (crash damage inspected) · parts deposit or £20 slot · hidden damage = supplementary', cols: [
+    { l: 'Enquiry', st: g('lead') }, { l: 'Photos', st: g('lead'), step: 'photos' }, { l: 'Price range', st: g('range') }, { l: 'Final estimate + sign-off', st: g('est') },
+    { l: 'With the customer', st: ['contact', 'contacted', 'waiting', 'waiting2'] }, { l: 'Yes — deposit + booked', st: ['ready'].concat(S.booked) },
+    { l: 'Panels, parts + paint ordered', st: g('parts') }, { l: 'Prep', st: ['checkin', 'inprog'] }, { l: 'Paint booth', st: ['inprog'], step: 'paint' },
+    { l: 'Refit', st: ['inprog'], step: 'reassemble' }, { l: 'Clean + QC', st: ['inprog'].concat(S.auth), step: 'qc' }, { l: 'Ready — invoice', st: ['done'].concat(S.inv) },
+    { l: 'Paid', st: g('paid', 'after'), won: 1 } ] },
+  tyres: { label: 'Tyres', note: 'Pearly price + £24 fitting each · booking deposit, tyre deposit over £100', cols: [
+    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked + deposit', st: g('booked') }, { l: 'Tyres ordered (Pearly)', st: g('parts') },
+    { l: 'Fitted + health check', st: ['checkin', 'inprog', 'authwait'] }, { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid'), won: 1 },
+    { l: 'Reminder in 20 months', st: g('after'), won: 1 } ] },
+  sub: { label: 'Tuning · DPF · AdBlue · alignment', note: 'Subcontractors · DPF / coding / remaps done here, alignment taken out', cols: [
+    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked + deposit', st: g('booked') }, { l: 'SO raised to the sub', st: g('parts') },
+    { l: 'Sub does it + health check', st: ['checkin', 'inprog', 'authwait'] }, { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid'), won: 1 },
+    { l: 'Reminder (stage 2 / DPF)', st: g('after'), won: 1 } ] },
+  exhaust: { label: 'Exhaust', note: 'Booking deposit, part deposit over £100 · custom work on the waiting list', cols: [
+    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked + deposit', st: g('booked') }, { l: 'Part ordered (GSF)', st: g('parts') },
+    { l: 'Fitted + health check', st: ['checkin', 'inprog', 'authwait'] }, { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid', 'after'), won: 1 },
+    { l: 'Waiting list (custom)', st: ['later'] } ] },
+  fleet: { label: 'Fleet & trade', note: 'Jobs by email / phone → manual intake · no range, no deposit, free diagnostics · 14-day terms', cols: [
+    { l: 'Job request (manual intake)', st: g('lead', 'range') }, { l: 'Estimate', st: g('est') }, { l: 'With the managers', st: ['contact', 'contacted', 'waiting', 'waiting2'] },
+    { l: 'Approved — booked', st: ['ready'].concat(S.booked) }, { l: 'Parts ordered', st: g('parts') }, { l: 'Work + health check', st: ['checkin', 'inprog', 'authwait'] },
+    { l: 'Done', st: ['done'] }, { l: 'Invoice (14 days)', st: S.inv }, { l: 'Paid', st: g('paid'), won: 1 }, { l: 'Monthly check-in', st: g('after'), won: 1 } ] } };
 const ORDER = ['service', 'mechanical', 'bodywork', 'tyres', 'sub', 'exhaust', 'fleet'];
 const OWN_BOARDS = [['amc.html', 'Accident management'], ['recovery.html', 'Recovery'], ['rentals.html', 'Rentals']];
 const QS = new URLSearchParams(location.search);
