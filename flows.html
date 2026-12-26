@@ -291,17 +291,50 @@ async function setStep(id, step, label) {
   toast('Moved to ' + label); await load(); draw();
 }
 // ---------- Leads: new enquiries for this service, oldest first, timer against the speed target ----------
+// Call scripts per service (24 Dec 2026, FLOWS.md) — what to say, what to upsell, what deposit to take
+const SCRIPTS = {
+  service: { say: 'Confirm the reg and which service. Read the fixed price. Offer the MOT at £21 with a full or major service. Book the day.', up: 'MOT £21 with full/major · brake fluid · aircon regas · collection (priced high)', dep: 'Booking deposit' },
+  mechanical: { say: 'Confirm the job (timing belt, wet belt, brakes…). Say what is in the price (labour + parts). If they don\'t know the fault: diagnostic is £140 + VAT. Book the day.', up: 'Health check on the ramp — advisories sold there and then', dep: 'Deposit before parts are ordered' },
+  bodywork: { say: 'Go through each panel from their photos. One price per panel. Say hidden damage found once a panel is off is quoted separately before we do it. Crash damage: book an inspection.', up: 'Other panels nearby · alloy refurb (scuffed / kerbed only) · service while it is in', dep: 'Parts needed: parts deposit (50% of parts). No parts: £20 slot. Non-refundable; £20 kept as credit.' },
+  tyres: { say: 'Confirm size, how many and budget / mid / premium. Price = Pearly tyre + £24 fitting each. Book the slot.', up: 'Alignment · brakes · service', dep: 'Booking deposit; tyre deposit if the tyres are over £100' },
+  sub: { say: 'Confirm the job (remap stage, DPF, AdBlue, coding, alignment). Fixed price. Book a day the sub is free.', up: 'Health check · service · stage 2 after stage 1', dep: 'Booking deposit' },
+  exhaust: { say: 'Confirm which part. Fixed price for part + fitting. Custom work goes on the waiting list.', up: 'Health check · service', dep: 'Booking deposit; part deposit if the part is over £100' },
+  fleet: { say: 'Take the job (reg, work, which manager). Estimate goes to every manager. No range, no deposit, free diagnostics, 14-day terms.', up: 'Other vehicles due MOT / service', dep: 'No deposit' } };
+// Website / Sarah fields (FLOWS.md): linkSentAt, formDoneAt, happy ('yes'|'no'), happyReason
+const notUsed = j => j.linkSentAt && !j.formDoneAt && Date.now() - (+j.linkSentAt || Date.parse(j.linkSentAt) || 0) > 30 * MIN;
+const notHappy = j => String(j.happy || '').toLowerCase() === 'no';
 function leadsOf(mine) { return mine.filter(j => ['intake', 'range'].includes(j.stage)).sort((a, b) => a.created - b.created); }
+function leadCard(j, sp, now, tag) {
+  const w = now - (j.created || now), cls = tag ? 'red' : w > sp ? 'red' : w > sp / 2 ? 'amber' : 'ok', ph = intl(j.phone);
+  return '<div class="card ' + cls + '"><div class="t"><span class="reg">' + esc(regOf(j) || '—') + '</span><span class="w">⏱ ' + ago(w) + '</span></div><div class="sub">' + esc(j.name || '') + ' · ' + esc(j.source || '') + (j.stage === 'range' ? ' · <b>price range</b>' : '') + '</div>' +
+    (tag ? '<div class="step" style="color:var(--red)">' + esc(tag) + '</div>' : '') +
+    '<div class="work">' + esc(String(j.work || j.enquiry || '').slice(0, 140)) + '</div><div class="acts">' + (ph ? '<a class="g" href="tel:+' + ph + '">📞 Call</a><a href="https://wa.me/' + ph + '" target="_blank">WhatsApp</a>' : '') +
+    '<button onclick="openCust(\'' + esc(phoneKey(j.phone) || 'n:' + String(j.name || '').trim().toLowerCase()) + '\')">Customer</button><a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">Open</a></div></div>';
+}
+function srcName(j) {
+  const s = String(j.source || '').toLowerCase();
+  if (/google|gbp|maps/.test(s)) return 'Google'; if (/facebook|meta|insta/.test(s)) return 'Facebook / Instagram'; if (/tiktok/.test(s)) return 'TikTok';
+  if (/web|site|form|quote/.test(s)) return 'Website'; if (/whats/.test(s)) return 'WhatsApp'; if (/phone|call/.test(s)) return 'Phone call';
+  if (/email|mail/.test(s)) return 'Email'; if (/refer/.test(s)) return 'Referral'; if (/walk/.test(s)) return 'Walk-in'; return s ? s.slice(0, 20) : 'Not recorded';
+}
 function drawLeads(mine) {
-  const L = leadsOf(mine), sp = (SPEED[LINE] || 15) * MIN, now = Date.now();
-  const late = L.filter(j => now - j.created > sp).length;
-  document.getElementById('tabout').innerHTML = '<div class="stats" style="padding:0 0 10px"><div class="st"><b>' + L.length + '</b><span>new leads</span></div><div class="st"><b style="color:var(--red)">' + late +
-    '</b><span>over ' + (SPEED[LINE] || 15) + ' min</span></div></div>' + (L.length ? L.map(j => {
-      const w = now - (j.created || now), cls = w > sp ? 'red' : w > sp / 2 ? 'amber' : 'ok', ph = intl(j.phone);
-      return '<div class="card ' + cls + '"><div class="t"><span class="reg">' + esc(regOf(j) || '—') + '</span><span class="w">⏱ ' + ago(w) + '</span></div><div class="sub">' + esc(j.name || '') + ' · ' + esc(j.source || '') + (j.stage === 'range' ? ' · <b>price range</b>' : '') + '</div>' +
-        '<div class="work">' + esc(String(j.work || j.enquiry || '').slice(0, 140)) + '</div><div class="acts">' + (ph ? '<a class="g" href="tel:+' + ph + '">📞 Call</a><a href="https://wa.me/' + ph + '" target="_blank">WhatsApp</a>' : '') +
-        '<button onclick="openCust(\'' + esc(phoneKey(j.phone) || 'n:' + String(j.name || '').toLowerCase()) + '\')">Customer</button><a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">Open</a></div></div>';
-    }).join('') : '<div class="empty">No new leads for this service.</div>');
+  const sp = (SPEED[LINE] || 15) * MIN, now = Date.now(), all = leadsOf(mine);
+  const pile = all.filter(notUsed), sad = all.filter(j => notHappy(j) && !notUsed(j)), L = all.filter(j => !notUsed(j) && !notHappy(j));
+  const late = L.filter(j => now - j.created > sp).length, sc = SCRIPTS[LINE] || {};
+  // last 30 days: where leads came from and how many booked; why people weren't happy
+  const since = now - 30 * D, recent = mine.filter(j => j.created > since), src = {};
+  recent.forEach(j => { const k = srcName(j), r = src[k] || (src[k] = { n: 0, won: 0 }); r.n++; if (won(j) || ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'inprog', 'authwait'].includes(j.stage)) r.won++; });
+  const why = {}; recent.filter(notHappy).forEach(j => { const k = String(j.happyReason || 'No reason given').toLowerCase().slice(0, 40); why[k] = (why[k] || 0) + 1; });
+  document.getElementById('tabout').innerHTML =
+    '<div class="stats" style="padding:0 0 10px"><div class="st"><b>' + L.length + '</b><span>new leads</span></div><div class="st"><b style="color:var(--red)">' + late + '</b><span>over ' + (SPEED[LINE] || 15) + ' min</span></div>' +
+    '<div class="st"><b style="color:var(--red)">' + pile.length + '</b><span>didn\'t use the link</span></div><div class="st"><b style="color:var(--amber)">' + sad.length + '</b><span>not happy with price</span></div></div>' +
+    (sc.say ? '<details class="sec"><summary><b>📋 Call script</b></summary><div style="margin-top:6px;font-size:13px">' + esc(sc.say) + '</div><div class="dim" style="margin-top:4px"><b>Upsell:</b> ' + esc(sc.up) + '</div><div class="dim"><b>Deposit:</b> ' + esc(sc.dep) + '</div></details>' : '') +
+    (pile.length ? '<div class="sec"><h3>☎️ Call pile — sent the link, didn\'t use it (30 min+)</h3><div class="dim">Call them and send the link again.</div></div>' + pile.map(j => leadCard(j, sp, now, 'Didn\'t use the link')).join('') : '') +
+    (sad.length ? '<div class="sec" style="margin-top:10px"><h3>😕 Not happy with the price</h3><div class="dim">Call them — find out what would make it work.</div></div>' + sad.map(j => leadCard(j, sp, now, 'Not happy: ' + (j.happyReason || 'no reason given'))).join('') : '') +
+    '<div class="sec" style="margin-top:10px"><h3>New leads</h3></div>' + (L.length ? L.map(j => leadCard(j, sp, now, '')).join('') : '<div class="empty">No new leads for this service.</div>') +
+    '<div class="sec" style="margin-top:14px"><h3>Where leads came from (30 days)</h3>' + (Object.keys(src).length ? '<table class="tbl"><tr><th>Source</th><th>Leads</th><th>Booked</th><th>Win</th></tr>' +
+      Object.entries(src).sort((a, b) => b[1].n - a[1].n).map(([k, r]) => '<tr><td>' + esc(k) + '</td><td>' + r.n + '</td><td>' + r.won + '</td><td>' + Math.round(r.won / r.n * 100) + '%</td></tr>').join('') + '</table>' : '<div class="dim">No leads in 30 days.</div>') + '</div>' +
+    (Object.keys(why).length ? '<div class="sec"><h3>Why people weren\'t happy (30 days)</h3>' + Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, n]) => '<div>' + esc(k) + ' <b>' + n + '</b></div>').join('') + '</div>' : '');
 }
 // ---------- Customers: everyone who's had this service ----------
 function custsOf(mine) {
