@@ -379,6 +379,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 26 Dec (Logan: separate pipelines, pick one at login): every login on the pipeline (index.html) shows **Which pipeline are you working in?** — the 7 services, plus links to Accident management / Recovery / Rentals / Cars, and 'All services' for Logan only. The board then shows only that service; the bar shows '<service> pipeline · Switch pipeline'. Asked again after logout / a new login (sessionStorage `kith_pipe`); a reload in the same tab keeps the choice. Search still finds any job.
 - 26 Dec: deposits updated (retail bodywork 100% of parts / £20 slot, insurance bodywork none, tyres & exhaust only over £100, tuning none); at-fault claims show 'hire car — customer pays' and are left out of the £50 promise; FLOWS.md + call scripts updated.
 - 26 Dec: checked live — Service CRMs load 2,202 jobs, all tabs, alerts and calendar draw; pipeline deposits follow the service rules; bodywork estimate shows the hidden-damage line.
 - 26 Dec: website quote now sends `context.happy` ('yes' = I like this range, 'no' = I don't like this → video), `happyReason`, `formDoneAt` (kithcars-v2 PR); autopilot `apCarryHappy` copies them (and `linkSentAt`) from the lead onto the new job, so the Service CRM Leads tab fills its not-happy list. Fixed the autopilot test's fake clock (no 'HH:mm' → failed on the 24th–31st of every month; live code was fine).
