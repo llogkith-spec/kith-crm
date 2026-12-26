@@ -268,7 +268,7 @@ function draw() {
 }
 function drawHub(m) {
   {
-    m.innerHTML = '<div class="hub">' + ORDER.map(k => {
+    m.innerHTML = dayReportH() + '<div class="hub">' + ORDER.map(k => {
       const f = FLOWS[k], mine = ALL.filter(j => j.ln === k), counts = f.cols.map(() => 0);
       mine.forEach(j => { const c = colOf(f, j); if (c >= 0) counts[c]++; });
       const open = mine.filter(j => isOpen(f, j)).length, owed = mine.filter(j => UNPAID.includes(j.stage)).length, later = laterOf(f, mine);
@@ -291,6 +291,27 @@ function drawPipe(m) {
       return '<div class="col' + (c.won ? ' won' : '') + '"><h3>' + esc(c.l) + '<i>' + list.length + '</i></h3>' + (list.slice(0, 60).map(j => card(j, f, i)).join('') || '<div class="empty">Nothing here</div>') +
         (list.length > 60 ? '<div class="empty">+ ' + (list.length - 60) + ' more</div>' : '') + '</div>';
     }).join('') + '</div>';
+}
+// 24 Dec 2026 (IDEAS 21): the day's numbers at the top of the hub
+const WORKSHOP_ST = ['booked', 'po', 'raised', 'so', 'soraised', 'checkin', 'inprog', 'authwait'];
+function payAt(p) { return +p.ts || Date.parse(p.at || '') || 0; }
+function dayReportH() {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0); const today = t0.getTime(), yest = today - D;
+  const stat = (from, to) => {
+    const leads = HIST.filter(j => j.created >= from && j.created < to), byL = {};
+    leads.forEach(j => byL[j.ln] = (byL[j.ln] || 0) + 1);
+    const booked = HIST.filter(j => (j.stageHistory || []).some(h => h && WORKSHOP_ST.includes(h.stage) && +h.at >= from && +h.at < to) ).length;
+    let taken = 0; HIST.forEach(j => (j.payments || []).forEach(p => { const t = payAt(p); if (t >= from && t < to) taken += parseFloat(p.amount) || 0; }));
+    return { n: leads.length, byL, booked, taken };
+  };
+  const a = stat(today, today + D), b = stat(yest, today);
+  const owed = HIST.filter(j => ['accounts', 'receivable'].includes(j.stage)).reduce((s2, j) => s2 + Math.max(0, (parseFloat(j.quote) || 0) - (j.payments || []).reduce((x, p) => x + (parseFloat(p.amount) || 0), 0)), 0);
+  const stuck = ALL.filter(j => !['review', 'followup', 'later', 'done', 'accounts', 'receivable'].includes(j.stage) && j.stageAt && Date.now() - j.stageAt > 3 * D);
+  const box = (l, x) => '<div class="st"><b>' + x.n + '</b><span>' + l + ' leads</span></div><div class="st"><b>' + x.booked + '</b><span>' + l + ' booked</span></div><div class="st"><b>' + gbp(x.taken) + '</b><span>' + l + ' taken</span></div>';
+  return '<div class="sec" style="margin:14px 14px 0"><h3>📊 Today</h3><div class="stats" style="padding:6px 0">' + box('today', a) + box('yesterday', b) +
+    '<div class="st"><b style="color:var(--red)">' + gbp(owed) + '</b><span>owed to us</span></div><div class="st"><b style="color:var(--amber)">' + stuck.length + '</b><span>stuck 3+ days</span></div></div>' +
+    '<div class="dim">Leads today by service: ' + (Object.keys(a.byL).length ? Object.entries(a.byL).map(([k, n]) => esc((FLOWS[k] || { label: k }).label) + ' ' + n).join(' · ') : 'none yet') + '</div>' +
+    (stuck.length ? '<details style="margin-top:6px"><summary class="dim">Stuck jobs (' + stuck.length + ')</summary>' + stuck.sort((x, y) => x.stageAt - y.stageAt).slice(0, 40).map(j => '<div style="font-size:13px"><span class="mono">' + esc(regOf(j)) + '</span> ' + esc(j.stage) + ' for ' + ago(Date.now() - j.stageAt) + ' · <a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">open</a></div>').join('') + '</details>' : '') + '</div>';
 }
 function outListH(list) {
   const L = list.filter(j => j.outFor); if (!L.length) return '';
@@ -507,7 +528,7 @@ function remindOf(mine) {
   if (LINE === 'tyres') due(/tyre/i, 600, 'Tyres fitted 20+ months ago — check tread');
   if (LINE === 'sub') { due(/stage ?1/i, 90, 'Stage 1 done — offer stage 2'); due(/dpf/i, 330, 'DPF clean a year ago'); }
   if (LINE === 'exhaust') lists.push(['Custom work waiting list', mine.filter(j => j.stage === 'later').map(j => ({ c: { name: j.name, phone: j.phone, key: phoneKey(j.phone) }, j, why: 'Waiting for the bending machine' }))]);
-  if (LINE === 'fleet') { lists.push(['Unpaid invoices', cs.filter(c => c.unpaid).map(c => ({ c, j: c.jobs.find(j => ['accounts', 'receivable'].includes(j.stage)) || c.jobs[0], why: 'Owes ' + gbp(c.unpaid) }))]); lists.push(['No work in 60 days', cs.filter(c => c.won && now - c.last > 60 * D).map(c => ({ c, j: c.jobs[0], why: 'Last job ' + dmy(c.last) }))]); }
+  if (LINE === 'fleet') { lists.push(['Unpaid invoices (14-day terms)', cs.filter(c => c.unpaid).map(c => { const j = c.jobs.find(x => ['accounts', 'receivable'].includes(x.stage)) || c.jobs[0], age = Math.floor((now - (j.stageAt || j.created || now)) / D); return { c, j, why: 'Owes ' + gbp(c.unpaid) + ' · ' + (age > 14 ? 'OVERDUE by ' + (age - 14) + ' days' : 'due in ' + (14 - age) + ' days') }; }).sort((x, y) => (x.j.stageAt || 0) - (y.j.stageAt || 0))]); lists.push(['No work in 60 days', cs.filter(c => c.won && now - c.last > 60 * D).map(c => ({ c, j: c.jobs[0], why: 'Last job ' + dmy(c.last) }))]); }
   return { lists, total: lists.reduce((a, l) => a + l[1].length, 0) };
 }
 function drawRemind(mine) {
