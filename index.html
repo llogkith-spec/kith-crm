@@ -1093,6 +1093,7 @@ function login(name){
       if(allTab)setFilter('all',allTab);
     }catch(e){}
     try{KithCore.dashBar('pipeline',s.name);}catch(e){}
+    try{pipeOnLogin(s.name);}catch(e){console.warn('pipeline pick',e);}
     renderAll();
     updateInboxBadge();
     renderInbox();
@@ -1128,6 +1129,7 @@ function login(name){
 }
 
 function showLogin(){
+  try{sessionStorage.removeItem('kith_pipe');}catch(e){}
   buildLoginGrid();
   document.getElementById('login-screen').style.display='flex';
 }
@@ -2640,10 +2642,43 @@ function svcLineOf(j){
   try{Object.defineProperty(j,'_svc',{value:k,writable:true,configurable:true,enumerable:false});Object.defineProperty(j,'_svcW',{value:j.work,writable:true,configurable:true,enumerable:false});}catch(e){}
   return k;
 }
+// 26 Dec 2026 (Logan: "separate services and different pipelines — when anyone logs in they must pick which pipeline
+// they want to work in"). Every login asks; the board then shows only that service. Switch any time from the bar.
+const PIPE_OWN=[['amc.html','🚗 Accident management'],['recovery.html','🚛 Recovery'],['rentals.html','🚐 Rentals'],['cars.html','🏷 Cars for sale']];
+let PIPE_PICKED=false;
+function pipeOnLogin(name){
+  let saved=null;try{saved=JSON.parse(sessionStorage.getItem('kith_pipe')||'null');}catch(e){}
+  if(saved&&saved.u===name){PIPE_PICKED=true;SVC_LINE=saved.k||'';try{localStorage.setItem('kith_svc_line',SVC_LINE);}catch(e){}return;}
+  PIPE_PICKED=false;showPipePicker();
+}
+function showPipePicker(){
+  let w=document.getElementById('pipe-pick');if(w)w.remove();
+  w=document.createElement('div');w.id='pipe-pick';
+  w.style.cssText='position:fixed;inset:0;background:var(--bg,#f6f7f9);z-index:1500;overflow-y:auto;padding:28px 16px';
+  const boss=currentUser&&currentUser.name===KithCore.BOSS;
+  const tile=(on,label,sub)=>'<button onclick="'+on+'" style="text-align:left;padding:16px;border-radius:14px;border:1px solid var(--border);background:#fff;color:var(--text);font:700 16px system-ui;cursor:pointer">'+label+(sub?'<div style="font:500 12px system-ui;color:var(--dim);margin-top:4px">'+sub+'</div>':'')+'</button>';
+  const live=jobs.filter(j=>j&&!j.mergedInto&&!['lost','followup'].includes(j.stage)&&!isAccidentClaimJob(j)),n={};live.forEach(j=>{const k=svcLineOf(j);n[k]=(n[k]||0)+1;});
+  w.innerHTML='<div style="max-width:720px;margin:0 auto"><h2 style="margin:0 0 4px">Which pipeline are you working in?</h2><div style="color:var(--dim);margin-bottom:16px">Pick one — you can switch any time.</div>'+
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">'+
+    SVC_LINES.filter(x=>x[0]).map(([k,l])=>tile("pickPipe('"+k+"')",l,jobs.length?(n[k]||0)+' live jobs':'')).join('')+
+    PIPE_OWN.map(([u,l])=>tile("location.href='"+u+"'",l,'Its own page')).join('')+
+    (boss?tile("pickPipe('')",'📋 All services','Everything on one board (Logan)'):'')+'</div></div>';
+  document.body.appendChild(w);
+}
+function pickPipe(k){
+  PIPE_PICKED=true;try{sessionStorage.setItem('kith_pipe',JSON.stringify({u:currentUser?currentUser.name:'',k}));}catch(e){}
+  const w=document.getElementById('pipe-pick');if(w)w.remove();
+  setSvcLine(k);
+}
 function setSvcLine(k){SVC_LINE=k;try{localStorage.setItem('kith_svc_line',k);}catch(e){}
   renderSvcBar();try{if(document.getElementById('v-list').style.display==='block'){if(typeof renderList==='function')renderList();}else renderBoard();}catch(e){}}
 function renderSvcBar(){
   const bar=document.getElementById('svc-bar');if(!bar)return;
+  if(PIPE_PICKED){const cur=(SVC_LINES.find(x=>x[0]===SVC_LINE)||['','📋 All services'])[1];
+    const cnt=jobs.filter(j=>j&&!j.mergedInto&&!['lost','followup'].includes(j.stage)&&!isAccidentClaimJob(j)&&(!SVC_LINE||svcLineOf(j)===SVC_LINE)).length;
+    bar.innerHTML='<b style="font-size:15px;white-space:nowrap">'+cur+' pipeline</b><span style="color:var(--dim);font-size:12px;white-space:nowrap">'+cnt+' live jobs</span>'+
+      '<button onclick="showPipePicker()" style="margin-left:auto;white-space:nowrap;padding:5px 12px;border-radius:999px;font:700 12px system-ui;cursor:pointer;background:var(--gold);color:#fff;border:1px solid var(--gold)">\u21c4 Switch pipeline</button>';
+    bar.style.alignItems='center';return;}
   const live=jobs.filter(j=>j&&!j.mergedInto&&!['lost','followup'].includes(j.stage)&&!isAccidentClaimJob(j));
   const n={};live.forEach(j=>{const k=svcLineOf(j);n[k]=(n[k]||0)+1;});
   bar.innerHTML=SVC_LINES.map(([k,l])=>{const on=k===SVC_LINE;
