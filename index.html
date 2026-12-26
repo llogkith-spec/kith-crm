@@ -17520,9 +17520,9 @@ async function payLinkSend(id,kind,btn){
   }catch(e){alert('Could not make the card link: '+(e.message||e)+(String(e.message||'').includes('unknown action')?'\n\nPaste kith-relay.gs v5 into Apps Script and deploy a new version.':''));}
   finally{try{forceRenderDetail();}catch(e){renderDetail();}}
 }
-// Deposit per service (24 Dec 2026, FLOWS.md): bodywork = 50% of parts if parts are needed, else £20 slot;
-// tyres / exhaust = the part cost if it is over £100, else £20 booking; tuning / DPF / alignment = £20 booking;
-// fleet & trade = no deposit; servicing / mechanical = half the quote (unchanged).
+// Deposit per service (FLOWS.md; Logan 26 Dec): RETAIL bodywork = 100% of the parts if parts are needed, else £20 slot
+// (insurance bodywork = no deposit; the £20 slot is bodywork only); tyres / exhaust = the part cost if it is over £100, else none;
+// tuning / DPF / alignment = none; fleet & trade = none; servicing / mechanical = half the quote (unchanged).
 const BOOKING_DEPOSIT=20;
 function depositPartsInc(j){
   const ex=(j.parts||[]).filter(p=>p&&!p.excluded&&!p.maybe).reduce((s,p)=>{
@@ -17533,9 +17533,12 @@ function depositPartsInc(j){
 function depositRule(j){
   const line=svcLineOf(j),parts=depositPartsInc(j),r2=n=>Math.round(n*100)/100;
   if(line==='fleet')return {amt:0,why:'Fleet & trade \u2014 no deposit'};
-  if(line==='bodywork')return parts>0?{amt:r2(parts*0.5),why:'Bodywork with parts \u2014 50% of the parts (\u00a3'+parts.toFixed(2)+')'}:{amt:BOOKING_DEPOSIT,why:'Bodywork, no parts \u2014 \u00a3'+BOOKING_DEPOSIT+' slot deposit'};
-  if(line==='tyres'||line==='exhaust')return parts>100?{amt:r2(parts),why:(line==='tyres'?'Tyres':'Exhaust part')+' over \u00a3100 \u2014 the part cost up front'}:{amt:BOOKING_DEPOSIT,why:'\u00a3'+BOOKING_DEPOSIT+' booking deposit'};
-  if(line==='tuning')return {amt:BOOKING_DEPOSIT,why:'\u00a3'+BOOKING_DEPOSIT+' booking deposit'};
+  if(line==='bodywork'){
+    let ins=false;try{ins=isAccidentClaimJob(j)||/insur/i.test([j.custType,j.payTerms,j.source].join(' '));}catch(e){}
+    if(ins)return {amt:0,why:'Insurance bodywork \u2014 no deposit'};
+    return parts>0?{amt:r2(parts),why:'Retail bodywork with parts \u2014 100% of the parts (\u00a3'+parts.toFixed(2)+')'}:{amt:BOOKING_DEPOSIT,why:'Bodywork, no parts \u2014 \u00a3'+BOOKING_DEPOSIT+' slot deposit'};}
+  if(line==='tyres'||line==='exhaust')return parts>100?{amt:r2(parts),why:(line==='tyres'?'Tyres':'Exhaust part')+' over \u00a3100 \u2014 the part cost up front'}:{amt:0,why:'Under \u00a3100 \u2014 no deposit'};
+  if(line==='tuning')return {amt:0,why:'Tuning \u2014 no deposit'};
   return {amt:r2((parseFloat(j.quote)||0)*DEPOSIT_PERCENT/100),why:DEPOSIT_PERCENT+'% of the quote'};
 }
 function depositAmount(j){try{return depositRule(j).amt;}catch(e){return Math.round(((parseFloat(j.quote)||0)*DEPOSIT_PERCENT/100)*100)/100;}}

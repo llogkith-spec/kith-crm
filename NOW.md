@@ -3,7 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- **IDEAS.md built 26 Dec (all but the messaging ones).** Still open: (1) £20 booking deposit for tyres / exhaust / tuning — right amount? (2) recovery: London / rush extra? (3) at-fault: hire car if undrivable? (4) bodywork parts deposit 50% or 100%? (5) lowering / coilovers in-house or sub? Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
+- **IDEAS.md built 26 Dec (all but the messaging ones).** Answered 26 Dec (see FLOWS.md). Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
 - Go-ahead for the website + Sarah side of FLOWS.md (service links, "happy with this price?", 30-min call pile). WhatsApp paused / Twilio stopped until then.
 - **All emails into one place (16 Dec):** ✅ Logan's personal Gmail now forwards **everything** to kithcarsinfo (keeps its own copy). Still to do: **kithcarsacc@gmail.com** → Gmail Settings → Forwarding and POP/IMAP → Add a forwarding address → kithcarsinfo@gmail.com → open the confirmation email in kithcarsinfo and click the link → back in kithcarsacc tick "Forward a copy… keep Gmail's copy in the Inbox" → Save. (Or add kithcarsacc to Chrome and ask Claude.)
 - **Missed calls → Sarah on Twilio (16 Dec, Logan: "we have twilio"):** (1) Twilio console → Phone Numbers → the KITH UK number → Voice "A call comes in" = Webhook POST `<relay /exec URL>?voice=1` → Save (skip if already set); (2) relay Script Properties: `OPENAI_API_KEY` (Sarah turns the caller's message into words); (3) ring **Fairfield 0333 222 6664** (or their portal) → on 020 4629 9469 set **forward on no answer (~20 s) and when busy → the Twilio number**. Then a missed call = Sarah answers, takes the message, it goes on the Missed calls list and the caller gets her text. Also: Fairfield still want **a recent bill from your old phone provider** for the number port (their email 11 Dec).
@@ -133,7 +133,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Sarah: **adds to the customer's open job (same mobile)**; a new job (reg or not) only when there's no open one.
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
-## Decisions (standing rules)
+## Decisions
+- 26 Dec (Logan): £20 slot deposit is bodywork only; retail bodywork with parts = 100% parts deposit, insurance bodywork = none; tyres / exhaust deposit only over £100; tuning none; recovery same price in London / rush; at-fault hire car if undrivable, customer pays; lowering / coilovers fitted in-house. (standing rules)
 - 24 Dec (Logan): every retail enquiry goes through the website page for its service first (Sarah nurtures; not used in 30 min → call pile; "happy with this price?" saved). Full rules per service in **FLOWS.md**.
 - 24 Dec (Logan): each service has its own CRM, not just a workflow. Accident management, recovery and rentals keep their own CRMs (amc / recovery / rentals pages).
 - 23 Dec: each service has its own flow (Logan approved the column list). Moving a job to a new pipeline stage is still done on the job (Open) so its checks run; only sub-steps move on the flows board.
@@ -378,6 +379,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 26 Dec: deposits updated (retail bodywork 100% of parts / £20 slot, insurance bodywork none, tyres & exhaust only over £100, tuning none); at-fault claims show 'hire car — customer pays' and are left out of the £50 promise; FLOWS.md + call scripts updated.
 - 26 Dec: checked live — Service CRMs load 2,202 jobs, all tabs, alerts and calendar draw; pipeline deposits follow the service rules; bodywork estimate shows the hidden-damage line.
 - 26 Dec: website quote now sends `context.happy` ('yes' = I like this range, 'no' = I don't like this → video), `happyReason`, `formDoneAt` (kithcars-v2 PR); autopilot `apCarryHappy` copies them (and `linkSentAt`) from the lead onto the new job, so the Service CRM Leads tab fills its not-happy list. Fixed the autopilot test's fake clock (no 'HH:mm' → failed on the 24th–31st of every month; live code was fine).
 - 26 Dec: **amc.html** — Non-fault / At-fault filter (at-fault stages read own insurer, Audatex estimate, excess); non-fault estimate column = 'Qdos repair figure'; **24 h hire-car clock back on** for cars that can't be driven (`vehicle.drivable` ≠ yes). **recovery.html** — customer price £120 first 5 miles + £10/mile (recovery company's cost + our margin shown), **£50 deposit tick required** before sending, arrival-time button. **cars.html** — day 14 → wholesale, day 20 → BCA flags + filter, prep over £1,000 flag, offered-abroad / wholesale marks, each car's own video link. **rentals.html** — 14-day vehicle calendar + 'free today and tomorrow → courier' (IDEAS 22-33). Audatex itself can't be produced from here — estimates are built in Audatex by hand.

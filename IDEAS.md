@@ -56,7 +56,10 @@ Rules for every idea: follows FLOWS.md, no messages sent while WhatsApp is pause
 34. **Reminder campaigns** from the Service CRMs (MOT due, service due, tyres at 20 months, stage 2, DPF yearly) — ready to send once messaging is back on.
 35. **Review + referral ask** after every paid job, with a referral code that comes off their next bill.
 
-## Questions still open from the flow chat
+## Answered 26 Dec
+- £20 slot = bodywork only · recovery same price in London / rush · at-fault hire car yes, customer pays · retail bodywork parts deposit 100% (insurance none) · lowering / coilovers fitted by us.
+
+## Questions still open from the flow chat (old)
 - Recovery: do London / rush jobs cost more?
 - At-fault accidents: does the customer get a hire car if their car can't be driven?
 - Bodywork parts deposit: 50% of parts (current) or 100%?

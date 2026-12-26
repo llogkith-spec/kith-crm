@@ -147,6 +147,7 @@ function promise(c) {
   if (!CLAIM_PROMISE) return { state: 'none' };
   if (c.noCar) return { state: 'none' };
   if ((c.vehicle || {}).drivable === 'yes') return { state: 'none' };
+  if (c.type === 'at-fault') return { state: 'none' };   // 26 Dec (Logan): at-fault gets a hire car if undrivable, but the customer pays for it — no £50 promise
   const t0 = dayOf(c.createdIso), car = c.hire && c.hire.start ? dayOf(c.hire.start) : 0;
   if (!t0) return { state: 'none' };
   const due = t0 + PROMISE_H * 3600e3;
@@ -193,7 +194,7 @@ function match(c, q) {
 }
 function flags(c) {
   const f = [], p = promise(c), m = money(c);
-  if (c.type === 'at-fault') f.push('<span class="pill red">AT FAULT — own insurer</span>');
+  if (c.type === 'at-fault') f.push('<span class="pill red">AT FAULT — own insurer</span>' + ((c.vehicle || {}).drivable !== 'yes' ? '<span class="pill amber">hire car — customer pays</span>' : ''));
   if (p.state === 'open') f.push(`<span class="pill amber">🚗 car due in ${Math.max(0, Math.round(p.left / 3600e3))}h</span>`);
   if (p.state === 'missed' && !c.promisePaid) f.push(`<span class="pill red">🚗 24h missed — £${PROMISE_GBP} owed</span>`);
   if (c.hire && c.hire.start && !c.hire.end) f.push(`<span class="pill blue">car out ${m.hireDays}d</span>`);

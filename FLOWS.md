@@ -36,26 +36,26 @@ Phone-call and trade jobs never get a price range — straight to the final esti
 - **Priced from the photos; only crash damage needs an inspection at the garage first.**
 - Not their fault → Accident management (flow 8). No paintless dent repair. Alloys only if scuffed / kerbed.
 - After the call: final estimate + Logan sign-off (PDF with damage photos) → yes →
-  **deposit: parts needed = parts deposit (currently 50% of parts) before ordering; no parts = £20 slot deposit**
-  (non-refundable on cancellation; £20 kept as credit) → **panels, parts AND paint ordered** (Part Panel, SVA, Panel Direct)
+  **deposit (retail): parts needed = 100% of the parts before ordering; no parts = £20 slot deposit; insurance jobs = no deposit**
+  (non-refundable on cancellation; £20 kept as credit; the £20 slot is bodywork only — 26 Dec) → **panels, parts AND paint ordered** (Part Panel, SVA, Panel Direct)
   → prep → paint booth → refit (**hidden damage → supplementary estimate with photos, nothing extra done until yes**)
   → clean + QC (after photos, colour match) → invoiced, paid, collected → review + referral.
 
 ## 4. Tyres — call within 10 min
 - Page: reg + size + how many + budget / mid / premium → fixed price = Croydon Pearly Tyres price + **£24 fitting each (£20 + VAT)**.
-- **Deposit: booking deposit, unless the tyres cost over £100 → tyre deposit before ordering from Pearly.**
+- **Deposit: none, unless the tyres cost over £100 → the tyre cost before ordering from Pearly** (26 Dec).
 - Fitted + health check (upsell alignment, brakes, service) → paid, review → reminder at 20 months (check tread).
 
 ## 5. Tuning, DPF, AdBlue, coding, alignment (subcontractors) — call within 10 min
 - Page: reg + pick the job → fixed price (sub's price + our margin from the SOP).
-- Booking deposit, day the sub is free → SO raised to the sub.
+- No deposit; book a day the sub is free → SO raised to the sub. **Lowering springs and coilovers are fitted by us, not the sub** (26 Dec).
 - **DPF, coding, remaps, AdBlue: the sub comes to our garage. Alignment: car taken out and back.**
 - We do a health check and upsell → paid, sub paid, review → reminder (stage 1 → offer stage 2; DPF yearly).
 
 ## 6. Exhaust — call within 10 min
 - Page: reg + which part (back box, middle, cat, full system) → fixed price (part + fitting).
 - **Custom work → waiting list** until the bending machine arrives.
-- **Deposit: booking deposit unless the part is over £100.** Part from GSF, arrives day before → fitted + health check → paid, review.
+- **Deposit: none unless the part is over £100 → the part cost up front** (26 Dec). Part from GSF, arrives day before → fitted + health check → paid, review.
 
 ## 7. Fleet & trade — call within 30 min
 - Website link is only for the **trade account form** (company, managers, vehicles, billing).
@@ -78,11 +78,11 @@ Phone-call and trade jobs never get a price range — straight to the final esti
 ### At-fault (no Qdos)
 Enquiry → call + at-fault link → claim form + photos → **we deal with the customer's own insurer ourselves**
 → **repair estimate built to Audatex** → insurer approves → repair (hidden damage → supplementary to the insurer)
-→ invoice to the insurer; **customer pays their excess** to us.
+→ invoice to the insurer; **customer pays their excess** to us. **Car can't be driven → hire car, but the customer pays for it** (no £50 promise) (26 Dec).
 
 ## 9. Recovery (subcontracted) — no website step, it's urgent
 Call / message (area numbers, Google profile, 24/7) → Logan answers or calls back now (where, reg, what's wrong, where to;
-accident → flow 8; jump start / puncture → roadside fix) → **price: £120 for the first 5 miles, then £10 a mile**
+accident → flow 8; jump start / puncture → roadside fix) → **price: £120 for the first 5 miles, then £10 a mile** (same in London and for rush jobs)
 → **£50 deposit before the truck goes out**, rest on drop-off → job sent to the recovery sub → customer given the arrival time
 → car recovered (to KITH or their address) → at KITH = offer the repair (mechanical flow) → paid, sub paid, review.
 
