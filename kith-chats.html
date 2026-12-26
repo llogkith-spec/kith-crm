@@ -150,6 +150,7 @@ button,input,textarea{font:inherit;color:inherit}
 <script src="kith-core.js?v=20261129"></script>
 <script src="kith-parts.js"></script>
 <script src="kith-bot.js"></script>
+<script src="kith-lines.js"></script>
 <script>
 /* =============================================================================
    KITH Chats — the adviser's WhatsApp-style view of the unified inbox.
@@ -401,6 +402,7 @@ function renderChat(scroll) {
     '<button class="btn ' + (s.contacted || CALLBOX === l.id ? '' : 'gold') + '" id="callBtn" title="Log a call, a message or a note">📞 Log call / notes</button>' +
     (l.jobId ? '<a class="btn" href="index.html?job=' + encodeURIComponent(l.jobId) + '" target="_blank" rel="noopener" style="text-decoration:none">Open in CRM</a>'
       : '<button class="btn grn" id="toCrm">→ Put in CRM</button><button class="btn" id="junk" title="Staff, spam or not a customer">Not a job</button>') +
+    (l.phone && !l.quiet ? '<button class="btn' + (a.linkSentAt || formDone(l) ? '' : ' gold') + '" id="webLink" title="Opens WhatsApp with their website form link ready — you press send">🔗 ' + (formDone(l) ? 'Form filled in ✓' : a.linkSentAt ? 'Resend form' : 'Send website form') + '</button>' : '') +
     (l.channel === 'whatsapp' && !l.quiet ? (a.paused ? '<button class="btn grn" id="aiOn">Let Sarah reply</button>' : '<button class="btn red" id="aiOff">Take over</button>') : '') +
     '<button class="btn' + (l.quiet ? ' grn' : '') + '" id="quiet" title="Trade / known contact: Sarah never replies and no automatic messages go to this number — people only">' + (l.quiet ? '🤝 Trade contact ✓' : '🤝 Trade contact') + '</button></div>';
   const td = todo(l), gal = photosOf(l);
@@ -457,6 +459,7 @@ function renderChat(scroll) {
   if ($('aiOff')) $('aiOff').onclick = () => setAi(l.id, false);
   if ($('aiOn')) $('aiOn').onclick = () => setAi(l.id, true);
   if ($('quiet')) $('quiet').onclick = () => setQuiet(l.id, !l.quiet);
+  if ($('webLink')) $('webLink').onclick = () => sendWebLink(l);
   $('callBtn').onclick = () => { CALLBOX = CALLBOX === l.id ? null : l.id; if (CALLBOX && l.jobId) delete JOBC[l.jobId]; renderChat(false); if ($('cnote')) $('cnote').focus(); };
   if (keepNote && $('cnote')) $('cnote').value = keepNote;
   $('main').querySelectorAll('[data-call]').forEach(b => b.onclick = () => logCall(l.id, b.dataset.call));
@@ -480,6 +483,33 @@ function claimFormText(l, kind) {
     ? 'Hi' + (first ? ' ' + first : '') + ', we can deal with your insurer and get the car repaired for you. Please fill in this form — it asks for your insurer details, and photos if you can take them: ' + link + ' — KITH Cars'
     : 'Hi' + (first ? ' ' + first : '') + ', sorry to hear about the accident. We can handle the whole claim with the other driver\'s insurer for you. Please fill in this short form and we\'ll take it from there: ' + link + ' — KITH Cars';
   $('txt').focus(); $('txt').dispatchEvent(new Event('input'));
+}
+
+// 26 Dec 2026 (Logan): every enquiry in the Inbox fills in the website form for its service. Same pages as index.html /
+// flows.html; ref = the job (or this chat), so what they fill in lands on that same card.
+const FUNNEL_PAGE = { service: 'price-servicing', mechanical: 'price-repairs', bodywork: 'price-bodywork', tyres: 'price-tyres', tuning: 'price-tuning', exhaust: 'price-exhaust' };
+function formDone(l) { return !!(((l.extra || {}).context || {}).formDoneAt); }
+function webLinkUrl(l) {
+  const what = [l.what, (l.agent || {}).handover && l.agent.handover.summary].filter(Boolean).join(' · ');
+  const c = KITHLines.classify({ work: what }), page = /\b(dpf|ad ?blue)\b/i.test(what) ? 'price-tuning' : c.sub === 'mot' ? 'price-mot' : FUNNEL_PAGE[c.sub === 'servicing' ? 'service' : c.line] || 'price-repairs';
+  const q = new URLSearchParams(), reg = String(l.reg || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (reg) q.set('reg', reg); if (l.name) q.set('name', String(l.name).split(' ')[0]); if (l.phone) q.set('phone', String(l.phone).replace(/\s/g, ''));
+  q.set('ref', l.jobId || l.id);
+  return 'https://www.kithcars.com/' + page + '?' + q;
+}
+async function sendWebLink(l) {
+  const num = B.intlPhone(l.phone); if (!num) return toast('No mobile number on this chat');
+  const first = l.name ? ' ' + String(l.name).split(' ')[0] : '';
+  window.open('https://wa.me/' + String(num).replace(/\D/g, '') + '?text=' + encodeURIComponent('Hi' + first + ', thanks for getting in touch with KITH Cars. Pop your details in here and you\u2019ll see your price \u2014 it takes a couple of minutes:\n' + webLinkUrl(l) + '\n\nAny questions, just reply here.'), '_blank');
+  const at = new Date().toISOString();
+  await act(() => { LEADS = LEADS.map(x => x.id !== l.id ? x : Object.assign({}, x, { agent: Object.assign({}, x.agent || {}, { linkSentAt: at, linkCount: ((x.agent || {}).linkCount || 0) + 1 }) })); }, '✓ Link ready in WhatsApp — press send');
+  if (!l.jobId) return;
+  try {   // the job shows it too, and joins the 30-minute call pile
+    const u = CFG.url + '/rest/v1/jobs?id=eq.' + encodeURIComponent(l.jobId), hd = { apikey: CFG.key, Authorization: 'Bearer ' + CFG.key, 'Content-Type': 'application/json' };
+    const r = (await (await fetch(u + '&select=data,updated_at', { headers: hd })).json())[0]; if (!r || r.data.formDoneAt) return;
+    const d = r.data; d.linkSentAt = Date.now(); d.log = (d.log || []).concat([{ t: new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), s: '🔗 Website form link sent from the Inbox [' + ME + ']' }]);
+    await fetch(u + '&updated_at=eq.' + encodeURIComponent(r.updated_at), { method: 'PATCH', headers: hd, body: JSON.stringify({ data: d, updated_at: at }) });
+  } catch (e) {}
 }
 
 /* ---------- actions ---------- */

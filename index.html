@@ -1404,6 +1404,7 @@ function migrateJob(j){
     cleanJob(j);
     if(!j.parts) j.parts=[];
     try{ensurePartIds(j);}catch(e){}   // ids as soon as a job arrives, before anyone edits it
+    if(!j.work){try{j.work=KITHLines.webWork(j)||'';}catch(e){}}   // 26 Dec: older website quotes keep the work in jobs[]
     if(j.work==null) j.work='';   // other apps write jobs too — a missing description must not break the lists
     if(!j.stage) j.stage='intake';
     return j;
@@ -6422,7 +6423,7 @@ function renderPipeline(){
       '</div>'+
       (open?(shown.length?shown.slice(0,150).map(j=>{
         const age=j.stageAt?Math.floor((Date.now()-j.stageAt)/864e5):0;
-        const veh=j.vehicle||((j.make||'')+' '+(j.model||'')).trim();
+        const veh=(typeof j.vehicle==='string'&&j.vehicle)||((j.make||'')+' '+(j.model||'')).trim();
         return '<div onclick="openJob(\''+j.id+'\')" style="padding:10px 12px;border-top:1px solid var(--border);cursor:pointer">'+
           '<div style="display:flex;justify-content:space-between;gap:8px"><span style="font-family:monospace;font-weight:800;color:var(--gold)">'+escHtml(j.reg||'—')+'</span>'+
           '<span style="font-size:11px;color:'+(age>=3?'var(--red)':'var(--faint)')+'">'+(age?age+'d in stage':'today')+(j.assignedEstimator?' \u00b7 '+escHtml(j.assignedEstimator):'')+'</span></div>'+
@@ -18372,6 +18373,7 @@ function funnelUrl(line,j){
   if(j.reg)q.set('reg',String(j.reg).replace(/\s/g,'').toUpperCase());
   if(j.name)q.set('name',String(j.name).split(' ')[0]);
   if(j.phone)q.set('phone',String(j.phone).replace(/\s/g,''));
+  if(j.id)q.set('ref',j.id);   // 26 Dec: the form fills in THIS job, not a second one
   return 'https://www.kithcars.com/'+(FUNNEL_PAGE[line]||'price-repairs')+(q.toString()?'?'+q.toString():'');
 }
 function funnelMsg(line,j){
