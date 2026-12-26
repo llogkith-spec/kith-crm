@@ -1643,6 +1643,12 @@ function apStepAgent(out, now) {
       } else {
         var d = r.data, reply = String(d.reply || '').trim();
         plan.fields = d.fields || {};
+        // 26 Dec 2026 (Logan): the website form first — the link replaces the price range, booking and estimator handover
+        var fun = reply ? apSafe(function () { return apFunnelReply(l, d, a, leads, now); }, null) : null;
+        if (fun) {
+          reply = fun.text; d.wants_range = false; d.booking = null; d.handover = fun.handover; delete d.reply_en;
+          if (fun.url && !test) { plan.agent.linkCount = fun.count; plan.agent.linkPage = fun.page; if (apCanReachNow(l)) plan.link = plan.agent.linkSentAt = a.linkSentAt || new Date(now).toISOString(); }
+        }
         if (reply && d.wants_range) {
           var reg = plan.fields.reg || l.reg || '';
           var veh = [l.year, l.make, l.model].filter(Boolean).join(' ') || reg;
@@ -1743,6 +1749,7 @@ function apStepAgent(out, now) {
     patches[l.id].msgs = plan.msgs;
     patches[l.id].crm = plan.crm || null;
     patches[l.id].booking = plan.booking || null;
+    patches[l.id].link = plan.link ? { at: plan.link, page: plan.agent.linkPage } : null;
     patches[l.id].lead = l; patches[l.id].fields = plan.fields || {}; patches[l.id].agent = plan.agent;
   });
 
@@ -1781,6 +1788,14 @@ function apStepAgent(out, now) {
       // The evening-before reminder comes from apStepReminders (every calendar car)
       if (extra.length) apQueue(extra);
     } catch (e) { out.notes.push('booking failed for ' + id + ': ' + e.message); }
+  });
+  // Sarah sent the website link → the job says so, and joins the 30-minute call pile if they don't fill it in
+  Object.keys(applied).forEach(function (id) {
+    var p = patches[id], jid = p.lead && p.lead.jobId; if (!p.link || !jid) return;
+    apSafe(function () { apCasJob(jid, function (x) {
+      if (x.formDoneAt) return null;
+      x.linkSentAt = x.linkSentAt || p.link.at;
+      x.log = (x.log || []).concat([{ t: apTs(), s: '🔗 Website form sent by Sarah (' + p.link.page + ')' }]); return x; }); });
   });
   // A customer already on a job: Sarah's retail / trade call fills a blank customer type
   Object.keys(applied).forEach(function (id) {
@@ -1946,6 +1961,7 @@ function apCarryHappy(j, l) {
   if (c.happyReason) j.happyReason = String(c.happyReason).slice(0, 200);
   if (c.formDoneAt) j.formDoneAt = c.formDoneAt;
   if (c.linkSentAt) j.linkSentAt = c.linkSentAt;
+  else if (l && l.agent && l.agent.linkSentAt) j.linkSentAt = l.agent.linkSentAt;
   return j;
 }
 
@@ -1964,6 +1980,76 @@ function apSetCustType(j, agent) {
   if (AP_TRADE_TYPES.indexOf(ct) >= 0) { j.fleetAccount = true; if (!j.payTerms) j.payTerms = '30 days'; }
   j.log = (j.log || []).concat([{ t: apTs(), s: 'Customer type set: ' + ct + ' [Sarah (AI), from the WhatsApp chat]' }]);
   return true;
+}
+
+/* ------------------------------------------- the website form (26 Dec 2026)
+   Logan: "in the lead inbox, that's when Sarah must make them fill out the link through the website."
+   A retail enquiry gets the link to its service's page (FLOWS.md) INSTEAD of a price range in the chat. The link carries
+   the job / lead id, so what they fill in lands on that same card. Not filled in: Sarah gives the link once more with her
+   next answer; after that a person rings them. Never for trade, claims, recovery (urgent), complaints or returning jobs.
+   Script Property AP_FUNNEL = off → old way (range in the chat). Same pages as FUNNEL_PAGE in index.html / flows.html. */
+var AP_FUNNEL_MAX = 2;
+var AP_FUNNEL_RULES = [
+  ['', /\b(accident|claim|non.?fault|hit (me|my)|crashed into)\b|\b(recovery|tow(ed|ing)?|broken? ?down|stranded|jump ?start)\b/i],
+  ['we-buy-your-car', /\b(sell(ing)?|buy) (you |u )?(my|our|this) (car|van|vehicle)\b/i],
+  ['price-hire', /\b(hire|rent|rental)\b.{0,25}\b(van|car|vehicle)\b|\b(van|car) (hire|rental)\b/i],
+  ['price-bodywork', /body ?work|\bpanel\b|bumper|\bwing\b|respray|\bpaint|\bdents?\b|\bdented\b|scratch|scuff|bonnet|tailgate/i],
+  ['price-tuning', /re-?map|\bstage ?[12]\b|tuning|\bdpf\b|ad ?blue|coilover|lowering/i],
+  ['price-exhaust', /exhaust|back ?box|downpipe|de-?cat|silencer|catalytic/i],
+  ['price-tyres', /\btyres?\b|\btires?\b|puncture/i],
+  ['price-servicing', /\bservic(e|ing)\b|oil change/i],
+  ['price-mot', /\bmot\b/i]
+];
+function apFunnelPage(text) {
+  var t = String(text || '').trim(); if (t.replace(/[^a-z]/gi, '').length < 3) return '';
+  for (var i = 0; i < AP_FUNNEL_RULES.length; i++) if (AP_FUNNEL_RULES[i][1].test(t)) return AP_FUNNEL_RULES[i][0];
+  return 'price-repairs';
+}
+function apFunnelUrl(page, l, fields) {
+  var f = fields || {}, q = [], add = function (k, v) { if (v) q.push(k + '=' + encodeURIComponent(v)); };
+  add('reg', String(f.reg || l.reg || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase());
+  var nm = f.name || apGreetName(l); if (nm) add('name', apFirst(nm));
+  add('phone', String(l.phone || '').replace(/\s/g, ''));
+  add('ref', l.jobId || l.id);
+  return 'https://www.kithcars.com/' + page + (q.length ? '?' + q.join('&') : '');
+}
+// Has this customer finished the form (on this chat, or as a website lead with the same number / email) in the last 30 days?
+function apFormDone(l, leads, now) {
+  var ph = apIntl(l.phone), em = String(l.email || '').toLowerCase();
+  return [l].concat(leads || []).some(function (x) {
+    if (!x || !(x.id === l.id || (ph && apIntl(x.phone) === ph) || (em && String(x.email || '').toLowerCase() === em))) return false;
+    var t = Date.parse(((x.extra || {}).context || {}).formDoneAt || ''); return t > now - 30 * 864e5;
+  });
+}
+// What to say instead of Sarah's own reply, or null = her reply stands. d = the adviser's answer (reply, intent, …)
+function apFunnelReply(l, d, a, leads, now) {
+  if (!apOn('AP_FUNNEL') || !d || a.handedOverAt || l.returningJobId || apOnWayReply(l, now)) return null;
+  if (d.claim_form || (d.customer_type && !/retail/i.test(d.customer_type))) return null;
+  var h = d.handover, sent = a.linkCount || 0, intent = String(d.intent || '');
+  if (h && (h.to !== 'estimator' || h.priority === 'urgent')) return null;      // a person is really needed
+  var buying = !!d.wants_range || !!d.booking || /^(enquiry|bodywork|go_ahead|booking)$/.test(intent);
+  if (!buying && !(sent && intent === 'question')) return null;
+  if (apFormDone(l, leads, now)) return null;
+  if (l.jobId && apSafe(function () { return !!(apGetRow(l.jobId).data || {}).formDoneAt; }, false)) return null;   // filled in, page closed before the inbox heard
+  var f = d.fields || {}, lastIn = apLastIn(l) || {};
+  var page = apFunnelPage([d.job_for_range, f.what, l.what, lastIn.text].filter(Boolean).join(' · ')); if (!page) return null;
+  if (!f.what && !l.what && !d.job_for_range) return null;                       // nothing said about the work yet: she asks first
+  if (/^\s*(hi|hiya|hello|hey|good (morning|afternoon|evening)|yo|hi there|hello there)[\s!.,]*$/i.test(String(f.what || d.job_for_range || l.what))) return null;
+  var url = apFunnelUrl(page, l, f), nm = apFirst(f.name || apGreetName(l)), hi = 'Hi' + (nm ? ' ' + nm : '');
+  var cant = sent && /\b((link|form|page|website|site) (is ?n.?t|does ?n.?t|not|won.?t|is broken)|can.?t (open|use|do|get)|no internet|don.?t (want|like) (the |a |to )?(fill|use|form|link)|(just|please) (call|ring|phone) me|call me)\b/i.test(String(lastIn.text || ''));
+  if (cant || sent >= AP_FUNNEL_MAX) return { page: '', url: '', count: sent, text: 'No problem' + (nm ? ' ' + nm : '') + ' — I\'ll get one of the team to give you a call and sort it with you.',
+    handover: { to: 'adviser', reason: cant ? 'wants a call instead of the website form' : 'sent the website form twice, not filled in', summary: 'Ring them: ' + apOneLine(d.job_for_range || f.what || l.what || '', 140), priority: 'normal' } };
+  var en = !d.language || /^english$/i.test(d.language), own = String(d.reply || ''), text;
+  if (!en) text = (/\{\{RANGE\}\}/.test(own) || d.booking ? '' : own + '\n\n') + url;
+  else if (!sent) text = hi + ', thanks for getting in touch with KITH Cars. Pop your details in here and you\'ll see your price — it takes a couple of minutes and comes straight to our team:\n' + url + '\n\nAny questions, just reply here.';
+  else if (intent === 'question' && own && !/\{\{RANGE\}\}/.test(own)) text = own + '\n\nYour price is on this form when you\'re ready: ' + url;
+  else text = hi + ', your price comes up as soon as you fill this in — it takes a couple of minutes:\n' + url;
+  return { page: page, url: url, count: sent + 1, text: text, handover: null };
+}
+// Will a message to this chat really go now? (WhatsApp is paused and Twilio stopped → no, so the link isn't marked as sent)
+function apCanReachNow(l) {
+  if (apSarahRoute(l)[0] === 'email') return true;
+  return !(typeof waPaused === 'function' && waPaused()) || apSmsReady();
 }
 
 /* ------------------------------------------- the range a lead already has */
@@ -2210,7 +2296,12 @@ function apCanSend(l) { return !!apIntl(l.phone) || apIsEmail(l.email); }
 
 function apAck(l, t, newMsgs, added) {
   if (!apCanSend(l)) { t.ackSkippedReason = 'no contact to send to'; return; }
-  var m = apMsg({ kind: 'triage_ack', leadId: l.id, phone: l.phone, email: l.email, text: t.suggested_reply, idSuffix: '-ack' });
+  var text = t.suggested_reply, ct = [l.custType, t.customer_type].join(' ');
+  if (apOn('AP_FUNNEL') && t.is_work_enquiry && !l.returningJobId && !/b2b|trade|fleet|insurance|warranty|aa\b/i.test(ct) && !apFormDone(l, [], Date.now())) {
+    var pg = apFunnelPage(l.what);   // 26 Dec: the website form first
+    if (pg) text = String(text).trim() + '\n\nTo see your price, pop your details in here — it takes a couple of minutes:\n' + apFunnelUrl(pg, l);
+  }
+  var m = apMsg({ kind: 'triage_ack', leadId: l.id, phone: l.phone, email: l.email, text: text, idSuffix: '-ack' });
   newMsgs.push(m); added.push(apThreadMsg(m));
   t.ackSentAt = new Date().toISOString(); t.ackMsgId = m.id;
 }
@@ -2415,6 +2506,7 @@ function apRangeWhyNot(j, leads, now) {
   if (!j || j.mergedInto || j.saidNo) return 'closed';
   if (j.stage !== 'intake' && j.stage !== 'range') return 'not at intake';
   if (j.rangeSentAt || j.rangeSkipped) return 'range already dealt with';
+  if (j.webEstimate && j.webEstimate.lo) return 'range already dealt with';   // 26 Dec: they saw their price on the website
   // 16 Dec 2026: checked BEFORE age — a B2B job older than the range window was 'too old' and sat at 1b forever
   if (apIsTradeJob(j) && !j.isInternal && !j.isAA) return 'trade / B2B';
   // 17 Dec 2026 (Logan): a phone-call job needs no price range — straight to the labour estimate

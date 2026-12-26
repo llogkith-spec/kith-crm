@@ -14,7 +14,7 @@ function world(opts) {
   const stamp = () => new Date(Date.UTC(2026, 10, 13, 12, 0, 0) + (++clock)).toISOString();
   const put = (id, data) => { rows[id] = { data: JSON.parse(JSON.stringify(data)), updated_at: stamp() }; };
   const props = Object.assign({ TPL_CHECK_V2: String(Date.now()), WA_PAUSE: 'off', SB_URL: 'https://sb.test', SB_KEY: 'anon', META_TOKEN: 'tok', PHONE_ID: '123',
-    AUTOPILOT: 'test', AP_TOCRM: 'off' }, opts.props || {});
+    AUTOPILOT: 'test', AP_TOCRM: 'off', AP_FUNNEL: 'off' }, opts.props || {});
   const calls = { meta: [], brain: [], triage: [], adviser: [], patches: 0, sms: [] };
   let conflictOnce = opts.conflictOnce || null;   // row id to bump once between read and write
   const W = {
@@ -1555,6 +1555,33 @@ console.log('RE. A reply to our email never becomes a new job (16 Dec)');
   const j = H({}, { extra: { context: { happy: 'no', happyReason: 'Too much', formDoneAt: 'x', linkSentAt: 'y' } } });
   ok(j.happy === 'no' && j.happyReason === 'Too much' && j.formDoneAt === 'x' && j.linkSentAt === 'y', 'happy / reason / link times copied to the job');
   ok(!('happy' in H({}, { extra: { context: { happy: 'maybe' } } })) && Object.keys(H({}, {})).length === 0, 'nothing odd copied, no context = nothing');
+}
+{ // 26 Dec (Logan): Sarah gets them to fill in the website form
+  const wl = o => waLead(Object.assign({ jobId: 'J7' }, o || {})), on = { AUTOPILOT: 'on', AP_FUNNEL: 'on' };
+  const ans = o => () => Object.assign({ reply: 'That usually comes to {{RANGE}}.', wants_range: true, job_for_range: 'front brake pads', fields: { reg: 'AB12CDE', what: 'front pads' }, handover: null, intent: 'enquiry', customer_type: 'Retail' }, o || {});
+  const go = (o, l, extra) => { const w = world({ props: Object.assign({}, on, (o && o.props) || {}), window: ['447700900123', '447700900999'], adviser: ans(o && o.a) }); w.put('__msgcfg__', { live: { whatsapp: true } }); w.put('__outbox__', { msgs: [] });
+    const L = Object.assign({}, l); w.put('__leads__', { leads: [L].concat(extra || []) }); w.run(); const x = w.get('__leads__').leads[0]; return { w, l: x, said: ((x.messages || []).filter(m => m.dir === 'out').slice(-1)[0] || {}).text || '' }; };
+  const base = waLead({}), noJob = Object.assign({}, base, { jobId: '' });
+  let r = go({}, noJob);
+  ok(/kithcars\.com\/price-repairs\?reg=AB12CDE/.test(r.said) && /ref=W1/.test(r.said) && !/£/.test(r.said) && r.w.calls.brain.length === 0, 'enquiry → the form link, no range in the chat: ' + r.said.slice(0, 90));
+  ok(r.l.agent.linkCount === 1 && r.l.agent.linkSentAt && !r.l.agent.rangeSent, 'link recorded on the chat');
+  r = go({ a: { job_for_range: 'scratch on rear bumper', wants_range: false, intent: 'bodywork', handover: { to: 'estimator', reason: 'bodywork' } } }, noJob);
+  ok(/price-bodywork/.test(r.said) && !r.l.agent.handedOverAt, 'bodywork → bodywork form, not handed to the estimator');
+  r = go({ a: { reply: 'We open at 8.', wants_range: false, intent: 'question' } }, Object.assign({}, noJob, { agent: { linkCount: 1, linkSentAt: 'x', replies: 1 } }));
+  ok(/We open at 8/.test(r.said) && /price-repairs/.test(r.said), 'a question after the link: answered, link again');
+  r = go({}, Object.assign({}, noJob, { agent: { linkCount: 2, linkSentAt: 'x', replies: 2 } }));
+  ok(/give you a call/.test(r.said) && r.l.agent.handedOverAt, 'sent twice, not filled in → a person rings');
+  const done = lead({ id: 'WEB', phone: noJob.phone, extra: { context: { formDoneAt: new Date(NOW).toISOString() } }, noAuto: true });
+  r = go({}, noJob, [done]); ok(/£/.test(r.said) && !/price-repairs/.test(r.said), 'form already filled in → Sarah carries on as normal');
+  { const w = world({ props: on, window: ['447706941991'], adviser: ans() }); w.put('J8', { id: 'J8', stage: 'intake', formDoneAt: 'x', phone: noJob.phone }); w.put('__outbox__', { msgs: [] }); w.put('__msgcfg__', {});
+    w.put('__leads__', { leads: [Object.assign({}, noJob, { jobId: 'J8', triage: { toSarahAt: 'x' }, channel: 'website' })] }); w.run();
+    ok(!/price-repairs/.test(JSON.stringify(w.get('__leads__').leads[0].messages)), 'the job says the form is done → not asked again'); }
+  for (const [n, a] of [['trade', { customer_type: 'Fleet' }], ['claim', { claim_form: 'non-fault' }], ['complaint', { intent: 'complaint', wants_range: false }], ['director', { handover: { to: 'director', reason: 'discount' } }]])
+    { r = go({ a: Object.assign({ reply: 'ok', wants_range: false }, a) }, noJob); ok(!/kithcars\.com\/price/.test(r.said), n + ' → no form link'); }
+  r = go({ props: { WA_PAUSE: 'paused' } }, noJob); r.w.ctx.TWILIO_STOPPED = true; ok(!r.w.ctx.apCanReachNow(noJob), 'WhatsApp paused and Twilio stopped → not reachable, so not marked as sent');
+  const P = world({}).ctx.apFunnelPage;
+  ok(P('4 tyres') === 'price-tyres' && P('MOT due') === 'price-mot' && P('full service and MOT') === 'price-servicing' && P('stage 1 remap') === 'price-tuning' && P('back box blowing') === 'price-exhaust' && P('broken down on the A23') === '' && P('sell my car') === 'we-buy-your-car' && P('timing chain') === 'price-repairs' && P('') === '', 'each service → its own page');
+  const w = world({}); ok(w.ctx.apRangeWhyNot(job({ id: 'web-x', webEstimate: { lo: 200, hi: 250 } }), [], NOW) === 'range already dealt with', 'price seen on the website → no second range');
 }
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

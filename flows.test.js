@@ -26,4 +26,7 @@ for (const [k, f] of Object.entries(FLOWS)) {
   const c = colOf(f, { stage: 'receivable' });
   ok(/Not paid yet/.test(card({ id: 'J1', stage: 'receivable', stageAt: 1 }, f, c)), true, k + ' says not paid');
 }
+// 26 Dec: a website quote with no work line goes to its own board, not Mechanical
+ok(lineOf({ id: 'web-1', service: 'Bodywork', jobs: [{ name: 'Front bumper' }] }), 'bodywork'); ok(lineOf({ id: 'web-2', service: 'Tyres', jobs: [{ name: '4 × 205/55 R16' }] }), 'tyres');
+ok(lineOf({ id: 'web-3', line: 'tuning', work: 'Tuning: Stage 1 remap' }), 'sub'); ok(lineOf({ id: 'web-4', service: 'Mechanical', jobs: [{ name: 'Full service' }] }), 'service');
 console.log('✓ ' + n + ' passed');

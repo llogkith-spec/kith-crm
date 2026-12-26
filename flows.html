@@ -203,7 +203,7 @@ async function load() {
   const recent = Date.now() - 45 * D;
   const all = rows.filter(r => r && r.id && !String(r.id).startsWith('__')).map(r => Object.assign({}, r.data || {}, { id: r.id, updated_at: r.updated_at }))
     .filter(j => !j.mergedInto && j.deleted !== true && j.deleted !== 'true' && j.isInternal !== true && j.isInternal !== 'true' && !/^stock$/i.test(regOf(j)));
-  all.forEach(j => { j.stageAt = +j.stageAt || 0; j.log0 = (j.log || [])[0] && j.log[0].t; j.created = createdMs(j); j.isB2B = String(j.isB2B); j.fleetAccount = String(j.fleetAccount); j.ln = lineOf(j); });
+  all.forEach(j => { if (!j.work) j.work = KITHLines.webWork(j); j.stageAt = +j.stageAt || 0; j.log0 = (j.log || [])[0] && j.log[0].t; j.created = createdMs(j); j.isB2B = String(j.isB2B); j.fleetAccount = String(j.fleetAccount); j.ln = lineOf(j); });
   HIST = all;   // every job, lost and paid included — for Customers / Follow-ups / Reminders
   ALL = all.filter(j => j.stage !== 'lost' && j.stage !== 'disapproved' && (!['review', 'followup'].includes(j.stage) || (j.stageAt || j.created) > recent));
 }
@@ -371,6 +371,7 @@ function funnelUrl(line,j){
   if(j.reg)q.set('reg',String(j.reg).replace(/\s/g,'').toUpperCase());
   if(j.name)q.set('name',String(j.name).split(' ')[0]);
   if(j.phone)q.set('phone',String(j.phone).replace(/\s/g,''));
+  if(j.id)q.set('ref',j.id);   // 26 Dec: the form fills in THIS job, not a second one
   return 'https://www.kithcars.com/'+(FUNNEL_PAGE[line]||'price-repairs')+(q.toString()?'?'+q.toString():'');
 }
 function funnelMsg(line,j){

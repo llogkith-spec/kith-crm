@@ -14,6 +14,9 @@ follows these flows. Change them only when Logan says so, and add the change her
    - **Not happy → "not happy pile"**: reason saved, Logan calls.
 6. **Lands in Leads Breakdown** with the service, price and happy / not happy → Logan calls (speed targets below).
 
+**In the Inbox, Sarah gets them to fill in the form (26 Dec, Logan).** Retail enquiry → she sends that service's link instead of a price in the chat; not used → once more with her next answer; still not → a person rings them. Not for trade, claims, recovery, complaints or returning jobs.
+**The form fills in the job itself (26 Dec, Logan).** It goes on the pipeline as soon as their details are in and updates at each answer. The link carries the job (`ref`), so it fills in that card and never makes a second one. After "yes" to the price it asks the rest of the intake questions (who's paying, mileage, warning signs, MOT vehicle type, insurance, day, notes, code) — all optional.
+
 Phone-call and trade jobs never get a price range — straight to the final estimate.
 
 ## Website funnel links (26 Dec 2026) — send every enquiry to its service's page

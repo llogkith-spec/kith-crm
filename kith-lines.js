@@ -46,13 +46,21 @@
     ['mot', /\bmot\b|m\.o\.t|mot test|mot retest/i],
     ['servicing', /\bservice\b|servicing|oil change|oil and filter|interim|major service|full service|air filter|cabin filter|pollen filter|spark plugs?\b|fluid change/i]
   ];
+  // What a website quote asked for, when it has no work line of its own
+  function webWork(job) {
+    if (!job || !Array.isArray(job.jobs)) return '';
+    const names = job.jobs.map(x => x && x.name).filter(Boolean).join(' + ');
+    const svc = typeof job.service === 'string' && job.service !== 'Mechanical' ? job.service : '';
+    return [svc, names].filter(Boolean).join(': ');
+  }
   function classify(job) {
     const set = String((job && job.line) || '').toLowerCase();
     if (set) {
       if (LINE_KEYS.includes(set)) return { line: set, sub: set === 'mechanical' ? (job.sub || 'repairs') : set, by: 'set' };
       if (['repairs', 'servicing', 'mot'].includes(set)) return { line: 'mechanical', sub: set, by: 'set' };
     }
-    const txt = [job && job.work, job && job.notes, job && job.enquiry].filter(Boolean).join(' · ');
+    // 26 Dec 2026: website quotes carried the work in jobs[].name / service, never in work, so all of them read as repairs
+    const txt = [(job && job.work) || webWork(job), job && job.notes, job && job.enquiry].filter(Boolean).join(' · ');
     for (const [k, re] of RULES) {
       if (!re.test(txt)) continue;
       if (k === 'mot' || k === 'servicing') return { line: 'mechanical', sub: k, by: 'words' };
@@ -188,7 +196,7 @@
   }
 
   return {
-    VERSION, LINES, LINE_KEYS, lineLabel, subLabel, classify, RULES,
+    VERSION, LINES, LINE_KEYS, lineLabel, subLabel, classify, webWork, RULES,
     isWon, isLost, isQuoted, WON, LOST, QUOTED,
     monday, iso, weekKey, weekLabel, weeksBack, cameIn,
     summarise, trend, jobsIn, pct
