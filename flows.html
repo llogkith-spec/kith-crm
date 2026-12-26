@@ -362,6 +362,30 @@ const SCRIPTS = {
   sub: { say: 'Confirm the job (remap stage, DPF, AdBlue, coding, alignment). Fixed price. Book a day the sub is free.', up: 'Health check · service · stage 2 after stage 1', dep: 'No deposit' },
   exhaust: { say: 'Confirm which part. Fixed price for part + fitting. Custom work goes on the waiting list.', up: 'Health check · service', dep: 'Part over £100: the part cost up front. Under £100: no deposit' },
   fleet: { say: 'Take the job (reg, work, which manager). Estimate goes to every manager. No range, no deposit, free diagnostics, 14-day terms.', up: 'Other vehicles due MOT / service', dep: 'No deposit' } };
+// 26 Dec 2026 (Logan): every job goes through the website funnel for its service. One tap sends the customer the link
+// (opens WhatsApp with the message ready — you press send) with their reg / name / phone filled in, and marks linkSentAt
+// so the job shows in the 30-minute call pile if they don't finish it.
+const FUNNEL_PAGE={service:'price-servicing',mechanical:'price-repairs',bodywork:'price-bodywork',tyres:'price-tyres',tuning:'price-tuning',sub:'price-tuning',exhaust:'price-exhaust',fleet:'trade-account',recovery:'price-recovery',accident:'price-accident',rental:'price-hire',webuy:'we-buy-your-car'};
+function funnelUrl(line,j){
+  const q=new URLSearchParams();j=j||{};
+  if(j.reg)q.set('reg',String(j.reg).replace(/\s/g,'').toUpperCase());
+  if(j.name)q.set('name',String(j.name).split(' ')[0]);
+  if(j.phone)q.set('phone',String(j.phone).replace(/\s/g,''));
+  return 'https://www.kithcars.com/'+(FUNNEL_PAGE[line]||'price-repairs')+(q.toString()?'?'+q.toString():'');
+}
+function funnelMsg(line,j){
+  const first=String((j&&j.name)||'').split(' ')[0];
+  return 'Hi'+(first?' '+first:'')+', thanks for getting in touch with KITH Cars. Here\u2019s your link \u2014 it takes a couple of minutes and shows you the price for your car straight away:\n'+funnelUrl(line,j)+'\n\nAny questions, just reply here.';
+}
+async function sendFunnel(id) {
+  const j = HIST.find(x => x.id === id); if (!j) return; const num = intl(j.phone);
+  if (!num) { toast('No phone number on this job'); return; }
+  window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(funnelMsg(LINE, j)), '_blank');
+  const r = (await get('jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at'))[0]; if (!r) return;
+  const d = r.data; d.linkSentAt = Date.now(); d.log = (d.log || []).concat([{ t: new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), s: '🔗 Website funnel link sent (' + (FUNNEL_PAGE[LINE] || '') + ') [' + (ME === KithCore.BOSS ? 'Logan' : ME) + ']' }]);
+  const res = await fetch(SB + '/rest/v1/jobs?id=eq.' + encodeURIComponent(id) + '&updated_at=eq.' + encodeURIComponent(r.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data: d, updated_at: new Date().toISOString() }) });
+  toast(res.ok ? 'Link marked as sent' : 'Sent, but not marked — try again'); await load(); draw();
+}
 // Website / Sarah fields (FLOWS.md): linkSentAt, formDoneAt, happy ('yes'|'no'), happyReason
 const notUsed = j => j.linkSentAt && !j.formDoneAt && Date.now() - (+j.linkSentAt || Date.parse(j.linkSentAt) || 0) > 30 * MIN;
 const notHappy = j => String(j.happy || '').toLowerCase() === 'no';
@@ -371,6 +395,7 @@ function leadCard(j, sp, now, tag) {
   return '<div class="card ' + cls + '"><div class="t"><span class="reg">' + esc(regOf(j) || '—') + '</span><span class="w">⏱ ' + ago(w) + '</span></div><div class="sub">' + esc(j.name || '') + ' · ' + esc(j.source || '') + (j.stage === 'range' ? ' · <b>price range</b>' : '') + '</div>' +
     (tag ? '<div class="step" style="color:var(--red)">' + esc(tag) + '</div>' : '') +
     '<div class="work">' + esc(String(j.work || j.enquiry || '').slice(0, 140)) + '</div><div class="acts">' + (ph ? '<a class="g" href="tel:+' + ph + '">📞 Call</a><a href="https://wa.me/' + ph + '" target="_blank">WhatsApp</a>' : '') +
+    (ph ? '<button onclick="sendFunnel(\'' + j.id + '\')">🔗 ' + (j.linkSentAt ? 'Resend' : 'Send') + ' link</button>' : '') +
     '<button onclick="openCust(\'' + esc(phoneKey(j.phone) || 'n:' + String(j.name || '').trim().toLowerCase()) + '\')">Customer</button><a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">Open</a></div></div>';
 }
 function srcName(j) {
@@ -390,6 +415,7 @@ function drawLeads(mine) {
   document.getElementById('tabout').innerHTML =
     '<div class="stats" style="padding:0 0 10px"><div class="st"><b>' + L.length + '</b><span>new leads</span></div><div class="st"><b style="color:var(--red)">' + late + '</b><span>over ' + (SPEED[LINE] || 15) + ' min</span></div>' +
     '<div class="st"><b style="color:var(--red)">' + pile.length + '</b><span>didn\'t use the link</span></div><div class="st"><b style="color:var(--amber)">' + sad.length + '</b><span>not happy with price</span></div></div>' +
+    '<div class="sec"><b>🔗 Website funnel for this service:</b> <a href="' + funnelUrl(LINE, {}) + '" target="_blank">' + esc(funnelUrl(LINE, {}).replace('https://www.', '')) + '</a> <button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText(funnelUrl(LINE,{})).then(()=>toast(\'Link copied\'))">Copy</button><div class="dim">Send every enquiry here — \'Send link\' on a card fills in their reg, name and phone.</div></div>' +
     (sc.say ? '<details class="sec"><summary><b>📋 Call script</b></summary><div style="margin-top:6px;font-size:13px">' + esc(sc.say) + '</div><div class="dim" style="margin-top:4px"><b>Upsell:</b> ' + esc(sc.up) + '</div><div class="dim"><b>Deposit:</b> ' + esc(sc.dep) + '</div></details>' : '') +
     (pile.length ? '<div class="sec"><h3>☎️ Call pile — sent the link, didn\'t use it (30 min+)</h3><div class="dim">Call them and send the link again.</div></div>' + pile.map(j => leadCard(j, sp, now, 'Didn\'t use the link')).join('') : '') +
     (sad.length ? '<div class="sec" style="margin-top:10px"><h3>😕 Not happy with the price</h3><div class="dim">Call them — find out what would make it work.</div></div>' + sad.map(j => leadCard(j, sp, now, 'Not happy: ' + (j.happyReason || 'no reason given'))).join('') : '') +
