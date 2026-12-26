@@ -91,21 +91,21 @@ const FLOWS = {
     { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Final estimate + sign-off', st: g('est') }, { l: 'With the customer', st: ['contact', 'contacted', 'waiting', 'waiting2'] },
     { l: 'Yes — deposit + booked', st: ['ready'].concat(S.booked) }, { l: 'Parts ordered (PO)', st: g('parts') }, { l: 'On the ramp + health check', st: ['checkin', 'inprog', 'authwait'] },
     { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid', 'after'), won: 1 } ] },
-  bodywork: { label: 'Bodywork', note: 'Per panel from photos (crash damage inspected) · parts deposit or £20 slot · hidden damage = supplementary', cols: [
+  bodywork: { label: 'Bodywork', note: 'Per panel from photos (crash damage inspected) · retail: 100% parts deposit or £20 slot · hidden damage = supplementary', cols: [
     { l: 'Enquiry', st: g('lead') }, { l: 'Photos', st: g('lead'), step: 'photos' }, { l: 'Price range', st: g('range') }, { l: 'Final estimate + sign-off', st: g('est') },
     { l: 'With the customer', st: ['contact', 'contacted', 'waiting', 'waiting2'] }, { l: 'Yes — deposit + booked', st: ['ready'].concat(S.booked) },
     { l: 'Panels, parts + paint ordered', st: g('parts') }, { l: 'Prep', st: ['checkin', 'inprog'] }, { l: 'Paint booth', st: ['inprog'], step: 'paint' },
     { l: 'Refit', st: ['inprog'], step: 'reassemble' }, { l: 'Clean + QC', st: ['inprog'].concat(S.auth), step: 'qc' }, { l: 'Ready — invoice', st: ['done'].concat(S.inv) },
     { l: 'Paid', st: g('paid', 'after'), won: 1 } ] },
-  tyres: { label: 'Tyres', note: 'Pearly price + £24 fitting each · booking deposit, tyre deposit over £100', cols: [
+  tyres: { label: 'Tyres', note: 'Pearly price + £24 fitting each · tyre deposit only over £100', cols: [
     { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked + deposit', st: g('booked') }, { l: 'Tyres ordered (Pearly)', st: g('parts') },
     { l: 'Fitted + health check', st: ['checkin', 'inprog', 'authwait'] }, { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid'), won: 1 },
     { l: 'Reminder in 20 months', st: g('after'), won: 1 } ] },
   sub: { label: 'Tuning · DPF · AdBlue · alignment', note: 'Subcontractors · DPF / coding / remaps done here, alignment taken out', cols: [
-    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked + deposit', st: g('booked') }, { l: 'SO raised to the sub', st: g('parts') },
+    { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked', st: g('booked') }, { l: 'SO raised to the sub', st: g('parts') },
     { l: 'Sub does it + health check', st: ['checkin', 'inprog', 'authwait'] }, { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid'), won: 1 },
     { l: 'Reminder (stage 2 / DPF)', st: g('after'), won: 1 } ] },
-  exhaust: { label: 'Exhaust', note: 'Booking deposit, part deposit over £100 · custom work on the waiting list', cols: [
+  exhaust: { label: 'Exhaust', note: 'Part deposit only over £100 · custom work on the waiting list', cols: [
     { l: 'Enquiry', st: g('lead', 'range') }, { l: 'Called — booking it', st: CALL }, { l: 'Booked + deposit', st: g('booked') }, { l: 'Part ordered (GSF)', st: g('parts') },
     { l: 'Fitted + health check', st: ['checkin', 'inprog', 'authwait'] }, { l: 'Done — invoice', st: ['done'].concat(S.inv) }, { l: 'Paid', st: g('paid', 'after'), won: 1 },
     { l: 'Waiting list (custom)', st: ['later'] } ] },
@@ -357,10 +357,10 @@ async function setStep(id, step, label) {
 const SCRIPTS = {
   service: { say: 'Confirm the reg and which service. Read the fixed price. Offer the MOT at £21 with a full or major service. Book the day.', up: 'MOT £21 with full/major · brake fluid · aircon regas · collection (priced high)', dep: 'Booking deposit' },
   mechanical: { say: 'Confirm the job (timing belt, wet belt, brakes…). Say what is in the price (labour + parts). If they don\'t know the fault: diagnostic is £140 + VAT. Book the day.', up: 'Health check on the ramp — advisories sold there and then', dep: 'Deposit before parts are ordered' },
-  bodywork: { say: 'Go through each panel from their photos. One price per panel. Say hidden damage found once a panel is off is quoted separately before we do it. Crash damage: book an inspection.', up: 'Other panels nearby · alloy refurb (scuffed / kerbed only) · service while it is in', dep: 'Parts needed: parts deposit (50% of parts). No parts: £20 slot. Non-refundable; £20 kept as credit.' },
-  tyres: { say: 'Confirm size, how many and budget / mid / premium. Price = Pearly tyre + £24 fitting each. Book the slot.', up: 'Alignment · brakes · service', dep: 'Booking deposit; tyre deposit if the tyres are over £100' },
-  sub: { say: 'Confirm the job (remap stage, DPF, AdBlue, coding, alignment). Fixed price. Book a day the sub is free.', up: 'Health check · service · stage 2 after stage 1', dep: 'Booking deposit' },
-  exhaust: { say: 'Confirm which part. Fixed price for part + fitting. Custom work goes on the waiting list.', up: 'Health check · service', dep: 'Booking deposit; part deposit if the part is over £100' },
+  bodywork: { say: 'Go through each panel from their photos. One price per panel. Say hidden damage found once a panel is off is quoted separately before we do it. Crash damage: book an inspection.', up: 'Other panels nearby · alloy refurb (scuffed / kerbed only) · service while it is in', dep: 'Retail: parts needed = 100% of the parts up front; no parts = £20 slot. Insurance jobs: no deposit. Non-refundable; £20 kept as credit.' },
+  tyres: { say: 'Confirm size, how many and budget / mid / premium. Price = Pearly tyre + £24 fitting each. Book the slot.', up: 'Alignment · brakes · service', dep: 'Tyres over £100: the tyre cost up front. Under £100: no deposit' },
+  sub: { say: 'Confirm the job (remap stage, DPF, AdBlue, coding, alignment). Fixed price. Book a day the sub is free.', up: 'Health check · service · stage 2 after stage 1', dep: 'No deposit' },
+  exhaust: { say: 'Confirm which part. Fixed price for part + fitting. Custom work goes on the waiting list.', up: 'Health check · service', dep: 'Part over £100: the part cost up front. Under £100: no deposit' },
   fleet: { say: 'Take the job (reg, work, which manager). Estimate goes to every manager. No range, no deposit, free diagnostics, 14-day terms.', up: 'Other vehicles due MOT / service', dep: 'No deposit' } };
 // Website / Sarah fields (FLOWS.md): linkSentAt, formDoneAt, happy ('yes'|'no'), happyReason
 const notUsed = j => j.linkSentAt && !j.formDoneAt && Date.now() - (+j.linkSentAt || Date.parse(j.linkSentAt) || 0) > 30 * MIN;
