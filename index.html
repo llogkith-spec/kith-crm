@@ -12006,6 +12006,20 @@ function mv(stage,msg){
       return;
     }
   }catch(e){}
+  // 24 Dec 2026 (Logan, FLOWS.md): health check every time on servicing / mechanical / tyres / exhaust / tuning / fleet,
+  // so the advisories get sold on the ramp. No check = can't go to Done (Logan can override).
+  if(stage==='done'){
+    const jj=gj();
+    try{
+      const _c=String((jj&&jj.createdAt)||''),_m=_c.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/),_t=Number(_c)||(_m?Date.UTC(+_m[3],+_m[2]-1,+_m[1]):Date.parse(_c))||0;
+      if(jj&&_t>=Date.UTC(2026,11,26)&&!isAccidentClaimJob(jj)&&['service','mechanical','tyres','exhaust','tuning','fleet'].includes(svcLineOf(jj))&&!(jj.healthCheck&&jj.healthCheck.level)){
+        const boss=currentUser&&currentUser.name===KithCore.BOSS;
+        if(!boss){alert('\u26d4 No health check on '+(jj.reg||'this car')+'.\n\nDo the health check on the ramp first (Open health check on the job) \u2014 every car gets one so the advisories can be sold.');return;}
+        if(!confirm('No health check on '+(jj.reg||'this car')+'. Move to Done anyway?'))return;
+        jj.log=jj.log||[];jj.log.push({t:ts(),s:'\u26a0 Moved to Done without a health check [Logan]'});
+      }
+    }catch(e){console.warn('health check gate',e);}
+  }
   if(stage==='raised'||stage==='soraised'){
     const jj=gj();
     if(jj&&!jj.estApproved){
@@ -18273,7 +18287,17 @@ function jobSheetCrmH(j){
 }
 // 6 Dec 2026 (Logan): the car's full repair history + the customer's history, one tap from the job
 function historyLinkH(j){const r=String(j.reg||'').replace(/\s/g,'');return '<div style="margin:8px 0 2px"><a href="customers.html?'+(r?'reg='+encodeURIComponent(r):'phone='+encodeURIComponent(j.phone||''))+'" target="_blank" style="font-size:12px;font-weight:700">📜 Car &amp; customer history ↗</a></div>';}
-function healthCheckH(j){return historyLinkH(j)+checkInH(j)+'<div style="padding:0 0 4px">'+jobSheetCrmH(j)+'</div>'+healthCheckOnlyH(j);}
+// 24 Dec 2026 (IDEAS 14): MOT and alignment are done outside — log when the car goes out and comes back
+function outBackH(j){
+  const o=j.outFor?'<div style="font-size:11px;margin:6px 0;padding:6px 8px;border-radius:var(--rs);background:var(--surface2);border-left:3px solid var(--amber)">\ud83d\ude97 Out for '+escHtml(j.outFor)+' since '+escHtml(j.outAt||'')+'</div>'+
+    '<button class="btn btn-green btn-sm btn-full" onclick="carBack(\''+j.id+'\')">\u2705 Back in the garage</button>'
+    :'<div style="display:flex;gap:6px;margin-top:6px"><button class="btn btn-ghost btn-sm" style="flex:1" onclick="carOut(\''+j.id+'\',\'MOT\')">\ud83d\ude97 Out for MOT</button>'+
+     '<button class="btn btn-ghost btn-sm" style="flex:1" onclick="carOut(\''+j.id+'\',\'alignment\')">\ud83d\ude97 Out for alignment</button></div>';
+  return '<div style="margin-top:10px">'+o+'</div>';
+}
+function carOut(id,what){const j=jobs.find(x=>x.id===id);if(!j)return;j.outFor=what;j.outAt=ts();j.log=j.log||[];j.log.push({t:ts(),s:'\ud83d\ude97 Taken out for '+what+(currentUser?' ['+currentUser.name+']':'')});save(j);try{forceRenderDetail();}catch(e){renderDetail();}}
+function carBack(id){const j=jobs.find(x=>x.id===id);if(!j)return;const w=j.outFor;j.outFor='';j.backAt=ts();j.log=j.log||[];j.log.push({t:ts(),s:'\u2705 Back from '+w+(currentUser?' ['+currentUser.name+']':'')});save(j);try{forceRenderDetail();}catch(e){renderDetail();}}
+function healthCheckH(j){return historyLinkH(j)+checkInH(j)+outBackH(j)+'<div style="padding:0 0 4px">'+jobSheetCrmH(j)+'</div>'+healthCheckOnlyH(j);}
 function healthCheckOnlyH(j){
   const h=j.healthCheck;
   const url='kith-healthcheck.html?job='+encodeURIComponent(j.id);
