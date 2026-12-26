@@ -8383,6 +8383,7 @@ function estDocHTML(j,opt){
       '<tr><td style="padding:4px 30px 2px 0">Total (inc. VAT):</td><td style="text-align:right;font-size:17px">'+f(d.total)+'</td></tr></table>'+
     (advNoteTxt(j)?'<div style="margin-top:16px;border:1px solid #bbb;border-radius:4px;padding:8px 10px;font-size:11.5px;white-space:pre-wrap"><strong>Notes</strong><br>'+escHtml(advNoteTxt(j))+'</div>':'')+
     (opt==='af'?'':estDamageH(j))+
+    ((function(){try{return svcLineOf(j)==='bodywork';}catch(e){return false;}})()?'<div style="margin-top:18px;border:1px solid #bbb;border-radius:4px;padding:8px 10px;font-size:11.5px"><strong>Hidden damage</strong><br>Any hidden damage found once a panel is removed is quoted to you separately (a supplementary estimate, with photos) before we do it. Nothing extra is done without your OK.</div>':'')+
     '<div style="margin-top:60px;font-size:11px">Be confident in the knowledge that under no circumstance will any additional work be carried out without prior authorisation.</div>'+
     '<div style="border-top:3px solid #1d3f8f;margin-top:8px;padding-top:8px;text-align:center;font-size:9.5px;color:#666;line-height:1.6">'+
       KITH_CO.name+', '+KITH_CO.addr+'<br>Tel: '+KITH_CO.tel+' &nbsp;|&nbsp; Email: '+KITH_CO.email+' &nbsp;|&nbsp; Website: '+KITH_CO.web+'<br>VAT No: '+KITH_CO.vat+' | Company No: '+KITH_CO.co+'</div>'+
@@ -17505,11 +17506,29 @@ async function payLinkSend(id,kind,btn){
   }catch(e){alert('Could not make the card link: '+(e.message||e)+(String(e.message||'').includes('unknown action')?'\n\nPaste kith-relay.gs v5 into Apps Script and deploy a new version.':''));}
   finally{try{forceRenderDetail();}catch(e){renderDetail();}}
 }
-function depositAmount(j){return Math.round(((parseFloat(j.quote)||0)*DEPOSIT_PERCENT/100)*100)/100;}
+// Deposit per service (24 Dec 2026, FLOWS.md): bodywork = 50% of parts if parts are needed, else £20 slot;
+// tyres / exhaust = the part cost if it is over £100, else £20 booking; tuning / DPF / alignment = £20 booking;
+// fleet & trade = no deposit; servicing / mechanical = half the quote (unchanged).
+const BOOKING_DEPOSIT=20;
+function depositPartsInc(j){
+  const ex=(j.parts||[]).filter(p=>p&&!p.excluded&&!p.maybe).reduce((s,p)=>{
+    const best=parseFloat(p.price)||parseFloat(p.price1)||parseFloat(p.price2)||parseFloat(p.price3)||0;
+    return s+applyMarkup(best,p,j)*((parseFloat(p.qty)||0)||1);},0);
+  return j.vatExempt?ex:ex*1.2;
+}
+function depositRule(j){
+  const line=svcLineOf(j),parts=depositPartsInc(j),r2=n=>Math.round(n*100)/100;
+  if(line==='fleet')return {amt:0,why:'Fleet & trade \u2014 no deposit'};
+  if(line==='bodywork')return parts>0?{amt:r2(parts*0.5),why:'Bodywork with parts \u2014 50% of the parts (\u00a3'+parts.toFixed(2)+')'}:{amt:BOOKING_DEPOSIT,why:'Bodywork, no parts \u2014 \u00a3'+BOOKING_DEPOSIT+' slot deposit'};
+  if(line==='tyres'||line==='exhaust')return parts>100?{amt:r2(parts),why:(line==='tyres'?'Tyres':'Exhaust part')+' over \u00a3100 \u2014 the part cost up front'}:{amt:BOOKING_DEPOSIT,why:'\u00a3'+BOOKING_DEPOSIT+' booking deposit'};
+  if(line==='tuning')return {amt:BOOKING_DEPOSIT,why:'\u00a3'+BOOKING_DEPOSIT+' booking deposit'};
+  return {amt:r2((parseFloat(j.quote)||0)*DEPOSIT_PERCENT/100),why:DEPOSIT_PERCENT+'% of the quote'};
+}
+function depositAmount(j){try{return depositRule(j).amt;}catch(e){return Math.round(((parseFloat(j.quote)||0)*DEPOSIT_PERCENT/100)*100)/100;}}
 function markDeposit(id){
   const j=jobs.find(x=>x.id===id);if(!j)return;
   const sugg=depositAmount(j);
-  const _raw=prompt('How much has the customer sent?\n\nSuggested '+DEPOSIT_PERCENT+'%: \u00a3'+sugg.toFixed(2),sugg.toFixed(2));
+  const _raw=prompt('How much has the customer sent?\n\nSuggested \u00a3'+sugg.toFixed(2)+' \u2014 '+(function(){try{return depositRule(j).why;}catch(e){return '';}})(),sugg.toFixed(2));
   if(_raw===null)return;
   const amt=parseMoney(_raw);
   if(isNaN(amt)||amt<=0){alert('That is not an amount I can read: "'+_raw+'"\n\nType it like 150 or 1,200.50');return;}
@@ -17781,7 +17800,8 @@ function chaseH(j){
     return '<div style="background:rgba(160,30,30,.16);border:2px solid var(--red);border-radius:var(--r);padding:12px;margin-bottom:10px">'+
       '<div style="font-size:12px;font-weight:800;color:var(--red)">\u26a0 No answer after '+fmtWait(c.hrs)+'</div>'+
       '<div style="font-size:11px;color:var(--dim);margin:3px 0 8px">Everything has been sent. Time to close it off.</div>'+
-      '<button class="btn btn-ghost btn-sm btn-full" style="color:var(--red);border-color:var(--red)" onclick="markLost()">\u2715 Mark as lost</button>'+plan+'</div>';
+      '<button class="btn btn-ghost btn-sm btn-full" style="color:var(--red);border-color:var(--red)" onclick="markLost()">\u2715 Mark as lost</button>'+
+      '<button class="btn btn-ghost btn-sm btn-full" style="margin-top:6px" onclick="mv(\'later\',\'\u23f0 Both chases done \u2014 contact in a month\')">\u23f0 Still interested \u2014 contact in a month</button>'+plan+'</div>';
   }
   if(c.step!==undefined){
     const isCall=!!c.cfg.call;
