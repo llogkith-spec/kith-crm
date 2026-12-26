@@ -74,6 +74,9 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[£,\s]/g, '')); return isNaN(n) ? 0 : n; };
 const gbp = n => '£' + Math.round(n).toLocaleString('en-GB');
 const DAY = 864e5, DROP_DAYS = 21;
+// 24 Dec 2026 (Logan, FLOWS.md): not sold in 14 days → wholesale trade group at a discount; day 20 → back to BCA or another way out.
+// Mechanical check first: over the £1,000 prep budget → back to BCA. The export team offers each car to dealers abroad.
+const WHOLESALE_DAYS = 14, EXIT_DAYS = 20, PREP_BUDGET = 1000;
 const STAGES = [['bought', 'Bought'], ['listed', 'Photos + listed'], ['prep', 'In prep'], ['ready', 'Ready'], ['reserved', 'Reserved'], ['sold', 'Sold']];
 const VIDEOS = [['v1', '1 · Five things I love + price'], ['v2', '2 · Built for the buyer'], ['v3', '3 · Ours vs AutoTrader'], ['v4', '4 · Walkaround + interior'], ['v5', '5 · Cold start + test drive'], ['v6', '6 · Proof: history + prep'], ['v7', '7 · Last call: price + finance'], ['cine', 'Cinematic'], ['sold', '"Sold" handover']];
 const CHANNELS = [['web', 'Website'], ['at', 'AutoTrader'], ['social', 'Social']];
@@ -109,8 +112,8 @@ function render() {
   const month = new Date().toISOString().slice(0, 7), soldM = sold.filter(c => String(c.soldAt || '').slice(0, 7) === month);
   $('kpi').innerHTML = '<div><b>' + live.length + '</b>in stock</div><div><b>' + gbp(tied) + '</b>money tied up</div><div><b>' + soldM.length + '</b>sold this month</div><div><b>' + gbp(soldM.reduce((a, c) => a + profit(c), 0)) + '</b>profit this month</div>' +
     '<div><b>' + (sold.length ? Math.round(sold.reduce((a, c) => a + (Date.parse(c.soldAt) - Date.parse(c.boughtAt || c.at)) / DAY, 0) / sold.length) : '—') + '</b>avg days to sell</div>' + (stale.length ? '<div style="border-color:var(--amber)"><b style="color:var(--amber)">' + stale.length + '</b>need a price drop</div>' : '');
-  $('filters').innerHTML = [['live', 'In stock (' + live.length + ')'], ['videos', 'Video due today'], ['stale', 'Price drop due'], ['sold', 'Sold (' + sold.length + ')']].map(([k, l]) => '<button class="' + (FILTER === k ? 'on' : '') + '" onclick="FILTER=\'' + k + '\';render()">' + l + '</button>').join('');
-  const rows = (FILTER === 'sold' ? sold : FILTER === 'videos' ? live.filter(videoDue) : FILTER === 'stale' ? stale : live).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  $('filters').innerHTML = [['live', 'In stock (' + live.length + ')'], ['videos', 'Video due today'], ['stale', 'Price drop due'], ['d14', 'Day 14+ (wholesale / BCA)'], ['sold', 'Sold (' + sold.length + ')']].map(([k, l]) => '<button class="' + (FILTER === k ? 'on' : '') + '" onclick="FILTER=\'' + k + '\';render()">' + l + '</button>').join('');
+  const rows = (FILTER === 'sold' ? sold : FILTER === 'videos' ? live.filter(videoDue) : FILTER === 'stale' ? stale : FILTER === 'd14' ? live.filter(c => daysListed(c) >= WHOLESALE_DAYS) : live).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   $('list').innerHTML = rows.length ? rows.map(cardH).join('') : '<div class="card sub">' + (FILTER === 'live' ? 'No cars in stock yet — add the first one above.' : 'Nothing here.') + '</div>';
 }
 function cardH(c) {
@@ -121,14 +124,22 @@ function cardH(c) {
     '<div class="sub">Bought ' + (c.buy ? gbp(num(c.buy)) : '—') + ' by ' + esc(c.by || '?') + ' · prep ' + gbp(num(c.prepSpent || c.prep)) + ' · asking <b>' + (c.price ? gbp(num(c.price)) : '—') + '</b>' +
       (c.at_retail ? ' · AutoTrader ' + gbp(num(c.at_retail)) : '') + (c.wbac ? ' · WBAC ' + gbp(num(c.wbac)) : '') + ' · margin <b style="color:' + (margin > 0 ? 'var(--green)' : 'var(--red)') + '">' + gbp(margin) + '</b></div>' +
     '<div style="margin-top:6px"><span class="pill ' + (c.stage === 'sold' ? 'ok' : '') + '">' + st[1] + '</span>' + (c.listedAt && c.stage !== 'sold' ? '<span class="pill ' + (d >= DROP_DAYS ? 'warn' : '') + '">' + d + ' days listed</span>' : '') +
+      (c.stage !== 'sold' && d >= EXIT_DAYS ? '<span class="pill bad">Day ' + d + ' — back to BCA or another way out</span>' : c.stage !== 'sold' && d >= WHOLESALE_DAYS ? '<span class="pill bad">Day ' + d + ' — offer to the wholesale trade group (discount)</span>' : '') +
+      (num(c.prepSpent || c.prep) > PREP_BUDGET ? '<span class="pill bad">Prep over £' + PREP_BUDGET + ' — back to BCA?</span>' : '') +
+      (c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Offered abroad ' + esc(c.exportOffered) + '</span>' : '<span class="pill warn">Not offered to export dealers yet</span>') : '') +
+      (c.wholesaleOffered ? '<span class="pill">Wholesale ' + esc(c.wholesaleOffered) + '</span>' : '') +
       (dropDue ? '<span class="pill bad">Price drop + repost "just reduced"</span>' : '') + (c.soldFor ? '<span class="pill ok">Sold ' + gbp(num(c.soldFor)) + ' · profit ' + gbp(profit(c)) + '</span>' : '') + '</div>' +
     (c.stage !== 'sold' ? '<div style="margin-top:6px">' + STAGES.filter(s => s[0] !== c.stage && s[0] !== 'sold').map(s => '<button class="sm" onclick="setStage(\'' + c.id + '\',\'' + s[0] + '\')">' + s[1] + '</button>').join('') +
+      '<button class="sm" onclick="mark(\'' + c.id + '\',\'exportOffered\')">Offered abroad</button><button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Offered to wholesale</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
       '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
     '<div class="sub" style="margin-top:8px"><b>Listed on:</b> ' + CHANNELS.map(([k, l]) => '<button class="v ' + (ch[k] ? 'on' : (c.stage !== 'bought' ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'channels\',\'' + k + '\')">' + (ch[k] ? '✓ ' : '') + l + '</button>').join(' ') + '</div>' +
     '<div class="vids">' + VIDEOS.map(([k, l]) => '<button class="v ' + (v[k] ? 'on' : (k === due ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'videos\',\'' + k + '\')" title="' + (v[k] ? 'Posted ' + esc(v[k]) : 'Tap when posted') + '">' + (v[k] ? '✓ ' : k === due ? '▶ today: ' : '') + esc(l) + '</button>').join('') + '</div>' +
     (c.shareFrom ? '<div class="sub" style="margin-top:6px">Buyer sent by <b>' + esc(c.shareFrom) + '</b> → £100 garage credit' + (c.shareCredit ? ' (owed)' : '') + '</div>' : '') +
     '</div>';
 }
+async function mark(id, k) { await save(id, c => { c[k] = c[k] ? '' : new Date().toLocaleDateString('en-GB'); }); load(); }
+// Each stock car's own video (VSL) — sent to everyone who asks about that car
+async function carVideo(id) { const c = LIST.find(x => x.id === id); const v = prompt('Link to this car\'s own video (walkround, history, work done, perks):', c.videoUrl || ''); if (v === null) return; await save(id, x => { x.videoUrl = v.trim(); }); load(); }
 async function setStage(id, st) { await save(id, c => { c.stage = st; if (st === 'listed' && !c.listedAt) c.listedAt = new Date().toISOString(); }); load(); }
 async function tog(id, group, k) { await save(id, c => { c[group] = c[group] || {}; c[group][k] = c[group][k] ? '' : new Date().toLocaleDateString('en-GB'); if (group === 'channels' && !c.listedAt) { c.listedAt = new Date().toISOString(); if (c.stage === 'bought') c.stage = 'listed'; } }); load(); }
 async function drop(id) { const c = LIST.find(x => x.id === id); const p = prompt('New asking price £ (was ' + gbp(num(c.price)) + '). Then repost it as "just reduced".'); if (!p) return;

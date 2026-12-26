@@ -93,6 +93,12 @@ const STAGES = [
   ['hire', 'Hire car (if eligible)'], ['recovery', 'Car collected → garage'], ['liability', 'Qdos: liability'], ['estimate', 'Estimate → approval'], ['writeoff', 'Write-off → buy back / payout'], ['approved', 'Repair approved'], ['repair', 'In repair'], ['repaired', 'Repaired — car back'], ['submitted', 'Invoice sent'],
   ['partpaid', 'Part paid'], ['paid', 'Paid'], ['closed', 'Closed'], ['rejected', 'Rejected / fault']];
 const SLABEL = Object.fromEntries(STAGES);
+// 24 Dec 2026 (Logan): at-fault claims don't go to Qdos — we deal with the customer's own insurer; estimate built to Audatex;
+// customer pays their excess. Same stages, different words. Non-fault: Qdos gives us the repair figure.
+const AF_LABEL = { partner: 'Own insurer contacted', liability: 'Insurer accepts the claim', estimate: 'Audatex estimate → insurer approval', submitted: 'Invoice to insurer + excess', paid: 'Paid (insurer + excess)' };
+SLABEL.estimate = 'Qdos repair figure → approval';
+const lab = (k, c) => (c && c.type === 'at-fault' && AF_LABEL[k]) || SLABEL[k] || k;
+let FAULT = 'all';
 const OPEN = STAGES.map(s => s[0]).filter(k => !['paid', 'closed', 'rejected'].includes(k));
 let ME = null, DATA = { claims: [], next: 1 }, ROWAT = null, VIEW = 'board', JOBS = [], CUR = null;
 
@@ -135,10 +141,12 @@ function money(c) {
 // 8 Dec (Logan): on accident claims the courtesy car comes from Kindertons (the accident management hire), not KITH's
 // own car — so KITH's 24-hour / £50 promise doesn't apply here and isn't counted. (It still applies to KITH's own
 // courtesy car on ordinary jobs, which is the pipeline, not this page.) Set CLAIM_PROMISE = true to bring it back.
-const CLAIM_PROMISE = false;
+// 24 Dec 2026 (Logan, FLOWS.md): back on — car not roadworthy → hire car within 24 h or we pay £50. Roadworthy cars don't count.
+const CLAIM_PROMISE = true;
 function promise(c) {
   if (!CLAIM_PROMISE) return { state: 'none' };
   if (c.noCar) return { state: 'none' };
+  if ((c.vehicle || {}).drivable === 'yes') return { state: 'none' };
   const t0 = dayOf(c.createdIso), car = c.hire && c.hire.start ? dayOf(c.hire.start) : 0;
   if (!t0) return { state: 'none' };
   const due = t0 + PROMISE_H * 3600e3;
@@ -205,7 +213,7 @@ function card(c) {
     <div class="sm">${esc((c.tp && c.tp.insurer) ? 'TP: ' + c.tp.insurer : 'TP insurer not known')} · ${age}d</div>
     <div class="sm">${m.total ? 'Claim ' + gbp(m.total) + (m.paid ? ' · paid ' + gbp(m.paid) : '') : ''}</div>
     <div>${flags(c)}${OPEN.includes(c.stage) && photosHave(c) < 6 ? ` <span class="pill red">📷 ${photosHave(c)}/6</span>` : ''}</div>
-    ${NEXT[c.stage] ? `<div style="display:flex;gap:6px;margin-top:7px"><button class="btn sm gold" style="flex:1" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${NEXT[c.stage]}')">Next → ${esc(SLABEL[NEXT[c.stage]])}</button>${c.stage !== 'new' ? `<button class="btn sm" title="Back a stage" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${PREV[c.stage]}')">←</button>` : ''}</div>` : ''}</div>`;
+    ${NEXT[c.stage] ? `<div style="display:flex;gap:6px;margin-top:7px"><button class="btn sm gold" style="flex:1" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${NEXT[c.stage]}')">Next → ${esc(lab(NEXT[c.stage], c))}</button>${c.stage !== 'new' ? `<button class="btn sm" title="Back a stage" onclick="event.stopPropagation();moveClaim('${esc(c.id)}','${PREV[c.stage]}')">←</button>` : ''}</div>` : ''}</div>`;
 }
 // 7 Dec (Logan: "how do I move this"): one tap on the card moves the claim to the next stage (← goes back one)
 // 11 Dec 2026 (Logan): hire car BEFORE liability (licence 6+ months and car unroadworthy), then the car is collected to the
@@ -225,6 +233,7 @@ function kpis(list) {
     <div class="kpi"><b>${open.length}</b><span>open claims</span></div>
     <div class="kpi"><b>${carsOut}</b><span>courtesy cars out</span></div>
     <div class="kpi${toBook ? ' red' : ''}"><b>${toBook}</b><span>Kindertons car still to book</span></div>
+    <div class="kpi${list.filter(c => promise(c).state === 'open').length ? ' red' : ''}"><b>${list.filter(c => promise(c).state === 'open').length}</b><span>car due within 24h</span></div>
     <div class="kpi"><b>${gbp(value)}</b><span>claims value</span></div>
     <div class="kpi"><b>${gbp(paid)}</b><span>paid in</span></div>
     <div class="kpi"><b>${gbp(owed)}</b><span>still owed</span></div></div>`;
@@ -232,12 +241,12 @@ function kpis(list) {
 function render() {
   document.getElementById('tabs').innerHTML = [['board', 'Board'], ['list', 'List'], ['money', 'Money owed'], ['import', 'From the pipeline']]
     .map(([k, l]) => `<button class="tab${k === VIEW ? ' on' : ''}" onclick="VIEW='${k}';render()">${l}${k === 'import' ? ' (' + importable().length + ')' : ''}</button>`).join('');
-  const q = document.getElementById('q').value.trim(), list = DATA.claims.filter(c => match(c, q));
-  let h = kpis(DATA.claims);
+  const q = document.getElementById('q').value.trim(), list = DATA.claims.filter(c => match(c, q) && (FAULT === 'all' || (FAULT === 'at' ? c.type === 'at-fault' : c.type !== 'at-fault')));
+  let h = kpis(DATA.claims) + '<div style="display:flex;gap:6px;margin:0 0 8px">' + [['all', 'All claims'], ['non', 'Non-fault (Qdos)'], ['at', 'At-fault (own insurer)']].map(([k, l]) => `<button class="tab${FAULT === k ? ' on' : ''}" onclick="FAULT='${k}';render()">${l} (${DATA.claims.filter(c => k === 'all' || (k === 'at' ? c.type === 'at-fault' : c.type !== 'at-fault')).length})</button>`).join('') + '</div>';
   if (VIEW === 'board') {
     h += '<div class="board">' + STAGES.map(([k, l]) => { const cs = list.filter(c => c.stage === k);
       if (!cs.length && ['closed', 'rejected', 'partpaid'].includes(k)) return '';
-      return `<div class="col"><h3><span>${esc(l)}</span><span>${cs.length}</span></h3>${cs.map(card).join('') || '<div class="sub" style="padding:4px">—</div>'}</div>`; }).join('') + '</div>';
+      return `<div class="col"><h3><span>${esc(FAULT === 'at' ? (AF_LABEL[k] || l) : k === 'estimate' ? SLABEL.estimate : l)}</span><span>${cs.length}</span></h3>${cs.map(card).join('') || '<div class="sub" style="padding:4px">—</div>'}</div>`; }).join('') + '</div>';
     if (!DATA.claims.length) h += '<div class="empty">No claims yet. Press <b>+ New claim</b>, or bring in accident jobs from <b>From the pipeline</b>.</div>';
   } else if (VIEW === 'list') {
     h += list.length ? `<div style="overflow-x:auto"><table><tr><th>Claim</th><th>Stage</th><th>Claimant</th><th>Reg</th><th>Third party insurer</th><th>Opened</th><th class="n">Claim value</th><th class="n">Paid</th><th class="n">Owed</th><th>Flags</th></tr>` +

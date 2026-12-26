@@ -69,6 +69,7 @@
     <div class="price" id="price">£—</div>
     <div class="sub" id="priceHow"></div>
     <label for="pOver">Price to charge £ (change if needed)</label><input id="pOver" inputmode="decimal">
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="dep" style="width:auto"> £50 deposit paid (it must be in before the truck goes out)</label>
     <button class="go" id="send">Send to the recovery company and open the repair job</button>
     <div class="msg" id="out"></div>
   </div>
@@ -103,18 +104,20 @@ function jobId() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', d = new Date();
   return 'J' + String(d.getFullYear() % 100).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + r; }
 function outMsg(kind, to, text, jobIdV) { return { id: 'MSG' + Date.now() + '-' + Math.floor(Math.random() * 999), kind, jobId: jobIdV || '', leadId: '', to: intl(to), email: '', route: ['whatsapp', 'sms'], text, smsText: text, status: 'queued', tries: 0, sentVia: '', error: '', by: 'Recovery page', at: new Date().toISOString(), t: Date.now() }; }
 
-// 15 Dec 2026 (Logan): recovery uncle's prices — £120 within 5 miles, £150 up to 8, £180 over 8. Used until Settings has a call-out price.
+// 15 Dec 2026: what the recovery company charges US — £120 within 5 miles, £150 up to 8, £180 over 8 (our cost).
+// 24 Dec 2026 (Logan): what the CUSTOMER pays — £120 for the first 5 miles, then £10 a mile; £50 deposit before the truck goes.
 const BANDS = [[5, 120], [8, 150], [Infinity, 180]];
+const CUST = { base: 120, inc: 5, mile: 10 }, DEPOSIT = 50;
 function bandOf(miles) { return BANDS.find(b => miles <= b[0]); }
 function priceOf(miles) {
   const base = num(CFG.base), inc = num(CFG.inc), per = num(CFG.mile);
-  if (!base && !per) return bandOf(miles)[1];
+  if (!base && !per) return Math.round((CUST.base + Math.max(0, miles - CUST.inc) * CUST.mile) * 100) / 100;
   return Math.round((base + Math.max(0, miles - inc) * per) * 100) / 100;
 }
 function showPrice() {
   const p = priceOf(num($('mi').value));
   $('price').textContent = p == null ? '£—' : '£' + p.toFixed(2);
-  $('priceHow').textContent = p == null ? 'Set the prices in Settings first — or type the price below.' : (!num(CFG.base) && !num(CFG.mile)) ? 'Price bands: £120 within 5 miles · £150 up to 8 · £180 over 8' : '£' + num(CFG.base).toFixed(2) + ' call-out (first ' + num(CFG.inc) + ' miles) + £' + num(CFG.mile).toFixed(2) + ' a mile after that';
+  $('priceHow').textContent = p == null ? 'Set the prices in Settings first — or type the price below.' : (!num(CFG.base) && !num(CFG.mile)) ? '£120 for the first 5 miles, then £10 a mile · recovery company costs us £' + bandOf(num($('mi').value))[1] + ' → we make £' + (p - bandOf(num($('mi').value))[1]).toFixed(2) + ' · £' + DEPOSIT + ' deposit first' : '£' + num(CFG.base).toFixed(2) + ' call-out (first ' + num(CFG.inc) + ' miles) + £' + num(CFG.mile).toFixed(2) + ' a mile after that';
   if (p != null && !$('pOver').dataset.touched) $('pOver').value = p.toFixed(2);
 }
 $('mi').oninput = showPrice; $('pOver').oninput = () => $('pOver').dataset.touched = '1';
@@ -132,8 +135,10 @@ function render() {
     '<div class="sub">' + esc(r.from) + ' → KITH · ' + esc(r.at) + (r.accident !== 'no' ? ' · accident (' + (r.accident === 'nonfault' ? 'non-fault' : 'fault / not sure') + ')' : '') + '</div>' +
     '<div class="sub">' + (r.texted ? 'Recovery company texted ✓' : 'Recovery company NOT texted') + ' · ' + (r.jobId ? 'repair job ' + esc(r.jobId) + ' ✓' : 'no repair job') + (r.claimSent ? ' · claim link sent ✓' : '') + '</div>' +
     '<div style="margin-top:6px"><span class="pill">' + esc(r.status || 'sent') + '</span> ' +
+    (r.eta ? '<span class="pill">ETA ' + esc(r.eta) + '</span> ' : '') + '<button class="sm" onclick="setEta(\'' + r.id + '\')">Arrival time</button> ' +
     [['arrived', 'Car at KITH'], ['cancelled', 'Cancelled']].map(([k, l]) => '<button class="sm" onclick="setSt(\'' + r.id + '\',\'' + k + '\')">' + l + '</button>').join(' ') + '</div></div>').join('');
 }
+async function setEta(id) { const v = prompt('Arrival time the recovery company gave (e.g. 14:30 or 40 min)'); if (!v) return; await casRow('__recovery__', d => { const r = (d.list || []).find(x => x.id === id); if (!r) return null; r.eta = v.trim(); r.etaAt = new Date().toISOString(); return d; }); load(); }
 async function setSt(id, st) { await casRow('__recovery__', d => { const r = (d.list || []).find(x => x.id === id); if (!r) return null; r.status = st; r.statusAt = new Date().toISOString(); return d; }); load(); }
 $('saveSet').onclick = async () => {
   const c = { name: $('sName').value.trim(), phone: $('sPhone').value.trim(), base: $('sBase').value.trim(), inc: $('sInc').value.trim(), mile: $('sMile').value.trim(), claim: $('sClaim').value.trim() };
@@ -145,6 +150,8 @@ $('send').onclick = async () => {
     miles: num($('mi').value), accident: $('acc').value, what: $('what').value.trim(), price: num($('pOver').value), at: ts(), status: 'sent' };
   if (!r.name || !r.phone || !r.from || !r.reg) { $('out').innerHTML = '<span style="color:var(--red)">Put in the customer, phone, reg and pick-up.</span>'; return; }
   if (!CFG.phone) { $('out').innerHTML = '<span style="color:var(--red)">Put the recovery company\'s mobile in Settings first.</span>'; $('setbox').open = true; return; }
+  r.deposit = $('dep').checked; if (!r.deposit) { $('out').innerHTML = '<span style="color:var(--red)">Take the £' + DEPOSIT + ' deposit first — the truck doesn\'t go out without it.</span>'; return; }
+  r.cost = bandOf(r.miles)[1];
   if (!(r.price > 0)) { $('out').innerHTML = '<span style="color:var(--red)">No price — set the prices in Settings or type one.</span>'; return; }
   $('send').disabled = true; $('out').textContent = 'Sending…';
   // 1. the repair job on the pipeline
@@ -164,7 +171,7 @@ $('send').onclick = async () => {
   $('send').disabled = false;
   $('out').innerHTML = ok ? '<span style="color:var(--green)">✓ ' + (r.texted ? (CFG.name || 'Recovery company') + ' texted' : 'NOT texted — ring them') + ' · ' + (r.jobId ? 'repair job opened' : 'repair job NOT opened — add it in the CRM') + (r.accident !== 'no' ? (r.claimSent ? ' · claim link sent' : ' · no claim link set in Settings — send the claim form yourself') : '') + '</span>'
     : '<span style="color:var(--red)">Could not save — try again.</span>';
-  if (ok) { ['nm', 'ph', 'reg', 'car', 'from', 'mi', 'what', 'pOver'].forEach(k => $(k).value = ''); $('pOver').dataset.touched = ''; $('acc').value = 'no'; load(); }
+  if (ok) { ['nm', 'ph', 'reg', 'car', 'from', 'mi', 'what', 'pOver'].forEach(k => $(k).value = ''); $('dep').checked = false; $('pOver').dataset.touched = ''; $('acc').value = 'no'; load(); }
 };
 load();
 </script>
