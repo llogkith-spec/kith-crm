@@ -91,6 +91,26 @@ body{background:var(--black);color:var(--text);font-family:-apple-system,BlinkMa
 .s-lost .col-head{border-top:3px solid var(--red)}
 .card{background:var(--surface2);border:1px solid var(--border);border-radius:var(--rs);padding:9px 10px;cursor:pointer;transition:border-color .15s}
 .card:hover{border-color:var(--gold-dim)}
+/* 26 Dec 2026 (Logan: "make the pipeline look better so it's engaging") */
+.col{border-radius:14px;box-shadow:0 1px 2px rgba(16,24,40,.05);transition:width .2s}
+.col-head{background:linear-gradient(#fff,#fafbfc);padding:10px 12px}
+.col-head .col-label{font-weight:800;letter-spacing:.3px}
+.col-val{display:block;font-size:10px;font-weight:700;color:var(--green);letter-spacing:0;margin-top:2px;text-transform:none}
+.col-n{background:var(--gold);color:#fff;min-width:24px;text-align:center}
+.col.col-empty{width:46px;cursor:default}
+.col.col-empty .col-head{flex-direction:column;gap:8px;padding:10px 4px;border-bottom:0;height:100%}
+.col.col-empty .col-label{writing-mode:vertical-rl;transform:rotate(180deg);font-size:10px;color:var(--faint);white-space:nowrap}
+.col.col-empty .col-n{background:var(--surface3);color:var(--faint)}
+.col.col-empty .col-cards,.col.col-empty .col-val{display:none}
+.card{border-radius:12px;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.06);transition:transform .12s,box-shadow .12s,border-color .15s;padding:10px 11px}
+.card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(16,24,40,.10)}
+.card-reg{display:inline-block;background:#f6d33b;color:#111 !important;border:1.5px solid #111;border-radius:5px;padding:1px 7px;font-family:'Arial Black',Arial,sans-serif !important;font-weight:900;letter-spacing:1px !important;font-size:13px}
+.card-reg span{font-family:system-ui !important;font-weight:600;font-size:9px !important;color:#333 !important;letter-spacing:0 !important;margin-left:3px}
+.card>div[style*="font-size:9px;font-weight:800"],.card>div[style*="font-size:9.5px;font-weight:800"]{display:inline-flex;align-items:center;margin:0 4px 4px 0 !important;padding:2px 7px;border-radius:999px;background:var(--surface3);font-size:9px !important;letter-spacing:.2px}
+.card-name{font-weight:700;margin-top:6px}
+.pipe-stats{display:flex;gap:6px;flex-wrap:wrap}
+.pipe-stats span{font:700 12px system-ui;padding:4px 10px;border-radius:999px;background:#fff;border:1px solid var(--border);white-space:nowrap}
+.pipe-stats span b{font-size:13px}
 .card-reg{font-size:13px;font-weight:800;color:var(--gold);font-family:'Courier New',monospace;letter-spacing:.06em}
 .card-name{font-size:12px;margin-top:2px}
 .card-vehicle{font-size:11px;color:var(--dim);margin-top:1px}
@@ -2676,7 +2696,13 @@ function renderSvcBar(){
   const bar=document.getElementById('svc-bar');if(!bar)return;
   if(PIPE_PICKED){const cur=(SVC_LINES.find(x=>x[0]===SVC_LINE)||['','📋 All services'])[1];
     const cnt=jobs.filter(j=>j&&!j.mergedInto&&!['lost','followup'].includes(j.stage)&&!isAccidentClaimJob(j)&&(!SVC_LINE||svcLineOf(j)===SVC_LINE)).length;
-    bar.innerHTML='<b style="font-size:15px;white-space:nowrap">'+cur+' pipeline</b><span style="color:var(--dim);font-size:12px;white-space:nowrap">'+cnt+' live jobs</span>'+
+    const mine=jobs.filter(j=>j&&!j.mergedInto&&!['lost','followup'].includes(j.stage)&&!isAccidentClaimJob(j)&&(!SVC_LINE||svcLineOf(j)===SVC_LINE));
+    const val=mine.reduce((a,j)=>a+(parseFloat(j.quote)||0),0),late=mine.filter(j=>{try{const q=speedLate(j);return q&&q.late;}catch(e){return false;}}).length;
+    const inWs=mine.filter(j=>['checkin','inprog','authwait'].includes(j.stage)).length,owed=mine.filter(j=>['accounts','receivable'].includes(j.stage)).length;
+    bar.innerHTML='<b style="font-size:15px;white-space:nowrap">'+cur+' pipeline</b>'+
+      '<span class="pipe-stats"><span><b>'+cnt+'</b> live</span><span>\u00a3<b>'+Math.round(val).toLocaleString('en-GB')+'</b> in play</span>'+
+      (late?'<span style="color:var(--red);border-color:var(--red)"><b>'+late+'</b> late</span>':'')+'<span><b>'+inWs+'</b> in the workshop</span>'+
+      (owed?'<span style="color:var(--amber);border-color:var(--amber)"><b>'+owed+'</b> to be paid</span>':'')+'</span>'+
       '<button onclick="showPipePicker()" style="margin-left:auto;white-space:nowrap;padding:5px 12px;border-radius:999px;font:700 12px system-ui;cursor:pointer;background:var(--gold);color:#fff;border:1px solid var(--gold)">\u21c4 Switch pipeline</button>';
     bar.style.alignItems='center';return;}
   const live=jobs.filter(j=>j&&!j.mergedInto&&!['lost','followup'].includes(j.stage)&&!isAccidentClaimJob(j));
@@ -2738,11 +2764,13 @@ function renderBoard(){
     // ordering columns: soonest booking first
     if(['po','raised','so','soraised'].includes(s.id))sj=sj.sort((a,b)=>(a.bookedFor?arrivalKey(a):9e15)-(b.bookedFor?arrivalKey(b):9e15));
     const col=document.createElement('div');
-    col.className='col '+s.cls;
+    col.className='col '+s.cls+(sj.length?'':' col-empty');
+    const _val=sj.reduce((a,x)=>a+(parseFloat(x.quote)||0),0);
     col.setAttribute('data-stage',s.id);
     const recentOnly=(s.id==='done'||s.id==='lost');
     col.innerHTML='<div class="col-head"><span class="col-label">'+(s.id==='ready'&&!onCheckinTab?'10 \u00b7 Deposit, T&amp;Cs &amp; Booking':s.label)+
         (recentOnly?'<span style="font-size:9px;color:var(--faint);font-weight:400;letter-spacing:0"> last 7 days</span>':'')+
+        (_val>0?'<span class="col-val">\u00a3'+Math.round(_val).toLocaleString('en-GB')+'</span>':'')+
       '</span><span class="col-n">'+(function(){const L=SPEED_TARGET_MIN[s.id]?sj.filter(x=>{const q=speedLate(x);return q&&q.late;}).length:0;
         return (L?'<span style="color:var(--red);font-size:10px;font-weight:800;margin-right:5px">'+L+' late</span>':'')+sj.length;})()+'</span></div>'+
       (s.id==='signoff'&&sj.length&&typeof canSignOff==='function'&&canSignOff(currentUser)?'<div style="padding:4px 8px 0"><button class="btn btn-ghost btn-xs" style="width:100%" onclick="bulkSignoffToAccounts()">\u21aa Move all '+sj.length+' to Accounts</button></div>':'')+
