@@ -379,6 +379,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+- 26 Dec (Logan: make the pipeline look better / engaging): board cards are white with a soft shadow and lift on hover; the reg is a yellow number plate; the stacked warning lines are now small chips; empty columns fold into thin strips; each column shows its £ value; the pipeline bar shows live jobs, £ in play, late, in the workshop, to be paid.
 - 26 Dec (Logan: separate pipelines, pick one at login): every login on the pipeline (index.html) shows **Which pipeline are you working in?** — the 7 services, plus links to Accident management / Recovery / Rentals / Cars, and 'All services' for Logan only. The board then shows only that service; the bar shows '<service> pipeline · Switch pipeline'. Asked again after logout / a new login (sessionStorage `kith_pipe`); a reload in the same tab keeps the choice. Search still finds any job.
 - 26 Dec: deposits updated (retail bodywork 100% of parts / £20 slot, insurance bodywork none, tyres & exhaust only over £100, tuning none); at-fault claims show 'hire car — customer pays' and are left out of the £50 promise; FLOWS.md + call scripts updated.
 - 26 Dec: checked live — Service CRMs load 2,202 jobs, all tabs, alerts and calendar draw; pipeline deposits follow the service rules; bodywork estimate shows the hidden-damage line.
