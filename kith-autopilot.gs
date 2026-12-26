@@ -1931,10 +1931,22 @@ function apAgentToCrm(l, crm, fields, agent) {
       createdAt: now.toISOString(), updatedAt: now.toISOString() };
     if (crm.sarahLead) j.sarahLead = true; else j.aiHandover = { at: now.toISOString(), note: crm.note };
     if (pics.length) j.photoLinks = pics;
+    apCarryHappy(j, l);
     apCarryRange(j, apLeadRange(Object.assign({}, l, { agent: agent || l.agent })), 'Sarah on WhatsApp');
     apSetCustType(j, agent || l.agent);
     return j;
   });
+}
+
+// 26 Dec 2026 (Logan, FLOWS.md): the website asks "Happy with this price?" and Sarah's link times — carried onto the job
+// from the lead's extra.context, so the Service CRMs show the call pile and the not-happy list.
+function apCarryHappy(j, l) {
+  var c = (l && l.extra && l.extra.context) || {};
+  if (c.happy === 'yes' || c.happy === 'no') j.happy = c.happy;
+  if (c.happyReason) j.happyReason = String(c.happyReason).slice(0, 200);
+  if (c.formDoneAt) j.formDoneAt = c.formDoneAt;
+  if (c.linkSentAt) j.linkSentAt = c.linkSentAt;
+  return j;
 }
 
 // The customer's saved WhatsApp photos (relay v6) — shown on the CRM job card

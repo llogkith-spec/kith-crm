@@ -90,6 +90,7 @@ function world(opts) {
       if (f === 'u') return String(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(p({ weekday: 'short' })) + 1);
       if (f === 'H') return String(parseInt(p({ hour: '2-digit', hour12: false }), 10) % 24);
       if (f === 'm') return String(parseInt(p({ minute: '2-digit' }), 10));
+      if (f === 'HH:mm') return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);   // 26 Dec: missing → failed on the 24th–31st
       if (f === 'EEE d MMM') return p({ weekday: 'short' }) + ' ' + parseInt(p({ day: 'numeric' }), 10) + ' ' + p({ month: 'short' });
       return d.toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); } },
     CacheService: { getScriptCache: () => cache },
@@ -1548,6 +1549,12 @@ console.log('RE. A reply to our email never becomes a new job (16 Dec)');
   const w = world(); const R = w.ctx.apIsReplyToUs;
   ok(R({ channel: 'email', subject: 'RE: OBD and ODV', what: 'Thanks Sudha' }) && R({ channel: 'email', what: 'OK\nFrom: Kith Cars Service Team <kithcarsinfo@gmail.com>' }), 'RE: / quoted Kith email → reply');
   ok(!R({ channel: 'email', subject: 'Service for my Golf', what: 'Hi, can you book me in' }) && !R({ channel: 'whatsapp', what: 'RE: hi' }), 'a fresh email / a WhatsApp → not a reply');
+}
+{ // 26 Dec: website "Happy with this price?" + Sarah link times carried from the lead onto the job
+  const w = world({}), H = w.ctx.apCarryHappy;
+  const j = H({}, { extra: { context: { happy: 'no', happyReason: 'Too much', formDoneAt: 'x', linkSentAt: 'y' } } });
+  ok(j.happy === 'no' && j.happyReason === 'Too much' && j.formDoneAt === 'x' && j.linkSentAt === 'y', 'happy / reason / link times copied to the job');
+  ok(!('happy' in H({}, { extra: { context: { happy: 'maybe' } } })) && Object.keys(H({}, {})).length === 0, 'nothing odd copied, no context = nothing');
 }
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
