@@ -16,6 +16,12 @@ follows these flows. Change them only when Logan says so, and add the change her
 
 Phone-call and trade jobs never get a price range — straight to the final estimate.
 
+## Website funnel links (26 Dec 2026) — send every enquiry to its service's page
+servicing → kithcars.com/price-servicing · MOT → /price-mot · repairs → /price-repairs · bodywork → /price-bodywork ·
+tyres → /price-tyres · tuning / DPF → /price-tuning · exhaust → /price-exhaust · recovery → /price-recovery ·
+accident → /price-accident · hire → /price-hire · trade account → /trade-account · we buy your car → /we-buy-your-car.
+Add `?reg=…&name=…&phone=…` and the page fills them in. "Send link" on a job / Leads card does this and sets `linkSentAt`.
+
 ## 1. Servicing & MOT — call within 10 min
 - Page asks: **reg only** → fixed price for that car (SOP prices; website = SOP).
 - Add-ons on the page: **MOT £21 with a full / major service**, brake fluid, aircon regas, collection & delivery (priced high).
