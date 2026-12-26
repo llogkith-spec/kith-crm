@@ -197,6 +197,8 @@ async function start() {
 async function load() {
   const rows = await getAll('jobs?select=id,updated_at,data&order=id.desc');
   const notes = await get('jobs?id=eq.__customers__&select=data').catch(() => []);
+  const poRow = await get('jobs?id=eq.__pos__&select=data').catch(() => []);
+  POS = ((poRow[0] && poRow[0].data && poRow[0].data.pos) || []).filter(p => p && p.jobId);
   NOTES = (notes[0] && notes[0].data && notes[0].data.map) || {};
   const recent = Date.now() - 45 * D;
   const all = rows.filter(r => r && r.id && !String(r.id).startsWith('__')).map(r => Object.assign({}, r.data || {}, { id: r.id, updated_at: r.updated_at }))
@@ -205,7 +207,39 @@ async function load() {
   HIST = all;   // every job, lost and paid included — for Customers / Follow-ups / Reminders
   ALL = all.filter(j => j.stage !== 'lost' && j.stage !== 'disapproved' && (!['review', 'followup'].includes(j.stage) || (j.stageAt || j.created) > recent));
 }
-let HIST = [];
+let HIST = [], POS = [];
+// 24 Dec 2026 (IDEAS 16-17): parts must be in the day before; workshop capacity for the next 14 days
+const ymd = t => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const BOOKED_ST = ['ready', 'booked', 'po', 'raised', 'so', 'soraised'];
+function partsNotIn(list) {
+  const tmr = ymd(Date.now() + D);
+  return list.filter(j => j.bookedFor === tmr && BOOKED_ST.includes(j.stage)).map(j => {
+    const ps = POS.filter(p => p.jobId === j.id), open = ps.filter(p => !['Received', 'Paid'].includes(p.status));
+    const needsParts = (j.parts || []).some(p => p && !p.excluded && !p.maybe);
+    return (open.length || (needsParts && !ps.length)) ? { j, why: open.length ? open.length + ' PO not received' : 'parts on the job but no PO' } : null;
+  }).filter(Boolean);
+}
+function partsAlertH(list) {
+  const L = partsNotIn(list); if (!L.length) return '';
+  return '<div class="sec" style="border-color:var(--red)"><h3 style="color:var(--red)">⚠ Booked tomorrow — parts not in (' + L.length + ')</h3>' +
+    L.map(x => '<div style="font-size:13px;margin-top:4px"><span class="mono">' + esc(regOf(x.j)) + '</span> ' + esc(x.j.name || '') + ' — ' + esc(x.why) + ' · <a href="index.html?job=' + encodeURIComponent(x.j.id) + '" target="_blank">open</a></div>').join('') + '</div>';
+}
+const CAP = (() => { try { return Object.assign({ ramp: 8, body: 3 }, JSON.parse(localStorage.getItem('kith-cap') || '{}')); } catch (e) { return { ramp: 8, body: 3 }; } })();
+function setCap(k) { const v = prompt(k === 'ramp' ? 'How many ramp jobs a day can the 2 ramps take?' : 'How many cars in body / paint at once (3 bays, 1 booth)?', CAP[k]); if (v === null || !(+v > 0)) return; CAP[k] = +v; try { localStorage.setItem('kith-cap', JSON.stringify(CAP)); } catch (e) {} draw(); }
+function capacityH() {
+  const days = []; for (let i = 0; i < 14; i++) { const t = Date.now() + i * D, d = new Date(t); if (d.getDay() !== 0) days.push({ k: ymd(t), d }); }
+  const live = ALL.filter(j => j.bookedFor && !['done', 'accounts', 'receivable', 'review', 'followup'].includes(j.stage));
+  const rows = days.map(x => {
+    const on = live.filter(j => j.bookedFor === x.k), body = on.filter(j => j.ln === 'bodywork').length, ramp = on.length - body;
+    // body cars stay several days: count bodywork booked in the last 4 days and not yet done as still in a bay
+    const inBay = live.filter(j => j.ln === 'bodywork' && j.bookedFor <= x.k && j.bookedFor >= ymd(x.d.getTime() - 4 * D)).length;
+    const rc = ramp > CAP.ramp ? 'var(--red)' : ramp >= CAP.ramp - 1 ? 'var(--amber)' : 'var(--green)', bc = inBay > CAP.body ? 'var(--red)' : inBay >= CAP.body ? 'var(--amber)' : 'var(--green)';
+    return '<tr><td>' + x.d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + '</td><td style="color:' + rc + ';font-weight:700">' + ramp + ' / ' + CAP.ramp + '</td><td style="color:' + bc + ';font-weight:700">' + inBay + ' / ' + CAP.body + '</td><td class="dim">' + (body ? body + ' bodywork in' : '') + '</td></tr>';
+  }).join('');
+  return '<div class="sec" style="margin:14px"><h3>Workshop — next 14 days</h3><div class="dim">Green = room, amber = nearly full, red = over. <a href="#" onclick="setCap(\'ramp\');return false">Ramp jobs a day: ' + CAP.ramp + '</a> · <a href="#" onclick="setCap(\'body\');return false">Body / paint at once: ' + CAP.body + '</a></div>' +
+    '<table class="tbl" style="margin-top:6px"><tr><th>Day</th><th>Ramps</th><th>Body bays</th><th></th></tr>' + rows + '</table></div>';
+}
+
 function colOf(flow, j) {
   const cols = flow.cols;
   // a column with a matching sub-step wins; otherwise the first column (no step) holding the stage
@@ -241,14 +275,15 @@ function drawHub(m) {
       return '<a class="tile" href="flows.html?line=' + k + '"><h2>' + esc(f.label) + '</h2><div class="n"><div><b>' + open + '</b>open jobs</div>' + (owed ? '<div><b style="color:var(--red)">' + owed + '</b>to be paid</div>' : '') + (later ? '<div><b>' + later + '</b>call back later</div>' : '') + '<div><b>' + custsOf(HIST.filter(j => j.ln === k)).length + '</b>customers</div></div>' +
         '<div style="font-size:12px;color:var(--dim);margin-top:6px">' + f.cols.map((c, i) => esc(c.l) + (counts[i] ? ' <b style="color:var(--ink)">' + counts[i] + '</b>' : '')).join(' → ') + '</div>' +
         (f.note ? '<div style="font-size:11px;color:var(--gold);margin-top:6px">' + esc(f.note) + '</div>' : '') + '</a>';
-    }).join('') + OWN_BOARDS.map(([u, l]) => '<a class="tile" href="' + u + '"><h2>' + esc(l) + ' ↗</h2><div class="n">Its own CRM</div></a>').join('') + '</div>';
+    }).join('') + OWN_BOARDS.map(([u, l]) => '<a class="tile" href="' + u + '"><h2>' + esc(l) + ' ↗</h2><div class="n">Its own CRM</div></a>').join('') + '</div>' +
+      '<div style="margin:0 14px">' + partsAlertH(ALL) + outListH(ALL) + '</div>' + capacityH();
   }
 }
 function drawPipe(m) {
   const f = FLOWS[LINE], mine = ALL.filter(j => j.ln === LINE), by = f.cols.map(() => []);
   mine.forEach(j => { const c = colOf(f, j); if (c >= 0) by[c].push(j); });
   const owed = mine.filter(j => UNPAID.includes(j.stage)).length, later = laterOf(f, mine);
-  m.innerHTML = '<div class="stats">' + (f.note ? '<div class="st"><span>' + esc(f.note) + '</span></div>' : '') +
+  m.innerHTML = '<div style="margin:10px 14px 0">' + partsAlertH(mine) + outListH(mine) + '</div><div class="stats">' + (f.note ? '<div class="st"><span>' + esc(f.note) + '</span></div>' : '') +
     (owed ? '<div class="st"><b style="color:var(--red)">' + owed + '</b><span>Done, not paid yet</span></div>' : '') +
     (later ? '<a class="st" href="crm.html" style="text-decoration:none;color:inherit"><b>' + later + '</b><span>Call back later — open the call list</span></a>' : '') + '</div>' +
     '<div class="board">' + f.cols.map((c, i) => {
@@ -256,6 +291,10 @@ function drawPipe(m) {
       return '<div class="col' + (c.won ? ' won' : '') + '"><h3>' + esc(c.l) + '<i>' + list.length + '</i></h3>' + (list.slice(0, 60).map(j => card(j, f, i)).join('') || '<div class="empty">Nothing here</div>') +
         (list.length > 60 ? '<div class="empty">+ ' + (list.length - 60) + ' more</div>' : '') + '</div>';
     }).join('') + '</div>';
+}
+function outListH(list) {
+  const L = list.filter(j => j.outFor); if (!L.length) return '';
+  return '<div class="sec"><h3>🚗 Out of the garage (' + L.length + ')</h3>' + L.map(j => '<div style="font-size:13px"><span class="mono">' + esc(regOf(j)) + '</span> — ' + esc(j.outFor) + ' since ' + esc(j.outAt || '') + '</div>').join('') + '</div>';
 }
 function card(j, f, i) {
   const c = f.cols[i], nx = f.cols[i + 1], wait = Date.now() - (j.stageAt || j.created || Date.now());
@@ -274,6 +313,8 @@ function card(j, f, i) {
     (unpaid ? '<div class="step" style="color:var(--red)">£ Not paid yet</div>' : '') +
     (j.stage === 'authwait' ? '<div class="step" style="color:var(--red)">Waiting for the customer\'s yes: ring them</div>' : '') +
     (j.bookedFor ? '<div class="step">📅 ' + esc(j.bookedFor) + '</div>' : '') +
+    (j.outFor ? '<div class="step" style="color:var(--amber)">🚗 Out for ' + esc(j.outFor) + '</div>' : '') +
+    (LINE === 'bodywork' && ['checkin', 'inprog'].includes(j.stage) && !(j.checkIn && j.checkIn.photos && Object.values(j.checkIn.photos).some(a => (a || []).length)) ? '<div class="step" style="color:var(--red)">📷 No before photos yet</div>' : '') +
     '<div class="acts">' + nextBtn + photoBtn + (ph ? '<a href="tel:+' + ph + '">📞</a>' : '') +
     '<a href="index.html?job=' + encodeURIComponent(j.id) + '" target="_blank">Open</a></div></div>';
 }
