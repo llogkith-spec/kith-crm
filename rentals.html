@@ -61,6 +61,7 @@
       <button class="go" id="hSave">Book the hire</button>
       <div class="msg" id="hOut"></div>
     </div>
+    <div id="calBox"></div>
     <div id="bookList"></div>
   </section>
   <section id="tab-fleet" hidden>
@@ -146,6 +147,16 @@ function render() {
     '<div><b>' + D.bookings.filter(b => b.status === 'out' && b.to < t).length + '</b>overdue back</div>';
   $('hVeh').innerHTML = rental.length ? rental.map(v => '<option value="' + esc(v.reg) + '">' + esc(v.reg + ' · ' + v.model + (num(v.day) ? ' · £' + num(v.day) + '/day' : '') + (num(v.week) ? ' · £' + num(v.week) + '/wk' : '')) + '</option>').join('') : '<option value="">Add a rental vehicle in Fleet first</option>';
   calc();
+  // 24 Dec 2026 (IDEAS 32-33): who has which vehicle over the next 14 days; vehicles with no hire → the courier side
+  const days = []; for (let i = 0; i < 14; i++) { const d = new Date(Date.now() + i * 864e5); days.push(d.toISOString().slice(0, 10)); }
+  const act = D.fleet.filter(v => v.active !== false);
+  const onHire = (reg, day) => D.bookings.find(b => b.veh === reg && live(b) && b.from <= day && (b.to || b.from) >= day);
+  const idle = act.filter(v => v.use !== 'courier' && !onHire(v.reg, days[0]) && !onHire(v.reg, days[1]));
+  $('calBox').innerHTML = act.length ? '<h2>Next 14 days</h2><div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:11px"><tr><th style="text-align:left;padding:3px 6px">Vehicle</th>' +
+    days.map(d => '<th style="padding:3px 4px">' + d.slice(8) + '</th>').join('') + '</tr>' + act.map(v => '<tr><td style="padding:3px 6px;white-space:nowrap"><b>' + esc(v.reg) + '</b>' + (v.use === 'courier' ? ' <span class="sub">courier</span>' : '') + '</td>' +
+    days.map(d => { const b = onHire(v.reg, d); return '<td title="' + (b ? esc(b.name) : 'free') + '" style="padding:3px 4px;text-align:center;background:' + (b ? '#fde8c8' : v.use === 'courier' ? '#e3ecfb' : '#e6f4ea') + '">' + (b ? esc((b.name || '?').slice(0, 1)) : '') + '</td>'; }).join('') + '</tr>').join('') +
+    '</table></div><div class="sub">Orange = on hire · green = free · blue = courier</div>' +
+    (idle.length ? '<div class="card" style="margin-top:8px"><b>Free today and tomorrow — offer to the courier side:</b> ' + idle.map(v => esc(v.reg)).join(', ') + '</div>' : '') : '';
   const bs = D.bookings.filter(b => live(b) || b.to >= t).sort((a, b) => a.from.localeCompare(b.from));
   $('bookList').innerHTML = '<h2>Bookings</h2>' + (bs.length ? bs.map(b => {
     const late = b.status === 'out' && b.to < t;
