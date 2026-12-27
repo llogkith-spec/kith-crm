@@ -182,6 +182,7 @@ function cardH(c) {
     '<div style="margin-top:6px"><span class="pill ' + (c.stage === 'sold' ? 'ok' : '') + '">' + st[1] + '</span>' + (c.listedAt && c.stage !== 'sold' ? '<span class="pill ' + (d >= DROP_DAYS ? 'warn' : '') + '">' + d + ' days listed</span>' : '') +
       (c.stage !== 'sold' ? '<span class="pill ' + (clockDay(c) >= TRADE_DAYS ? 'bad' : clockDay(c) >= 7 ? 'warn' : '') + '">Day ' + clockDay(c) + ' of ' + CLOCK_DAYS + (c.arrivedAt ? '' : ' (from purchase — press Arrived)') + '</span>' : '') +
       (c.stage !== 'sold' && d >= EXIT_DAYS ? '<span class="pill bad">Day ' + d + ' — back to BCA or another way out</span>' : c.stage !== 'sold' && clockDay(c) >= TRADE_DAYS && !c.wholesaleOffered ? '<span class="pill bad">Day ' + clockDay(c) + ' — send to the trade team</span>' : '') +
+      (c.stage !== 'sold' ? flowPill(c) : '') +
       (num(c.prepSpent) > num(c.prep) && num(c.prep) > 0 ? '<span class="pill bad">Prep over what we expected (' + gbp(num(c.prepSpent)) + ' vs ' + gbp(num(c.prep)) + ') — send to the trade team</span>' : num(c.prepSpent || c.prep) > PREP_BUDGET ? '<span class="pill bad">Prep over £' + PREP_BUDGET + ' — trade team?</span>' : '') +
       (c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Offered abroad by Logan ' + esc(c.exportOffered) + '</span>' : '<span class="pill bad">Logan: offer it to your dealers abroad</span>') : '') +
       (c.stage !== 'sold' ? (function () { const n = vidCount(c), due = Math.min(VIDEO_TARGET, Math.ceil(VIDEO_TARGET * (clockDay(c) + 1) / CLOCK_DAYS)); return '<span class="pill ' + (n >= VIDEO_TARGET ? 'ok' : n < due ? 'warn' : '') + '">Videos ' + n + '/' + VIDEO_TARGET + (n < due ? ' — ' + (due - n) + ' behind' : '') + '</span>'; })() : '') +
@@ -192,7 +193,7 @@ function cardH(c) {
       (c.arrivedAt ? '' : '<button class="sm" onclick="arrived(\'' + c.id + '\')">🚚 Arrived</button>') + '<button class="sm" onclick="vidPlus(\'' + c.id + '\')">🎬 +1 video posted</button>' +
       '<button class="sm" onclick="exportMsg(\'' + c.id + '\')">🌍 Offer abroad (Logan)</button><button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Sent to trade team</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
       '<button class="sm" onclick="pickPhotos(\'' + c.id + '\')">📷 Website photos (' + (c.photos || []).length + ')</button><button class="sm" onclick="webInfo(\'' + c.id + '\')">' + (c.desc ? 'Website write-up ✓' : 'Website write-up…') + '</button>' +
-      '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
+      '<button class="sm" onclick="check200(\'' + c.id + '\')">' + (c.checkAt ? '200-point check ✓' : '200-point check done…') + '</button>' + (c.checkAt && !overBudget(c) ? '<button class="sm" onclick="bodyBud(\'' + c.id + '\')">Bodywork budget…</button><button class="sm" onclick="bodySpent(\'' + c.id + '\')">Bodywork spent…</button>' : '') + '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
     '<div class="sub" style="margin-top:8px"><b>Listed on:</b> ' + CHANNELS.map(([k, l]) => '<button class="v ' + (ch[k] ? 'on' : (c.stage !== 'bought' ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'channels\',\'' + k + '\')">' + (ch[k] ? '✓ ' : '') + l + '</button>').join(' ') + '</div>' +
     '<div class="vids">' + VIDEOS.map(([k, l]) => '<button class="v ' + (v[k] ? 'on' : (k === due ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'videos\',\'' + k + '\')" title="' + (v[k] ? 'Posted ' + esc(v[k]) : 'Tap when posted') + '">' + (v[k] ? '✓ ' : k === due ? '▶ today: ' : '') + esc(l) + '</button>').join('') + '</div>' +
     (c.stage === 'sold' && !c.bcaPaid ? '<div style="margin-top:6px"><button class="sm" onclick="mark(\'' + c.id + '\',\'bcaPaid\')">BCA finance paid</button></div>' : '') +
@@ -308,6 +309,26 @@ async function setStage(id, st) { await save(id, c => { c.stage = st; if (st ===
 async function tog(id, group, k) { await save(id, c => { c[group] = c[group] || {}; c[group][k] = c[group][k] ? '' : new Date().toLocaleDateString('en-GB'); if (group === 'channels' && !c.listedAt) { c.listedAt = new Date().toISOString(); if (c.stage === 'bought') c.stage = 'listed'; } }); load(); }
 async function drop(id) { const c = LIST.find(x => x.id === id); const p = prompt('New asking price £ (was ' + gbp(num(c.price)) + '). Then repost it as "just reduced".'); if (!p) return;
   await save(id, x => { x.priceHistory = (x.priceHistory || []).concat([{ was: x.price, at: new Date().toISOString() }]); x.price = num(p); x.droppedAt = new Date().toISOString(); }); load(); }
+/* 27 Dec (Logan): bought cars are costed at £40/h mechanical and £150 a panel (break even). The flow: car arrives →
+   listed straight away → 200-point check → mechanical work found over the prep budget = straight to the trade market;
+   within budget = bodywork may be done, with its own budget (default: what's left of the prep budget). */
+const BUY_LABOUR = 40, BUY_PANEL = 150;
+const bodyBudgetOf = c => c.bodyBudget != null && c.bodyBudget !== '' ? num(c.bodyBudget) : Math.max(0, num(c.prep) - num(c.checkMech));
+const overBudget = c => !!c.checkAt && num(c.prep) > 0 && num(c.checkMech) > num(c.prep);
+function flowPill(c) {
+  if (!c.listedAt && !(c.channels && Object.values(c.channels).some(Boolean))) return '<span class="pill bad">Next: list it now (before prep)</span>';
+  if (!c.checkAt) return '<span class="pill warn">Next: 200-point check</span>';
+  if (overBudget(c)) return '<span class="pill bad">Check found ' + gbp(num(c.checkMech)) + ' mechanical — over the ' + gbp(num(c.prep)) + ' budget. Send to the trade market</span>';
+  const bb = bodyBudgetOf(c), bs = num(c.bodySpent);
+  if (bs > bb) return '<span class="pill bad">Bodywork ' + gbp(bs) + ' — over its ' + gbp(bb) + ' budget. Trade market?</span>';
+  return '<span class="pill ok">Within budget — bodywork up to ' + gbp(bb) + (bs ? ' (' + gbp(bs) + ' spent)' : '') + ' at £' + BUY_PANEL + ' a panel</span>';
+}
+async function check200(id) {
+  const p = prompt('200-point check done. Mechanical work it needs, £ (parts + labour at £' + BUY_LABOUR + '/h):', '0'); if (p == null) return;
+  await save(id, c => { c.checkAt = new Date().toISOString().slice(0, 10); c.checkMech = num(p); }); load();
+}
+async function bodyBud(id) { const p = prompt('Bodywork budget for this car, £ (panels at £' + BUY_PANEL + ' each):'); if (p == null) return; await save(id, c => { c.bodyBudget = p === '' ? '' : num(p); }); load(); }
+async function bodySpent(id) { const p = prompt('Bodywork spent so far, £:'); if (p == null) return; await save(id, c => { c.bodySpent = num(p); }); load(); }
 async function spent(id) { const p = prompt('Prep spent so far £ (parts + labour):'); if (p == null) return; await save(id, c => { c.prepSpent = num(p); }); load(); }
 async function sold(id) {
   const p = prompt('Sold for £?'); if (!p) return;

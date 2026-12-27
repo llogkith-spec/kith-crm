@@ -3,7 +3,8 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- Car sales team: check who gets which brand (cars.html → sign in as Logan → 'edit who looks after which brand'); San and Tarson set their own PIN the first time they sign in.
+- Car sales team: brand split confirmed by Logan 27 Dec (Usman VW, Harith Audi, San SEAT/Cupra, Tarson Skoda). San and Tarson set their own PIN the first time they sign in.
+- **Sudha: clear the paid jobs (27 Dec, Logan).** accounts.html → To Collect → 🧹 Clear-up card, oldest first: found the money → tap Paid card / cash / bank / Insurer paid (records the full amount on the job); can't find it → No payment found (goes to the chase list). Never tap paid without seeing the money. Then Logan sees what's actually been made.
 - BCA max bid (bid.html → Settings): check the worst-case fault prices (first settings). BCA fees now = Gold estimate; the bot reads the exact Gold fee from each lot.
 - Cars for sale: on cars.html add 📷 Website photos + Website write-up to each car, and tick "Website" — then it shows on kithcars.com/cars-for-sale.
 - **IDEAS.md built 26 Dec (all but the messaging ones).** Answered 26 Dec (see FLOWS.md). Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
@@ -137,6 +138,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 27 Dec (Logan) BOUGHT CARS (dealership prep cost): mechanical labour £40/h fixed, bodywork £150 a panel (break even; customers pay £250). bid-calc.js labourRate 40 / panelCost 150. Flow on cars.html: arrives → listed straight away → 200-point check (enter the mechanical work it needs) → over the prep budget = send to the trade market; within budget = bodywork allowed, with its own budget (default = what's left of the prep budget, editable) and bodywork spent tracked.
+- 27 Dec (Logan) accounts clean-up: To Collect has a Clear-up card (oldest first, one-tap paid by method, 'No payment found' flag `noPayFound` on the job → chase list). Bookkeeper SOP v1 (PDF, sent to Logan in chat, not in this repo) makes the backlog the bookkeeper's first job with Sudha.
 - 27 Dec (Logan) FLEET labour: £50 + VAT/h for servicing and brakes, £60 + VAT/h for everything else (RETAIL: servicing and brakes £60 + VAT/h, every other mechanical job £70 + VAT/h). Fleet bodywork = retail panel − £50.
 - 27 Dec (Logan) car sales team: Usman, Harith, San, Tarson each sign in on cars.html with their own name + PIN; each is given a brand (default Usman VW, Harith Audi, San SEAT/Cupra, Tarson Skoda — Logan can edit) and sees their brand's found cars first with a 'new for you' count + a common-faults list. HATCHBACKS ONLY for now (row __carsales__).
 - 27 Dec (Logan): insurance work labour rate is £40–£50 an hour (+ VAT) by insurer — Clegg Gifford and Allianz pay £50, others £40 by default; labour TIMES always from Autodata. amc.html estimate step shows the rate for the claim's insurer.
@@ -395,6 +398,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: accounts.html To Collect — Clear-up card (oldest first, one-tap paid by card/cash/bank/insurer, 'No payment found' → chase list). cars.html — next-step flow (list → 200-point check → over budget = trade market, else bodywork budget). bid-calc £40/h, £150 a panel.
 27 Dec: cars.html — Usman / Harith / San / Tarson sign in with name + PIN, see their brand's found cars first with a 'new for you' count and a common-faults list; hatchbacks only; Logan can edit the brand split. NOW: fleet £50/£60 + VAT, retail £60/£70 + VAT.
 27 Dec: amc.html — insurer rate line moved below the estimate fields (no fields hidden).
 27 Dec: amc.html — estimate step shows the labour rate for the claim's insurer (Clegg Gifford / Allianz £50/h, others £40/h + VAT) and says labour times come from Autodata.
