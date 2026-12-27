@@ -21,7 +21,7 @@ Phone-call and trade jobs never get a price range — straight to the final esti
 
 ## Website funnel links (26 Dec 2026) — send every enquiry to its service's page
 servicing → kithcars.com/price-servicing · MOT → /price-mot · repairs → /price-repairs · bodywork → /price-bodywork ·
-tyres → /price-tyres · tuning / DPF → /price-tuning · exhaust → /price-exhaust · recovery → /price-recovery ·
+tyres → /price-tyres · tuning (Stage 1 / 2) → /price-tuning · cosmetic (coilovers, springs, starlight, alloys, body kits) → /price-cosmetic · exhaust → /price-exhaust · recovery → /price-recovery ·
 accident → /price-accident · hire → /price-hire · trade account → /trade-account · we buy your car → /we-buy-your-car.
 Add `?reg=…&name=…&phone=…` and the page fills them in. "Send link" on a job / Leads card does this and sets `linkSentAt`.
 

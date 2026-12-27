@@ -1993,8 +1993,9 @@ var AP_FUNNEL_RULES = [
   ['', /\b(accident|claim|non.?fault|hit (me|my)|crashed into)\b|\b(recovery|tow(ed|ing)?|broken? ?down|stranded|jump ?start)\b/i],
   ['we-buy-your-car', /\b(sell(ing)?|buy) (you |u )?(my|our|this) (car|van|vehicle)\b/i],
   ['price-hire', /\b(hire|rent|rental)\b.{0,25}\b(van|car|vehicle)\b|\b(van|car) (hire|rental)\b/i],
+  ['price-cosmetic', /star ?light|headliner|coilover|lowering spring|lowered|body ?kit|\balloys?\b/i],   // 27 Dec 2026 (Logan): cosmetic page
   ['price-bodywork', /body ?work|\bpanel\b|bumper|\bwing\b|respray|\bpaint|\bdents?\b|\bdented\b|scratch|scuff|bonnet|tailgate/i],
-  ['price-tuning', /re-?map|\bstage ?[12]\b|tuning|\bdpf\b|ad ?blue|coilover|lowering/i],
+  ['price-tuning', /re-?map|\bstage ?[12]\b|tuning|\bdpf\b|ad ?blue/i],
   ['price-exhaust', /exhaust|back ?box|downpipe|de-?cat|silencer|catalytic/i],
   ['price-tyres', /\btyres?\b|\btires?\b|puncture/i],
   ['price-servicing', /\bservic(e|ing)\b|oil change/i],

@@ -18368,13 +18368,15 @@ function carBack(id){const j=jobs.find(x=>x.id===id);if(!j)return;const w=j.outF
 // (opens WhatsApp with the message ready — you press send) with their reg / name / phone filled in, and marks linkSentAt
 // so the job shows in the 30-minute call pile if they don't finish it.
 const FUNNEL_PAGE={service:'price-servicing',mechanical:'price-repairs',bodywork:'price-bodywork',tyres:'price-tyres',tuning:'price-tuning',sub:'price-tuning',exhaust:'price-exhaust',fleet:'trade-account',recovery:'price-recovery',accident:'price-accident',rental:'price-hire',webuy:'we-buy-your-car'};
+const COSMETIC_RX=/star ?light|headliner|coilover|lowering spring|lowered|body ?kit|\balloys?\b/i;   // 27 Dec 2026 (Logan): cosmetic page
+function funnelPage(line,j){j=j||{};return COSMETIC_RX.test([j.work,j.job,j.notes,j.desc].filter(Boolean).join(' '))?'price-cosmetic':(FUNNEL_PAGE[line]||'price-repairs');}
 function funnelUrl(line,j){
   const q=new URLSearchParams();j=j||{};
   if(j.reg)q.set('reg',String(j.reg).replace(/\s/g,'').toUpperCase());
   if(j.name)q.set('name',String(j.name).split(' ')[0]);
   if(j.phone)q.set('phone',String(j.phone).replace(/\s/g,''));
   if(j.id)q.set('ref',j.id);   // 26 Dec: the form fills in THIS job, not a second one
-  return 'https://www.kithcars.com/'+(FUNNEL_PAGE[line]||'price-repairs')+(q.toString()?'?'+q.toString():'');
+  return 'https://www.kithcars.com/'+funnelPage(line,j)+(q.toString()?'?'+q.toString():'');
 }
 function funnelMsg(line,j){
   const first=String((j&&j.name)||'').split(' ')[0];
@@ -18393,7 +18395,7 @@ function sendFunnel(id){
   const num=String(j.phone||'').replace(/^0/,'44').replace(/\D/g,'');
   if(!num){alert('No phone number on this job.');return;}
   window.open('https://wa.me/'+num+'?text='+encodeURIComponent(funnelMsg(line,j)),'_blank');
-  j.linkSentAt=Date.now();j.log=j.log||[];j.log.push({t:ts(),s:'\ud83d\udd17 Website funnel link sent ('+(FUNNEL_PAGE[line]||'price-repairs')+')'+(currentUser?' ['+currentUser.name+']':'')});save(j);
+  j.linkSentAt=Date.now();j.log=j.log||[];j.log.push({t:ts(),s:'\ud83d\udd17 Website funnel link sent ('+funnelPage(line,j)+')'+(currentUser?' ['+currentUser.name+']':'')});save(j);
   try{forceRenderDetail();}catch(e){renderDetail();}
 }
 function healthCheckH(j){return historyLinkH(j)+checkInH(j)+outBackH(j)+'<div style="padding:0 0 4px">'+jobSheetCrmH(j)+'</div>'+healthCheckOnlyH(j);}
