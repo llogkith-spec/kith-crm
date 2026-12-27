@@ -366,13 +366,15 @@ const SCRIPTS = {
 // (opens WhatsApp with the message ready — you press send) with their reg / name / phone filled in, and marks linkSentAt
 // so the job shows in the 30-minute call pile if they don't finish it.
 const FUNNEL_PAGE={service:'price-servicing',mechanical:'price-repairs',bodywork:'price-bodywork',tyres:'price-tyres',tuning:'price-tuning',sub:'price-tuning',exhaust:'price-exhaust',fleet:'trade-account',recovery:'price-recovery',accident:'price-accident',rental:'price-hire',webuy:'we-buy-your-car'};
+const COSMETIC_RX=/star ?light|headliner|coilover|lowering spring|lowered|body ?kit|\balloys?\b/i;   // 27 Dec 2026 (Logan): cosmetic page
+function funnelPage(line,j){j=j||{};return COSMETIC_RX.test([j.work,j.job,j.notes,j.desc].filter(Boolean).join(' '))?'price-cosmetic':(FUNNEL_PAGE[line]||'price-repairs');}
 function funnelUrl(line,j){
   const q=new URLSearchParams();j=j||{};
   if(j.reg)q.set('reg',String(j.reg).replace(/\s/g,'').toUpperCase());
   if(j.name)q.set('name',String(j.name).split(' ')[0]);
   if(j.phone)q.set('phone',String(j.phone).replace(/\s/g,''));
   if(j.id)q.set('ref',j.id);   // 26 Dec: the form fills in THIS job, not a second one
-  return 'https://www.kithcars.com/'+(FUNNEL_PAGE[line]||'price-repairs')+(q.toString()?'?'+q.toString():'');
+  return 'https://www.kithcars.com/'+funnelPage(line,j)+(q.toString()?'?'+q.toString():'');
 }
 function funnelMsg(line,j){
   const first=String((j&&j.name)||'').split(' ')[0];
@@ -383,7 +385,7 @@ async function sendFunnel(id) {
   if (!num) { toast('No phone number on this job'); return; }
   window.open('https://wa.me/' + num + '?text=' + encodeURIComponent(funnelMsg(LINE, j)), '_blank');
   const r = (await get('jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at'))[0]; if (!r) return;
-  const d = r.data; d.linkSentAt = Date.now(); d.log = (d.log || []).concat([{ t: new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), s: '🔗 Website funnel link sent (' + (FUNNEL_PAGE[LINE] || '') + ') [' + (ME === KithCore.BOSS ? 'Logan' : ME) + ']' }]);
+  const d = r.data; d.linkSentAt = Date.now(); d.log = (d.log || []).concat([{ t: new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), s: '🔗 Website funnel link sent (' + funnelPage(LINE, j) + ') [' + (ME === KithCore.BOSS ? 'Logan' : ME) + ']' }]);
   const res = await fetch(SB + '/rest/v1/jobs?id=eq.' + encodeURIComponent(id) + '&updated_at=eq.' + encodeURIComponent(r.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data: d, updated_at: new Date().toISOString() }) });
   toast(res.ok ? 'Link marked as sent' : 'Sent, but not marked — try again'); await load(); draw();
 }
