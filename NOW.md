@@ -136,7 +136,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
-- 27 Dec (Logan): insurance work labour rate is £40–£50 an hour (+ VAT) depending on the insurer — amc.html estimate step has an 'Insurer labour rate' box per claim.
+- 27 Dec (Logan): insurance work labour rate is £40–£50 an hour (+ VAT) by insurer — Clegg Gifford and Allianz pay £50, others £40 by default; labour TIMES always from Autodata. amc.html estimate step shows the rate for the claim's insurer.
 - 27 Dec (Logan): KITH has a BCA GOLD account. Calculator fee bands = 50% of BCA's published Blue (standard) April 2026 table + Gold Assured report (£52 + VAT) — e.g. £5,000 hammer → ~£476, £7,000 → ~£518. The bot's real per-lot Gold fee overrides it.
 - 27 Dec (Logan): Logan IS the export team — on arrival the cars board tells him to offer the car to his dealers abroad (button copies the message).
 - 27 Dec (Logan): our COST for bought-car work — mechanical labour £50/hour, bodywork £190 a panel (customers pay £250). One merged morning car bot (Car Hunter) does the sums; the 07:39 Daily BCA search is switched off.
@@ -392,6 +392,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: amc.html — estimate step shows the labour rate for the claim's insurer (Clegg Gifford / Allianz £50/h, others £40/h + VAT) and says labour times come from Autodata.
 27 Dec: amc.html — estimate step records the insurer's labour rate (£40–£50 + VAT, by insurer).
 27 Dec: bid-calc — BCA fee bands for a Gold account (half of BCA's April 2026 standard table + £52+VAT Assured report).
 27 Dec: cars.html — export step is Logan: 'Logan: offer it to your dealers abroad' + 🌍 Offer abroad button (copies the message).
