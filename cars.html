@@ -137,14 +137,14 @@ function cardH(c) {
       (c.stage !== 'sold' ? '<span class="pill ' + (clockDay(c) >= TRADE_DAYS ? 'bad' : clockDay(c) >= 7 ? 'warn' : '') + '">Day ' + clockDay(c) + ' of ' + CLOCK_DAYS + (c.arrivedAt ? '' : ' (from purchase — press Arrived)') + '</span>' : '') +
       (c.stage !== 'sold' && d >= EXIT_DAYS ? '<span class="pill bad">Day ' + d + ' — back to BCA or another way out</span>' : c.stage !== 'sold' && clockDay(c) >= TRADE_DAYS && !c.wholesaleOffered ? '<span class="pill bad">Day ' + clockDay(c) + ' — send to the trade team</span>' : '') +
       (num(c.prepSpent) > num(c.prep) && num(c.prep) > 0 ? '<span class="pill bad">Prep over what we expected (' + gbp(num(c.prepSpent)) + ' vs ' + gbp(num(c.prep)) + ') — send to the trade team</span>' : num(c.prepSpent || c.prep) > PREP_BUDGET ? '<span class="pill bad">Prep over £' + PREP_BUDGET + ' — trade team?</span>' : '') +
-      (c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Export team told ' + esc(c.exportOffered) + '</span>' : '<span class="pill bad">Tell the export team (dealers abroad)</span>') : '') +
+      (c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Offered abroad by Logan ' + esc(c.exportOffered) + '</span>' : '<span class="pill bad">Logan: offer it to your dealers abroad</span>') : '') +
       (c.stage !== 'sold' ? (function () { const n = vidCount(c), due = Math.min(VIDEO_TARGET, Math.ceil(VIDEO_TARGET * (clockDay(c) + 1) / CLOCK_DAYS)); return '<span class="pill ' + (n >= VIDEO_TARGET ? 'ok' : n < due ? 'warn' : '') + '">Videos ' + n + '/' + VIDEO_TARGET + (n < due ? ' — ' + (due - n) + ' behind' : '') + '</span>'; })() : '') +
       (c.stage === 'sold' && !c.bcaPaid && c.boughtAt ? '<span class="pill bad">Pay BCA finance</span>' : '') + (c.bcaPaid ? '<span class="pill ok">BCA paid ' + esc(c.bcaPaid) + '</span>' : '') +
       (c.wholesaleOffered ? '<span class="pill">Wholesale ' + esc(c.wholesaleOffered) + '</span>' : '') +
       (dropDue ? '<span class="pill bad">Price drop + repost "just reduced"</span>' : '') + (c.soldFor ? '<span class="pill ok">Sold ' + gbp(num(c.soldFor)) + ' · profit ' + gbp(profit(c)) + '</span>' : '') + '</div>' +
     (c.stage !== 'sold' ? '<div style="margin-top:6px">' + STAGES.filter(s => s[0] !== c.stage && s[0] !== 'sold').map(s => '<button class="sm" onclick="setStage(\'' + c.id + '\',\'' + s[0] + '\')">' + s[1] + '</button>').join('') +
       (c.arrivedAt ? '' : '<button class="sm" onclick="arrived(\'' + c.id + '\')">🚚 Arrived</button>') + '<button class="sm" onclick="vidPlus(\'' + c.id + '\')">🎬 +1 video posted</button>' +
-      '<button class="sm" onclick="exportMsg(\'' + c.id + '\')">Export team told</button><button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Sent to trade team</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
+      '<button class="sm" onclick="exportMsg(\'' + c.id + '\')">🌍 Offer abroad (Logan)</button><button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Sent to trade team</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
       '<button class="sm" onclick="pickPhotos(\'' + c.id + '\')">📷 Website photos (' + (c.photos || []).length + ')</button><button class="sm" onclick="webInfo(\'' + c.id + '\')">' + (c.desc ? 'Website write-up ✓' : 'Website write-up…') + '</button>' +
       '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
     '<div class="sub" style="margin-top:8px"><b>Listed on:</b> ' + CHANNELS.map(([k, l]) => '<button class="v ' + (ch[k] ? 'on' : (c.stage !== 'bought' ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'channels\',\'' + k + '\')">' + (ch[k] ? '✓ ' : '') + l + '</button>').join(' ') + '</div>' +
@@ -252,7 +252,7 @@ async function vidPlus(id) { await save(id, c => { c.videoCount = num(c.videoCou
 async function exportMsg(id) {
   const c = LIST.find(x => x.id === id); const t = 'IN STOCK — ' + [c.year, c.model].filter(Boolean).join(' ') + (c.miles ? ', ' + num(c.miles).toLocaleString('en-GB') + ' miles' : '') + (c.price ? ', £' + num(c.price).toLocaleString('en-GB') : '') + '. Photos: https://www.kithcars.com/cars-for-sale#car=' + c.id + ' — KITH Cars, London.';
   try { await navigator.clipboard.writeText(t); } catch (e) {}
-  if (!confirm('Message copied — send it to the export team (dealers abroad):\n\n' + t + '\n\nMark the export team as told?')) return;
+  if (!confirm('Message copied — Logan, send it to your dealers abroad:\n\n' + t + '\n\nMark it as offered abroad?')) return;
   await save(id, x => { x.exportOffered = new Date().toLocaleDateString('en-GB'); }); load();
 }
 async function mark(id, k) { await save(id, c => { c[k] = c[k] ? '' : new Date().toLocaleDateString('en-GB'); }); load(); }

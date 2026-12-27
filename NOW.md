@@ -3,7 +3,6 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- Export team: who are they / how do we reach them (WhatsApp group, email list)? cars.html copies a ready message for now.
 - BCA max bid (bid.html → Settings): check the BCA buyer-fee bands against a real BCA invoice, and the worst-case fault prices — they're first settings.
 - Cars for sale: on cars.html add 📷 Website photos + Website write-up to each car, and tick "Website" — then it shows on kithcars.com/cars-for-sale.
 - **IDEAS.md built 26 Dec (all but the messaging ones).** Answered 26 Dec (see FLOWS.md). Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
@@ -137,6 +136,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 27 Dec (Logan): Logan IS the export team — on arrival the cars board tells him to offer the car to his dealers abroad (button copies the message).
 - 27 Dec (Logan): our COST for bought-car work — mechanical labour £50/hour, bodywork £190 a panel (customers pay £250). One merged morning car bot (Car Hunter) does the sums; the 07:39 Daily BCA search is switched off.
 - 27 Dec (Logan) dealership flow: BCA is paid through BCA finance once the car is sold. Collection is always the recovery team (planning a local recovery company near each BCA site). Salesperson presses Yes when it's a hot seller that hits the margins → they set BCA's own auto-bid (proxy bid) to the max bid — we never bid by bot. 2-week clock from arrival: list everywhere, 20 videos, export team told on arrival; day 10 not set up/sold → trade team; prep over what we expected → trade team.
 - 27 Dec (Logan): the car bot must work EVERYTHING out — AutoTrader market value, BCA's real buyer fee, each BCA-listed fault priced worst case from real parts prices + our labour, prep, recovery, fixed costs, margin. Bot drops cars on cars.html → '🔎 Found by the bot' via window.kithAddFound([...]) (row __carsfound__) with max bid + walk-away; Usman + Harith press 'We bought it' / 'Not for us'.
@@ -390,6 +390,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: cars.html — export step is Logan: 'Logan: offer it to your dealers abroad' + 🌍 Offer abroad button (copies the message).
 27 Dec: bid-calc — our costs: mechanical labour £50/h, bodywork £190 a panel.
 27 Dec: cars.html — Arrived button + Day X of 14 clock, videos X/20 (+1), 'Tell the export team' on arrival (copies the message), day 10 → trade team, prep over expected → trade team, 'Pay BCA finance' on sold; Found list: Yes — bid (set BCA auto-bid to max) → Won / Lost.
 27 Dec: cars.html — '🔎 Found by the bot' tab: window.kithAddFound() takes the bot's cars (AutoTrader value, real BCA fee table, faults with parts + labour, prep, recovery, fixed) and shows max bid / walk-away; 'We bought it' moves it into stock. bid-calc takes real repairs + fee tables.
