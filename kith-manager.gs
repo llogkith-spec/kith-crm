@@ -387,6 +387,7 @@ function mgrStep(out, now, fast) {
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   apSafe(function () { aiPayList(R); });               // 14 Dec: one numbered 'have these been paid?' list (10:00 + 15:00)
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
+  apSafe(function () { bfStep(R); });                   // 2j00. 27 Dec: live bank feed (Metro + Revolut) — off until BANKSYNC_KEY is set
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
   apSafe(function () { aiCashForecast(R); });
   apSafe(function () { aiTillCount(R); });
@@ -3953,11 +3954,117 @@ function mgPaidCommand(R, p, text) {
 // receipt and has no reason gets asked about — one at a time — to accounts (Sudha): "£250 went out on 3 Dec to EURO
 // CAR PARTS — what was it for?". Her reply (swipe or plain) is saved on the line (why, whyBy, whyAt, kc) and shows in
 // the Bank tab. No answer after 3 asks (4 h apart) → Logan told, next one. "Don't know" → Logan told.
+// 27 Dec 2026 (Logan: "let's get this all done" — live bank feeds). Every 4 hours 07:00–21:00 the payments on the linked
+// Metro / Revolut accounts are read from BankSync (read-only open banking; it can't move money) and added to the same
+// kith_bank_tx lines the statement PDFs make, so the Bank tab, Aisha's matching, bills and forecast all just work.
+//   • OFF until Script Property BANKSYNC_KEY is set (scope banks:read). The key never goes in this public repo.
+//   • An account is only read once we know which one it is: its last 4 digits match an uploaded statement, or somebody
+//     picks it in Accounts → Bank. So a personal account linked by mistake is never pulled in.
+//   • Never counted twice: a payment already there from a PDF (same account, direction and amount, within 3 days) is
+//     linked, not added. Existing lines are never overwritten. Pending payments wait until they clear.
+//   • Any failed read stops that account before anything is saved, and the next run picks the same days up again.
+// State: row __bankfeed__ { kind:'feed', at, accounts:{ id:{bank,name,no4,acct,ignore,from,to,at,added,err} }, claims:{ feedId:[rowId,date] } }
+var BF = { url: 'https://api.banksync.io/v1', every: 4 * 3600e3, from: 7 * 60, to: 21 * 60, first: 60, overlap: 10, near: 3, pages: 20 };
+function bfRows() {
+  var out = [];
+  for (var off = 0; off < 60000; off += 1000) {
+    var r = apSb('kith_bank_tx?select=id,data&order=id.desc&limit=1000&offset=' + off);
+    if (!r || r.code >= 300 || !Array.isArray(r.data)) throw new Error('could not read the bank lines');
+    out = out.concat(r.data); if (r.data.length < 1000) return out;
+  }
+  throw new Error('too many bank lines');
+}
+function bfGet(path) {
+  var res = UrlFetchApp.fetch(BF.url + path, { method: 'get', headers: { 'X-API-Key': apProp('BANKSYNC_KEY') }, muteHttpExceptions: true }), c = res.getResponseCode(), d = null;
+  try { d = JSON.parse(res.getContentText()); } catch (e) {}
+  if (c >= 300 || !d || d.success === false || !Array.isArray(d.data)) throw new Error(c === 401 || c === 403 ? 'BankSync refused the key' : 'bank feed error ' + c);
+  return d;
+}
+function bfDays(a, b) { return Math.round(Math.abs(Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5); }
+function bfShift(d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function bfPayee(s) { return String(s || '').replace(/^\s*(outward faster payment|faster payment (?:out|in)|inward payment|standing order|direct debit|card payment(?: refund)?|bill payment|transfer (?:to|from)|to)\s+/i, '').trim(); }
+// One BankSync payment → our line, or null if it isn't ready (pending, no amount, not sterling)
+function bfLine(t, bank, acct, now) {
+  var amt = parseFloat(t.amount) || 0, deb = Math.abs(parseFloat(t.debitAmount) || 0), cre = Math.abs(parseFloat(t.creditAmount) || 0);
+  var dir = deb && !cre ? 'out' : cre && !deb ? 'in' : amt < 0 ? 'out' : 'in', val = Math.round(Math.abs(amt || deb || cre) * 100) / 100, date = String(t.date || '').slice(0, 10);
+  if (t.pending || !t.id || !val || !/^\d{4}-\d{2}-\d{2}$/.test(date) || (t.currency && t.currency !== 'GBP')) return null;
+  var desc = apOneLine(t.originalDescription || t.description || '', 200), ref = apOneLine(t.reference || '', 120);
+  return { kind: 'tx', id: 'BTX-F-' + String(t.id).replace(/[^A-Za-z0-9_-]/g, ''), src: 'feed', fid: String(t.id), bank: bank, acct: acct, date: date, seq: 0, type: '', desc: desc, dir: dir, amount: val, fee: 0,
+    payee: bfPayee(t.merchantName || t.description || desc) || desc, ref: ref, importedAt: apTs(new Date(now)), importedBy: 'Bank feed' };
+}
+// Which of these lines are new? Exact dates are paired first, then 1, 2 and 3 days apart; one stored line pairs once.
+function bfNew(lines, rows, claims, acct, from) {
+  var ids = {}, taken = {}, inFeed = {}, fresh = lines.filter(function (l) { inFeed[l.fid] = 1; return true; });
+  rows.forEach(function (r) { ids[r.id] = 1; });
+  Object.keys(claims).forEach(function (f) { taken[claims[f][0]] = 1; });
+  fresh = fresh.filter(function (l) { if (ids[l.id] || claims[l.fid]) return false; ids[l.id] = 1; return true; });
+  var pool = rows.map(function (r) { return r.data; }).filter(function (d) { return d && d.kind === 'tx' && d.acct === acct && !taken[d.id] &&
+    (d.src === 'feed' ? !inFeed[d.fid] && d.date >= from : d.date >= bfShift(from, -BF.near)); });
+  for (var gap = 0; gap <= BF.near; gap++) fresh = fresh.filter(function (l) {
+    for (var i = 0; i < pool.length; i++) { var d = pool[i];
+      if (d.dir === l.dir && Math.abs((parseFloat(d.amount) || 0) - l.amount) < 0.005 && bfDays(d.date, l.date) === gap) { claims[l.fid] = [d.id, l.date]; pool.splice(i, 1); return false; } }
+    return true; });
+  return fresh;
+}
+function bfPull(R, st, rows) {
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), stm = {}, total = 0, bad = [], pick = [];
+  rows.forEach(function (r) { var d = r.data; if (d && d.kind === 'stmt' && d.acct) stm[d.acct] = { bank: d.bank, no4: String(d.acctNo || '').slice(-4) || (stm[d.acct] || {}).no4 || '' }; });
+  bfGet('/banks').data.forEach(function (b) {
+    var bank = /metro/i.test(b.name) ? 'Metro' : /revolut/i.test(b.name) ? 'Revolut' : String(b.name || 'Bank'), down = b.connectionStatus && b.connectionStatus.connected === false;
+    if (down) bad.push(bank + ' needs reconnecting in BankSync');
+    var list = down ? [] : apSafe(function () { return bfGet('/banks/' + encodeURIComponent(b.id) + '/accounts').data; }, null);
+    if (!list) { bad.push(bank + ' could not be read'); return; }
+    list.forEach(function (a) {
+      if (a.currency && a.currency !== 'GBP') return;
+      var c = st.accounts[a.id] = st.accounts[a.id] || {}; c.bank = bank; c.name = apOneLine(a.accountName || a.accountType || '', 40); c.no4 = String(a.accountNumber || '').replace(/\D/g, '').slice(-4);
+      if (c.ignore) return;
+      if (!c.acct && c.no4.length === 4) { var hit = Object.keys(stm).filter(function (k) { return stm[k].bank === bank && stm[k].no4 === c.no4; }); if (hit.length === 1) c.acct = hit[0]; }
+      if (!c.acct) { pick.push(bank + (c.no4 ? ' ··' + c.no4 : '')); return; }
+      try {
+        var from = bfShift(c.to || today, c.to ? -BF.overlap : -BF.first), base = '/banks/' + encodeURIComponent(b.id) + '/accounts/' + encodeURIComponent(a.id) + '/transactions?from=' + from + '&to=' + today;
+        var got = [], cur = '', more = true, part = false;
+        for (var n = 0; more; n++) {
+          if (n >= BF.pages) throw new Error('too many pages');
+          var d = bfGet(base + (cur ? '&cursor=' + encodeURIComponent(cur) : '')), m = d.meta || {}; got = got.concat(d.data); part = part || !!m.partial;
+          more = !!m.hasMore; if (more && (!m.cursor || m.cursor === cur)) throw new Error('the feed stopped part-way'); cur = m.cursor || '';
+        }
+        var lines = got.map(function (t) { return bfLine(t, bank, c.acct, R.now); }).filter(Boolean), claims = JSON.parse(JSON.stringify(st.claims)), fresh = bfNew(lines, rows, claims, c.acct, from);
+        for (var i = 0; i < fresh.length; i += 200) {
+          var w = apSb('kith_bank_tx', { method: 'post', prefer: 'resolution=ignore-duplicates,return=minimal', body: fresh.slice(i, i + 200).map(function (l) { return { id: l.id, data: l, updated_at: new Date().toISOString() }; }) });
+          if (!w || w.code >= 300) throw new Error('could not save the bank lines');
+        }
+        fresh.forEach(function (l) { rows.push({ id: l.id, data: l }); });
+        st.claims = claims; c.from = c.from || from; if (!part) c.to = today; c.at = R.now; c.added = fresh.length; c.err = part ? 'only part of the payments came through' : ''; total += fresh.length;
+      } catch (e) { c.err = String(e.message || e).slice(0, 120); bad.push(c.acct + ': ' + c.err); }
+    });
+  });
+  return { total: total, bad: bad, pick: pick };
+}
+function bfStep(R) {
+  if (!R.live || !apProp('BANKSYNC_KEY')) return;
+  var Pp = PropertiesService.getScriptProperties(), mins = mgLondonMins(R.now);
+  if (mins < BF.from || mins > BF.to || R.now < +(Pp.getProperty('BF_NEXT') || 0)) return;
+  Pp.setProperty('BF_NEXT', String(R.now + 3600e3));                                  // if this run dies, try again in an hour
+  var st = { kind: 'feed', accounts: {}, claims: {} }, out;
+  try {
+    var rows = bfRows(), old = rows.filter(function (r) { return r.id === '__bankfeed__'; })[0];
+    if (old && old.data) { st = JSON.parse(JSON.stringify(old.data)); st.accounts = st.accounts || {}; st.claims = st.claims || {}; }
+    out = bfPull(R, st, rows); st.err = ''; Pp.setProperty('BF_NEXT', String(R.now + (out.bad.length ? 3600e3 : BF.every)));
+  } catch (e) { st.err = String(e.message || e).slice(0, 120); out = { total: 0, bad: [st.err], pick: [] }; }
+  var cut = bfShift(apLondon(new Date(R.now), 'yyyy-MM-dd'), -90); Object.keys(st.claims).forEach(function (f) { if (st.claims[f][1] < cut) delete st.claims[f]; });
+  var nowRow = apSb('kith_bank_tx?select=id,data&id=eq.__bankfeed__'), now = nowRow && Array.isArray(nowRow.data) && nowRow.data[0] && nowRow.data[0].data;
+  if (now && now.accounts) Object.keys(now.accounts).forEach(function (k) { var a = st.accounts[k], b = now.accounts[k]; if (!a) return; if (b.acct) a.acct = b.acct; a.ignore = !!b.ignore; });   // picked in the app meanwhile
+  st.at = R.now;
+  apSb('kith_bank_tx', { method: 'post', prefer: 'resolution=merge-duplicates,return=minimal', body: [{ id: '__bankfeed__', data: st, updated_at: new Date().toISOString() }] });
+  if (out.total) R._bankTx = null;
+  var say = out.bad.concat(out.pick.length ? ['choose which account this is in Accounts → Bank: ' + out.pick.join(', ')] : []);
+  if (say.length && R.logan && R.now - +(Pp.getProperty('BF_SAID') || 0) > 864e5) { Pp.setProperty('BF_SAID', String(R.now)); R.sayNow(R.logan, '🏦 Bank feed: ' + say.join('; ') + '.', null, 'Aisha'); }
+}
 var AI_BANK = { from: '09:30', to: '18:30', days: 45, reAskMs: 4 * 3600e3, tries: 3 };
 function aiBankTx(R) {
   if (R._bankTx) return R._bankTx;
-  var res = apSb('kith_bank_tx?select=id,data&order=id.desc&limit=1000');
-  R._bankTx = (res && res.code < 300 && Array.isArray(res.data)) ? res.data.filter(function (r) { return r && r.data && /^[^_]/.test(r.id) && !/^(SUPACCT|SNOOZE)-/.test(r.id); })
+  var rows = apSafe(function () { return bfRows(); }, null);   // 27 Dec: every page — the first 1,000 rows alone missed lines
+  R._bankTx = rows ? rows.filter(function (r) { return r && r.data && /^[^_]/.test(r.id) && !/^(SUPACCT|SNOOZE)-/.test(r.id); })
     .map(function (r) { var t = r.data; t.id = t.id || r.id; return t; }) : [];
   return R._bankTx;
 }

@@ -17,10 +17,12 @@ function world(opts) {
   const UrlFetchApp = { fetch(url, o) {
     o = o || {}; const method = (o.method || 'get').toLowerCase(); const body = o.payload ? JSON.parse(o.payload) : null;
     const u = new URL(url); const q = u.searchParams;
+    if (u.hostname === 'api.banksync.io') { (opts.bfCalls = opts.bfCalls || []).push(url); return resp.apply(null, opts.banksync(u)); }
     if (u.pathname.endsWith('/rest/v1/kith_bank_tx')) {                      // the accounts app's bank statement lines
       const id = (q.get('id') || '').replace(/^eq\./, '');
-      if (method === 'get') return resp(200, Object.keys(bank).filter(k => !id || k === id).map(k => ({ id: k, data: bank[k] })));
+      if (method === 'get') { const of = +q.get('offset') || 0, all = Object.keys(bank).filter(k => !id || k === id).map(k => ({ id: k, data: bank[k] })); return resp(200, all.slice(of, of + Math.min(+q.get('limit') || 1000, 1000))); }
       if (method === 'patch') { bank[id] = body.data; return resp(200, [{ id, data: body.data }]); }
+      if (method === 'post') { if (opts.bankSaveFails && body[0].id !== '__bankfeed__') return resp(500, null); body.forEach(r => { if (/merge/.test((o.headers || {}).Prefer || '') || !bank[r.id]) bank[r.id] = JSON.parse(JSON.stringify(r.data)); }); return resp(201, null); }
       return resp(405, null);
     }
     if (!u.pathname.endsWith('/rest/v1/jobs')) return resp(404, null);
@@ -2984,6 +2986,39 @@ console.log('143. A job card for a reg that already has a live job does not make
   w2.staffSays(L, '2026-12-15T14:00:20Z', 'YR20KVE\nNeil 07700900333\nOil and filter change');
   w2.ctx.mgrStep({ notes: [] }, T('2026-12-15T14:00:25Z'), true);
   ok(!Object.keys(w2.rows).map(id => w2.rows[id].data).some(d => d && d.reg === 'YR20KVE' && d.stage === 'intake'), 'live job for that reg → no duplicate made');
+}
+
+console.log('144. Live bank feed: off without a key, right account only, never twice, nothing lost (27 Dec)');
+{
+  const tx = (id, date, amount, d, x) => Object.assign({ id, date, amount, description: d, originalDescription: d, currency: 'GBP', pending: false, debitAmount: amount < 0 ? -amount : 0, creditAmount: amount > 0 ? amount : 0 }, x || {});
+  let feed = [tx('f1', '2026-12-10', -50, 'Card Payment TEST PARTS'), tx('f2', '2026-12-11', -50, 'TEST PARTS'), tx('f3', '2026-12-12', 200, 'Inward Payment J TESTER', { reference: 'AB12CDE' }), tx('f4', '2026-12-14', -9, 'PENDING SHOP', { pending: true }), tx('f5', '2026-12-13', -5, 'EURO SHOP', { currency: 'EUR' })];
+  let mode = 'ok';
+  const bs = u => { const p = u.pathname;
+    if (mode === 'down') return [500, null];
+    if (p === '/v1/banks') return [200, { success: true, data: [{ id: 'b1', name: 'Metro Bank Business', connectionStatus: { connected: mode !== 'expired' } }] }];
+    if (p.endsWith('/accounts')) return [200, { success: true, data: [{ id: 'a1', accountNumber: '****1111', accountName: 'Business', currency: 'GBP' }, { id: 'a2', accountNumber: '****9999', accountName: 'Personal', currency: 'GBP' }] }];
+    const c = u.searchParams.get('cursor'); if (mode === 'half') return c ? [500, null] : [200, { success: true, data: feed.slice(0, 2), meta: { count: 2, hasMore: true, cursor: 'x' } }];
+    return c ? [200, { success: true, data: feed.slice(2), meta: { hasMore: false, cursor: null } }] : [200, { success: true, data: feed.slice(0, 2), meta: { hasMore: true, cursor: 'x' } }]; };
+  const seedBank = () => { const b = { 'STMT-1': { kind: 'stmt', id: 'STMT-1', bank: 'Metro', acct: 'Metro Current', acctNo: '00001111', from: '2026-11-01', to: '2026-12-10' },
+    'BTX-pdf': { kind: 'tx', id: 'BTX-pdf', bank: 'Metro', acct: 'Metro Current', date: '2026-12-10', dir: 'out', amount: 50, payee: 'Test Parts', cat: 'Parts', confirmed: true } };
+    for (let i = 0; i < 1100; i++) b['RATE-' + i] = { kind: 'rate' }; return b; };
+  const o = { bank: seedBank(), props: {}, banksync: bs }, w = world(o); w.run('2026-12-15T10:00:00Z'); ok(!o.bfCalls, 'no key → BankSync never called');
+  const o2 = { bank: seedBank(), props: { BANKSYNC_KEY: 'k' }, banksync: bs }, w2 = world(o2), F = () => Object.values(w2.bank).filter(d => d.src === 'feed');
+  w2.run('2026-12-15T10:00:00Z');
+  ok(F().length === 2 && F().every(d => d.acct === 'Metro Current'), 'two new lines, both pages read; the PDF one, pending and euro left out (' + F().length + ')');
+  ok(F().some(d => d.fid === 'f3' && d.dir === 'in' && d.amount === 200 && d.ref === 'AB12CDE' && d.payee === 'J TESTER'), 'money in, reference and payee right');
+  ok(w2.bank['BTX-pdf'].cat === 'Parts' && w2.bank['BTX-pdf'].confirmed, 'the PDF line is untouched');
+  const st = () => w2.bank.__bankfeed__; ok(st().claims.f1 && st().claims.f1[0] === 'BTX-pdf' && !st().accounts.a2.acct && !st().accounts.a2.to, 'same payment linked; the unknown account is not read');
+  ok(!o2.bfCalls.some(x => /accounts\/a2\/transactions/.test(x)), 'personal account payments never asked for');
+  const n = o2.bfCalls.length; w2.run('2026-12-15T11:00:00Z'); ok(o2.bfCalls.length === n, 'not again within 4 hours');
+  feed = feed.map(t => t.id === 'f4' ? Object.assign({}, t, { pending: false }) : t); w2.run('2026-12-15T14:30:00Z');
+  ok(F().length === 3 && F().some(d => d.fid === 'f4'), 'a cleared payment arrives, nothing doubles');
+  mode = 'half'; const to = st().accounts.a1.to; feed.push(tx('f6', '2026-12-16', -70, 'NEXT')); w2.run('2026-12-17T10:00:00Z');
+  ok(F().length === 3 && st().accounts.a1.to === to && /bank feed error/.test(st().accounts.a1.err), 'a half-read feed saves nothing and keeps its place');
+  mode = 'ok'; w2.run('2026-12-17T11:30:00Z'); ok(F().length === 4 && st().accounts.a1.to === '2026-12-17' && !st().accounts.a1.err, 'next run catches up');
+  mode = 'expired'; w2.run('2026-12-18T10:30:00Z'); ok(w2.outbox().some(m => /needs reconnecting/.test(m.text)) || /needs reconnecting/.test(JSON.stringify(w2.rows)), 'Logan told when the bank needs reconnecting');
+  const o3 = { bank: seedBank(), props: { BANKSYNC_KEY: 'k' }, banksync: bs, bankSaveFails: true }, w3 = world(o3); mode = 'ok'; w3.run('2026-12-15T10:00:00Z');
+  ok(!w3.bank.__bankfeed__.accounts.a1.to && !Object.keys(w3.bank.__bankfeed__.claims).length, 'a failed save is not counted as done');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
