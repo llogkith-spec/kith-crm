@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- Car sales team: check who gets which brand (cars.html → sign in as Logan → 'edit who looks after which brand'); San and Tarson set their own PIN the first time they sign in.
 - BCA max bid (bid.html → Settings): check the worst-case fault prices (first settings). BCA fees now = Gold estimate; the bot reads the exact Gold fee from each lot.
 - Cars for sale: on cars.html add 📷 Website photos + Website write-up to each car, and tick "Website" — then it shows on kithcars.com/cars-for-sale.
 - **IDEAS.md built 26 Dec (all but the messaging ones).** Answered 26 Dec (see FLOWS.md). Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
@@ -136,6 +137,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 27 Dec (Logan) FLEET labour: £50 + VAT/h for servicing and brakes, £60 + VAT/h for everything else (RETAIL: servicing and brakes £60 + VAT/h, every other mechanical job £70 + VAT/h). Fleet bodywork = retail panel − £50.
+- 27 Dec (Logan) car sales team: Usman, Harith, San, Tarson each sign in on cars.html with their own name + PIN; each is given a brand (default Usman VW, Harith Audi, San SEAT/Cupra, Tarson Skoda — Logan can edit) and sees their brand's found cars first with a 'new for you' count + a common-faults list. HATCHBACKS ONLY for now (row __carsales__).
 - 27 Dec (Logan): insurance work labour rate is £40–£50 an hour (+ VAT) by insurer — Clegg Gifford and Allianz pay £50, others £40 by default; labour TIMES always from Autodata. amc.html estimate step shows the rate for the claim's insurer.
 - 27 Dec (Logan): KITH has a BCA GOLD account. Calculator fee bands = 50% of BCA's published Blue (standard) April 2026 table + Gold Assured report (£52 + VAT) — e.g. £5,000 hammer → ~£476, £7,000 → ~£518. The bot's real per-lot Gold fee overrides it.
 - 27 Dec (Logan): Logan IS the export team — on arrival the cars board tells him to offer the car to his dealers abroad (button copies the message).
@@ -392,6 +395,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: cars.html — Usman / Harith / San / Tarson sign in with name + PIN, see their brand's found cars first with a 'new for you' count and a common-faults list; hatchbacks only; Logan can edit the brand split. NOW: fleet £50/£60 + VAT, retail £60/£70 + VAT.
 27 Dec: amc.html — insurer rate line moved below the estimate fields (no fields hidden).
 27 Dec: amc.html — estimate step shows the labour rate for the claim's insurer (Clegg Gifford / Allianz £50/h, others £40/h + VAT) and says labour times come from Autodata.
 27 Dec: amc.html — estimate step records the insurer's labour rate (£40–£50 + VAT, by insurer).
