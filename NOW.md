@@ -392,6 +392,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: amc.html — insurer rate line moved below the estimate fields (no fields hidden).
 27 Dec: amc.html — estimate step shows the labour rate for the claim's insurer (Clegg Gifford / Allianz £50/h, others £40/h + VAT) and says labour times come from Autodata.
 27 Dec: amc.html — estimate step records the insurer's labour rate (£40–£50 + VAT, by insurer).
 27 Dec: bid-calc — BCA fee bands for a Gold account (half of BCA's April 2026 standard table + £52+VAT Assured report).
