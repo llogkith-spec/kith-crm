@@ -79,6 +79,12 @@ const DAY = 864e5, DROP_DAYS = 21;
 // 24 Dec 2026 (Logan, FLOWS.md): not sold in 14 days → wholesale trade group at a discount; day 20 → back to BCA or another way out.
 // Mechanical check first: over the £1,000 prep budget → back to BCA. The export team offers each car to dealers abroad.
 const WHOLESALE_DAYS = 14, EXIT_DAYS = 20, PREP_BUDGET = 1000;
+/* 27 Dec 2026 (Logan): 2-week clock from the day the car ARRIVES — list it everywhere, post 20 videos, export team told on
+   arrival; not set up / not sold by day 10 (a week and a half) → trade team; prep over what we expected → trade team.
+   BCA is paid through BCA finance once the car is sold. */
+const CLOCK_DAYS = 14, TRADE_DAYS = 10, VIDEO_TARGET = 20;
+const clockDay = c => Math.floor((Date.now() - Date.parse(c.arrivedAt || c.boughtAt || c.at)) / DAY);
+const vidCount = c => num(c.videoCount) + Object.keys(c.videos || {}).filter(k => /^v\d$/.test(k) && c.videos[k]).length;
 const STAGES = [['bought', 'Bought'], ['listed', 'Photos + listed'], ['prep', 'In prep'], ['ready', 'Ready'], ['reserved', 'Reserved'], ['sold', 'Sold']];
 const VIDEOS = [['v1', '1 · Five things I love + price'], ['v2', '2 · Built for the buyer'], ['v3', '3 · Ours vs AutoTrader'], ['v4', '4 · Walkaround + interior'], ['v5', '5 · Cold start + test drive'], ['v6', '6 · Proof: history + prep'], ['v7', '7 · Last call: price + finance'], ['cine', 'Cinematic'], ['sold', '"Sold" handover']];
 const CHANNELS = [['web', 'Website'], ['at', 'AutoTrader'], ['social', 'Social']];
@@ -128,17 +134,22 @@ function cardH(c) {
     '<div class="sub">Bought ' + (c.buy ? gbp(num(c.buy)) : '—') + ' by ' + esc(c.by || '?') + ' · prep ' + gbp(num(c.prepSpent || c.prep)) + ' · asking <b>' + (c.price ? gbp(num(c.price)) : '—') + '</b>' +
       (c.at_retail ? ' · AutoTrader ' + gbp(num(c.at_retail)) : '') + (c.wbac ? ' · WBAC ' + gbp(num(c.wbac)) : '') + ' · margin <b style="color:' + (margin > 0 ? 'var(--green)' : 'var(--red)') + '">' + gbp(margin) + '</b></div>' +
     '<div style="margin-top:6px"><span class="pill ' + (c.stage === 'sold' ? 'ok' : '') + '">' + st[1] + '</span>' + (c.listedAt && c.stage !== 'sold' ? '<span class="pill ' + (d >= DROP_DAYS ? 'warn' : '') + '">' + d + ' days listed</span>' : '') +
-      (c.stage !== 'sold' && d >= EXIT_DAYS ? '<span class="pill bad">Day ' + d + ' — back to BCA or another way out</span>' : c.stage !== 'sold' && d >= WHOLESALE_DAYS ? '<span class="pill bad">Day ' + d + ' — offer to the wholesale trade group (discount)</span>' : '') +
-      (num(c.prepSpent || c.prep) > PREP_BUDGET ? '<span class="pill bad">Prep over £' + PREP_BUDGET + ' — back to BCA?</span>' : '') +
-      (c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Offered abroad ' + esc(c.exportOffered) + '</span>' : '<span class="pill warn">Not offered to export dealers yet</span>') : '') +
+      (c.stage !== 'sold' ? '<span class="pill ' + (clockDay(c) >= TRADE_DAYS ? 'bad' : clockDay(c) >= 7 ? 'warn' : '') + '">Day ' + clockDay(c) + ' of ' + CLOCK_DAYS + (c.arrivedAt ? '' : ' (from purchase — press Arrived)') + '</span>' : '') +
+      (c.stage !== 'sold' && d >= EXIT_DAYS ? '<span class="pill bad">Day ' + d + ' — back to BCA or another way out</span>' : c.stage !== 'sold' && clockDay(c) >= TRADE_DAYS && !c.wholesaleOffered ? '<span class="pill bad">Day ' + clockDay(c) + ' — send to the trade team</span>' : '') +
+      (num(c.prepSpent) > num(c.prep) && num(c.prep) > 0 ? '<span class="pill bad">Prep over what we expected (' + gbp(num(c.prepSpent)) + ' vs ' + gbp(num(c.prep)) + ') — send to the trade team</span>' : num(c.prepSpent || c.prep) > PREP_BUDGET ? '<span class="pill bad">Prep over £' + PREP_BUDGET + ' — trade team?</span>' : '') +
+      (c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Export team told ' + esc(c.exportOffered) + '</span>' : '<span class="pill bad">Tell the export team (dealers abroad)</span>') : '') +
+      (c.stage !== 'sold' ? (function () { const n = vidCount(c), due = Math.min(VIDEO_TARGET, Math.ceil(VIDEO_TARGET * (clockDay(c) + 1) / CLOCK_DAYS)); return '<span class="pill ' + (n >= VIDEO_TARGET ? 'ok' : n < due ? 'warn' : '') + '">Videos ' + n + '/' + VIDEO_TARGET + (n < due ? ' — ' + (due - n) + ' behind' : '') + '</span>'; })() : '') +
+      (c.stage === 'sold' && !c.bcaPaid && c.boughtAt ? '<span class="pill bad">Pay BCA finance</span>' : '') + (c.bcaPaid ? '<span class="pill ok">BCA paid ' + esc(c.bcaPaid) + '</span>' : '') +
       (c.wholesaleOffered ? '<span class="pill">Wholesale ' + esc(c.wholesaleOffered) + '</span>' : '') +
       (dropDue ? '<span class="pill bad">Price drop + repost "just reduced"</span>' : '') + (c.soldFor ? '<span class="pill ok">Sold ' + gbp(num(c.soldFor)) + ' · profit ' + gbp(profit(c)) + '</span>' : '') + '</div>' +
     (c.stage !== 'sold' ? '<div style="margin-top:6px">' + STAGES.filter(s => s[0] !== c.stage && s[0] !== 'sold').map(s => '<button class="sm" onclick="setStage(\'' + c.id + '\',\'' + s[0] + '\')">' + s[1] + '</button>').join('') +
-      '<button class="sm" onclick="mark(\'' + c.id + '\',\'exportOffered\')">Offered abroad</button><button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Offered to wholesale</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
+      (c.arrivedAt ? '' : '<button class="sm" onclick="arrived(\'' + c.id + '\')">🚚 Arrived</button>') + '<button class="sm" onclick="vidPlus(\'' + c.id + '\')">🎬 +1 video posted</button>' +
+      '<button class="sm" onclick="exportMsg(\'' + c.id + '\')">Export team told</button><button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Sent to trade team</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
       '<button class="sm" onclick="pickPhotos(\'' + c.id + '\')">📷 Website photos (' + (c.photos || []).length + ')</button><button class="sm" onclick="webInfo(\'' + c.id + '\')">' + (c.desc ? 'Website write-up ✓' : 'Website write-up…') + '</button>' +
       '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
     '<div class="sub" style="margin-top:8px"><b>Listed on:</b> ' + CHANNELS.map(([k, l]) => '<button class="v ' + (ch[k] ? 'on' : (c.stage !== 'bought' ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'channels\',\'' + k + '\')">' + (ch[k] ? '✓ ' : '') + l + '</button>').join(' ') + '</div>' +
     '<div class="vids">' + VIDEOS.map(([k, l]) => '<button class="v ' + (v[k] ? 'on' : (k === due ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'videos\',\'' + k + '\')" title="' + (v[k] ? 'Posted ' + esc(v[k]) : 'Tap when posted') + '">' + (v[k] ? '✓ ' : k === due ? '▶ today: ' : '') + esc(l) + '</button>').join('') + '</div>' +
+    (c.stage === 'sold' && !c.bcaPaid ? '<div style="margin-top:6px"><button class="sm" onclick="mark(\'' + c.id + '\',\'bcaPaid\')">BCA finance paid</button></div>' : '') +
     (c.shareFrom ? '<div class="sub" style="margin-top:6px">Buyer sent by <b>' + esc(c.shareFrom) + '</b> → £100 garage credit' + (c.shareCredit ? ' (owed)' : '') + '</div>' : '') +
     '</div>';
 }
@@ -216,17 +227,33 @@ function foundH(c) {
     '<details><summary class="sub">How the bid is worked out</summary><div class="sub">Sell at ' + gbp(num(c.saleAfter)) + '<br>Standard prep ' + gbp(num(c.prep)) + (c.prepLines || []).map(l => '<br>&nbsp;· ' + esc(l)).join('') +
       (c.repairs || []).map(r => '<br>' + esc((r.fault || '') + ' → ' + (r.job || '')) + ': parts ' + gbp(num(r.parts)) + ' + labour ' + gbp(num(r.labour))).join('') +
       '<br>Recovery from BCA ' + gbp(num(c.transport)) + '<br>Ads, storage, fixed ' + gbp(num(c.fixed)) + '<br>BCA fee ' + gbp(num(c.fee)) + ' · margin £1,000' + (c.botNote ? '<br><i>' + esc(c.botNote) + '</i>' : '') + '</div></details>' +
-    '<div style="margin-top:6px"><button class="sm" onclick="foundBought(\'' + c.id + '\')">✅ We bought it</button><button class="sm" onclick="foundDone(\'' + c.id + '\',\'skipped\')">✖ Not for us</button><button class="sm" onclick="location.href=\'bid.html\'">Check in the calculator</button></div></div>';
+    (c.bidding ? '<div class="pill warn" style="display:block;white-space:normal;margin-top:6px">Yes by ' + esc(c.bidding) + ' — set BCA\u2019s auto-bid (proxy bid) to ' + (c.maxBid ? gbp(c.maxBid) : 'the max bid') + ' on the lot, then press Won or Lost</div>' : '') +
+    '<div style="margin-top:6px">' + (c.bidding ? '' : '<button class="sm" onclick="foundYes(\'' + c.id + '\')">👍 Yes — bid</button>') + '<button class="sm" onclick="foundBought(\'' + c.id + '\')">✅ Won it</button><button class="sm" onclick="foundDone(\'' + c.id + '\',\'' + (c.bidding ? 'lost' : 'skipped') + '\')">' + (c.bidding ? '✖ Lost' : '✖ Not for us') + '</button><button class="sm" onclick="location.href=\'bid.html\'">Check in the calculator</button></div></div>';
+}
+async function foundYes(id) {
+  const f = FOUND.find(x => x.id === id); if (!f) return;
+  if (f.warn && f.warn.length && !confirm('Warnings on this car:\n- ' + f.warn.join('\n- ') + '\n\nStill say yes?')) return;
+  const who = prompt('Your name (who said yes)?', ''); if (!who) return;
+  await casRow('__carsfound__', d => { const c = (d.list || []).find(x => x.id === id); if (!c) return null; c.bidding = who.trim(); c.yesAt = new Date().toISOString(); return d; }); load();
 }
 async function foundDone(id, why) { await casRow('__carsfound__', d => { const c = (d.list || []).find(x => x.id === id); if (!c) return null; c.done = why; c.doneAt = new Date().toISOString(); return d; }); load(); }
 async function foundBought(id) {
   const f = FOUND.find(x => x.id === id); if (!f) return; const ham = prompt('Hammer price at BCA £?', f.maxBid || ''); if (!ham) return;
   const h = num(ham), fee = f.bcaFees ? KithBid.bcaFee(Object.assign({}, KithBid.DEFAULTS, { bcaFees: f.bcaFees.map(b => [b[0] == null ? Infinity : b[0], b[1]]) }), h) : KithBid.bcaFee(KithBid.DEFAULTS, h);
   const prep = num(f.prep) + (f.repairs || []).reduce((a, r) => a + num(r.parts) + num(r.labour), 0);
-  const c = { id: 'CAR' + Date.now().toString(36), reg: f.reg || '', model: [f.make, f.model, f.spec].filter(Boolean).join(' '), year: f.year || '', miles: f.mileage || '', by: 'Usman + Harith',
+  const c = { id: 'CAR' + Date.now().toString(36), reg: f.reg || '', model: [f.make, f.model, f.spec].filter(Boolean).join(' '), year: f.year || '', miles: f.mileage || '', by: f.bidding || 'Usman + Harith', bcaFinance: true,
     buy: h + fee + num(f.transport), prep, price: num(f.saleAfter || f.atTop), at_retail: num(f.atTop), stage: 'bought', videos: {}, channels: {}, at: new Date().toISOString(), boughtAt: new Date().toISOString(), lot: f.link || '' };
   await casRow('__cars__', d => { d.list = [c].concat(d.list || []).slice(0, 1000); return d; });
   await foundDone(id, 'bought');
+}
+async function arrived(id) { await save(id, c => { c.arrivedAt = new Date().toISOString(); }); load(); }
+async function vidPlus(id) { await save(id, c => { c.videoCount = num(c.videoCount) + 1; }); load(); }
+// Export team: copy a ready message (no auto-send while WhatsApp is paused) and mark it told
+async function exportMsg(id) {
+  const c = LIST.find(x => x.id === id); const t = 'IN STOCK — ' + [c.year, c.model].filter(Boolean).join(' ') + (c.miles ? ', ' + num(c.miles).toLocaleString('en-GB') + ' miles' : '') + (c.price ? ', £' + num(c.price).toLocaleString('en-GB') : '') + '. Photos: https://www.kithcars.com/cars-for-sale#car=' + c.id + ' — KITH Cars, London.';
+  try { await navigator.clipboard.writeText(t); } catch (e) {}
+  if (!confirm('Message copied — send it to the export team (dealers abroad):\n\n' + t + '\n\nMark the export team as told?')) return;
+  await save(id, x => { x.exportOffered = new Date().toLocaleDateString('en-GB'); }); load();
 }
 async function mark(id, k) { await save(id, c => { c[k] = c[k] ? '' : new Date().toLocaleDateString('en-GB'); }); load(); }
 // Each stock car's own video (VSL) — sent to everyone who asks about that car
