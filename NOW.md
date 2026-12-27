@@ -3,7 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- BCA max bid (bid.html → Settings): check the BCA buyer-fee bands against a real BCA invoice, and the worst-case fault prices — they're first settings.
+- BCA max bid (bid.html → Settings): check the worst-case fault prices (first settings). BCA fees now = Gold estimate; the bot reads the exact Gold fee from each lot.
 - Cars for sale: on cars.html add 📷 Website photos + Website write-up to each car, and tick "Website" — then it shows on kithcars.com/cars-for-sale.
 - **IDEAS.md built 26 Dec (all but the messaging ones).** Answered 26 Dec (see FLOWS.md). Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
 - Go-ahead for the website + Sarah side of FLOWS.md (service links, "happy with this price?", 30-min call pile). WhatsApp paused / Twilio stopped until then.
@@ -136,6 +136,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 27 Dec (Logan): KITH has a BCA GOLD account. Calculator fee bands = 50% of BCA's published Blue (standard) April 2026 table + Gold Assured report (£52 + VAT) — e.g. £5,000 hammer → ~£476, £7,000 → ~£518. The bot's real per-lot Gold fee overrides it.
 - 27 Dec (Logan): Logan IS the export team — on arrival the cars board tells him to offer the car to his dealers abroad (button copies the message).
 - 27 Dec (Logan): our COST for bought-car work — mechanical labour £50/hour, bodywork £190 a panel (customers pay £250). One merged morning car bot (Car Hunter) does the sums; the 07:39 Daily BCA search is switched off.
 - 27 Dec (Logan) dealership flow: BCA is paid through BCA finance once the car is sold. Collection is always the recovery team (planning a local recovery company near each BCA site). Salesperson presses Yes when it's a hot seller that hits the margins → they set BCA's own auto-bid (proxy bid) to the max bid — we never bid by bot. 2-week clock from arrival: list everywhere, 20 videos, export team told on arrival; day 10 not set up/sold → trade team; prep over what we expected → trade team.
@@ -390,6 +391,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: bid-calc — BCA fee bands for a Gold account (half of BCA's April 2026 standard table + £52+VAT Assured report).
 27 Dec: cars.html — export step is Logan: 'Logan: offer it to your dealers abroad' + 🌍 Offer abroad button (copies the message).
 27 Dec: bid-calc — our costs: mechanical labour £50/h, bodywork £190 a panel.
 27 Dec: cars.html — Arrived button + Day X of 14 clock, videos X/20 (+1), 'Tell the export team' on arrival (copies the message), day 10 → trade team, prep over expected → trade team, 'Pay BCA finance' on sold; Found list: Yes — bid (set BCA auto-bid to max) → Won / Lost.
