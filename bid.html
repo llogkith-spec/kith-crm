@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH Cars — BCA max bid</title>
+<script src="kith-core.js?v=20261129"></script>
+<script src="bid-calc.js?v=20261227"></script>
+<style>
+  :root { --ink:#1a1a2e; --dim:#6b6b7b; --line:#e4e4ea; --gold:#b8860b; --green:#2e7d32; --red:#c62828; --amber:#e65100; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f6f8; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 16px; }
+  h1 { margin:0; font-size:19px; } .sub { color:var(--dim); font-size:13px; }
+  main { max-width:820px; margin:0 auto; padding:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:12px; font-weight:700; color:var(--dim); margin:8px 0 3px; }
+  input, select { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .row3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  button { font:inherit; font-weight:700; border:0; border-radius:8px; padding:10px 14px; cursor:pointer; }
+  .go { background:var(--ink); color:#fff; width:100%; margin-top:12px; }
+  .sm { padding:5px 9px; font-size:12px; background:#fff; border:1px solid var(--line); margin:2px 2px 0 0; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; padding:1px 8px; border-radius:20px; background:#eef; margin-right:4px; }
+  .ok { background:#e8f5e9; color:var(--green); } .warn { background:#fff3e0; color:var(--amber); } .bad { background:#ffebee; color:var(--red); }
+  .vids { display:flex; flex-wrap:wrap; gap:4px; margin-top:8px; }
+  .v { font-size:11px; padding:4px 7px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .v.on { background:#e8f5e9; border-color:#a5d6a7; color:var(--green); font-weight:700; }
+  .v.due { border-color:var(--amber); color:var(--amber); font-weight:700; }
+  .kpi { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; } .kpi div { background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-size:13px; } .kpi b { font-size:20px; display:block; }
+  .msg { font-size:13px; margin-top:8px; }
+  .filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; } .filters button { background:#fff; border:1px solid var(--line); padding:6px 10px; font-size:13px; } .filters button.on { background:var(--ink); color:#fff; }
+</style>
+<style>.big{font-size:30px;font-weight:800}.res{display:grid;grid-template-columns:1fr 1fr;gap:10px}.res>div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.f{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}.f input[type=checkbox]{width:auto}.f input.q{width:60px}.f small{color:var(--dim);margin-left:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right}</style>
+</head>
+<body>
+<header><h1>BCA max bid</h1><div class="sub">Only hot sellers (14 days or less) · sale price − prep − faults (worst case) − recovery − ads/fixed − margin − BCA fee = your bid · <a href="cars.html">Cars board</a></div></header>
+<main>
+<div class="card">
+  <div class="row"><div><label for="reg">Reg / car</label><input id="reg" placeholder="e.g. VW Golf 1.5 TSI 2020"></div><div><label for="days">AutoTrader days to sell</label><input id="days" inputmode="numeric" placeholder="e.g. 9"></div></div>
+  <div class="row3"><div><label for="mv">Market value £ (AutoTrader, similar cars)</label><input id="mv" inputmode="decimal"></div><div><label for="sell">We'll sell at £</label><input id="sell" inputmode="decimal" placeholder="= market value"></div><div><label for="cap">CAP clean £</label><input id="cap" inputmode="decimal"></div></div>
+  <div class="row3"><div><label for="site">BCA site</label><select id="site"></select></div><div><label for="miles">Miles to Hackbridge</label><input id="miles" inputmode="numeric"></div><div><label for="wbac">We Buy Any Car £ (info)</label><input id="wbac" inputmode="decimal"></div></div>
+</div>
+<div class="card"><b>Faults on the BCA report</b> <span class="sub">— each priced at the worst case</span><div id="faults"></div></div>
+<div class="card"><div class="row3"><div><label for="prep">Prep £ (standard)</label><input id="prep" inputmode="decimal"></div><div><label for="ads">Ads £</label><input id="ads" inputmode="decimal"></div><div><label for="fixed">Storage + other fixed £</label><input id="fixed" inputmode="decimal"></div></div></div>
+<div class="res"><div><div class="sub">Max bid (£<span id="mt"></span> margin)</div><div class="big" id="bid">—</div><div class="sub" id="bidfee"></div></div><div><div class="sub">Walk away above (£<span id="mm"></span> margin)</div><div class="big" id="walk">—</div><div class="sub" id="walkfee"></div></div></div>
+<div class="card" style="margin-top:12px"><div id="warn"></div><table id="brk"></table><button class="go" id="won">We won it → add to the cars board</button><div class="msg" id="out"></div></div>
+<details class="card"><summary><b>Settings</b> — fault prices, BCA fees, margins</summary><div id="cfgBox" class="sub"></div><button class="go" id="cfgSave">Save settings</button><div class="msg" id="cfgOut"></div></details>
+</main>
+<script>
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const $ = id => document.getElementById(id), esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[£,\s]/g, '')); return isNaN(n) ? 0 : n; }, gbp = n => '£' + Math.round(n).toLocaleString('en-GB');
+let CFG = JSON.parse(JSON.stringify(KithBid.DEFAULTS));
+async function getRow(id) { const r = await (await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H })).json(); return r && r[0]; }
+async function casRow(id, mutate) {
+  for (let i = 0; i < 6; i++) { const row = await getRow(id);
+    if (!row) { const d = mutate({}); const r = await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=minimal' }, H), body: JSON.stringify({ id, data: d, updated_at: new Date().toISOString() }) }); if (r.ok) return true; continue; }
+    const d = mutate(JSON.parse(JSON.stringify(row.data || {})));
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data: d, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) return true; await new Promise(r => setTimeout(r, 400)); }
+  return false;
+}
+function drawForm() {
+  $('site').innerHTML = '<option value="">Pick the BCA site…</option>' + CFG.sites.map(s => '<option value="' + s[2] + '">' + esc(s[1]) + ' (~' + s[2] + ' mi)</option>').join('') + '<option value="other">Other — type the miles</option>';
+  $('faults').innerHTML = CFG.faults.map(f => '<label class="f"><input type="checkbox" data-f="' + f[0] + '"> ' + esc(f[1]) + (f[5] === 'q' ? ' <input class="q" data-q="' + f[0] + '" inputmode="numeric" value="1">' : '') + '<small>' + (f[2] ? gbp(f[2]) + (f[5] === 'q' ? ' each' : '') + ' · ' : '') + esc(f[4] || '') + '</small></label>').join('');
+  $('prep').placeholder = CFG.prepBase; $('ads').placeholder = CFG.ads; $('fixed').placeholder = CFG.otherFixed; $('mt').textContent = CFG.marginTarget; $('mm').textContent = CFG.marginMin;
+  $('cfgBox').innerHTML = '<label>Margin aim / minimum £</label><div class="row"><input id="cMT" value="' + CFG.marginTarget + '"><input id="cMM" value="' + CFG.marginMin + '"></div>' +
+    '<label>Standard prep £ · ads £ · storage + other fixed £</label><div class="row3"><input id="cPB" value="' + CFG.prepBase + '"><input id="cAD" value="' + CFG.ads + '"><input id="cOF" value="' + CFG.otherFixed + '"></div>' +
+    '<label>BCA buyer fee (inc VAT) — up to hammer £ : fee £, one per line</label><textarea id="cFees" rows="5" style="width:100%;font:inherit">' + CFG.bcaFees.map(b => (b[0] === Infinity || b[0] === null ? 'over' : b[0]) + ' : ' + b[1]).join('\n') + '</textarea>' +
+    '<label>Fault worst-case prices £</label>' + CFG.faults.map((f, i) => '<div class="row" style="align-items:center"><span>' + esc(f[1]) + '</span><input data-fp="' + i + '" value="' + (f[3] ? Math.round(f[3] * 100) + '%' : f[2]) + '"></div>').join('');
+}
+function input() {
+  const faults = {}; document.querySelectorAll('[data-f]').forEach(c => { if (c.checked) { const q = document.querySelector('[data-q="' + c.dataset.f + '"]'); faults[c.dataset.f] = q ? (num(q.value) || 1) : true; } });
+  return { marketValue: num($('mv').value), salePrice: num($('sell').value) || num($('mv').value), capClean: num($('cap').value), daysToSell: num($('days').value), miles: num($('miles').value), faults,
+           prepBase: $('prep').value === '' ? null : num($('prep').value), ads: $('ads').value === '' ? undefined : num($('ads').value), otherFixed: $('fixed').value === '' ? undefined : num($('fixed').value) };
+}
+let LAST = null;
+function run() {
+  const i = input(); if (!i.salePrice) { $('bid').textContent = '—'; $('walk').textContent = '—'; $('brk').innerHTML = ''; $('warn').innerHTML = '<span class="sub">Put in the market value to see the bid.</span>'; return; }
+  const r = KithBid.calc(i, CFG); LAST = { i, r };
+  $('bid').textContent = r.bid ? gbp(r.bid) : 'Leave it'; $('bidfee').textContent = r.bid ? '+ BCA fee ' + gbp(r.bidFee) + ' = ' + gbp(r.bid + r.bidFee) + ' all in' : '';
+  $('walk').textContent = r.walk ? gbp(r.walk) : 'Leave it'; $('walkfee').textContent = r.walk ? '+ BCA fee ' + gbp(r.walkFee) : '';
+  $('warn').innerHTML = r.warn.map(w => '<div class="pill bad" style="display:block;margin-bottom:6px;white-space:normal">' + esc(w) + '</div>').join('');
+  $('brk').innerHTML = '<tr><td>We sell at</td><td>' + gbp(r.sale) + '</td></tr>' + (r.valueCut ? '<tr><td>Less ' + Math.round(r.valueCut * 100) + '% (history / Cat)</td><td>' + gbp(r.saleAfter) + '</td></tr>' : '') +
+    '<tr><td>Standard prep</td><td>−' + gbp(r.prep - r.faultLines.reduce((a, l) => a + l[1], 0)) + '</td></tr>' + r.faultLines.map(l => '<tr><td>' + esc(l[0]) + '</td><td>−' + gbp(l[1]) + '</td></tr>').join('') +
+    '<tr><td>Recovery from BCA</td><td>−' + gbp(r.recovery) + '</td></tr><tr><td>Ads, storage, fixed</td><td>−' + gbp(r.fixed) + '</td></tr><tr><td>Margin</td><td>−' + gbp(CFG.marginTarget) + '</td></tr><tr><td>BCA fee</td><td>−' + gbp(r.bidFee) + '</td></tr><tr><td><b>Max bid</b></td><td><b>' + (r.bid ? gbp(r.bid) : '—') + '</b></td></tr>';
+}
+document.addEventListener('input', e => { if (e.target.closest('#cfgBox')) return; if (e.target.id === 'mv' && !$('sell').value) {} run(); });
+document.addEventListener('change', e => { if (e.target.id === 'site') { if (e.target.value && e.target.value !== 'other') $('miles').value = e.target.value; else if (e.target.value === 'other') $('miles').focus(); } if (!e.target.closest('#cfgBox')) run(); });
+$('won').onclick = async () => {
+  if (!LAST) return; const ham = prompt('What did it go for at BCA (hammer price £)?', LAST.r.bid || ''); if (!ham) return;
+  const h = num(ham), fee = KithBid.bcaFee(CFG, h), buy = h + fee + LAST.r.recovery;
+  const c = { id: 'CAR' + Date.now().toString(36), reg: $('reg').value.trim(), model: $('reg').value.trim(), buy, prep: LAST.r.prep, price: LAST.r.saleAfter, at_retail: LAST.i.marketValue, wbac: num($('wbac').value),
+    by: 'Usman + Harith', stage: 'bought', videos: {}, channels: {}, at: new Date().toISOString(), boughtAt: new Date().toISOString(), bid: { hammer: h, fee, recovery: LAST.r.recovery, faults: LAST.r.faultLines.map(l => l[0]) } };
+  const ok = await casRow('__cars__', d => { d.list = [c].concat(d.list || []).slice(0, 1000); return d; });
+  $('out').innerHTML = ok ? '<span style="color:var(--green)">✓ Added to the cars board (bought all-in ' + gbp(buy) + '). Photos and listing next.</span>' : '<span style="color:var(--red)">Could not save</span>';
+};
+$('cfgSave').onclick = async () => {
+  const c = JSON.parse(JSON.stringify(CFG)); c.marginTarget = num($('cMT').value); c.marginMin = num($('cMM').value); c.prepBase = num($('cPB').value); c.ads = num($('cAD').value); c.otherFixed = num($('cOF').value);
+  c.bcaFees = $('cFees').value.split('\n').map(l => l.split(':')).filter(p => p.length === 2).map(p => [/over/i.test(p[0]) ? null : num(p[0]), num(p[1])]);
+  document.querySelectorAll('[data-fp]').forEach(el => { const f = c.faults[+el.dataset.fp]; if (/%/.test(el.value)) { f[3] = num(el.value) / 100; f[2] = 0; } else { f[2] = num(el.value); f[3] = 0; } });
+  const ok = await casRow('__bidcfg__', () => c); $('cfgOut').textContent = ok ? 'Saved' : 'Could not save'; if (ok) { load(); }
+};
+function fix(c) { c.bcaFees = (c.bcaFees || []).map(b => [b[0] === null ? Infinity : b[0], b[1]]); return c; }
+async function load() { try { const row = await getRow('__bidcfg__'); if (row && row.data && row.data.faults) CFG = fix(Object.assign(JSON.parse(JSON.stringify(KithBid.DEFAULTS)), row.data)); } catch (e) {} drawForm(); run(); }
+load();
+</script>
+</body>
+</html>

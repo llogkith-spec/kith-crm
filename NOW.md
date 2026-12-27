@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- BCA max bid (bid.html → Settings): check the BCA buyer-fee bands against a real BCA invoice, and the worst-case fault prices — they're first settings.
 - Cars for sale: on cars.html add 📷 Website photos + Website write-up to each car, and tick "Website" — then it shows on kithcars.com/cars-for-sale.
 - **IDEAS.md built 26 Dec (all but the messaging ones).** Answered 26 Dec (see FLOWS.md). Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
 - Go-ahead for the website + Sarah side of FLOWS.md (service links, "happy with this price?", 30-min call pile). WhatsApp paused / Twilio stopped until then.
@@ -135,6 +136,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 27 Dec (Logan): BCA max bid is worked out, not guessed — bid.html: sale price (market value) − prep £800–1,000 − every BCA-listed fault at its WORST case (coolant = head gasket, engine tapping = new engine, gearbox noise = gearbox, scratches/dents per panel…) − recovery from the BCA site − ads/storage/fixed − margin (aim £1,000, never under £500) − BCA fee = max bid. Hot sellers only (≤14 days).
 - 27 Dec (Logan): every car put up for sale shows on kithcars.com/cars-for-sale (cars ticked "Website" on cars.html). Interested buyers answer qualifying questions (pay, part-ex, when, next step) and a salesperson calls. Only public fields go to row __cars_public__ — never buy price/prep/margin.
 - 27 Dec (Logan): NO pricing on the phone any more — every customer gets the price on the spot on the website; Logan only calls once the price is given. Recovery: drop-off anywhere (priced postcode to postcode), roadside and collection priced too, +£100 if the car won't roll and needs skates.
 - 27 Dec (Logan): tuning = Stage 1 and Stage 2 remaps only (no DPF/AdBlue/coding). Coilovers, lowering springs, starlights, alloy wheels and body kits are COSMETIC → kithcars.com/price-cosmetic. No wrapping, no tinting. Puncture repair £20 + VAT; exhaust "not sure" check is free. All website prices include parts.
@@ -384,6 +386,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: bid.html + bid-calc.js — BCA max bid / walk-away bid from market value, prep, worst-case fault costs, recovery by BCA site, ads/fixed, BCA fee and £1,000/£500 margin; 'We won it' adds the car to the cars board. Linked from cars.html.
 27 Dec: cars.html — 📷 Website photos and Website write-up on each car; cars ticked Website publish (public fields only) to kithcars.com/cars-for-sale.
 27 Dec: website recovery now prices everything on the spot (drop-off anywhere, roadside, collection), +£100 skates; we-buy-your-car is a step-by-step form.
 27 Dec: 'Send the link' (pipeline + Service CRMs) and Sarah's website link now send kithcars.com/price-cosmetic for coilovers, lowering springs, starlights, alloys and body kits; tuning link is Stage 1/2 only.
