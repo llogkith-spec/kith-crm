@@ -136,6 +136,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 27 Dec (Logan): the car bot must work EVERYTHING out — AutoTrader market value, BCA's real buyer fee, each BCA-listed fault priced worst case from real parts prices + our labour, prep, recovery, fixed costs, margin. Bot drops cars on cars.html → '🔎 Found by the bot' via window.kithAddFound([...]) (row __carsfound__) with max bid + walk-away; Usman + Harith press 'We bought it' / 'Not for us'.
 - 27 Dec (Logan): BCA max bid is worked out, not guessed — bid.html: sale price (market value) − prep £800–1,000 − every BCA-listed fault at its WORST case (coolant = head gasket, engine tapping = new engine, gearbox noise = gearbox, scratches/dents per panel…) − recovery from the BCA site − ads/storage/fixed − margin (aim £1,000, never under £500) − BCA fee = max bid. Hot sellers only (≤14 days).
 - 27 Dec (Logan): every car put up for sale shows on kithcars.com/cars-for-sale (cars ticked "Website" on cars.html). Interested buyers answer qualifying questions (pay, part-ex, when, next step) and a salesperson calls. Only public fields go to row __cars_public__ — never buy price/prep/margin.
 - 27 Dec (Logan): NO pricing on the phone any more — every customer gets the price on the spot on the website; Logan only calls once the price is given. Recovery: drop-off anywhere (priced postcode to postcode), roadside and collection priced too, +£100 if the car won't roll and needs skates.
@@ -386,6 +387,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: cars.html — '🔎 Found by the bot' tab: window.kithAddFound() takes the bot's cars (AutoTrader value, real BCA fee table, faults with parts + labour, prep, recovery, fixed) and shows max bid / walk-away; 'We bought it' moves it into stock. bid-calc takes real repairs + fee tables.
 27 Dec: bid.html + bid-calc.js — BCA max bid / walk-away bid from market value, prep, worst-case fault costs, recovery by BCA site, ads/fixed, BCA fee and £1,000/£500 margin; 'We won it' adds the car to the cars board. Linked from cars.html.
 27 Dec: cars.html — 📷 Website photos and Website write-up on each car; cars ticked Website publish (public fields only) to kithcars.com/cars-for-sale.
 27 Dec: website recovery now prices everything on the spot (drop-off anywhere, roadside, collection), +£100 skates; we-buy-your-car is a step-by-step form.

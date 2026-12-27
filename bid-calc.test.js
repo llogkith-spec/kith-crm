@@ -11,4 +11,7 @@ t('worked example: £9,000 car, Blackbushe, no faults', () => {
 t('faults raise prep and cut value', () => { const r = B.calc({ salePrice: 9000, miles: 40, faults: { panel: 2, catn: true } }); assert.strictEqual(r.prep, 1500); assert.strictEqual(r.saleAfter, 7650); });
 t('worst case: coolant = head gasket, tapping = engine', () => { const r = B.calc({ salePrice: 9000, miles: 40, faults: { coolant: true, engine: true } }); assert.strictEqual(r.prep, 900 + 1200 + 3000); });
 t('slow seller warned', () => assert.ok(B.calc({ salePrice: 9000, daysToSell: 30 }).warn.some(w => /hot seller/.test(w))));
+t('bot repairs (parts + labour) and real BCA fee table', () => {
+  const r = B.calc({ salePrice: 9000, recovery: 200, prepBase: 700, repairs: [{ fault: 'Coolant loss', job: 'Head gasket', parts: 220, labour: 300 }], bcaFees: [[null, 600]] });
+  assert.strictEqual(r.prep, 1220); assert.strictEqual(r.bidFee, 600); assert.strictEqual(r.bid + 600, Math.floor((9000 - 1220 - 200 - 150 - 1000 - 600) / 10) * 10 + 600); });
 console.log('✓ ' + n + ' passed');
