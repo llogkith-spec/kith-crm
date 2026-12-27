@@ -5,6 +5,8 @@
 (function (root) {
   var DEFAULTS = {
     prepBase: 900,                    // Logan: £800–£1,000 on average
+    labourRate: 50,                   // Logan 27 Dec: our mechanical labour cost for prep/repairs, £ an hour
+    panelCost: 190,                   // Logan 27 Dec: our bodywork cost per panel (we charge £250)
     marginTarget: 1000, marginMin: 500,
     ads: 50, storagePerDay: 0, daysToSellMax: 14, otherFixed: 100,
     // what the recovery company charges US (recovery.html): £120 ≤5 mi, £150 ≤8, £180 over 8 — plus a per-mile rate for long BCA runs
@@ -27,8 +29,8 @@
       ['elec', 'Electrical fault / warning lights', 600, 0, 'Module or wiring'],
       ['ac', 'Air con not working', 600, 0, 'Compressor'],
       ['nonrun', 'Non-runner / won\u2019t start', 3000, 0, 'Treat as engine'],
-      ['panel', 'Scratches / scuffs (per panel)', 300, 0, 'Panel respray', 'q'],
-      ['dent', 'Dents (per panel)', 350, 0, 'Straighten + paint', 'q'],
+      ['panel', 'Scratches / scuffs (per panel)', 190, 0, 'Panel respray (our cost)', 'q'],
+      ['dent', 'Dents (per panel)', 190, 0, 'Straighten + paint (our cost)', 'q'],
       ['rust', 'Rust / corrosion', 600, 0, 'Weld + paint'],
       ['alloy', 'Kerbed alloys (per wheel)', 120, 0, 'Refurb', 'q'],
       ['screen', 'Windscreen chip / crack', 300, 0, 'New screen'],
