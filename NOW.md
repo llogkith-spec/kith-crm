@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- Cars for sale: on cars.html add 📷 Website photos + Website write-up to each car, and tick "Website" — then it shows on kithcars.com/cars-for-sale.
 - **IDEAS.md built 26 Dec (all but the messaging ones).** Answered 26 Dec (see FLOWS.md). Waiting on WhatsApp / Twilio coming back: Sarah sending each service's link (sets `linkSentAt`, fills the 30-min call pile), speed alarm, reminder + review campaigns.
 - Go-ahead for the website + Sarah side of FLOWS.md (service links, "happy with this price?", 30-min call pile). WhatsApp paused / Twilio stopped until then.
 - **All emails into one place (16 Dec):** ✅ Logan's personal Gmail now forwards **everything** to kithcarsinfo (keeps its own copy). Still to do: **kithcarsacc@gmail.com** → Gmail Settings → Forwarding and POP/IMAP → Add a forwarding address → kithcarsinfo@gmail.com → open the confirmation email in kithcarsinfo and click the link → back in kithcarsacc tick "Forward a copy… keep Gmail's copy in the Inbox" → Save. (Or add kithcarsacc to Chrome and ask Claude.)
@@ -134,6 +135,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 27 Dec (Logan): every car put up for sale shows on kithcars.com/cars-for-sale (cars ticked "Website" on cars.html). Interested buyers answer qualifying questions (pay, part-ex, when, next step) and a salesperson calls. Only public fields go to row __cars_public__ — never buy price/prep/margin.
 - 27 Dec (Logan): NO pricing on the phone any more — every customer gets the price on the spot on the website; Logan only calls once the price is given. Recovery: drop-off anywhere (priced postcode to postcode), roadside and collection priced too, +£100 if the car won't roll and needs skates.
 - 27 Dec (Logan): tuning = Stage 1 and Stage 2 remaps only (no DPF/AdBlue/coding). Coilovers, lowering springs, starlights, alloy wheels and body kits are COSMETIC → kithcars.com/price-cosmetic. No wrapping, no tinting. Puncture repair £20 + VAT; exhaust "not sure" check is free. All website prices include parts.
 - 26 Dec (Logan): the website form is the intake for retail customers; Sarah's job in the Inbox is to get them to fill it in, not to price in the chat. (standing rule)
@@ -382,6 +384,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+27 Dec: cars.html — 📷 Website photos and Website write-up on each car; cars ticked Website publish (public fields only) to kithcars.com/cars-for-sale.
 27 Dec: website recovery now prices everything on the spot (drop-off anywhere, roadside, collection), +£100 skates; we-buy-your-car is a step-by-step form.
 27 Dec: 'Send the link' (pipeline + Service CRMs) and Sarah's website link now send kithcars.com/price-cosmetic for coilovers, lowering springs, starlights, alloys and body kits; tuning link is Stage 1/2 only.
 - 26 Dec (Logan: "in the lead inbox, that's when Sarah must make them fill out the link"): **Sarah sends the website form** (`apFunnelReply`, kith-autopilot.gs; off switch `AP_FUNNEL=off`) instead of a range in the chat; twice at most, then a person rings. Inbox chats have **🔗 Send website form** (opens WhatsApp, staff press send). Her sends wait while WhatsApp is paused and Twilio is stopped — neither was switched on; a link that can't go isn't marked as sent.

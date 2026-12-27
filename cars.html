@@ -99,7 +99,7 @@ const save = (id, m) => casRow('__cars__', d => { d.list = d.list || []; const c
 async function load() {
   try { const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__cars__&select=data', { headers: H })).json(); LIST = ((rows[0] || {}).data || {}).list || []; }
   catch (e) { $('list').textContent = 'Could not load — check the connection.'; return; }
-  render();
+  render(); publish().catch(() => {});
 }
 const daysListed = c => c.listedAt ? Math.floor((Date.now() - Date.parse(c.listedAt)) / DAY) : 0;
 const profit = c => num(c.soldFor || c.price) - num(c.buy) - num(c.prepSpent || c.prep) - (c.shareCredit ? 100 : 0);
@@ -131,11 +131,50 @@ function cardH(c) {
       (dropDue ? '<span class="pill bad">Price drop + repost "just reduced"</span>' : '') + (c.soldFor ? '<span class="pill ok">Sold ' + gbp(num(c.soldFor)) + ' · profit ' + gbp(profit(c)) + '</span>' : '') + '</div>' +
     (c.stage !== 'sold' ? '<div style="margin-top:6px">' + STAGES.filter(s => s[0] !== c.stage && s[0] !== 'sold').map(s => '<button class="sm" onclick="setStage(\'' + c.id + '\',\'' + s[0] + '\')">' + s[1] + '</button>').join('') +
       '<button class="sm" onclick="mark(\'' + c.id + '\',\'exportOffered\')">Offered abroad</button><button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Offered to wholesale</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
+      '<button class="sm" onclick="pickPhotos(\'' + c.id + '\')">📷 Website photos (' + (c.photos || []).length + ')</button><button class="sm" onclick="webInfo(\'' + c.id + '\')">' + (c.desc ? 'Website write-up ✓' : 'Website write-up…') + '</button>' +
       '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
     '<div class="sub" style="margin-top:8px"><b>Listed on:</b> ' + CHANNELS.map(([k, l]) => '<button class="v ' + (ch[k] ? 'on' : (c.stage !== 'bought' ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'channels\',\'' + k + '\')">' + (ch[k] ? '✓ ' : '') + l + '</button>').join(' ') + '</div>' +
     '<div class="vids">' + VIDEOS.map(([k, l]) => '<button class="v ' + (v[k] ? 'on' : (k === due ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'videos\',\'' + k + '\')" title="' + (v[k] ? 'Posted ' + esc(v[k]) : 'Tap when posted') + '">' + (v[k] ? '✓ ' : k === due ? '▶ today: ' : '') + esc(l) + '</button>').join('') + '</div>' +
     (c.shareFrom ? '<div class="sub" style="margin-top:6px">Buyer sent by <b>' + esc(c.shareFrom) + '</b> → £100 garage credit' + (c.shareCredit ? ' (owed)' : '') + '</div>' : '') +
     '</div>';
+}
+/* 27 Dec 2026 (Logan): every car we put up for sale shows on kithcars.com/cars-for-sale. Only the public bits are copied
+   to row __cars_public__ (never the buy price, prep or margin) — cars ticked "Website" and not sold (sold ones stay 7 days with a SOLD badge). */
+const PUB_KEYS = ['id', 'model', 'year', 'miles', 'price', 'fuel', 'gearbox', 'colour', 'desc', 'features', 'photos', 'videoUrl', 'stage', 'listedAt', 'soldAt', 'priceHistory'];
+async function publish() {
+  const pub = LIST.filter(c => (c.channels || {}).web && (c.stage !== 'sold' || (c.soldAt && Date.now() - Date.parse(c.soldAt) < 7 * DAY)))
+    .map(c => { const o = {}; PUB_KEYS.forEach(k => { if (c[k] != null && c[k] !== '') o[k] = k === 'priceHistory' ? (c[k] || []).map(h => ({ was: h.was, at: h.at })) : c[k]; }); return o; });
+  const want = JSON.stringify(pub);
+  try {
+    const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__cars_public__&select=data', { headers: H })).json();
+    if (JSON.stringify(((rows[0] || {}).data || {}).list || []) === want) return;
+  } catch (e) {}
+  await casRow('__cars_public__', d => { d.list = pub; d.updatedAt = new Date().toISOString(); return d; });
+}
+const PHOTO_BUCKET = 'job-sheets';
+function pickPhotos(id) {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+  inp.onchange = async () => {
+    const urls = [];
+    for (const f of inp.files) {
+      const path = 'cars/' + id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '.' + ((f.name.split('.').pop() || 'jpg').toLowerCase());
+      const r = await fetch(SB + '/storage/v1/object/' + PHOTO_BUCKET + '/' + path, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': f.type || 'image/jpeg', 'x-upsert': 'true' }, body: f });
+      if (r.ok) urls.push(SB + '/storage/v1/object/public/' + PHOTO_BUCKET + '/' + path);
+    }
+    if (!urls.length) { alert('Photos did not upload — try again.'); return; }
+    const clear = (LIST.find(x => x.id === id).photos || []).length && confirm('Replace the photos already on the website? (Cancel = add to them)');
+    await save(id, c => { c.photos = (clear ? [] : (c.photos || [])).concat(urls).slice(0, 30); }); load();
+  };
+  inp.click();
+}
+async function webInfo(id) {
+  const c = LIST.find(x => x.id === id);
+  const fuel = prompt('Fuel (Petrol / Diesel / Hybrid / Electric):', c.fuel || ''); if (fuel === null) return;
+  const gearbox = prompt('Gearbox (Manual / Automatic):', c.gearbox || ''); if (gearbox === null) return;
+  const colour = prompt('Colour:', c.colour || ''); if (colour === null) return;
+  const features = prompt('Key features, comma separated (e.g. Sat nav, Heated seats, Full history, 2 keys):', (c.features || []).join(', ')); if (features === null) return;
+  const desc = prompt('Short write-up for the website (2–3 sentences):', c.desc || ''); if (desc === null) return;
+  await save(id, x => { x.fuel = fuel.trim(); x.gearbox = gearbox.trim(); x.colour = colour.trim(); x.features = features.split(',').map(t => t.trim()).filter(Boolean).slice(0, 20); x.desc = desc.trim(); }); load();
 }
 async function mark(id, k) { await save(id, c => { c[k] = c[k] ? '' : new Date().toLocaleDateString('en-GB'); }); load(); }
 // Each stock car's own video (VSL) — sent to everyone who asks about that car
