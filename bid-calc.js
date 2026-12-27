@@ -11,8 +11,10 @@
     ads: 50, storagePerDay: 0, daysToSellMax: 14, otherFixed: 100,
     // what the recovery company charges US (recovery.html): £120 ≤5 mi, £150 ≤8, £180 over 8 — plus a per-mile rate for long BCA runs
     recovery: { bands: [[5, 120], [8, 150]], over: 180, perMileOver: 2, overFrom: 20 },
-    // BCA buyer fee by hammer price, inc VAT — FIRST SETTING, check against a real BCA invoice and change in Settings
-    bcaFees: [[2999, 450], [4999, 520], [7499, 590], [9999, 650], [Infinity, 720]],
+    /* BCA buyer fee by hammer price, inc VAT — KITH is a GOLD account (Logan 27 Dec 2026). BCA publishes only the Blue
+       (standard) table (April 2026 PDF); Gold pays less than half of that, so each band = 50% of Blue + the Gold BCA Assured
+       report (£52 + VAT). The morning bot reads the exact Gold fee from the signed-in lot and that replaces this. */
+    bcaFees: [[2999, 377], [3249, 438], [3499, 444], [3749, 451], [3999, 457], [4249, 460], [4499, 464], [4749, 470], [4999, 474], [5249, 476], [5499, 482], [5749, 486], [5999, 492], [6249, 498], [6499, 502], [6749, 509], [6999, 514], [7249, 518], [7499, 525], [7749, 530], [7999, 534], [8249, 546], [8499, 552], [8749, 556], [8999, 560], [9249, 566], [9499, 572], [9749, 577], [9999, 584], [Infinity, 584]],
     /* 27 Dec 2026 (Logan): "for each thing BCA lists, look at the worst possible issue" — coolant issue = head gasket,
        engine tapping = a whole engine. £ = our worst-case cost (parts + labour). 4th value = % off the sale price.
        'q' = priced per panel / per wheel. FIRST SETTINGS — change them in Settings. */
