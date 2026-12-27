@@ -36,7 +36,10 @@
   <h1>Cars for sale</h1>
   <div class="sub">Bought → photos + listing → prep → 7 videos in 7 days + cinematic → viewings → sold · VW Group, £5–7k buy, ≤7 years, &lt;100k miles</div>
   <div class="sub" style="margin-top:4px"><a href="bid.html"><b>🧮 BCA max bid calculator</b></a> — what to bid before Usman + Harith pull the trigger</div>
+  <div id="me" class="sub" style="margin-top:6px"></div>
 </header>
+<div id="who" class="card" style="max-width:820px;margin:14px auto;display:none"></div>
+<div id="know" class="card" style="max-width:820px;margin:0 auto 12px;display:none"></div>
 <main>
   <div class="kpi" id="kpi"></div>
   <details class="card" id="addBox">
@@ -89,6 +92,45 @@ const STAGES = [['bought', 'Bought'], ['listed', 'Photos + listed'], ['prep', 'I
 const VIDEOS = [['v1', '1 · Five things I love + price'], ['v2', '2 · Built for the buyer'], ['v3', '3 · Ours vs AutoTrader'], ['v4', '4 · Walkaround + interior'], ['v5', '5 · Cold start + test drive'], ['v6', '6 · Proof: history + prep'], ['v7', '7 · Last call: price + finance'], ['cine', 'Cinematic'], ['sold', '"Sold" handover']];
 const CHANNELS = [['web', 'Website'], ['at', 'AutoTrader'], ['social', 'Social']];
 let LIST = [], FILTER = 'live', FOUND = [];
+/* 27 Dec 2026 (Logan): the salespeople — Usman, Harith, San, Tarson — each sign in with their own name + PIN and see the
+   cars for THEIR brand first, with a count of new ones since they last looked (WhatsApp alerts once WhatsApp is back on).
+   Each person learns the common faults of their brand. Hatchbacks only for now. Allocation is editable below (Logan). */
+const SALES_DEFAULT = { people: [{ name: 'Usman', brands: ['Volkswagen'] }, { name: 'Harith', brands: ['Audi'] }, { name: 'San', brands: ['SEAT', 'Cupra'] }, { name: 'Tarson', brands: ['Skoda'] }], hatchOnly: true };
+let SALES = SALES_DEFAULT, ME = null;
+const HATCH_MODELS = /polo|golf|up!?\b|id\.3|a1\b|a3\b|ibiza|leon|arona|born|fabia|scala|octavia|citigo|kamiq/i;
+const isHatch = c => !c.body ? HATCH_MODELS.test(String(c.model || '')) : /hatch/i.test(c.body);
+const brandOf = c => { const m = String((c.make || '') + ' ' + (c.model || '')).toLowerCase(); return /audi/.test(m) ? 'Audi' : /cupra/.test(m) ? 'Cupra' : /seat/.test(m) ? 'SEAT' : /skoda|škoda/.test(m) ? 'Skoda' : /vw|volkswagen/.test(m) ? 'Volkswagen' : (c.make || ''); };
+const mine = c => { if (!ME) return true; const p = SALES.people.find(x => x.name === ME); return !p || (p.brands || []).indexOf(brandOf(c)) >= 0; };
+// Common faults on the hatchbacks we buy — what to look for in the BCA report and on the test drive (general guidance; the car decides).
+const KNOW = {
+  Volkswagen: ['Polo / Golf 1.2 & 1.4 TSI (older EA111, up to ~2013): timing chain stretch — rattle on cold start', '1.4 / 1.5 TSI and 2.0 TDI: coolant leaks from the water pump / thermostat housing', '7-speed DSG (DQ200): judder pulling away, jerky low-speed shifts — mechatronic or clutch pack', '1.6 / 2.0 TDI on short trips: DPF and EGR blocking — warning light, limp mode', 'Golf Mk7: rear brake caliper and electric handbrake faults; infotainment freezing'],
+  Audi: ['A1 / A3 share VW engines: water pump / thermostat housing coolant leaks', 'S tronic 7-speed (DQ200): judder and jerky shifts', 'Older 1.8 / 2.0 TFSI: oil burning (piston rings) — check oil level and smoke', '2.0 TDI: DPF / EGR blocking, injector issues on high miles', 'A3 8V: MMI screen motor and parking sensor faults'],
+  SEAT: ['Ibiza / Leon 1.4 & 1.5 TSI: water pump / thermostat housing coolant leaks', '1.5 TSI EVO (2018–19): hesitation / kangaroo when cold', '7-speed DSG: judder and jerky low-speed shifts', 'TDI: DPF / EGR blocking on short trips', 'Electric window regulators and door lock actuators'],
+  Cupra: ['Same as SEAT Leon / Formentor running gear: coolant leaks, DSG judder', 'Performance cars: check brakes, tyres and signs of track use / remaps'],
+  Skoda: ['Fabia / Octavia 1.2 TSI (older EA111): timing chain stretch — cold-start rattle', '1.0 / 1.4 / 1.5 TSI: water pump / thermostat housing coolant leaks', '7-speed DSG: judder and jerky shifts', '1.6 / 2.0 TDI: DPF / EGR blocking, warning lights', 'Scala / Octavia: infotainment glitches, parking sensor faults']
+};
+function seenKey() { return 'kith_cars_seen_' + (ME || 'all'); }
+function drawWho() {
+  const box = $('who');
+  if (ME) { box.style.display = 'none'; const p = SALES.people.find(x => x.name === ME); const newN = FOUND.filter(c => mine(c) && Date.parse(c.at) > (+localStorage.getItem(seenKey()) || 0)).length;
+    $('me').innerHTML = 'Signed in as <b>' + esc(ME) + '</b>' + (p ? ' · your cars: <b>' + esc(p.brands.join(', ')) + '</b>' : '') + (newN ? ' · <span class="pill bad">' + newN + ' new for you</span>' : '') + ' · <a href="#" onclick="signOut();return false">switch person</a>' + (ME === 'Logan' ? ' · <a href="#" onclick="editTeam();return false">edit who looks after which brand</a>' : '');
+    const k = $('know'); if (p) { k.style.display = ''; k.innerHTML = '<b>Know your cars — common faults</b> <span class="sub">(hatchbacks only for now)</span>' + p.brands.map(b => '<div style="margin-top:6px"><b>' + esc(b) + '</b><ul style="margin:4px 0 0 18px;padding:0">' + (KNOW[b] || []).map(t => '<li class="sub">' + esc(t) + '</li>').join('') + '</ul></div>').join(''); } else k.style.display = 'none';
+    return; }
+  $('me').innerHTML = ''; $('know').style.display = 'none'; box.style.display = '';
+  box.innerHTML = '<b>Who are you?</b><div style="margin-top:8px">' + SALES.people.map(p => '<button class="sm" onclick="signIn(\'' + p.name + '\')">' + esc(p.name) + ' <span class="sub">' + esc(p.brands.join('/')) + '</span></button>').join('') + '<button class="sm" onclick="signIn(\'Logan\')">Logan</button></div>';
+}
+async function signIn(name) {
+  let pinNeeded = true; try { await KithCore.staff(); const p = KithCore.find(name); if (!p || !((p.pins || []).length || p.pin)) pinNeeded = false; } catch (e) {}
+  if (pinNeeded) { const pin = prompt(name + ' — your PIN:'); if (pin === null) return; let ok = false; try { ok = KithCore.pinOk(name === 'Logan' ? KithCore.BOSS : name, pin); } catch (e) {} if (!ok) { alert('Wrong PIN.'); return; } }
+  else { const np = prompt(name + ' — set yourself a 4-digit PIN (you\'ll use it every time):'); if (!np || !/^\d{4}$/.test(np.trim())) { alert('Pick a 4-digit PIN.'); return; } try { await KithCore.savePin(name, np.trim()); } catch (e) { alert('Could not save the PIN — ask Logan.'); return; } }
+  ME = name; try { sessionStorage.setItem('kith_cars_me', name); } catch (e) {} FILTER = 'found'; render();
+}
+function signOut() { ME = null; try { sessionStorage.removeItem('kith_cars_me'); } catch (e) {} render(); }
+async function editTeam() {
+  const t = prompt('Who looks after which brand? One per line, like  Usman: Volkswagen', SALES.people.map(p => p.name + ': ' + p.brands.join(', ')).join('\n')); if (t === null) return;
+  const people = t.split('\n').map(l => l.split(':')).filter(x => x.length === 2 && x[0].trim()).map(x => ({ name: x[0].trim(), brands: x[1].split(',').map(b => b.trim()).filter(Boolean) }));
+  if (!people.length) return; await casRow('__carsales__', d => { d.people = people; d.hatchOnly = true; return d; }); load();
+}
 async function casRow(id, mutate) {
   for (let i = 0; i < 6; i++) {
     const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H })).json();
@@ -107,7 +149,9 @@ const save = (id, m) => casRow('__cars__', d => { d.list = d.list || []; const c
 async function load() {
   try { const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__cars__&select=data', { headers: H })).json(); LIST = ((rows[0] || {}).data || {}).list || []; }
   catch (e) { $('list').textContent = 'Could not load — check the connection.'; return; }
-  try { const fr = await (await fetch(SB + '/rest/v1/jobs?id=eq.__carsfound__&select=data', { headers: H })).json(); FOUND = (((fr[0] || {}).data || {}).list || []).filter(c => !c.done); } catch (e) {}
+  try { const fr = await (await fetch(SB + '/rest/v1/jobs?id=eq.__carsfound__&select=data', { headers: H })).json(); FOUND = (((fr[0] || {}).data || {}).list || []).filter(c => !c.done && isHatch(c)); } catch (e) {}
+  try { const sr = await (await fetch(SB + '/rest/v1/jobs?id=eq.__carsales__&select=data', { headers: H })).json(); const d = (sr[0] || {}).data; if (d && d.people && d.people.length) SALES = d; } catch (e) {}
+  try { ME = ME || sessionStorage.getItem('kith_cars_me'); } catch (e) {}
   render(); publish().catch(() => {});
 }
 const daysListed = c => c.listedAt ? Math.floor((Date.now() - Date.parse(c.listedAt)) / DAY) : 0;
@@ -121,9 +165,11 @@ function render() {
   const month = new Date().toISOString().slice(0, 7), soldM = sold.filter(c => String(c.soldAt || '').slice(0, 7) === month);
   $('kpi').innerHTML = '<div><b>' + live.length + '</b>in stock</div><div><b>' + gbp(tied) + '</b>money tied up</div><div><b>' + soldM.length + '</b>sold this month</div><div><b>' + gbp(soldM.reduce((a, c) => a + profit(c), 0)) + '</b>profit this month</div>' +
     '<div><b>' + (sold.length ? Math.round(sold.reduce((a, c) => a + (Date.parse(c.soldAt) - Date.parse(c.boughtAt || c.at)) / DAY, 0) / sold.length) : '—') + '</b>avg days to sell</div>' + (stale.length ? '<div style="border-color:var(--amber)"><b style="color:var(--amber)">' + stale.length + '</b>need a price drop</div>' : '');
-  $('filters').innerHTML = [['found', '🔎 Found by the bot (' + FOUND.length + ')'], ['live', 'In stock (' + live.length + ')'], ['videos', 'Video due today'], ['stale', 'Price drop due'], ['d14', 'Day 14+ (wholesale / BCA)'], ['sold', 'Sold (' + sold.length + ')']].map(([k, l]) => '<button class="' + (FILTER === k ? 'on' : '') + '" onclick="FILTER=\'' + k + '\';render()">' + l + '</button>').join('');
+  $('filters').innerHTML = [['found', '🔎 Found by the bot (' + FOUND.filter(mine).length + ')'], ['live', 'In stock (' + live.length + ')'], ['videos', 'Video due today'], ['stale', 'Price drop due'], ['d14', 'Day 14+ (wholesale / BCA)'], ['sold', 'Sold (' + sold.length + ')']].map(([k, l]) => '<button class="' + (FILTER === k ? 'on' : '') + '" onclick="FILTER=\'' + k + '\';render()">' + l + '</button>').join('');
   const rows = (FILTER === 'sold' ? sold : FILTER === 'videos' ? live.filter(videoDue) : FILTER === 'stale' ? stale : FILTER === 'd14' ? live.filter(c => daysListed(c) >= WHOLESALE_DAYS) : live).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
-  if (FILTER === 'found') { $('list').innerHTML = FOUND.length ? FOUND.slice().sort((a, b) => (b.maxBid || 0) - (a.maxBid || 0)).map(foundH).join('') : '<div class="card sub">Nothing found yet — the bot adds cars here every morning.</div>'; return; }
+  drawWho();
+  if (FILTER === 'found') { const showAll = window.__allFound; const F2 = FOUND.filter(c => showAll || mine(c)); setTimeout(() => { try { localStorage.setItem(seenKey(), Date.now()); } catch (e) {} }, 4000);
+    $('list').innerHTML = (ME && ME !== 'Logan' ? '<div class="sub" style="margin-bottom:8px">' + (showAll ? 'Showing every brand · <a href="#" onclick="window.__allFound=0;render();return false">just mine</a>' : 'Showing your brand · <a href="#" onclick="window.__allFound=1;render();return false">show every brand</a>') + '</div>' : '') + (F2.length ? F2.slice().sort((a, b) => (b.maxBid || 0) - (a.maxBid || 0)).map(foundH).join('') : '<div class="card sub">Nothing found for you yet — the bot adds cars here every morning.</div>'); return; }
   $('list').innerHTML = rows.length ? rows.map(cardH).join('') : '<div class="card sub">' + (FILTER === 'live' ? 'No cars in stock yet — add the first one above.' : 'Nothing here.') + '</div>';
 }
 function cardH(c) {
@@ -233,7 +279,7 @@ function foundH(c) {
 async function foundYes(id) {
   const f = FOUND.find(x => x.id === id); if (!f) return;
   if (f.warn && f.warn.length && !confirm('Warnings on this car:\n- ' + f.warn.join('\n- ') + '\n\nStill say yes?')) return;
-  const who = prompt('Your name (who said yes)?', ''); if (!who) return;
+  const who = ME || prompt('Your name (who said yes)?', ''); if (!who) return;
   await casRow('__carsfound__', d => { const c = (d.list || []).find(x => x.id === id); if (!c) return null; c.bidding = who.trim(); c.yesAt = new Date().toISOString(); return d; }); load();
 }
 async function foundDone(id, why) { await casRow('__carsfound__', d => { const c = (d.list || []).find(x => x.id === id); if (!c) return null; c.done = why; c.doneAt = new Date().toISOString(); return d; }); load(); }
