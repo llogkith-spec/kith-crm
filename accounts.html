@@ -328,6 +328,7 @@ function crmJobToSale(j) {
     chasedAt:  j.chasedAt || '',
     chaseCount: j.chaseCount || 0,
     chaseLog:  Array.isArray(j.chaseLog) ? j.chaseLog : [],
+    noPayFound: j.noPayFound || '',   // 27 Dec clear-up: 'No payment found' tapped
     custType:  j.custType || '',
     fleetAccount: !!j.fleetAccount,
     division:  j.division || '',
@@ -2108,6 +2109,8 @@ function rAR() {
       sc('Overdue','£'+overdueTotal.toFixed(2),'#c62828')+
     '</div>'+
 
+    clearUpCard(unpaid)+
+
     chaseQueueCard(unpaid)+
 
     '<div style="'+cardStyle()+'margin-bottom:14px">'+
@@ -2404,6 +2407,69 @@ function chaseSaleById(id, how) {
   if (how === 'wa') window.open('https://wa.me/' + _waNumber(s.phone) + '?text=' + encodeURIComponent(body), '_blank');
   else window.location.href = 'sms:' + encodeURIComponent(s.phone) + '?&body=' + encodeURIComponent(body);
   setTimeout(rAR, 500);
+}
+
+// ---- CLEAR-UP (27 Dec, Logan: "the accounts are flooded with jobs that have been completed... get Sudha to take off
+// all the paid invoices so I have a clearer picture of how much money we've made") ----
+// Finished jobs still showing as owed, oldest first. One tap = paid in full by that method (the money is recorded on the
+// CRM job, same as the Paid button). "No payment found" notes the job and moves it to its own list to chase.
+var CLEARUP_SHOW = 25;
+function clearUpCard(unpaid) {
+  var todo = unpaid.filter(function(s){ return s._crm && s.id && !s.noPayFound && s._amount >= 0.01; })
+    .sort(function(a,b){ return String(normDate(a.date)||'').localeCompare(String(normDate(b.date)||'')); });
+  var none = unpaid.filter(function(s){ return s._crm && s.noPayFound; });
+  if (!todo.length && !none.length) return '';
+  var sum = function(a){ return a.reduce(function(x,s){ return x + s._amount; }, 0); };
+  var btn = function(id, m, label, bg){ return '<button onclick="clearUpPaid(\''+id+'\',\''+m+'\')" style="'+btnStyle(bg,'#fff')+'padding:5px 10px;font-size:11px;margin:2px">'+label+'</button>'; };
+  var rows = todo.slice(0, CLEARUP_SHOW).map(function(s){
+    var id = escapeHtml(String(s.ref||s.createdAt).replace(/'/g,"\\'"));
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #eee">'+
+      '<div style="min-width:180px"><span style="font-family:monospace;color:#b8860b">'+escapeHtml(s.ref||'—')+'</span> · '+
+        '<b style="font-family:monospace">'+escapeHtml(s.reg||'—')+'</b> · '+jobLink(s.id, s.customer||'—')+
+        '<div style="font-size:11px;color:#888">'+escapeHtml(s.date||'')+(s.desc?' · '+escapeHtml(s.desc):'')+'</div></div>'+
+      '<div style="text-align:right"><b>'+_gbp(s._amount)+'</b><div>'+
+        btn(id,'Card','Paid card','#2e7d32')+btn(id,'Cash','Paid cash','#2e7d32')+btn(id,'Bank transfer','Paid bank','#2e7d32')+btn(id,'Insurance','Insurer paid','#2e7d32')+
+        '<button onclick="markSalePaidById(\''+id+'\')" style="'+btnStyle('#fff','#1a1a2e',true)+'padding:5px 10px;font-size:11px;margin:2px">Part paid…</button>'+
+        '<button onclick="clearUpNone(\''+id+'\')" style="'+btnStyle('#c62828','#fff')+'padding:5px 10px;font-size:11px;margin:2px">No payment found</button>'+
+      '</div></div></div>';
+  }).join('');
+  var noneRows = none.map(function(s){
+    var id = escapeHtml(String(s.ref||s.createdAt).replace(/'/g,"\\'"));
+    return '<div style="font-size:12px;padding:4px 0;border-top:1px solid #f3d0d0">'+escapeHtml(s.ref||'—')+' · <b style="font-family:monospace">'+escapeHtml(s.reg||'—')+'</b> · '+
+      jobLink(s.id, s.customer||'—')+' · '+_gbp(s._amount)+' <button onclick="clearUpUndo(\''+id+'\')" style="'+btnStyle('#fff','#888',true)+'padding:2px 8px;font-size:10px">Check again</button></div>';
+  }).join('');
+  return '<div style="'+cardStyle()+'margin-bottom:14px;border-left:4px solid #b8860b">'+
+    '<div style="'+stitle()+'">🧹 Clear-up: paid jobs still showing as owed</div>'+
+    '<div style="font-size:12px;color:#555;margin-bottom:6px">Oldest first. Check the bank, card machine, cash tin or insurer. Found the money? Tap how it was paid (full amount). '+
+      'Can\'t find it? Tap <b>No payment found</b> and it moves to the chase list. Never tap paid without seeing the money.</div>'+
+    '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-bottom:4px"><span><b>'+todo.length+'</b> left to check ('+_gbp(sum(todo))+')</span>'+
+      '<span style="color:#c62828"><b>'+none.length+'</b> no payment found ('+_gbp(sum(none))+')</span></div>'+
+    rows + (todo.length > CLEARUP_SHOW ? '<div style="font-size:11px;color:#888;padding-top:6px">Showing the oldest '+CLEARUP_SHOW+'. The next ones appear as you clear these.</div>' : '')+
+    (none.length ? '<div style="margin-top:12px"><div style="font-weight:700;color:#c62828;font-size:12px">No payment found — money still to chase</div>'+noneRows+'</div>' : '')+
+  '</div>';
+}
+async function clearUpPaid(id, method) {
+  var i = findSaleIdx(id); if (i < 0) return;
+  var s = sales[i];
+  var owed = (s.balance !== undefined && s.balance !== null) ? Math.max(0,+s.balance) : (parseFloat(s.amount)||0);
+  if (!(owed > 0) || !s._crm || !s.id) return markSalePaidById(id);
+  await addCRMPayment(s.id, {amount:owed, method:method, ref:'Clear-up: payment found', at:ts(), ts:Date.now(), by:user});
+  await refreshFromCRM();
+  _rerenderCurrent(true);
+}
+async function clearUpNone(id) {
+  var i = findSaleIdx(id); if (i < 0) return;
+  var s = sales[i];
+  var e = {at:new Date().toISOString(), by:user||'', how:'note', note:'Clear-up: no payment found'};
+  s.noPayFound = e.at; s.chaseLog = (s.chaseLog||[]).concat([e]);
+  if (s._crm && s.id) await updateCRMJob(s.id, {noPayFound:s.noPayFound, chaseLog:s.chaseLog});
+  rAR();
+}
+async function clearUpUndo(id) {
+  var i = findSaleIdx(id); if (i < 0) return;
+  var s = sales[i]; s.noPayFound = '';
+  if (s._crm && s.id) await updateCRMJob(s.id, {noPayFound:''});
+  rAR();
 }
 
 function chaseQueueCard(unpaid) {
