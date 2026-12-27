@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KITH Cars — cars for sale</title>
 <script src="kith-core.js?v=20261129"></script>
+<script src="bid-calc.js?v=20261227b"></script>
 <style>
   :root { --ink:#1a1a2e; --dim:#6b6b7b; --line:#e4e4ea; --gold:#b8860b; --green:#2e7d32; --red:#c62828; --amber:#e65100; }
   * { box-sizing: border-box; }
@@ -81,7 +82,7 @@ const WHOLESALE_DAYS = 14, EXIT_DAYS = 20, PREP_BUDGET = 1000;
 const STAGES = [['bought', 'Bought'], ['listed', 'Photos + listed'], ['prep', 'In prep'], ['ready', 'Ready'], ['reserved', 'Reserved'], ['sold', 'Sold']];
 const VIDEOS = [['v1', '1 · Five things I love + price'], ['v2', '2 · Built for the buyer'], ['v3', '3 · Ours vs AutoTrader'], ['v4', '4 · Walkaround + interior'], ['v5', '5 · Cold start + test drive'], ['v6', '6 · Proof: history + prep'], ['v7', '7 · Last call: price + finance'], ['cine', 'Cinematic'], ['sold', '"Sold" handover']];
 const CHANNELS = [['web', 'Website'], ['at', 'AutoTrader'], ['social', 'Social']];
-let LIST = [], FILTER = 'live';
+let LIST = [], FILTER = 'live', FOUND = [];
 async function casRow(id, mutate) {
   for (let i = 0; i < 6; i++) {
     const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H })).json();
@@ -100,6 +101,7 @@ const save = (id, m) => casRow('__cars__', d => { d.list = d.list || []; const c
 async function load() {
   try { const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.__cars__&select=data', { headers: H })).json(); LIST = ((rows[0] || {}).data || {}).list || []; }
   catch (e) { $('list').textContent = 'Could not load — check the connection.'; return; }
+  try { const fr = await (await fetch(SB + '/rest/v1/jobs?id=eq.__carsfound__&select=data', { headers: H })).json(); FOUND = (((fr[0] || {}).data || {}).list || []).filter(c => !c.done); } catch (e) {}
   render(); publish().catch(() => {});
 }
 const daysListed = c => c.listedAt ? Math.floor((Date.now() - Date.parse(c.listedAt)) / DAY) : 0;
@@ -113,8 +115,9 @@ function render() {
   const month = new Date().toISOString().slice(0, 7), soldM = sold.filter(c => String(c.soldAt || '').slice(0, 7) === month);
   $('kpi').innerHTML = '<div><b>' + live.length + '</b>in stock</div><div><b>' + gbp(tied) + '</b>money tied up</div><div><b>' + soldM.length + '</b>sold this month</div><div><b>' + gbp(soldM.reduce((a, c) => a + profit(c), 0)) + '</b>profit this month</div>' +
     '<div><b>' + (sold.length ? Math.round(sold.reduce((a, c) => a + (Date.parse(c.soldAt) - Date.parse(c.boughtAt || c.at)) / DAY, 0) / sold.length) : '—') + '</b>avg days to sell</div>' + (stale.length ? '<div style="border-color:var(--amber)"><b style="color:var(--amber)">' + stale.length + '</b>need a price drop</div>' : '');
-  $('filters').innerHTML = [['live', 'In stock (' + live.length + ')'], ['videos', 'Video due today'], ['stale', 'Price drop due'], ['d14', 'Day 14+ (wholesale / BCA)'], ['sold', 'Sold (' + sold.length + ')']].map(([k, l]) => '<button class="' + (FILTER === k ? 'on' : '') + '" onclick="FILTER=\'' + k + '\';render()">' + l + '</button>').join('');
+  $('filters').innerHTML = [['found', '🔎 Found by the bot (' + FOUND.length + ')'], ['live', 'In stock (' + live.length + ')'], ['videos', 'Video due today'], ['stale', 'Price drop due'], ['d14', 'Day 14+ (wholesale / BCA)'], ['sold', 'Sold (' + sold.length + ')']].map(([k, l]) => '<button class="' + (FILTER === k ? 'on' : '') + '" onclick="FILTER=\'' + k + '\';render()">' + l + '</button>').join('');
   const rows = (FILTER === 'sold' ? sold : FILTER === 'videos' ? live.filter(videoDue) : FILTER === 'stale' ? stale : FILTER === 'd14' ? live.filter(c => daysListed(c) >= WHOLESALE_DAYS) : live).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  if (FILTER === 'found') { $('list').innerHTML = FOUND.length ? FOUND.slice().sort((a, b) => (b.maxBid || 0) - (a.maxBid || 0)).map(foundH).join('') : '<div class="card sub">Nothing found yet — the bot adds cars here every morning.</div>'; return; }
   $('list').innerHTML = rows.length ? rows.map(cardH).join('') : '<div class="card sub">' + (FILTER === 'live' ? 'No cars in stock yet — add the first one above.' : 'Nothing here.') + '</div>';
 }
 function cardH(c) {
@@ -176,6 +179,54 @@ async function webInfo(id) {
   const features = prompt('Key features, comma separated (e.g. Sat nav, Heated seats, Full history, 2 keys):', (c.features || []).join(', ')); if (features === null) return;
   const desc = prompt('Short write-up for the website (2–3 sentences):', c.desc || ''); if (desc === null) return;
   await save(id, x => { x.fuel = fuel.trim(); x.gearbox = gearbox.trim(); x.colour = colour.trim(); x.features = features.split(',').map(t => t.trim()).filter(Boolean).slice(0, 20); x.desc = desc.trim(); }); load();
+}
+/* 27 Dec 2026 (Logan): the morning car bot works everything out — AutoTrader market value, BCA's real buyer fee, the
+   BCA-listed faults priced worst case with real parts prices + our labour, standard prep, recovery from the BCA site,
+   ads/storage/fixed, margin — and drops each car here with window.kithAddFound([...]). The board shows the max bid and
+   walk-away; Usman + Harith make the call. Row __carsfound__ = { list: [...] }. */
+const FIXED_KEYS = ['link', 'reg', 'year', 'make', 'model', 'spec', 'mileage', 'site', 'auctionAt', 'grade', 'capClean', 'atTop', 'atComps', 'daysToSell', 'daysEst', 'guide', 'faultsListed', 'botNote'];
+window.kithAddFound = async function (cars) {
+  let added = 0, updated = 0, skipped = 0;
+  const ok = await casRow('__carsfound__', d => {
+    d.list = d.list || [];
+    (cars || []).forEach(x => {
+      if (!x || !(x.link || x.reg)) { skipped++; return; }
+      const r = KithBid.calc({ salePrice: x.atTop, capClean: x.capClean, daysToSell: x.daysToSell, recovery: x.transport, prepBase: x.prep, repairs: x.repairs || [],
+        ads: x.ads, otherFixed: x.fixed, bcaFees: x.bcaFees, faults: x.faults || {} });
+      const car = { at: new Date().toISOString() }; FIXED_KEYS.forEach(k => { if (x[k] != null) car[k] = x[k]; });
+      Object.assign(car, { repairs: x.repairs || [], prep: num(x.prep), prepLines: x.prepLines || [], transport: r.recovery, fixed: r.fixed, bcaFees: x.bcaFees || null,
+        maxBid: r.bid, walkAway: r.walk, fee: r.bidFee, costs: r.costs, saleAfter: r.saleAfter, warn: r.warn });
+      const i = d.list.findIndex(c => (x.link && c.link === x.link) || (x.reg && c.reg === x.reg && !c.done));
+      if (i >= 0) { if (d.list[i].done) { skipped++; return; } d.list[i] = Object.assign(d.list[i], car); updated++; } else { car.id = 'F' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); d.list.unshift(car); added++; }
+    });
+    d.list = d.list.filter(c => !c.done || Date.now() - Date.parse(c.at) < 30 * DAY).slice(0, 300);
+    return d;
+  });
+  if (ok) load();
+  return { added, updated, skipped, ok };
+};
+function foundH(c) {
+  const pc = c.capClean ? Math.round(c.walkAway / c.capClean * 100) : null;
+  return '<div class="card"><b>' + esc(c.reg || '') + '</b> · ' + esc([c.year, c.make, c.model, c.spec].filter(Boolean).join(' ')) + (c.mileage ? ' · ' + num(c.mileage).toLocaleString('en-GB') + ' mi' : '') +
+    '<div class="sub">' + esc(c.site || 'BCA') + (c.auctionAt ? ' · auction ' + esc(c.auctionAt) : '') + (c.grade ? ' · grade ' + esc(c.grade) : '') + (c.link ? ' · <a href="' + esc(c.link) + '" target="_blank">open lot</a>' : '') + '</div>' +
+    '<div style="display:flex;gap:16px;margin:8px 0;flex-wrap:wrap"><div><div class="sub">Max bid (£1,000 profit)</div><b style="font-size:22px">' + (c.maxBid ? gbp(c.maxBid) : 'Leave it') + '</b></div><div><div class="sub">Walk away above</div><b style="font-size:22px">' + (c.walkAway ? gbp(c.walkAway) : '—') + '</b></div>' +
+      '<div><div class="sub">AutoTrader market</div><b>' + gbp(num(c.atTop)) + '</b>' + (c.atComps ? ' <span class="sub">(' + c.atComps + ' cars)</span>' : '') + '</div><div><div class="sub">Sells in</div><b>' + (c.daysToSell || '?') + ' days</b>' + (c.daysEst ? ' <span class="sub">est.</span>' : '') + '</div>' +
+      (c.capClean ? '<div><div class="sub">CAP clean</div><b>' + gbp(num(c.capClean)) + '</b>' + (pc ? ' <span class="sub">(' + pc + '%)</span>' : '') + '</div>' : '') + '</div>' +
+    (c.warn || []).map(w => '<span class="pill bad">' + esc(w) + '</span>').join('') +
+    '<details><summary class="sub">How the bid is worked out</summary><div class="sub">Sell at ' + gbp(num(c.saleAfter)) + '<br>Standard prep ' + gbp(num(c.prep)) + (c.prepLines || []).map(l => '<br>&nbsp;· ' + esc(l)).join('') +
+      (c.repairs || []).map(r => '<br>' + esc((r.fault || '') + ' → ' + (r.job || '')) + ': parts ' + gbp(num(r.parts)) + ' + labour ' + gbp(num(r.labour))).join('') +
+      '<br>Recovery from BCA ' + gbp(num(c.transport)) + '<br>Ads, storage, fixed ' + gbp(num(c.fixed)) + '<br>BCA fee ' + gbp(num(c.fee)) + ' · margin £1,000' + (c.botNote ? '<br><i>' + esc(c.botNote) + '</i>' : '') + '</div></details>' +
+    '<div style="margin-top:6px"><button class="sm" onclick="foundBought(\'' + c.id + '\')">✅ We bought it</button><button class="sm" onclick="foundDone(\'' + c.id + '\',\'skipped\')">✖ Not for us</button><button class="sm" onclick="location.href=\'bid.html\'">Check in the calculator</button></div></div>';
+}
+async function foundDone(id, why) { await casRow('__carsfound__', d => { const c = (d.list || []).find(x => x.id === id); if (!c) return null; c.done = why; c.doneAt = new Date().toISOString(); return d; }); load(); }
+async function foundBought(id) {
+  const f = FOUND.find(x => x.id === id); if (!f) return; const ham = prompt('Hammer price at BCA £?', f.maxBid || ''); if (!ham) return;
+  const h = num(ham), fee = f.bcaFees ? KithBid.bcaFee(Object.assign({}, KithBid.DEFAULTS, { bcaFees: f.bcaFees.map(b => [b[0] == null ? Infinity : b[0], b[1]]) }), h) : KithBid.bcaFee(KithBid.DEFAULTS, h);
+  const prep = num(f.prep) + (f.repairs || []).reduce((a, r) => a + num(r.parts) + num(r.labour), 0);
+  const c = { id: 'CAR' + Date.now().toString(36), reg: f.reg || '', model: [f.make, f.model, f.spec].filter(Boolean).join(' '), year: f.year || '', miles: f.mileage || '', by: 'Usman + Harith',
+    buy: h + fee + num(f.transport), prep, price: num(f.saleAfter || f.atTop), at_retail: num(f.atTop), stage: 'bought', videos: {}, channels: {}, at: new Date().toISOString(), boughtAt: new Date().toISOString(), lot: f.link || '' };
+  await casRow('__cars__', d => { d.list = [c].concat(d.list || []).slice(0, 1000); return d; });
+  await foundDone(id, 'bought');
 }
 async function mark(id, k) { await save(id, c => { c[k] = c[k] ? '' : new Date().toLocaleDateString('en-GB'); }); load(); }
 // Each stock car's own video (VSL) — sent to everyone who asks about that car

@@ -60,6 +60,7 @@
   }
   function calc(input, cfg) {
     cfg = cfg || DEFAULTS;
+    if (input.bcaFees && input.bcaFees.length) cfg = Object.assign({}, cfg, { bcaFees: input.bcaFees.map(function (b) { return [b[0] == null ? Infinity : b[0], b[1]]; }) });
     var sale = num(input.salePrice || input.marketValue), faults = input.faults || {}, extra = 0, valueCut = 0, lines = [];
     cfg.faults.forEach(function (f) {
       var on = faults[f[0]]; if (!on) return;
@@ -67,6 +68,7 @@
       if (f[2]) { extra += f[2] * qty; lines.push([f[1] + (qty > 1 ? ' ×' + qty : '') + (f[4] ? ' → ' + f[4] : ''), f[2] * qty]); }
       if (f[3]) valueCut += f[3];
     });
+    (input.repairs || []).forEach(function (r) { var c = num(r.parts) + num(r.labour); extra += c; lines.push([(r.fault || '') + (r.job ? ' → ' + r.job : '') + (r.parts != null ? ' (parts £' + Math.round(num(r.parts)) + ' + labour £' + Math.round(num(r.labour)) + ')' : ''), c]); });
     var saleAfter = Math.round(sale * (1 - valueCut));
     var prep = num(input.prepBase != null && input.prepBase !== '' ? input.prepBase : cfg.prepBase) + extra;
     var recovery = input.recovery != null && input.recovery !== '' ? num(input.recovery) : recoveryCost(cfg, input.miles);
