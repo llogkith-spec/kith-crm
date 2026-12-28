@@ -1579,6 +1579,7 @@ console.log('RE. A reply to our email never becomes a new job (16 Dec)');
   for (const [n, a] of [['trade', { customer_type: 'Fleet' }], ['claim', { claim_form: 'non-fault' }], ['complaint', { intent: 'complaint', wants_range: false }], ['director', { handover: { to: 'director', reason: 'discount' } }]])
     { r = go({ a: Object.assign({ reply: 'ok', wants_range: false }, a) }, noJob); ok(!/kithcars\.com\/price/.test(r.said), n + ' → no form link'); }
   r = go({ props: { WA_PAUSE: 'paused' } }, noJob); r.w.ctx.TWILIO_STOPPED = true; ok(!r.w.ctx.apCanReachNow(noJob), 'WhatsApp paused and Twilio stopped → not reachable, so not marked as sent');
+  r = go({}, Object.assign({}, noJob, { channel: 'website', reg: 'AB12CDE', what: 'front pads' })); ok(!/kithcars\.com\/price-/.test(r.said), 'website lead with reg + job → not sent back to the website');
   const P = world({}).ctx.apFunnelPage;
   { const N = world({}).ctx.apFunnelNo;
     ok(N('want my car wrapped matte black').label === 'wrapping' && N('tint my windows').label === 'window tinting' && /price-tuning/.test(N('dpf delete').alt) && /price-cosmetic/.test(N('bent alloy wheel').alt) && /price-recovery/.test(N('need roadside assistance').alt) && N('front brake pads') === null && N('scuffed alloys') === null, 'work we don\'t do is spotted, with what we do instead');

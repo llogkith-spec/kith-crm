@@ -2049,6 +2049,10 @@ function apFunnelReply(l, d, a, leads, now) {
   var buying = !!d.wants_range || !!d.booking || /^(enquiry|bodywork|go_ahead|booking)$/.test(intent);
   if (!buying && !(sent && intent === 'question')) return null;
   if (apFormDone(l, leads, now)) return null;
+  // 28 Dec (Logan): "website leads don't need to be pushed back to the website — we've got all their details". Only enquiries
+  // without enough details get the link.
+  var cx0 = ((l.extra || {}).context) || {};
+  if (/^web/i.test(String(l.channel || '')) && (cx0.flow || cx0.formDoneAt || ((l.reg || (d.fields || {}).reg) && (l.what || (d.fields || {}).what)))) return null;
   if (l.jobId && apSafe(function () { return !!(apGetRow(l.jobId).data || {}).formDoneAt; }, false)) return null;   // filled in, page closed before the inbox heard
   var f = d.fields || {}, lastIn = apLastIn(l) || {};
   var said = [d.job_for_range, f.what, l.what, lastIn.text].filter(Boolean).join(' · ');
