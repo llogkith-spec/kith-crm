@@ -138,6 +138,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 28 Dec (Logan) Export and import are PRIVATE to Logan: cars.html shows export pills, Offer abroad and the 'sold abroad' question only when Logan is signed in (`isBoss`). Don't add export/import wording anywhere staff or customers see.
 - 28 Dec (Logan) EXPORT FIRST for every stock car: the export team is told as soon as the car is bought/arrives (cars.html 'EXPORT FIRST' pill + Offer abroad on every car with a year). Countries by age (`exportMarkets`): Sri Lanka <3 yrs, Malta <5, Tanzania <10, Uganda <13, Cyprus + Zambia any age; Ireland and Kenya left out. Sold abroad → 'find a similar one on BCA' if the UK wants that car (BCA finance). Replaces the Sri Lanka-only rule (#750).
 - 28 Dec (Logan) EXPORT = Sri Lanka, cars UNDER 3 YEARS OLD only (Sri Lanka's import age limit, counted from manufacture). cars.html shows 'Offer abroad' only when the car's year is under 3 years old (`exportOk`); no year = 'Add the year'. A Sri Lanka-based VA does the dealer outreach, tracked in Logan's 'Export outreach tracker' Sheet (not in this repo).
 - 27 Dec (Logan) BOUGHT CARS (dealership prep cost): mechanical labour £40/h fixed, bodywork £150 a panel (break even; customers pay £250). bid-calc.js labourRate 40 / panelCost 150. Flow on cars.html: arrives → listed straight away → 200-point check (enter the mechanical work it needs) → over the prep budget = send to the trade market; within budget = bodywork allowed, with its own budget (default = what's left of the prep budget, editable) and bodywork spent tracked.
@@ -400,6 +401,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+28 Dec: cars.html — export pills, Offer abroad and 'sold abroad' only visible when Logan is signed in.
 28 Dec: cars.html — EXPORT FIRST pill on every car from purchase (Sri Lanka <3y, Malta <5, Tanzania <10, Uganda <13, Cyprus/Zambia any); Sold asks if abroad → 'find a similar one on BCA'.
 28 Dec: cars.html — 'Offer abroad' only on cars under 3 years old (Sri Lanka's import age limit); no year = 'Add the year'.
 27 Dec: accounts.html To Collect — Clear-up card (oldest first, one-tap paid by card/cash/bank/insurer, 'No payment found' → chase list). cars.html — next-step flow (list → 200-point check → over budget = trade market, else bodywork budget). bid-calc £40/h, £150 a panel.

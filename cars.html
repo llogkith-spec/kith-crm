@@ -184,21 +184,21 @@ function cardH(c) {
       (c.stage !== 'sold' && d >= EXIT_DAYS ? '<span class="pill bad">Day ' + d + ' — back to BCA or another way out</span>' : c.stage !== 'sold' && clockDay(c) >= TRADE_DAYS && !c.wholesaleOffered ? '<span class="pill bad">Day ' + clockDay(c) + ' — send to the trade team</span>' : '') +
       (c.stage !== 'sold' ? flowPill(c) : '') +
       (num(c.prepSpent) > num(c.prep) && num(c.prep) > 0 ? '<span class="pill bad">Prep over what we expected (' + gbp(num(c.prepSpent)) + ' vs ' + gbp(num(c.prep)) + ') — send to the trade team</span>' : num(c.prepSpent || c.prep) > PREP_BUDGET ? '<span class="pill bad">Prep over £' + PREP_BUDGET + ' — trade team?</span>' : '') +
-      (c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Offered abroad ' + esc(c.exportOffered) + '</span>' : exportMarkets(c) ? '<span class="pill bad">EXPORT FIRST: offer it now to ' + exportMarkets(c).join(', ') + '</span>' : '<span class="pill bad">Add the year so export can pick the countries</span>') : '') +
-      (c.soldAbroad && !c.replaced ? '<span class="pill bad">Sold abroad (' + esc(c.soldAbroad) + ') — UK demand? Find a similar one on BCA</span>' : '') +
+      (isBoss() && c.stage !== 'sold' ? (c.exportOffered ? '<span class="pill ok">Offered abroad ' + esc(c.exportOffered) + '</span>' : exportMarkets(c) ? '<span class="pill bad">EXPORT FIRST: offer it now to ' + exportMarkets(c).join(', ') + '</span>' : '<span class="pill bad">Add the year so export can pick the countries</span>') : '') +
+      (isBoss() && c.soldAbroad && !c.replaced ? '<span class="pill bad">Sold abroad (' + esc(c.soldAbroad) + ') — UK demand? Find a similar one on BCA</span>' : '') +
       (c.stage !== 'sold' ? (function () { const n = vidCount(c), due = Math.min(VIDEO_TARGET, Math.ceil(VIDEO_TARGET * (clockDay(c) + 1) / CLOCK_DAYS)); return '<span class="pill ' + (n >= VIDEO_TARGET ? 'ok' : n < due ? 'warn' : '') + '">Videos ' + n + '/' + VIDEO_TARGET + (n < due ? ' — ' + (due - n) + ' behind' : '') + '</span>'; })() : '') +
       (c.stage === 'sold' && !c.bcaPaid && c.boughtAt ? '<span class="pill bad">Pay BCA finance</span>' : '') + (c.bcaPaid ? '<span class="pill ok">BCA paid ' + esc(c.bcaPaid) + '</span>' : '') +
       (c.wholesaleOffered ? '<span class="pill">Wholesale ' + esc(c.wholesaleOffered) + '</span>' : '') +
       (dropDue ? '<span class="pill bad">Price drop + repost "just reduced"</span>' : '') + (c.soldFor ? '<span class="pill ok">Sold ' + gbp(num(c.soldFor)) + ' · profit ' + gbp(profit(c)) + '</span>' : '') + '</div>' +
     (c.stage !== 'sold' ? '<div style="margin-top:6px">' + STAGES.filter(s => s[0] !== c.stage && s[0] !== 'sold').map(s => '<button class="sm" onclick="setStage(\'' + c.id + '\',\'' + s[0] + '\')">' + s[1] + '</button>').join('') +
       (c.arrivedAt ? '' : '<button class="sm" onclick="arrived(\'' + c.id + '\')">🚚 Arrived</button>') + '<button class="sm" onclick="vidPlus(\'' + c.id + '\')">🎬 +1 video posted</button>' +
-      (exportMarkets(c) ? '<button class="sm" onclick="exportMsg(\'' + c.id + '\')">🌍 Offer abroad</button>' : '') + '<button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Sent to trade team</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
+      (isBoss() && exportMarkets(c) ? '<button class="sm" onclick="exportMsg(\'' + c.id + '\')">🌍 Offer abroad</button>' : '') + '<button class="sm" onclick="mark(\'' + c.id + '\',\'wholesaleOffered\')">Sent to trade team</button><button class="sm" onclick="carVideo(\'' + c.id + '\')">' + (c.videoUrl ? 'Car video ✓' : 'Car video link…') + '</button>' +
       '<button class="sm" onclick="pickPhotos(\'' + c.id + '\')">📷 Website photos (' + (c.photos || []).length + ')</button><button class="sm" onclick="webInfo(\'' + c.id + '\')">' + (c.desc ? 'Website write-up ✓' : 'Website write-up…') + '</button>' +
       '<button class="sm" onclick="check200(\'' + c.id + '\')">' + (c.checkAt ? '200-point check ✓' : '200-point check done…') + '</button>' + (c.checkAt && !overBudget(c) ? '<button class="sm" onclick="bodyBud(\'' + c.id + '\')">Bodywork budget…</button><button class="sm" onclick="bodySpent(\'' + c.id + '\')">Bodywork spent…</button>' : '') + '<button class="sm" onclick="sold(\'' + c.id + '\')">Sold…</button><button class="sm" onclick="drop(\'' + c.id + '\')">Drop price…</button><button class="sm" onclick="spent(\'' + c.id + '\')">Prep spent…</button></div>' : '') +
     '<div class="sub" style="margin-top:8px"><b>Listed on:</b> ' + CHANNELS.map(([k, l]) => '<button class="v ' + (ch[k] ? 'on' : (c.stage !== 'bought' ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'channels\',\'' + k + '\')">' + (ch[k] ? '✓ ' : '') + l + '</button>').join(' ') + '</div>' +
     '<div class="vids">' + VIDEOS.map(([k, l]) => '<button class="v ' + (v[k] ? 'on' : (k === due ? 'due' : '')) + '" onclick="tog(\'' + c.id + '\',\'videos\',\'' + k + '\')" title="' + (v[k] ? 'Posted ' + esc(v[k]) : 'Tap when posted') + '">' + (v[k] ? '✓ ' : k === due ? '▶ today: ' : '') + esc(l) + '</button>').join('') + '</div>' +
     (c.stage === 'sold' && !c.bcaPaid ? '<div style="margin-top:6px"><button class="sm" onclick="mark(\'' + c.id + '\',\'bcaPaid\')">BCA finance paid</button></div>' : '') +
-    (c.soldAbroad && !c.replaced ? '<div style="margin-top:6px"><button class="sm" onclick="mark(\'' + c.id + '\',\'replaced\')">Similar one bought for the UK / not needed</button></div>' : '') +
+    (isBoss() && c.soldAbroad && !c.replaced ? '<div style="margin-top:6px"><button class="sm" onclick="mark(\'' + c.id + '\',\'replaced\')">Similar one bought for the UK / not needed</button></div>' : '') +
     (c.shareFrom ? '<div class="sub" style="margin-top:6px">Buyer sent by <b>' + esc(c.shareFrom) + '</b> → £100 garage credit' + (c.shareCredit ? ' (owed)' : '') + '</div>' : '') +
     '</div>';
 }
@@ -303,6 +303,8 @@ async function vidPlus(id) { await save(id, c => { c.videoCount = num(c.videoCou
    Countries are picked by the car's age (from its year): Sri Lanka only under 3 years; Malta under 5 (minimum reg tax
    on older UK cars); Tanzania under 10; Uganda under 13 (planned limit); Cyprus and Zambia have no age limit.
    Ireland and Kenya left out (10% duty + 23% VAT + VRT; Kenya 2020+ only and priced by Japanese imports). */
+/* 28 Dec (Logan): nobody but Logan may see that we export or import — every export pill/button/question shows only when Logan is signed in. */
+const isBoss = () => ME === 'Logan';
 function carAge(c) { const m = String(c.year || '').match(/(19|20)\d\d/); return m ? new Date().getFullYear() - parseInt(m[0], 10) : null; }
 function exportMarkets(c) {
   const a = carAge(c); if (a == null) return null;
@@ -344,7 +346,7 @@ async function bodySpent(id) { const p = prompt('Bodywork spent so far, £:'); i
 async function spent(id) { const p = prompt('Prep spent so far £ (parts + labour):'); if (p == null) return; await save(id, c => { c.prepSpent = num(p); }); load(); }
 async function sold(id) {
   const p = prompt('Sold for £?'); if (!p) return;
-  const abroad = (prompt('Sold abroad? Type the country (e.g. Cyprus) — or leave blank if sold in the UK:', '') || '').trim();
+  const abroad = !isBoss() ? '' : (prompt('Sold abroad? Type the country (e.g. Cyprus) — or leave blank if sold in the UK:', '') || '').trim();
   const who = abroad ? '' : prompt('Did someone send this buyer (shared the videos)? Their name — or leave blank:', '') || '';
   await save(id, c => { c.stage = 'sold'; c.soldFor = num(p); if (abroad) c.soldAbroad = abroad; c.soldAt = new Date().toISOString(); if (who.trim()) { c.shareFrom = who.trim(); c.shareCredit = true; } });
   alert('Marked sold. Film the "sold" handover video with the buyer — and give them the £30 oil service voucher.' + (who.trim() ? '\n\n' + who.trim() + ' gets £100 garage credit.' : ''));
