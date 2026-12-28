@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Pipeline clear-up · KITH</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+body{font-family:-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f4f6;color:#111}
+.wrap{max-width:900px;margin:0 auto;padding:14px}h1{font-size:1.3rem;margin:6px 0}.sub{color:#6b7280;font-size:.85rem}
+.card{background:#fff;border-radius:10px;padding:10px 12px;margin:8px 0;border:1px solid #e5e7eb}
+.row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;border:0;border-radius:8px;padding:8px 11px;margin:2px;cursor:pointer;font-weight:600}
+.done{background:#16a34a;color:#fff}.lost{background:#dc2626;color:#fff}.keep{background:#e5e7eb}.big{background:#111827;color:#fff}
+.pill{display:inline-block;background:#eef2ff;border-radius:20px;padding:2px 8px;font-size:.78rem;margin-right:4px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}select{padding:7px;border-radius:8px}
+</style></head><body><div class="wrap">
+<h1>🧹 Pipeline clear-up</h1>
+<div class="sub">Old jobs still sitting before "Work Complete" — most were finished but never moved. Moving a job here sends the customer <b>nothing</b> (it's marked closed quietly, so no "has your car arrived?", reminders or review asks). Logan and Sudha only.</div>
+<div id="who" class="card"></div><div id="app"></div></div>
+<script>
+/* 28 Dec 2026 (Logan): "the CRM needs to be cleared … I don't want any messages being sent to customers saying their vehicle
+   hasn't arrived yet, because half the jobs have been done. So I just need to move it out into the done job."
+   Lists jobs before 'done' that haven't moved for N days (or whose booking date has passed). One tap: Finished → Work
+   Complete, Didn't happen → Lost, Still live → keep. Every close sets closedQuiet, and the autopilot sends no customer
+   message for a closedQuiet job. */
+const SB = 'https://mxyrxyhvjndgjqupgstu.supabase.co', KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im14eXJ4eWh2am5kZ2pxdXBnc3R1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyMTMyNjgsImV4cCI6MjA5Nzc4OTI2OH0.z7F_sUqx56bIcBLxjWFJSP3rT1jhNPAL9_1SWZ7cUog';
+const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
+const OPEN = ['intake','range','labour','parts','financial','signoff','disapproved','contact','contacted','waiting','waiting2','ready','booked','po','raised','so','soraised','checkin','authwait','inprog','later'];
+const LABEL = { intake:'Intake', range:'Price range', labour:'Labour est.', parts:'Parts est.', financial:'Final est.', signoff:'Sign-off', disapproved:'Disapproved', contact:'Service adviser', contacted:'Contacted', waiting:'Awaiting day 1', waiting2:'Awaiting day 2', ready:'Deposit & T&Cs', booked:'Booked', po:'POs to raise', raised:'POs raised', so:'SOs to raise', soraised:'SOs raised', checkin:'Check-in', authwait:'Awaiting authority', inprog:'In progress', later:'Contact in 1 month' };
+const DAY = 864e5, esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+let ME = '', JOBS = [], DAYS = 7, done = 0;
+function who() {
+  const b = document.getElementById('who');
+  if (ME) { b.innerHTML = 'Signed in as <b>' + esc(ME) + '</b>'; return; }
+  b.innerHTML = '<b>Who are you?</b> <button class="keep" onclick="signIn(\'Logan\')">Logan</button><button class="keep" onclick="signIn(\'Sudha\')">Sudha</button>';
+}
+async function signIn(n) {
+  try { await KithCore.staff(); } catch (e) {}
+  const pin = prompt(n + ' — your PIN:'); if (pin === null) return;
+  let ok = false; try { ok = KithCore.pinOk(n === 'Logan' ? KithCore.BOSS : n, pin); } catch (e) {}
+  if (!ok) { alert('Wrong PIN.'); return; }
+  ME = n; who(); load();
+}
+function lastMove(j, upd) {
+  const t = [Date.parse(upd || ''), Date.parse(j.updatedAt || ''), Date.parse(j.stageAt || '')].filter(x => x > 0);
+  return t.length ? Math.max.apply(null, t) : 0;
+}
+async function load() {
+  document.getElementById('app').innerHTML = '<div class="card">Loading the pipeline…</div>';
+  const rows = await (await fetch(SB + '/rest/v1/jobs?select=id,data,updated_at&id=not.like.__*&data->>stage=in.(' + OPEN.join(',') + ')&limit=2000', { headers: H })).json();
+  const today = new Date().toISOString().slice(0, 10);
+  JOBS = (rows || []).map(r => Object.assign({ _id: r.id, _upd: r.updated_at }, r.data || {}))
+    .filter(j => !j.mergedInto && !j.closedQuiet && !(j.clearupKeptAt && Date.now() - Date.parse(j.clearupKeptAt) < 14 * DAY))
+    .map(j => { j._age = Math.floor((Date.now() - lastMove(j, j._upd)) / DAY); j._past = j.bookedFor && j.bookedFor < today; return j; });
+  draw();
+}
+function draw() {
+  const list = JOBS.filter(j => j._age >= DAYS || j._past).sort((a, b) => b._age - a._age);
+  const old30 = list.filter(j => j._age >= 30).length;
+  document.getElementById('app').innerHTML =
+    '<div class="bar"><span><b>' + list.length + '</b> old jobs to check</span>' +
+    '<select onchange="DAYS=+this.value;draw()">' + [3, 7, 14, 30].map(d => '<option value="' + d + '"' + (d === DAYS ? ' selected' : '') + '>not moved for ' + d + '+ days</option>').join('') + '</select>' +
+    (old30 ? '<button class="big" onclick="bulk()">Mark all ' + old30 + ' jobs 30+ days old as Finished</button>' : '') +
+    (done ? '<span class="sub">' + done + ' cleared this visit</span>' : '') + '</div>' +
+    (list.length ? list.map(j => '<div class="card"><div class="row"><div><b>' + esc(j.reg || '—') + '</b> · ' + esc(j.name || '?') +
+      '<div class="sub">' + esc((j.work || j.what || '').slice(0, 120)) + '</div>' +
+      '<span class="pill">' + esc(LABEL[j.stage] || j.stage) + '</span><span class="pill">' + j._age + ' days since it moved</span>' + (j.bookedFor ? '<span class="pill">booked ' + esc(j.bookedFor) + '</span>' : '') + '</div>' +
+      '<div><button class="done" onclick="act(\'' + j._id + '\',\'done\')">Finished</button><button class="lost" onclick="act(\'' + j._id + '\',\'lost\')">Didn\'t happen</button><button class="keep" onclick="act(\'' + j._id + '\',\'keep\')">Still live</button></div></div></div>').join('')
+      : '<div class="card">Nothing old left to check 🎉</div>');
+}
+async function casJob(id, mutate) {
+  for (let i = 0; i < 5; i++) {
+    const rows = await (await fetch(SB + '/rest/v1/jobs?id=eq.' + encodeURIComponent(id) + '&select=data,updated_at', { headers: H })).json();
+    const row = rows && rows[0]; if (!row) return false;
+    const d = mutate(JSON.parse(JSON.stringify(row.data || {}))); if (!d) return true;
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + encodeURIComponent(id) + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ data: d, updated_at: new Date().toISOString() }) });
+    if (r.ok && (await r.json()).length) return true;
+    await new Promise(r => setTimeout(r, 300 + Math.random() * 400));
+  }
+  return false;
+}
+async function act(id, what, quietly) {
+  if (!ME) return alert('Sign in first.');
+  const at = new Date().toISOString();
+  const ok = await casJob(id, d => {
+    if (!OPEN.includes(d.stage)) return null;                    // someone has moved it already
+    d.log = d.log || [];
+    if (what === 'keep') { d.clearupKeptAt = at; d.log.push({ t: at, s: '🧹 Clear-up: ' + ME + ' says this job is still live' }); return d; }
+    const from = d.stage;
+    d.stage = what === 'done' ? 'done' : 'lost'; d.stageAt = at; d.closedQuiet = at; d.closedQuietBy = ME;
+    if (what === 'lost') d.lostReason = d.lostReason || 'Clear-up: did not go ahead';
+    d.log.push({ t: at, s: '🧹 Clear-up: ' + ME + ' moved it from ' + (LABEL[from] || from) + ' to ' + (what === 'done' ? 'Work Complete (finished)' : 'Lost') + ' — no customer messages' });
+    return d;
+  });
+  if (!ok && !quietly) alert('That job didn\'t save — try again.');
+  if (ok) done++;
+  JOBS = JOBS.filter(j => j._id !== id); if (!quietly) draw();
+}
+async function bulk() {
+  const ids = JOBS.filter(j => j._age >= 30).map(j => j._id);
+  if (!confirm('Mark ' + ids.length + ' jobs that haven\'t moved for 30+ days as Finished (Work Complete)? Customers get no message.')) return;
+  for (const id of ids) await act(id, 'done', true);
+  draw();
+}
+who();
+</script></body></html>

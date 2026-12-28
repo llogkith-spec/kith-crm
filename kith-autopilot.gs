@@ -2670,6 +2670,7 @@ function apStepSend(out, now) {
     // messages — only what a person sends and quotes Logan approved.
     var quiet = AP_QUIET_OK.indexOf(m.kind) < 0 && apIsQuiet(m.to, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); });
     var why = quiet ? 'trade contact — no automatic messages' :
+      ctx.job && ctx.job.closedQuiet && AP_STAFF_KINDS.indexOf(m.kind) < 0 ? 'job closed in the clear-up — no customer messages' :   // 28 Dec (Logan)
       m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
       m.kind === 'agent_reply' && ctx.lead && apPhoneHuman(ctx.lead, (m.t || 0) - 5 * 60e3) ? 'a person replied from the KITH phone' :
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
