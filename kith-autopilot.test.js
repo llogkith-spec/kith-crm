@@ -1607,5 +1607,37 @@ console.log('RE. A reply to our email never becomes a new job (16 Dec)');
   ok(P('4 tyres') === 'price-tyres' && P('MOT due') === 'price-mot' && P('full service and MOT') === 'price-servicing' && P('stage 1 remap') === 'price-tuning' && P('back box blowing') === 'price-exhaust' && P('broken down on the A23') === 'price-recovery' && P('sell my car') === 'we-buy-your-car' && P('timing chain') === 'price-repairs' && P('') === '' && P('starlight headliner') === 'price-cosmetic' && P('coilovers fitted') === 'price-cosmetic' && P('scuffed alloys') === 'price-cosmetic', 'each service → its own page');
   const w = world({}); ok(w.ctx.apRangeWhyNot(job({ id: 'web-x', webEstimate: { lo: 200, hi: 250 } }), [], NOW) === 'range already dealt with', 'price seen on the website → no second range');
 }
+console.log('Item 60. Old bodywork chats → one tracked text to the bodywork page; opens tracked (28 Dec)');
+{
+  const w = world({ props: { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
+  const C = w.ctx; let u = 0; C.Utilities.getUuid = () => 'abcdef0123456789'.slice(0, 6) + String(1000 + (u++));
+  const old = NOW - 20 * 864e5, so = () => '';
+  const L = (id, txt, o) => Object.assign({ id, name: 'Sam Smith', phone: '0770090' + id.slice(-4), messages: [{ dir: 'in', text: txt, t: old }] }, o || {});
+  const body = L('l0001', 'how much to respray my bumper'), mech = L('l0002', 'need brakes'), stop = L('l0003', 'scratch on door', { agent: { optedOut: true } }),
+    fresh = L('l0004', 'dent in wing', { messages: [{ dir: 'in', text: 'dent in wing', t: NOW - 3600e3 }] }), sent = L('l0005', 'bumper', { agent: { bwSentAt: old } }),
+    booked = L('l0006', 'bumper scuff', { jobId: 'JB' });
+  ok(C.apBwWhyNot(body, NOW, so) === '', 'old bodywork chat that never booked → gets it');
+  ok(C.apBwWhyNot(mech, NOW, so) === 'not bodywork', 'brakes chat → no');
+  ok(C.apBwWhyNot(stop, NOW, so) === 'opted out', 'said STOP → no');
+  ok(C.apBwWhyNot(fresh, NOW, so) === 'chat still active', 'talking this week → no');
+  ok(C.apBwWhyNot(sent, NOW, so) === 'already sent', 'only ever once');
+  ok(C.apBwWhyNot(booked, NOW, id => id === 'JB' ? 'booked' : '') === 'booked or done', 'booked → no');
+  w.put('__leads__', { leads: [body, mech, stop, fresh, sent, booked] }); w.put('__outbox__', { msgs: [] }); w.put('JB', { stage: 'booked' });
+  const realSb = C.apSb; C.apSb = (pth, o) => /or=\(data/.test(pth) ? { code: 200, data: [] } : /id=in\.\(/.test(pth) ? { code: 200, data: [{ id: 'JB', stage: 'booked' }] } : realSb(pth, o);
+  const tue = Date.parse('2026-12-29T12:00:00Z'), out = { notes: [] };
+  C.apStepBodyWinback(out, tue);
+  const ls = w.get('__leads__').leads, b = ls.find(l => l.id === 'l0001');
+  ok(out.bodyWinback === 1 && b.agent.bwSentAt === tue && b.agent.bwTok, 'one text queued, chat marked with its link token');
+  const q = (w.get('__outbox__').msgs || []).find(m => m.leadId === 'l0001');
+  ok(q && q.kind === 'campaign' && q.text.indexOf('price-bodywork?k=' + b.agent.bwTok) > 0 && /STOP/.test(q.text), 'text has the tracked bodywork link and STOP');
+  const out2 = { notes: [] }; C.apStepBodyWinback(out2, tue + 3600e3); ok(!out2.bodyWinback, 'not sent twice');
+  ok(!(C.apStepBodyWinback({ notes: [] }, Date.parse('2026-12-29T21:00:00Z'))), 'nothing at night');
+  w.put('__lo_' + b.agent.bwTok + '_1__', { tok: b.agent.bwTok, page: '/price-bodywork', at: tue + 600e3 });
+  C.apSb = (pth, o) => /id=like\.__lo_/.test(pth) ? { code: 200, data: [{ id: '__lo_' + b.agent.bwTok + '_1__', data: w.get('__lo_' + b.agent.bwTok + '_1__') }] } : realSb(pth, o);
+  C.apStepLinkOpens({ notes: [] }, tue + 700e3);
+  const b2 = w.get('__leads__').leads.find(l => l.id === 'l0001');
+  ok(b2.agent.linkOpens && b2.agent.linkOpens.n === 1 && b2.agent.linkOpens.first === tue + 600e3, 'opening the link is noted on the chat');
+  ok(w.get('__lo_' + b.agent.bwTok + '_1__').done === 'ok', 'open row marked done');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -279,6 +279,8 @@ function autopilotRun() {
     if (apOn('AP_ONWAY'))  apStepOnWay(out, now);
     if (apOn('AP_REMIND')) apStepReminders(out, now);
     if (apOn('AP_FOLLOWUP')) apStepFollowUp(out, now);
+    apSafe(function () { apStepBodyWinback(out, now); });   // 28 Dec: old bodywork enquiries that never booked → bodywork price page (tracked link)
+    apSafe(function () { apStepLinkOpens(out, now); });     // 28 Dec: who opened a tracked website link
     // 30 Nov 2026: the AI manager (kith-manager.gs) — chases staff, asks Logan, sends the reports
     // 8 Dec 2026 (live: "Service invoked too many times for one day: urlfetch" — everything stopped): Joseph's full
     // pass reads ~13 rows each time. Now every 2 minutes in the day and every 10 at night (21:30–07:00). Staff replies
@@ -526,6 +528,109 @@ function apFollowAsk(list, now) {
   var ids = {}; list.forEach(function (l) { ids[l.id] = 1; });
   apCasRow('__leads__', function (data) { data.leads = (data.leads || []).map(function (x) { if (x && ids[x.id]) { x = JSON.parse(JSON.stringify(x)); x.agent = Object.assign(x.agent || {}, { fuAsk: { t: now } }); } return x; }); return data; });
   if (msgs.length) apQueue(msgs);
+}
+// 28 Dec 2026 (Logan: "make sure Sarah goes through all the WhatsApp messages and sees if we can try and send it to our
+// bodywork landing page" → "yes"; "also need to track who's opened it"): ONE text per old chat that asked about bodywork
+// and never booked → the bodywork price page with a tracked link (?k=<token>). The website reports an open (row
+// __lo_<tok>_…__), apStepLinkOpens notes it on the chat; opens.html lists who was sent it, who opened, who booked.
+// Mon–Sat 10:00–18:00, 20 a run, 120 a day. Never: STOP'd, quiet/junk/deleted, staff, suppliers, booked/done on that
+// number, chats active in the last 3 days, or anyone already sent it. Off: AP_BW.on = false (or Script Property AP_BW = off).
+var AP_BW = { on: true, perRun: 20, perDay: 120, quietDays: 3, row: '__bwcamp__',
+  url: 'https://www.kithcars.com/price-bodywork',
+  re: /body ?work|\bpanels?\b|bumper|\bwing\b|respray|\bpaint|\bdents?\b|\bdented\b|scratch|scuff|bonnet|tailgate|smart repair|accident damage/i };
+function apBwWhyNot(l, now, stageOf) {
+  if (!l || l.deleted || l.state === 'junk' || l.quiet || l.noAuto || apIsSupplier(l)) return 'skip';
+  if (!/^447\d{9}$/.test(apIntl(l.phone)) || apIsStaff(l.phone)) return 'no mobile / staff';
+  var a = l.agent || {};
+  if (a.bwSentAt) return 'already sent';
+  if (a.optedOut || (l.triage && l.triage.optedOut) || apIsStopReply(l)) return 'opted out';
+  if (l.jobId && AP_FOLLOWUP_PAST.indexOf(stageOf(l.jobId)) >= 0) return 'booked or done';
+  if (stageOf('num:' + apIntl(l.phone))) return 'booked or done on this number';
+  var msgs = (l.messages || []).filter(function (m) { return m && m.text; });
+  var last = msgs[msgs.length - 1]; if (!last || !last.t) return 'no messages';
+  if (now - last.t < AP_BW.quietDays * 864e5) return 'chat still active';
+  var asked = String(l.service || '') + ' ' + msgs.filter(function (m) { return m.dir === 'in'; }).map(function (m) { return m.text; }).join(' ');
+  if (!AP_BW.re.test(asked) || /\bpaintless\b|\bpdr\b/i.test(asked) && !/respray|scratch|bumper/i.test(asked)) return 'not bodywork';
+  return '';
+}
+function apStepBodyWinback(out, now) {
+  if (!AP_BW.on || /^off$/i.test(String(apProp('AP_BW', '') || '')) || !apSmsReady()) return;
+  var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
+  if (wd === 7 || h < 10 || h >= 18) return;
+  var cache = apSafe(function () { return CacheService.getScriptCache(); }, null);
+  if (cache && cache.get('ap-bw')) return; if (cache) cache.put('ap-bw', '1', 600);
+  var day = apLondon(d, 'yyyy-MM-dd'), camp = apGetRow(AP_BW.row).data || {}, today = ((camp.days || {})[day]) || 0;
+  var room = Math.min(AP_BW.perRun, AP_BW.perDay - today); if (room <= 0) return;
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  var stages = {}, ids = leads.filter(function (l) { return l && l.jobId; }).map(function (l) { return l.jobId; });
+  for (var i = 0; i < ids.length; i += 80) {
+    var r = apSb('jobs?select=id,data-%3E%3Estage&id=in.(' + ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')');
+    if (r.code < 300 && Array.isArray(r.data)) r.data.forEach(function (x) { stages[x.id] = x.stage || ''; });
+  }
+  var stageOf = function (id) { return stages[id] || ''; }, seen = {};
+  var pre = leads.filter(function (l) { if (apBwWhyNot(l, now, stageOf)) return false; var n = apIntl(l.phone); if (seen[n] || (camp.sent || {})[n]) return false; seen[n] = 1; return true; }).slice(0, room);
+  pre.forEach(function (l) {
+    var last = apIntl(l.phone).slice(-10);
+    var r = apSb('jobs?select=id,stage:data->>stage,merged:data->>mergedInto&or=(data->>phone.ilike.*' + last + '*,data->>waNumber.ilike.*' + last + '*)&limit=20');
+    if (r.code < 300 && Array.isArray(r.data) && r.data.some(function (x) { return !x.merged && AP_FOLLOWUP_PAST.indexOf(x.stage) >= 0; })) stages['num:' + apIntl(l.phone)] = 'past';
+  });
+  var msgs = [], byLead = {};
+  pre.filter(function (l) { return !apBwWhyNot(l, now, stageOf); }).forEach(function (l) {
+    var tok = Utilities.getUuid().replace(/-/g, '').slice(0, 10), fn = apFirst(l.name);
+    var text = 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. You asked us about bodywork a while back — you can now get an instant price for your car online: ' +
+      AP_BW.url + '?k=' + tok + ' . Any questions, just reply here. Reply STOP to opt out.';
+    var m = apMsg({ kind: 'campaign', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-bw' + String(l.id).replace(/\W/g, '').slice(-12), text: text });
+    msgs.push(m); byLead[l.id] = { m: m, tok: tok };
+  });
+  if (!msgs.length) return;
+  var done = {};
+  apCasRow('__leads__', function (data) {
+    data = data || {};
+    data.leads = (data.leads || []).map(function (l) {
+      var x = l && byLead[l.id];
+      if (!x || apBwWhyNot(l, now, stageOf)) return l;
+      l = JSON.parse(JSON.stringify(l)); l.agent = l.agent || {};
+      l.agent.bwSentAt = now; l.agent.bwTok = x.tok;
+      l.messages = (l.messages || []).concat([apThreadMsg(x.m)]).slice(-100);
+      done[l.id] = 1; return l;
+    });
+    return data;
+  });
+  var send = msgs.filter(function (m) { return done[m.leadId]; });
+  if (!send.length) return;
+  apCasRow(AP_BW.row, function (c) {
+    c = c || {}; c.days = c.days || {}; c.sent = c.sent || {}; c.toks = c.toks || {};
+    c.days[day] = (c.days[day] || 0) + send.length;
+    send.forEach(function (m) { c.sent[m.to] = now; c.toks[byLead[m.leadId].tok] = { leadId: m.leadId, to: m.to, at: now }; });
+    return c;
+  });
+  apQueue(send);
+  out.bodyWinback = send.length;
+}
+// 28 Dec 2026: the website writes __lo_<tok>_<ms>__ when someone opens a tracked link (?k=…). Note it on the chat.
+function apStepLinkOpens(out, now) {
+  var r = apSb('jobs?select=id,data&id=like.__lo_*&data->>done=is.null&limit=50');
+  var rows = (r && r.data) || []; if (!rows.length) return;
+  var camp = apGetRow(AP_BW.row).data || {}, toks = camp.toks || {}, hits = {};
+  rows.forEach(function (x) {
+    var e = x.data || {}, tok = String(e.tok || '').replace(/[^a-z0-9]/gi, '');
+    var mark = function (s) { apCasRow(x.id, function (dd) { dd = dd || {}; dd.done = s; dd.doneAt = apTs(); return dd; }); };
+    var who = toks[tok]; if (!who) return mark('unknown link');
+    (hits[who.leadId] = hits[who.leadId] || []).push({ at: e.at || now, page: String(e.page || '').slice(0, 60) });
+    mark('ok');
+  });
+  if (!Object.keys(hits).length) return;
+  apCasRow('__leads__', function (data) {
+    var hit = false; data = data || {};
+    data.leads = (data.leads || []).map(function (l) {
+      var h = l && hits[l.id]; if (!h) return l;
+      l = JSON.parse(JSON.stringify(l)); l.agent = l.agent || {};
+      var o = l.agent.linkOpens || { n: 0 }; o.n = (o.n || 0) + h.length; o.first = o.first || h[0].at; o.last = h[h.length - 1].at; o.page = h[h.length - 1].page || o.page;
+      l.agent.linkOpens = o; hit = true; return l;
+    });
+    return hit ? data : null;
+  });
+  out.linkOpens = rows.length;
 }
 function apStepFollowUp(out, now) {
   var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
@@ -2673,7 +2778,7 @@ function apStepSend(out, now) {
     var quiet = AP_QUIET_OK.indexOf(m.kind) < 0 && apIsQuiet(m.to, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); });
     var why = quiet ? 'trade contact — no automatic messages' :
       ctx.job && ctx.job.closedQuiet && AP_STAFF_KINDS.indexOf(m.kind) < 0 ? 'job closed in the clear-up — no customer messages' :   // 28 Dec (Logan)
-      ctx.job && AP_STAFF_KINDS.indexOf(m.kind) < 0 && AP_TEAM_KINDS.indexOf(m.kind) < 0 && apJobStale(ctx.job, now) ? 'old job (not moved for ' + AP_STALE_JOB_DAYS + '+ days) — clear it on clearup.html' :
+      ctx.job && m.kind !== 'campaign' && AP_STAFF_KINDS.indexOf(m.kind) < 0 && AP_TEAM_KINDS.indexOf(m.kind) < 0 && apJobStale(ctx.job, now) ? 'old job (not moved for ' + AP_STALE_JOB_DAYS + '+ days) — clear it on clearup.html' :
       m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
       m.kind === 'agent_reply' && ctx.lead && apPhoneHuman(ctx.lead, (m.t || 0) - 5 * 60e3) ? 'a person replied from the KITH phone' :
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
