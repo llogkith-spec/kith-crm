@@ -40,8 +40,8 @@ async function signIn(n) {
   ME = n; who(); load();
 }
 function lastMove(j, upd) {
-  const t = [Date.parse(upd || ''), Date.parse(j.updatedAt || ''), Date.parse(j.stageAt || '')].filter(x => x > 0);
-  return t.length ? Math.max.apply(null, t) : 0;
+  const ms = v => typeof v === 'number' ? v : (Date.parse(v || '') || 0);   // index.html stores stageAt as ms
+  return ms(j.stageAt) || ms(j.updatedAt) || ms(upd);
 }
 async function load() {
   document.getElementById('app').innerHTML = '<div class="card">Loading the pipeline…</div>';
@@ -85,7 +85,7 @@ async function act(id, what, quietly) {
     d.log = d.log || [];
     if (what === 'keep') { d.clearupKeptAt = at; d.log.push({ t: at, s: '🧹 Clear-up: ' + ME + ' says this job is still live' }); return d; }
     const from = d.stage;
-    d.stage = what === 'done' ? 'done' : 'lost'; d.stageAt = at; d.closedQuiet = at; d.closedQuietBy = ME;
+    d.stage = what === 'done' ? 'done' : 'lost'; d.stageAt = Date.now(); d.stageHistory = d.stageHistory || []; d.stageHistory.push({ stage: d.stage, at: Date.now(), by: ME + ' (clear-up)' }); d.closedQuiet = at; d.closedQuietBy = ME;
     if (what === 'lost') d.lostReason = d.lostReason || 'Clear-up: did not go ahead';
     d.log.push({ t: at, s: '🧹 Clear-up: ' + ME + ' moved it from ' + (LABEL[from] || from) + ' to ' + (what === 'done' ? 'Work Complete (finished)' : 'Lost') + ' — no customer messages' });
     return d;

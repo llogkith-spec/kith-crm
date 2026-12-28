@@ -1330,20 +1330,38 @@ console.log('Item 14. WhatsApp paused: team messages go by text with the Team pa
     { id: 'C1', kind: 'message', to: '447700900222', route: ['whatsapp', 'sms'], text: 'Your car is ready', status: 'queued', t: NOW - 60e3 } ] });
   w.run();
   const sms = w.calls.sms.map(x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } });
-  ok(sms.some(x => /KC-1 needs your sign-off/.test(x) && /kith-team\.html/.test(x)), 'important team message went by text with the Team page link');
+  ok(!sms.some(x => /KC-1 needs your sign-off/.test(x)), '28 Dec: no team texts at all — even a sign-off stays on the Team page');
   ok(!sms.some(x => /KC-2/.test(x)), 'a chase is NOT texted (18 Dec: important stuff only)');
   ok(sms.some(x => /Your car is ready/.test(x)), 'customer message went by text');
   ok(!w.calls.meta.length, 'nothing went to WhatsApp while paused');
   const box = (w.get('__outbox__').msgs || []);
-  ok(box.filter(m => m.id !== 'T3').every(m => m.status === 'sent') && box.find(m => m.id === 'T3').status === 'team-page', 'important ones sent, the chase left on the Team page');
+  ok(box.find(m => m.id === 'C1').status === 'sent' && ['T1', 'T3'].every(id => box.find(m => m.id === id).status === 'team-page'), 'customer text sent; both team messages left on the Team page');
   const live = (w.get('__msgcfg__') || {}).live || {};
-  ok(/review/i.test(live.waPaused || '') && live.teamSms === true, 'heartbeat tells the Chats page WhatsApp is paused and team texts are on');
+  ok(/review/i.test(live.waPaused || '') && live.teamSms !== true, 'heartbeat: WhatsApp paused, team texts off');
+}
+console.log('Item 14b. Old jobs before arrival get no automatic customer messages (28 Dec)');
+{
+  const w = world({ props: { WA_PAUSE: 'Account in review', AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
+  const old = new Date(NOW - 40 * 864e5).toISOString(), past = new Date(NOW - 39 * 864e5).toISOString().slice(0, 10);
+  w.put('JOLD', { stage: 'booked', bookedFor: past, stageAt: old, updatedAt: old, phone: '07700900333' });
+  w.put('JQ', { stage: 'contacted', stageAt: old, updatedAt: old, phone: '07700900444', closedQuiet: old });
+  w.put('JNEW', { stage: 'booked', bookedFor: new Date(NOW + 864e5).toISOString().slice(0, 10), stageAt: old, updatedAt: old, phone: '07700900555' });
+  w.put('__outbox__', { msgs: [
+    { id: 'S1', kind: 'chase', jobId: 'JOLD', to: '447700900333', route: ['whatsapp', 'sms'], text: 'Old chase', status: 'queued', t: NOW - 60e3 },
+    { id: 'S2', kind: 'chase', jobId: 'JQ', to: '447700900444', route: ['whatsapp', 'sms'], text: 'Quiet chase', status: 'queued', t: NOW - 60e3 },
+    { id: 'S3', kind: 'chase', jobId: 'JNEW', to: '447700900555', route: ['whatsapp', 'sms'], text: 'Live chase', status: 'queued', t: NOW - 60e3 } ] });
+  w.run();
+  const sms = w.calls.sms.map(x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } });
+  ok(!sms.some(x => /Old chase|terms/i.test(x) && !/Live/.test(x)) || !sms.some(x => /Old chase/.test(x)), 'job sat in Booked for 40 days → no message');
+  ok(!sms.some(x => /Old chase/.test(x)), 'job sat in Booked for 40 days → no chase');
+  ok(!sms.some(x => /Quiet chase/.test(x)), 'job closed on the clear-up page → no message');
+  ok(sms.some(x => /Live chase/.test(x)), 'job booked for tomorrow → still messaged');
 }
 {
   const w = world({ props: { WA_PAUSE: 'Account in review', AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', AP_TEAM_SMS: 'off' } });
   w.put('__outbox__', { msgs: [ { id: 'T2', kind: 'staff_ping', to: '447700900111', route: ['whatsapp'], text: 'Joseph: hi', status: 'queued', t: NOW - 60e3 } ] });
   w.run();
-  ok(!w.calls.sms.length && (w.get('__outbox__').msgs[0].status === 'queued'), 'AP_TEAM_SMS=off: team message held (shows on the Team page only)');
+  ok(!w.calls.sms.length && (['queued', 'team-page'].includes(w.get('__outbox__').msgs[0].status)), 'AP_TEAM_SMS=off: team message held (shows on the Team page only)');
 }
 
 console.log('Item 15. Quote sent → customer texted → rings Logan only → press 1 puts him through (11 Dec)');
