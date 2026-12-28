@@ -138,6 +138,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 28 Dec (Logan) EXPORT = Sri Lanka, cars UNDER 3 YEARS OLD only (Sri Lanka's import age limit, counted from manufacture). cars.html shows 'Offer abroad' only when the car's year is under 3 years old (`exportOk`); no year = 'Add the year'. A Sri Lanka-based VA does the dealer outreach, tracked in Logan's 'Export outreach tracker' Sheet (not in this repo).
 - 27 Dec (Logan) BOUGHT CARS (dealership prep cost): mechanical labour £40/h fixed, bodywork £150 a panel (break even; customers pay £250). bid-calc.js labourRate 40 / panelCost 150. Flow on cars.html: arrives → listed straight away → 200-point check (enter the mechanical work it needs) → over the prep budget = send to the trade market; within budget = bodywork allowed, with its own budget (default = what's left of the prep budget, editable) and bodywork spent tracked.
 - 27 Dec (Logan) accounts clean-up: To Collect has a Clear-up card (oldest first, one-tap paid by method, 'No payment found' flag `noPayFound` on the job → chase list). Bookkeeper SOP v1 (PDF, sent to Logan in chat, not in this repo) makes the backlog the bookkeeper's first job with Sudha.
 - 27 Dec (Logan) FLEET labour: £50 + VAT/h for servicing and brakes, £60 + VAT/h for everything else (RETAIL: servicing and brakes £60 + VAT/h, every other mechanical job £70 + VAT/h). Fleet bodywork = retail panel − £50.
@@ -398,6 +399,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+28 Dec: cars.html — 'Offer abroad' only on cars under 3 years old (Sri Lanka's import age limit); no year = 'Add the year'.
 27 Dec: accounts.html To Collect — Clear-up card (oldest first, one-tap paid by card/cash/bank/insurer, 'No payment found' → chase list). cars.html — next-step flow (list → 200-point check → over budget = trade market, else bodywork budget). bid-calc £40/h, £150 a panel.
 27 Dec: cars.html — Usman / Harith / San / Tarson sign in with name + PIN, see their brand's found cars first with a 'new for you' count and a common-faults list; hatchbacks only; Logan can edit the brand split. NOW: fleet £50/£60 + VAT, retail £60/£70 + VAT.
 27 Dec: amc.html — insurer rate line moved below the estimate fields (no fields hidden).
