@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Who opened the link · KITH</title>
+<script src="kith-core.js?v=20261129"></script>
+<style>
+body{font-family:-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f4f6;color:#111}.wrap{max-width:900px;margin:0 auto;padding:14px}
+h1{font-size:1.3rem;margin:6px 0}.sub{color:#6b7280;font-size:.85rem}.card{background:#fff;border-radius:10px;padding:10px 12px;margin:8px 0;border:1px solid #e5e7eb}
+.kpis{display:flex;gap:8px;flex-wrap:wrap}.k{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 14px;min-width:110px}.k b{font-size:1.4rem;display:block}
+.pill{display:inline-block;border-radius:20px;padding:2px 8px;font-size:.78rem;margin-right:4px;background:#eef2ff}.op{background:#dcfce7}.rp{background:#fef9c3}.bk{background:#c7f9cc;font-weight:700}
+.row{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}button{font:inherit;border:0;border-radius:8px;padding:8px 11px;cursor:pointer;background:#e5e7eb;font-weight:600;margin:2px}
+a{color:#2563eb}
+</style></head><body><div class="wrap">
+<h1>👀 Bodywork texts: who opened it</h1>
+<div class="sub">Sarah's one-off text to old bodywork chats that never booked (link to the bodywork price page). Opened = they tapped the link. Logan only.</div>
+<div id="who" class="card"></div><div id="app"></div></div>
+<script>
+/* 28 Dec 2026 (Logan: "also need to track who's opened it etc"). Reads __leads__ (agent.bwSentAt / bwTok / linkOpens). */
+const SB = 'https://mxyrxyhvjndgjqupgstu.supabase.co', KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im14eXJ4eWh2am5kZ2pxdXBnc3R1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyMTMyNjgsImV4cCI6MjA5Nzc4OTI2OH0.z7F_sUqx56bIcBLxjWFJSP3rT1jhNPAL9_1SWZ7cUog';
+const H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const when = t => t ? new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+let ROWS = [], SHOW = 'all';
+async function signIn() {
+  try { await KithCore.staff(); } catch (e) {}
+  const pin = prompt('Logan — your PIN:'); if (pin === null) return;
+  let ok = false; try { ok = KithCore.pinOk(KithCore.BOSS, pin); } catch (e) {}
+  if (!ok) return alert('Wrong PIN.');
+  document.getElementById('who').innerHTML = 'Signed in as <b>Logan</b> <button onclick="load()">↻ Refresh</button>'; load();
+}
+async function load() {
+  const r = await (await fetch(SB + '/rest/v1/jobs?id=eq.__leads__&select=data', { headers: H })).json();
+  const leads = ((r && r[0] && r[0].data) || {}).leads || [];
+  ROWS = leads.filter(l => l && l.agent && l.agent.bwSentAt).map(l => {
+    const a = l.agent, sent = a.bwSentAt, o = a.linkOpens || null;
+    const replied = (l.messages || []).some(m => m && m.dir === 'in' && (m.t || 0) > sent);
+    return { l, sent, o, replied };
+  }).sort((a, b) => (b.o ? b.o.last : 0) - (a.o ? a.o.last : 0) || b.sent - a.sent);
+  draw();
+}
+function draw() {
+  const n = ROWS.length, op = ROWS.filter(x => x.o).length, rp = ROWS.filter(x => x.replied).length;
+  const list = ROWS.filter(x => SHOW === 'all' || (SHOW === 'opened' && x.o) || (SHOW === 'not' && !x.o) || (SHOW === 'replied' && x.replied));
+  document.getElementById('app').innerHTML =
+    '<div class="kpis"><div class="k"><b>' + n + '</b>texted</div><div class="k"><b>' + op + '</b>opened (' + (n ? Math.round(op / n * 100) : 0) + '%)</div><div class="k"><b>' + rp + '</b>replied</div></div>' +
+    '<div style="margin:10px 0">' + [['all', 'All'], ['opened', 'Opened'], ['not', 'Not opened'], ['replied', 'Replied']].map(([k, t]) => '<button onclick="SHOW=\'' + k + '\';draw()"' + (SHOW === k ? ' style="background:#111827;color:#fff"' : '') + '>' + t + '</button>').join('') + '</div>' +
+    (list.length ? list.map(x => '<div class="card"><div class="row"><div><b>' + esc(x.l.name || 'No name') + '</b> · <a href="tel:+' + esc(String(x.l.phone || '').replace(/\D/g, '').replace(/^0/, '44')) + '">' + esc(x.l.phone || '') + '</a>' +
+      '<div class="sub">Texted ' + when(x.sent) + '</div></div><div>' +
+      (x.o ? '<span class="pill op">Opened ' + x.o.n + '× · last ' + when(x.o.last) + '</span>' : '<span class="pill">Not opened</span>') +
+      (x.replied ? '<span class="pill rp">Replied</span>' : '') +
+      '</div></div></div>').join('') : '<div class="card">Nobody yet — Sarah sends 20 at a time, Mon–Sat 10:00–18:00, up to 120 a day.</div>');
+}
+document.getElementById('who').innerHTML = '<b>Sign in</b> <button onclick="signIn()">Logan</button>';
+</script></body></html>
