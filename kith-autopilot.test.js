@@ -1580,7 +1580,12 @@ console.log('RE. A reply to our email never becomes a new job (16 Dec)');
     { r = go({ a: Object.assign({ reply: 'ok', wants_range: false }, a) }, noJob); ok(!/kithcars\.com\/price/.test(r.said), n + ' → no form link'); }
   r = go({ props: { WA_PAUSE: 'paused' } }, noJob); r.w.ctx.TWILIO_STOPPED = true; ok(!r.w.ctx.apCanReachNow(noJob), 'WhatsApp paused and Twilio stopped → not reachable, so not marked as sent');
   const P = world({}).ctx.apFunnelPage;
-  ok(P('4 tyres') === 'price-tyres' && P('MOT due') === 'price-mot' && P('full service and MOT') === 'price-servicing' && P('stage 1 remap') === 'price-tuning' && P('back box blowing') === 'price-exhaust' && P('broken down on the A23') === '' && P('sell my car') === 'we-buy-your-car' && P('timing chain') === 'price-repairs' && P('') === '' && P('starlight headliner') === 'price-cosmetic' && P('coilovers fitted') === 'price-cosmetic' && P('scuffed alloys') === 'price-cosmetic', 'each service → its own page');
+  { const N = world({}).ctx.apFunnelNo;
+    ok(N('want my car wrapped matte black').label === 'wrapping' && N('tint my windows').label === 'window tinting' && /price-tuning/.test(N('dpf delete').alt) && /price-cosmetic/.test(N('bent alloy wheel').alt) && /price-recovery/.test(N('need roadside assistance').alt) && N('front brake pads') === null && N('scuffed alloys') === null, 'work we don\'t do is spotted, with what we do instead');
+    r = go({ a: { job_for_range: 'full car wrap', fields: { what: 'wrap the car' } } }, noJob);
+    ok(/don't do wrapping/.test(r.said) && !/kithcars\.com\/price-/.test(r.said), 'wrap enquiry → polite no, no form link: ' + r.said.slice(0, 80));
+    ok(P('broken down, need a tow') === 'price-recovery' && P('dpf cleaning') === 'price-repairs', 'recovery → recovery page; DPF no longer sent to tuning'); }
+  ok(P('4 tyres') === 'price-tyres' && P('MOT due') === 'price-mot' && P('full service and MOT') === 'price-servicing' && P('stage 1 remap') === 'price-tuning' && P('back box blowing') === 'price-exhaust' && P('broken down on the A23') === 'price-recovery' && P('sell my car') === 'we-buy-your-car' && P('timing chain') === 'price-repairs' && P('') === '' && P('starlight headliner') === 'price-cosmetic' && P('coilovers fitted') === 'price-cosmetic' && P('scuffed alloys') === 'price-cosmetic', 'each service → its own page');
   const w = world({}); ok(w.ctx.apRangeWhyNot(job({ id: 'web-x', webEstimate: { lo: 200, hi: 250 } }), [], NOW) === 'range already dealt with', 'price seen on the website → no second range');
 }
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
