@@ -2625,15 +2625,17 @@ function apStepSend(out, now) {
     // 11 Dec 2026 (Logan: "WhatsApp is banned — how do the agents keep running and everyone keep talking?"): with no team
     // number, Joseph / Aisha / Sarah's messages to staff go by TEXT, with a link to the Team page where staff reply.
     // Script Property AP_TEAM_SMS = off stops it (cost).
-    var teamSms = smsOk && !staffOk && !/^off$/i.test(String(apProp('AP_TEAM_SMS', '') || ''));
+    var teamSms = smsOk && !staffOk && AP_TEAM_TEXTS && !/^off$/i.test(String(apProp('AP_TEAM_SMS', '') || ''));
     var kept = due.filter(function (m) { var rt = m.route || []; if (smsOk && rt.indexOf('sms') >= 0 && AP_TEAM_KINDS.indexOf(m.kind) < 0) { m._smsOnly = true; return true; }
       if (teamSms && AP_TEAM_KINDS.indexOf(m.kind) >= 0 && m.to) { m._smsOnly = true; m._teamSms = true; return true; }
+      if (!AP_TEAM_TEXTS && smsOk && !staffOk && AP_TEAM_KINDS.indexOf(m.kind) >= 0) { m._teamOff = true; return true; }   // 28 Dec: → Team page
       return rt[0] === 'email' || (staffOk && AP_TEAM_KINDS.indexOf(m.kind) >= 0); });
     // 18 Dec 2026 (Logan: "get the Twilio messages to stop spamming — important stuff only"): a team message goes by TEXT
     // only when it matters (apTeamSmsImportant) or answers someone who texted in the last 30 min. Everything else stays
     // on the KITH Team page (status 'team-page') — nothing is lost, it just doesn't buzz anyone's phone.
     var teamPageOnly = [];
     kept = kept.filter(function (m) {
+      if (m._teamOff) { teamPageOnly.push(m.id); return false; }
       if (!m._teamSms) return true;
       if (apTeamSmsImportant(m.text)) return true;
       var lds = leads || (leads = ((apGetRow('__leads__').data || {}).leads || [])), to = apIntl(m.to), since = (m.t || now) - 30 * 60e3;
@@ -2671,6 +2673,7 @@ function apStepSend(out, now) {
     var quiet = AP_QUIET_OK.indexOf(m.kind) < 0 && apIsQuiet(m.to, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); });
     var why = quiet ? 'trade contact — no automatic messages' :
       ctx.job && ctx.job.closedQuiet && AP_STAFF_KINDS.indexOf(m.kind) < 0 ? 'job closed in the clear-up — no customer messages' :   // 28 Dec (Logan)
+      ctx.job && AP_STAFF_KINDS.indexOf(m.kind) < 0 && AP_TEAM_KINDS.indexOf(m.kind) < 0 && apJobStale(ctx.job, now) ? 'old job (not moved for ' + AP_STALE_JOB_DAYS + '+ days) — clear it on clearup.html' :
       m.kind === 'quote' ? apQuoteWhyNot(ctx.job, m) :
       m.kind === 'agent_reply' && ctx.lead && apPhoneHuman(ctx.lead, (m.t || 0) - 5 * 60e3) ? 'a person replied from the KITH phone' :
       m.kind === 'booking_reminder' ? (!ctx.job ? 'job gone' : ctx.job.bookedFor !== m.bookedFor || AP_NOT_ARRIVED.indexOf(ctx.job.stage) < 0 ? 'booking changed' : '') : '';
@@ -2839,7 +2842,7 @@ function apHeartbeat(out) {
     data.live.sms = out.mode === 'on' && apSmsReady();
     // 11 Dec 2026: the Chats page shows "WhatsApp paused — replies go by text" from these
     data.live.waPaused = apSafe(function () { return typeof waPaused === 'function' ? waPaused() : ''; }, '');
-    data.live.teamSms = !!(data.live.waPaused && data.live.sms && !(typeof waStaffNumber === 'function' && waStaffNumber()) && !/^off$/i.test(String(apProp('AP_TEAM_SMS', '') || '')));
+    data.live.teamSms = !!(AP_TEAM_TEXTS && data.live.waPaused && data.live.sms && !(typeof waStaffNumber === 'function' && waStaffNumber()) && !/^off$/i.test(String(apProp('AP_TEAM_SMS', '') || '')));
     data.autopilot = { at: out.at, mode: out.mode, version: AP_VERSION, last: { agent: out.agent, handovers: out.handovers, triaged: out.triaged, ranges: out.ranges,
       sent: out.sent, failed: out.failed, wouldSend: out.wouldSend, error: out.error || '', managerError: mgErr.join(' | ').slice(0, 500),   // 3 Dec 2026: Joseph's error shows here
       freeDays: apSafe(function () { return apFreeDays('mechanical', 6, Date.now()).map(function (f) { return f.label; }); }, []),
@@ -2853,6 +2856,22 @@ function apWhatsAppReady() { return !!(apProp('META_TOKEN') && apProp('PHONE_ID'
 function apSmsReady() { if (typeof TWILIO_STOPPED !== 'undefined' && TWILIO_STOPPED) return false; return !!(apProp('TWILIO_SID') && apProp('TWILIO_TOKEN') && apProp('TWILIO_FROM')); }
 // 11 Dec 2026: a team message sent by text while WhatsApp is paused — staff reply on the Team page, not by text
 var AP_TEAM_PAGE = 'https://llogkith-spec.github.io/kith-crm/kith-team.html';
+// 28 Dec 2026 (Logan: "I don't want Twilio messages sending us updates… Joseph sending it to all our workers, it was spammy…
+// So it can respond to customers"): NO texts to staff at all — every Joseph / Aisha / Sarah team message stays on the
+// Team page (status 'team-page'). Texts are for customers only. Set true to bring back the 18 Dec "important only" texts.
+var AP_TEAM_TEXTS = false;
+// 28 Dec 2026 (Logan: "I don't want any messages being sent to customers saying their vehicle hasn't arrived yet, because
+// half the jobs have been done"): an automatic customer message for a job still sitting before arrival that hasn't moved
+// for this many days is held — it's almost certainly finished and just never moved. Clear it on clearup.html.
+var AP_STALE_JOB_DAYS = 21;
+function apJobStale(job, now) {
+  if (!job || AP_NOT_ARRIVED.indexOf(job.stage) < 0) return false;
+  var ms = function (v) { return typeof v === 'number' ? v : (Date.parse(v || '') || 0); };   // index.html stores stageAt as ms
+  var t = ms(job.stageAt) || ms(job.updatedAt);   // stageAt first: the autopilot touches updatedAt itself
+  var today = new Date(now || Date.now()).toISOString().slice(0, 10);
+  if (job.bookedFor && job.bookedFor >= today) return false;          // booked for today or later → live
+  return t > 0 && (now || Date.now()) - t > AP_STALE_JOB_DAYS * 864e5;
+}
 // What is worth a text to a staff phone (18 Dec 2026). Chases, nudges, "opened their quote", reports and summaries are NOT —
 // they wait on the Team page. Kept: anything waiting on a yes/no (sign-off, approval, YES SOP), a customer booking, an
 // unhappy customer / complaint, money in, safety, a customer at the counter, and things marked urgent.
