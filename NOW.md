@@ -138,6 +138,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 28 Dec (Logan) THREE WAYS OUT for every stock car, started on arrival: 1) export (Logan only, private), 2) local trade on KITH Station = kithcars.com/kith-station (trade price + EVERY known fault, traders call / WhatsApp / make an offer → inbox intent `car_trade`; cars.html 'KITH Station (trade)…' fills row `__cars_trade__`), 3) retail — prep and bodywork only once there's a retail buyer/demand (`retailDemand`). Retail is where the margin is; trade and export are for speed.
 - 28 Dec (Logan) Export and import are PRIVATE to Logan: cars.html shows export pills, Offer abroad and the 'sold abroad' question only when Logan is signed in (`isBoss`). Don't add export/import wording anywhere staff or customers see.
 - 28 Dec (Logan) EXPORT FIRST for every stock car: the export team is told as soon as the car is bought/arrives (cars.html 'EXPORT FIRST' pill + Offer abroad on every car with a year). Countries by age (`exportMarkets`): Sri Lanka <3 yrs, Malta <5, Tanzania <10, Uganda <13, Cyprus + Zambia any age; Ireland and Kenya left out. Sold abroad → 'find a similar one on BCA' if the UK wants that car (BCA finance). Replaces the Sri Lanka-only rule (#750).
 - 28 Dec (Logan) EXPORT = Sri Lanka, cars UNDER 3 YEARS OLD only (Sri Lanka's import age limit, counted from manufacture). cars.html shows 'Offer abroad' only when the car's year is under 3 years old (`exportOk`); no year = 'Add the year'. A Sri Lanka-based VA does the dealer outreach, tracked in Logan's 'Export outreach tracker' Sheet (not in this repo).
@@ -401,6 +402,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+28 Dec: cars.html — KITH Station (trade) button publishes trade price + every fault to __cars_trade__ (kithcars.com/kith-station); retail prep gated on 'Retail buyer / demand'.
 28 Dec: cars.html — export pills, Offer abroad and 'sold abroad' only visible when Logan is signed in.
 28 Dec: cars.html — EXPORT FIRST pill on every car from purchase (Sri Lanka <3y, Malta <5, Tanzania <10, Uganda <13, Cyprus/Zambia any); Sold asks if abroad → 'find a similar one on BCA'.
 28 Dec: cars.html — 'Offer abroad' only on cars under 3 years old (Sri Lanka's import age limit); no year = 'Add the year'.
