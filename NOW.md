@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- **Clear the old pipeline jobs (28 Dec, Logan).** Open https://llogkith-spec.github.io/kith-crm/clearup.html → sign in (Logan or Sudha) → for each old job: Finished / Didn't happen / Still live (or one tap for everything 30+ days old). Customers get NO message for anything moved here. Do this BEFORE WhatsApp / Twilio go back on, so nobody gets an old 'has your car arrived?'.
 - **Government contracts = PRODUCTS, not services (28 Dec, Logan).** Buy-to-order from anywhere (China, Malaysia, Sri Lanka) and supply public bodies, with the same stock selling on Amazon FBA. First three products: (1) disposable nitrile gloves, (2) janitorial consumables (refuse sacks, paper towels, toilet roll, cleaning chemicals), (3) first aid kits and refills. Steps: (a) register on Find a Tender (Central Digital Platform) and Contracts Finder, set alerts for those product words; (b) write a carbon reduction plan (needed for new public contracts); (c) find 2–3 suppliers per product with the right standards (gloves EN 455, first aid kits BS 8599-1) and get samples; (d) bid on council tenders marked suitable for SMEs; (e) prepare for NHS Supply Chain's next medical examination gloves framework (contracts from 26 Apr 2027).
 - Car sales team: brand split confirmed by Logan 27 Dec (Usman VW, Harith Audi, San SEAT/Cupra, Tarson Skoda). San and Tarson set their own PIN the first time they sign in.
 - **Sudha: clear the paid jobs (27 Dec, Logan).** accounts.html → To Collect → 🧹 Clear-up card, oldest first: found the money → tap Paid card / cash / bank / Insurer paid (records the full amount on the job); can't find it → No payment found (goes to the chase list). Never tap paid without seeing the money. Then Logan sees what's actually been made.
@@ -139,6 +140,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 28 Dec (Logan) Pipeline clear-up page (clearup.html): old jobs before Work Complete → Finished (stage done) / Lost / Still live; every close sets `closedQuiet`, and apStepSend holds every customer message for a `closedQuiet` job. When WhatsApp / Twilio return: customer messages only — no staff update spam from Joseph (18 Dec rule stands).
 - 28 Dec (Logan) Website leads are NOT sent back to the website — they already gave their details. Only enquiries without enough details (emails, chats, calls) get the price-page link.
 - 28 Dec (Logan) Everything goes through the website: Sarah reads what the job is, decides if KITH does it, and sends that service's price page. Work we DON'T do (`AP_FUNNEL_NO` in kith-autopilot.gs: wrapping, tinting, electrical, DPF/AdBlue/coding, bent/cracked alloys, roadside repairs, PDR) gets a polite no with the nearest thing we do; recovery now gets kithcars.com/price-recovery (urgent ones still go to a person). Emails reach customers now; WhatsApp/SMS replies wait until those are back on.
 - 28 Dec (Logan) THREE WAYS OUT for every stock car, started on arrival: 1) export (Logan only, private), 2) local trade on KITH Station = kithcars.com/kith-station (trade price + EVERY known fault, traders call / WhatsApp / make an offer → inbox intent `car_trade`; cars.html 'KITH Station (trade)…' fills row `__cars_trade__`), 3) retail — prep and bodywork only once there's a retail buyer/demand (`retailDemand`). Retail is where the margin is; trade and export are for speed.
@@ -405,6 +407,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+28 Dec: clearup.html (old jobs before Work Complete → Finished / Lost / Still live, bulk 30+ days); apStepSend holds customer messages for closedQuiet jobs.
 28 Dec: kith-autopilot.gs — website leads with reg + job (or a finished form) skip the price-page link.
 28 Dec: kith-autopilot.gs — AP_FUNNEL_NO (wrapping, tinting, electrical, DPF/AdBlue/coding, bent alloys, roadside, PDR) → polite no + nearest thing we do; recovery → price-recovery link.
 28 Dec: cars.html — KITH Station (trade) button publishes trade price + every fault to __cars_trade__ (kithcars.com/kith-station); retail prep gated on 'Retail buyer / demand'.
