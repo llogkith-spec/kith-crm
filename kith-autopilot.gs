@@ -1647,6 +1647,7 @@ function apStepAgent(out, now) {
         var fun = reply ? apSafe(function () { return apFunnelReply(l, d, a, leads, now); }, null) : null;
         if (fun) {
           reply = fun.text; d.wants_range = false; d.booking = null; d.handover = fun.handover; delete d.reply_en;
+          if (fun.declined && !test) plan.agent.declinedAt = new Date(now).toISOString(), plan.agent.declined = fun.declined;
           if (fun.url && !test) { plan.agent.linkCount = fun.count; plan.agent.linkPage = fun.page; if (apCanReachNow(l)) plan.link = plan.agent.linkSentAt = a.linkSentAt || new Date(now).toISOString(); }
         }
         if (reply && d.wants_range) {
@@ -1990,17 +1991,34 @@ function apSetCustType(j, agent) {
    Script Property AP_FUNNEL = off → old way (range in the chat). Same pages as FUNNEL_PAGE in index.html / flows.html. */
 var AP_FUNNEL_MAX = 2;
 var AP_FUNNEL_RULES = [
-  ['', /\b(accident|claim|non.?fault|hit (me|my)|crashed into)\b|\b(recovery|tow(ed|ing)?|broken? ?down|stranded|jump ?start)\b/i],
+  ['', /\b(accident|claim|non.?fault|hit (me|my)|crashed into)\b/i],
+  ['price-recovery', /\b(recovery|tow(ed|ing)?|broken? ?down|stranded|jump ?start)\b/i],   // 28 Dec (Logan): recovery is priced on the spot online too (urgent ones still go to a person)
   ['we-buy-your-car', /\b(sell(ing)?|buy) (you |u )?(my|our|this) (car|van|vehicle)\b/i],
   ['price-hire', /\b(hire|rent|rental)\b.{0,25}\b(van|car|vehicle)\b|\b(van|car) (hire|rental)\b/i],
   ['price-cosmetic', /star ?light|headliner|coilover|lowering spring|lowered|body ?kit|\balloys?\b/i],   // 27 Dec 2026 (Logan): cosmetic page
   ['price-bodywork', /body ?work|\bpanel\b|bumper|\bwing\b|respray|\bpaint|\bdents?\b|\bdented\b|scratch|scuff|bonnet|tailgate/i],
-  ['price-tuning', /re-?map|\bstage ?[12]\b|tuning|\bdpf\b|ad ?blue/i],
+  ['price-tuning', /re-?map|\bstage ?[12]\b|tuning/i],
   ['price-exhaust', /exhaust|back ?box|downpipe|de-?cat|silencer|catalytic/i],
   ['price-tyres', /\btyres?\b|\btires?\b|puncture/i],
   ['price-servicing', /\bservic(e|ing)\b|oil change/i],
   ['price-mot', /\bmot\b/i]
 ];
+/* 28 Dec 2026 (Logan: "Sarah should be able to pick up what the job is and if we do them or not"): work KITH does NOT do.
+   Sarah says so politely instead of sending a form link (and points to what we DO do where there's a near match). */
+var AP_FUNNEL_NO = [
+  ['wrapping', /\bwrap(s|ping|ped)?\b|vinyl/i, ''],
+  ['window tinting', /\btint(s|ing|ed)?\b/i, ''],
+  ['electrical work', /\b(electrical (fault|problem|issue|work)|wiring|auto ?electric(al|ian)?)\b/i, ''],
+  ['DPF, AdBlue or coding work', /\bdpf\b|ad ?blue|\bcoding\b|\begr (delete|removal)\b/i, 'We do Stage 1 and Stage 2 remaps if that helps: https://www.kithcars.com/price-tuning'],
+  ['repairs to bent, buckled or cracked alloys', /\b(bent|buckled|cracked|warped)\b.{0,20}\b(alloys?|wheels?|rims?)\b/i, 'We can refurbish scuffed or kerbed alloys: https://www.kithcars.com/price-cosmetic'],
+  ['roadside repairs', /\broad ?side (assistance|repair|fix|call ?out)\b|\bmobile mechanic\b|\bcome (out )?to (me|fix)\b/i, 'We can recover the car to us or anywhere you like, priced on the spot: https://www.kithcars.com/price-recovery'],
+  ['paintless dent removal', /\bpaintless\b|\bpdr\b/i, 'We straighten the dent and paint the panel instead: https://www.kithcars.com/price-bodywork']
+];
+function apFunnelNo(text) {
+  var t = String(text || '');
+  for (var i = 0; i < AP_FUNNEL_NO.length; i++) if (AP_FUNNEL_NO[i][1].test(t)) return { label: AP_FUNNEL_NO[i][0], alt: AP_FUNNEL_NO[i][2] };
+  return null;
+}
 function apFunnelPage(text) {
   var t = String(text || '').trim(); if (t.replace(/[^a-z]/gi, '').length < 3) return '';
   for (var i = 0; i < AP_FUNNEL_RULES.length; i++) if (AP_FUNNEL_RULES[i][1].test(t)) return AP_FUNNEL_RULES[i][0];
@@ -2033,7 +2051,11 @@ function apFunnelReply(l, d, a, leads, now) {
   if (apFormDone(l, leads, now)) return null;
   if (l.jobId && apSafe(function () { return !!(apGetRow(l.jobId).data || {}).formDoneAt; }, false)) return null;   // filled in, page closed before the inbox heard
   var f = d.fields || {}, lastIn = apLastIn(l) || {};
-  var page = apFunnelPage([d.job_for_range, f.what, l.what, lastIn.text].filter(Boolean).join(' · ')); if (!page) return null;
+  var said = [d.job_for_range, f.what, l.what, lastIn.text].filter(Boolean).join(' · ');
+  var no = apFunnelNo(said);
+  if (no && !a.declinedAt) { var nm0 = apFirst(f.name || apGreetName(l));
+    return { page: '', url: '', count: sent, declined: no.label, text: 'Hi' + (nm0 ? ' ' + nm0 : '') + ', thanks for getting in touch with KITH Cars. Sorry, we don\'t do ' + no.label + '.' + (no.alt ? ' ' + no.alt : '') + '\n\nIf there\'s anything else on the car, just reply here.', handover: null }; }
+  var page = apFunnelPage(said); if (!page) return null;
   if (!f.what && !l.what && !d.job_for_range) return null;                       // nothing said about the work yet: she asks first
   if (/^\s*(hi|hiya|hello|hey|good (morning|afternoon|evening)|yo|hi there|hello there)[\s!.,]*$/i.test(String(f.what || d.job_for_range || l.what))) return null;
   var url = apFunnelUrl(page, l, f), nm = apFirst(f.name || apGreetName(l)), hi = 'Hi' + (nm ? ' ' + nm : '');
