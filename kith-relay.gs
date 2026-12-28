@@ -397,7 +397,9 @@ function rowCas(id, fn) {
 // a link in the text (texts can't carry a PDF).
 function smsOneWay() { var f = String(P('TWILIO_FROM') || ''); return !!f && !/^MG/.test(f) && /^[A-Za-z][A-Za-z0-9 ]{1,10}$/.test(f); }
 // 21 Dec 2026 (Logan: "Stop Twilio now"): every Twilio text and call is OFF. Set to false to switch it back on.
-var TWILIO_STOPPED = true;
+// 28 Dec 2026 23:01 (Logan: "Yeah, you can turn [Twilio] on"): back ON — customers only (AP_TEAM_TEXTS = false in
+// kith-autopilot.gs), old pre-arrival jobs held (apJobStale), only messages queued in the last 30 min go (AP_MAX_AGE_HOURS).
+var TWILIO_STOPPED = false;
 // 23 Dec 2026 (Logan: "just for sending quotes etc"): the ONE exception — texts Logan sends himself from the Latest Leads
 // Breakdown page (apStepLeadTexts passes allowWhenStopped). Everything else stays stopped.
 function smsReady(allowWhenStopped) { if (TWILIO_STOPPED && !allowWhenStopped) return false; return !!(P('TWILIO_SID') && P('TWILIO_TOKEN') && P('TWILIO_FROM')); }

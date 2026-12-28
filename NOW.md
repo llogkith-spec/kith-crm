@@ -140,7 +140,8 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
-- 28 Dec (Logan: "I don't want Twilio messages sending us updates… Joseph… it was spammy… So it can respond to customers"): **texts are for customers only.** `AP_TEAM_TEXTS = false` in kith-autopilot.gs — every Joseph / Aisha / Sarah team message stays on the Team page, none texted (replaces the 18 Dec "important only" texts). **Old-job guard:** an automatic customer message for a job before arrival whose stage hasn't moved for 21+ days (`AP_STALE_JOB_DAYS`, unless booked for today or later) is held (`apJobStale`). Twilio itself is still STOPPED (`TWILIO_STOPPED = true`) until Logan says "Twilio on". WhatsApp stays paused (11 Dec: texts instead).
+- 28 Dec 23:01 (Logan) **Twilio ON again** (`TWILIO_STOPPED = false` in kith-relay.gs): texts and calls go to customers; staff get nothing by text (Team page only). To stop again: set it back to `true`.
+- 28 Dec (Logan: "I don't want Twilio messages sending us updates… Joseph… it was spammy… So it can respond to customers"): **texts are for customers only.** `AP_TEAM_TEXTS = false` in kith-autopilot.gs — every Joseph / Aisha / Sarah team message stays on the Team page, none texted (replaces the 18 Dec "important only" texts). **Old-job guard:** an automatic customer message for a job before arrival whose stage hasn't moved for 21+ days (`AP_STALE_JOB_DAYS`, unless booked for today or later) is held (`apJobStale`). Twilio switched back ON 28 Dec 23:01 (Logan: "you can turn Twilio on") — `TWILIO_STOPPED = false`. WhatsApp stays paused (11 Dec: texts instead).
 - 28 Dec (Logan) Pipeline clear-up page (clearup.html): old jobs before Work Complete → Finished (stage done) / Lost / Still live; every close sets `closedQuiet`, and apStepSend holds every customer message for a `closedQuiet` job. When WhatsApp / Twilio return: customer messages only — no staff update spam from Joseph (18 Dec rule stands).
 - 28 Dec (Logan) Website leads are NOT sent back to the website — they already gave their details. Only enquiries without enough details (emails, chats, calls) get the price-page link.
 - 28 Dec (Logan) Everything goes through the website: Sarah reads what the job is, decides if KITH does it, and sends that service's price page. Work we DON'T do (`AP_FUNNEL_NO` in kith-autopilot.gs: wrapping, tinting, electrical, DPF/AdBlue/coding, bent/cracked alloys, roadside repairs, PDR) gets a polite no with the nearest thing we do; recovery now gets kithcars.com/price-recovery (urgent ones still go to a person). Emails reach customers now; WhatsApp/SMS replies wait until those are back on.
@@ -408,6 +409,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+28 Dec 23:01: TWILIO_STOPPED=false (Logan). Customers only; staff team messages stay on the Team page.
 28 Dec: AP_TEAM_TEXTS=false (team messages → Team page only); apJobStale holds automatic customer messages for pre-arrival jobs not moved in 21+ days; clearup.html writes stageAt in ms like index.html.
 28 Dec: clearup.html (old jobs before Work Complete → Finished / Lost / Still live, bulk 30+ days); apStepSend holds customer messages for closedQuiet jobs.
 28 Dec: kith-autopilot.gs — website leads with reg + job (or a finished form) skip the price-page link.
