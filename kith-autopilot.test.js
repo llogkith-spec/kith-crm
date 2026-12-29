@@ -101,6 +101,7 @@ function world(opts) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'kith-relay.gs'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'kith-autopilot.gs'), 'utf8'), ctx);
   ctx.TWILIO_STOPPED = false;   // 21 Dec: live Twilio is stopped; the tests still check the sending code
+  ctx.AP_CUSTOMER_SMS = opts.custSms !== false;   // 29 Dec: live = false (WhatsApp only); most tests still check the text fallback
   // the fake Meta knows which numbers are inside the 24-hour window; the real code works it out from the chats
   if (!opts.realWindow) ctx.apWindowOpen = (to) => W.open.has(String(to).replace(/\D/g, ''));
   return { ctx, cache, rows, put, calls, props, W, run: () => ctx.autopilotRun(), get: id => rows[id] && rows[id].data };
@@ -1638,6 +1639,16 @@ console.log('Item 60. Old bodywork chats → one tracked text to the bodywork pa
   const b2 = w.get('__leads__').leads.find(l => l.id === 'l0001');
   ok(b2.agent.linkOpens && b2.agent.linkOpens.n === 1 && b2.agent.linkOpens.first === tue + 600e3, 'opening the link is noted on the chat');
   ok(w.get('__lo_' + b.agent.bwTok + '_1__').done === 'ok', 'open row marked done');
+}
+console.log('Item 61. WhatsApp only: no automatic customer texts while WhatsApp is paused (Logan 29 Dec)');
+{
+  const w = world({ custSms: false, props: { WA_PAUSE: 'Account in review', AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
+  w.put('__outbox__', { msgs: [{ id: 'W1', kind: 'chase', to: '447700900777', route: ['whatsapp', 'sms'], text: 'Customer chase', status: 'queued', t: NOW - 60e3 }] });
+  w.run();
+  const sms = w.calls.sms.map(x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } });
+  ok(!sms.some(x => /Customer chase/.test(x)), 'customer message not texted');
+  ok(w.get('__outbox__').msgs[0].status !== 'sent', 'it waits for WhatsApp');
+  ok(w.ctx.apCanReachNow({ phone: '07700900777' }) === false, 'Sarah knows she cannot reach a WhatsApp customer right now');
 }
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

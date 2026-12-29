@@ -201,7 +201,8 @@ function lcText(j, kind, cfg) {
     : kind === 'tried' ? hi + 'we just tried to call you about your ' + car + ' quote. Call us on ' + tel + ' or reply here with a good time to call. – KITH Cars'
     : hi + 'sorry — our team are all on calls right now. We\'ll call you back shortly about your ' + car + ' quote, or call us on ' + tel + '. – KITH Cars';
   var res = null;
-  try { if (smsReady()) res = sendSms({ to: j.phone, text: t }); } catch (e) { res = { ok: false, error: String(e) }; }
+  // 29 Dec 2026 (Logan): no automatic customer texts — WhatsApp only (AP_CUSTOMER_SMS in kith-autopilot.gs)
+  try { if (smsReady() && (typeof AP_CUSTOMER_SMS === 'undefined' || AP_CUSTOMER_SMS)) res = sendSms({ to: j.phone, text: t }); } catch (e) { res = { ok: false, error: String(e) }; }
   if ((!res || !res.ok) && typeof apQueue === 'function' && typeof apMsg === 'function') {
     try { apQueue([apMsg({ kind: 'lead_call_' + kind, jobId: j.id, phone: j.phone, route: ['whatsapp', 'sms'], idSuffix: '-lc' + kind + String(j.id).slice(-6), text: t })]); res = { ok: true, via: 'queued' }; } catch (e) {}
   }

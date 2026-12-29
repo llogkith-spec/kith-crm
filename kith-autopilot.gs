@@ -554,7 +554,7 @@ function apBwWhyNot(l, now, stageOf) {
   return '';
 }
 function apStepBodyWinback(out, now) {
-  if (!AP_BW.on || /^off$/i.test(String(apProp('AP_BW', '') || '')) || !apSmsReady()) return;
+  if (!AP_BW.on || /^off$/i.test(String(apProp('AP_BW', '') || '')) || !apCanReachNow({})) return;   // 29 Dec: WhatsApp only
   var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
   if (wd === 7 || h < 10 || h >= 18) return;
   var cache = apSafe(function () { return CacheService.getScriptCache(); }, null);
@@ -2181,7 +2181,7 @@ function apFunnelReply(l, d, a, leads, now) {
 // Will a message to this chat really go now? (WhatsApp is paused and Twilio stopped → no, so the link isn't marked as sent)
 function apCanReachNow(l) {
   if (apSarahRoute(l)[0] === 'email') return true;
-  return !(typeof waPaused === 'function' && waPaused()) || apSmsReady();
+  return !(typeof waPaused === 'function' && waPaused()) || apCustSmsReady();
 }
 
 /* ------------------------------------------- the range a lead already has */
@@ -2520,7 +2520,7 @@ function apStepRange(out, now) {
       return;
     }
     // 30 Nov 2026: no WhatsApp → the range goes by text when Twilio is set up
-    if (whyNot === 'customer has no WhatsApp' && apSmsReady() && /^447\d{9}$/.test(apJobNumber(j))) { whyNot = ''; viaSms = true; }
+    if (whyNot === 'customer has no WhatsApp' && apCustSmsReady() && /^447\d{9}$/.test(apJobNumber(j))) { whyNot = ''; viaSms = true; }
     if (whyNot) {
       // Say on the job WHY it was not sent, so nobody waits for it (once per reason)
       if (!/^(closed|not at intake|range already dealt with)$/.test(whyNot) && (j.autopilotRange || {}).waiting !== whyNot && noteWrites < 10) {
@@ -2572,7 +2572,7 @@ function apStepRange(out, now) {
 
     var to = apJobNumber(j);
     var r = viaSms ? apSendSms(to, text) : apSendWA(to, text, ['kith_price_range_exvat', [apFirst(j.name), String(apExRange(lo, hi).lo), String(apExRange(lo, hi).hi)]]);
-    if (!r.ok && !viaSms && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
+    if (!r.ok && !viaSms && apCustSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
       var rs = apSendSms(to, text); if (rs.ok) { r = rs; viaSms = true; }
     }
     if (!r.ok) {
@@ -2726,7 +2726,7 @@ function apStepSend(out, now) {
     // 9 Dec: with a separate team number (STAFF_PHONE_ID) the team's messages still go while the customer number is paused
     var staffOk = typeof waStaffNumber === 'function' && waStaffNumber() && !(typeof waPausedFor === 'function' && waPausedFor(true));
     // 9 Dec (Logan: "how can I talk to customers while WhatsApp is banned?"): customer messages that may go by text go by SMS
-    var smsOk = apSmsReady();
+    var smsOk = apCustSmsReady();   // 29 Dec: false — WhatsApp only
     // 11 Dec 2026 (Logan: "WhatsApp is banned — how do the agents keep running and everyone keep talking?"): with no team
     // number, Joseph / Aisha / Sarah's messages to staff go by TEXT, with a link to the Team page where staff reply.
     // Script Property AP_TEAM_SMS = off stops it (cost).
@@ -2808,11 +2808,11 @@ function apStepSend(out, now) {
       if (tpl && tplDead[tpl[0]]) tpl = null;
       r = apSendWA(m.to, m.text, tpl, doc, apWindowOpen(m.to, now, function () { return leads = leads || ((apGetRow('__leads__').data || {}).leads || []); }), AP_TEAM_KINDS.indexOf(m.kind) >= 0);
       if (r.tplError && tpl) tplDead[tpl[0]] = r.tplError;
-      if (!r.ok && route.indexOf('sms') >= 0 && apSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
+      if (!r.ok && route.indexOf('sms') >= 0 && apCustSmsReady() && (r.permanent || /not a valid WhatsApp|131026|recipient/i.test(r.error || ''))) {
         var rs = apSendSms(m.to, m.smsText || m.text, doc);
         if (rs.ok) r = rs; else r.error = r.error + ' · text: ' + rs.error;
       }
-    } else if ((route.indexOf('sms') >= 0 || m._teamSms) && apSmsReady()) {
+    } else if (((route.indexOf('sms') >= 0 && AP_CUSTOMER_SMS) || m._teamSms) && apSmsReady()) {
       r = apSendSms(m.to, m._teamSms ? apTeamSmsText(m) : (m.smsText || m.text), doc);
     } else {
       r = { ok: false, error: route.indexOf('whatsapp') >= 0 ? 'WhatsApp not set up' : 'text messages not set up' };
@@ -2965,6 +2965,12 @@ var AP_TEAM_PAGE = 'https://llogkith-spec.github.io/kith-crm/kith-team.html';
 // So it can respond to customers"): NO texts to staff at all — every Joseph / Aisha / Sarah team message stays on the
 // Team page (status 'team-page'). Texts are for customers only. Set true to bring back the 18 Dec "important only" texts.
 var AP_TEAM_TEXTS = false;
+// 29 Dec 2026 (Logan: "Don't let Sarah text customers via messages. Make them only be through WhatsApp, so we can monitor
+// it — it's very hard to monitor Twilio"): no automatic customer TEXT (SMS) at all. Customer messages go on WhatsApp only;
+// while WhatsApp is paused they wait in the outbox (and drop after AP_MAX_AGE_HOURS). Twilio stays on for CALLS and for
+// texts a person sends by hand (Leads Breakdown, Chats page). Set true to let customer messages fall back to text again.
+var AP_CUSTOMER_SMS = false;
+function apCustSmsReady() { return AP_CUSTOMER_SMS && apSmsReady(); }
 // 28 Dec 2026 (Logan: "I don't want any messages being sent to customers saying their vehicle hasn't arrived yet, because
 // half the jobs have been done"): an automatic customer message for a job still sitting before arrival that hasn't moved
 // for this many days is held — it's almost certainly finished and just never moved. Clear it on clearup.html.
