@@ -586,7 +586,7 @@ function saveSales() {
 function _curTab() { var el = document.querySelector('.tab.on'); return el ? el.id.replace(/^tab-/,'') : ''; }
 function showTab(tab) {
   var _onEl = document.querySelector('.tab.on'); var _tabWas = _onEl ? _onEl.id.replace(/^tab-/,'') : '';
-  ['dash','pos','ro','sos','ap','suppliers','ar','expenses','recurring','bank','payroll','reports','search','cash','cashbook','sales'].forEach(function(t){
+  ['dash','pos','ro','sos','ap','suppliers','ar','expenses','recurring','bank','payroll','reports','search','cash','cashbook','sales','everything','cars'].forEach(function(t){
     var el = document.getElementById('v-'+t);
     if (el) el.style.display = t===tab?'block':'none';
   });

@@ -426,6 +426,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 30 Dec 12:45: WhatsApp ON (Logan). Relay WA_HOLD = ''; 40 an hour to start; anything queued during the pause is dropped, not sent.
 30 Dec: new jobs from the intake link that aren't on the board you're looking at (other pipeline, or CRM view hides Intake) now show in an amber 'Just added' strip above the board for 24 h — tap to open (Elvis).
 30 Dec: links.html — every website link sent, opened or not, the step they stopped at, Call button, drop-off per page (Logan).
+29 Dec: accounts.html — ⋯ More → Everything and Cars bought & sold opened blank (missing from showTab's list); fixed.
 29 Dec: **Weekly invoice reminder + SO matching + bills from email** — `aiInvoiceAsk` (Fri 14:00, setting `invoiceAsk: false` = off) emails each supplier / subcontractor with orders in the last 30 days that have no invoice, listing the orders, replies to kithcarsacc. `aiInvoiceMail` now matches subcontractor invoices to SOs too, and FILE / FILE ALL also adds the bill to Bills & Expenses (`aiBillFrom`: once per supplier + number, only when the printed net + VAT add up; else it says scan it). accounts.html: 📧 opens the supplier's email, SO shown on the bill, an SO with a bill isn't counted twice in To Pay. Test 145.
 29 Dec: fleet & trade first caller = Logan; pipeline guide for Elvis written (Docs).
 29 Dec: WhatsApp review cleared (Logan); WA_HOLD kept until he says on.
