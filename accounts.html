@@ -82,7 +82,7 @@ var SB = KithCore.URL;
 // Build stamp: bumped on every release. An open tab checks every few minutes
 // whether a newer one is live and asks to reload, so nobody keeps working on
 // an old copy (e.g. a statement reader that has since been fixed).
-var BUILD = '2026-12-27-2200';
+var BUILD = '2026-12-29-1830';
 setInterval(async function(){
   try {
     var t = await fetch(location.pathname + '?nc=' + Date.now(), {cache:'no-store'}).then(function(r){ return r.text(); });
@@ -1188,11 +1188,11 @@ function _expRow(inv) {
         td('<strong>£'+n.toFixed(2)+'</strong>')+
         td('<span style="color:#888">£'+v.toFixed(2)+'</span>')+
         td('<strong style="color:#1565c0">£'+t.toFixed(2)+'</strong>')+
-        td(inv.matchedPO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">'+escapeHtml(inv.matchedPO)+'</span>'+billPoCheckH(inv, n):'<span style="color:#c62828;font-size:11px;font-weight:700" title="No PO — check it was ordered before paying">no PO</span>')+
+        td(inv.matchedPO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">'+escapeHtml(inv.matchedPO)+'</span>'+billPoCheckH(inv, n):'<span style="color:#c62828;font-size:11px;font-weight:700" title="No PO — check it was ordered before paying">'+(inv.matchedSO?'':'no PO')+'</span>'+(inv.matchedSO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">SO '+escapeHtml(inv.matchedSO)+'</span>':''))+
         td(inv.status==='paid'
            ?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700">PAID</span>'
            :'<span style="color:#c62828;font-size:11px;font-weight:700">Unpaid</span>')+
-        td((inv.docPath?'<button onclick="openBillCheck(\''+inv.id+'\')" style="'+btnStyle('#fff','#1565c0',true)+'padding:3px 8px;font-size:11px" title="See the scan beside the figures">🔍</button> '
+        td((inv.emailLink?'<a href="'+escapeHtml(inv.emailLink)+'" target="_blank" rel="noopener" style="text-decoration:none" title="Open the supplier\'s email with the PDF">📧</a> ':'')+(inv.docPath?'<button onclick="openBillCheck(\''+inv.id+'\')" style="'+btnStyle('#fff','#1565c0',true)+'padding:3px 8px;font-size:11px" title="See the scan beside the figures">🔍</button> '
                        :'<button onclick="attachBillScan(\''+inv.id+'\')" style="'+btnStyle('#fff','#e65100',true)+'padding:3px 8px;font-size:11px" title="Attach the scan or photo of this bill">📎</button> ')+
            (inv.status!=='paid'?'<button onclick="mInvPaid('+i+')" style="'+btnStyle('#2e7d32','#fff')+'padding:3px 8px;font-size:11px">✓</button> ':'')+
            '<button onclick="delInv('+i+')" style="'+btnStyle('#fff','#888',true)+'padding:3px 8px;font-size:11px">✕</button>')+
@@ -1409,7 +1409,8 @@ function crmPayables() {
     if (!needsPay) return false;
     return !invs.some(function(i){ return i.matchedPO && (i.matchedPO === p.num || i.matchedPO === p.id); });
   });
-  var sos = SOs.filter(function(x){ return !x.paid && x.status !== 'Cancelled'; });
+  // an SO whose invoice is already in Bills & Expenses is counted there, not twice
+  var sos = SOs.filter(function(x){ return !x.paid && x.status !== 'Cancelled' && !invs.some(function(i){ return i.matchedSO && (i.matchedSO === x.num || i.matchedSO === x.id); }); });
   return {pos:pos, sos:sos,
           total: pos.reduce(function(t,p){return t+(parseFloat(p.gross)||parseFloat(p.price)||0);},0) + sos.reduce(function(t,x){return t+x.gross;},0)};
 }
