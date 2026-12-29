@@ -140,6 +140,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 29 Dec (Logan) **Fleet & trade leads: Logan calls first** (not Elvis). Guide for Elvis on running the pipelines: https://claude.ai/artifact/3J1SJvD8Nsw1YYvp92nZPq (Docs).
 - 29 Dec 10:09 (Logan: "Don't let Sarah text customers… only through WhatsApp, so we can monitor it"): **no automatic customer texts.** `AP_CUSTOMER_SMS = false` (kith-autopilot.gs; relay lead-call texts too). Customer messages go on WhatsApp only — while WhatsApp is paused they wait in the outbox and expire. Twilio stays on for calls and for texts a person sends by hand. Sarah's job stays: every WhatsApp / email enquiry is pushed to the website page for that service (website leads with details aren't). Supersedes the 28 Dec "texts to customers" line.
 - 29 Dec (Logan) Website panel prices: door, rear bumper, front wing £250 + VAT. Rear quarter stays £275 (Logan 29 Dec). Brake fluid change + coolant flush priced on the service page (Logan: fine). Roof £400 / boot £350 on the site vs £300 in the rule book — other chat's 16 Dec change, unchanged.
 - 28 Dec (Logan: Sarah goes through the old chats → bodywork page, "yes"; "track who's opened it"): `apStepBodyWinback` texts ONE tracked link (`price-bodywork?k=<tok>`) to each old chat that asked about bodywork and never booked (not STOP'd / quiet / staff / supplier / booked on that number / active in the last 3 days). Mon–Sat 10–18, 20 a run, 120 a day; once per number (`__bwcamp__`). The website logs an open as `__lo_<tok>_<ms>__`; `apStepLinkOpens` notes `agent.linkOpens` on the chat. Logan sees it on **opens.html**. Off: `AP_BW.on = false` or Script Property `AP_BW` = off.
@@ -412,6 +413,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+29 Dec: fleet & trade first caller = Logan; pipeline guide for Elvis written (Docs).
 29 Dec: WhatsApp review cleared (Logan); WA_HOLD kept until he says on.
 29 Dec: AP_CUSTOMER_SMS=false — no automatic customer SMS; WhatsApp only (waits while WhatsApp is paused). Twilio kept for calls and hand-sent texts.
 29 Dec: rear quarter £275 + VAT confirmed; service page offers an estimate when cambelt / coolant / brake fluid wasn't done.
