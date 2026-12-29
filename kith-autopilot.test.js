@@ -43,6 +43,8 @@ function world(opts) {
     const u = new URL(url); const q = u.searchParams;
     if (!u.pathname.endsWith('/rest/v1/jobs')) return resp(404, null);
     if (method === 'get') {
+      if (/signedOff/.test(q.get('or') || '')) { const from = +(q.get('or').match(/estimateSentMs\.gte\.(\d+)/) || [])[1];
+        return resp(200, Object.keys(rows).filter(id => { const d = rows[id].data || {}; return +d.estimateSentMs >= from || (d.stage === 'contacted' && d.signedOff === true); }).map(id => ({ id, data: rows[id].data }))); }
       if (q.get('or') && /phone\.ilike/.test(q.get('or'))) { const last = (q.get('or').match(/ilike\.\*(\d+)\*/) || [])[1] || '';
         return resp(200, Object.keys(rows).filter(id => { const d = rows[id].data || {}; return String(d.phone || '').replace(/\D/g, '').endsWith(last) || String(d.waNumber || '').replace(/\D/g, '').endsWith(last); })
           .map(id => { const d = rows[id].data; return { id, data: d, stage: d.stage, merged: d.mergedInto || null, del: d.deleted ? 'true' : null, up: d.updatedAt || '' }; })); }
@@ -1275,7 +1277,9 @@ console.log('Quota: Sarah\'s minute run (8 Dec)');
   c.UrlFetchApp.fetch = (u, o) => { n++; const key = String(u).replace(/^https:\/\/[^/]+\/(rest\/v1\/)?/, '').split(/[?&]/)[0] + (/id=eq\.(__\w+__)/.exec(u) || ['', ''])[1]; k[key] = (k[key] || 0) + 1; return f0(u, o); };
   c.autopilotRun();
   console.log('   fetches in one quiet minute:', n, JSON.stringify(k));
-  ok(n < 15, 'a quiet minute stays under 15 calls (got ' + n + ')');
+  // 29 Dec: from 5pm the reminders step also reads tomorrow's bookings — one more read, evenings only (it failed the test, and so the deploy, after 6pm)
+  const eve = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hour12: false }).format(new Date()) >= 17;
+  ok(n < (eve ? 16 : 15), 'a quiet minute stays under 15 calls (got ' + n + ')');
 }
 
 
@@ -1370,14 +1374,17 @@ console.log('Item 15. Quote sent → customer texted → rings Logan only → pr
   const props = { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', TWILIO_VOICE_FROM: '+447700900998', RELAY_URL: 'https://relay.test/exec' };
   const w = world({ props });
   w.put('__callcfg__', { numbers: { Logkith: '07700900500', Elvis: '07700900501' }, days: [1,2,3,4,5,6,7], from: '00:00', to: '23:59' });
-  w.put('J200', job({ id: 'J200', name: 'Mr Test Person', phone: '07700 900777', estimateSentMs: NOW - 60e3, quoteTotal: 432, stage: 'contacted' }));
+  w.put('J200', job({ id: 'J200', name: 'Mr Test Person', phone: '07700 900777', email: 'a@b.com', estimateSentMs: NOW - 60e3, quote: 432, stage: 'contacted' }));
   w.run();
   const dec = x => { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')); } catch (e) { return String(x); } };
   const j1 = w.get('J200'), cf = j1.callFlow || {};
   ok(cf.kind === 'quote' && cf.only === 'Logkith' && cf.state === 'texted', 'quote call started for Logan only: ' + JSON.stringify(cf).slice(0, 120));
-  ok(w.calls.sms.map(dec).some(x => /Logan from KITH Cars will call you/.test(x)), 'customer texted that Logan will call');
-  // a minute later the next run rings Logan
-  w.rows.J200.data.callFlow.textedAt = NOW - 2 * 60e3;
+  const nt = w.get('__outbox__').msgs.filter(m => m.kind === 'final_call_notice');
+  ok(nt.length === 1 && nt[0].route[0] === 'whatsapp' && /final price for your .* is ready.*about 15 minutes.*Is that okay for you\?/.test(nt[0].text) && cf.notice === 'whatsapp', 'customer told: final price ready, 15 minutes, is that okay');
+  w.rows.J200.data.callFlow.textedAt = NOW - 10 * 60e3; w.run();
+  ok(w.get('J200').callFlow.state === 'texted', 'not rung before the 15 minutes are up');
+  // 15 minutes later the next run rings Logan
+  w.rows.J200.data.callFlow.textedAt = NOW - 16 * 60e3;
   const before = w.calls.sms.length; w.run();
   const placed = w.calls.sms.slice(before).map(dec).filter(x => /07700900500|447700900500/.test(x));
   ok(placed.length === 1, 'rang Logan\'s number (and nobody else)');
@@ -1390,7 +1397,7 @@ console.log('Item 15. Quote sent → customer texted → rings Logan only → pr
   const say = w.ctx.leadCall({ lc: 'say', job: 'J200', who: 'Logkith', AccountSid: 'AC1' });
   w.rows.J200.data.callFlow.state = 'calling';
   const say2 = String(w.ctx.leadCall({ lc: 'say', job: 'J200', who: 'Logkith', AccountSid: 'AC1' }));
-  ok(/Quote call/.test(say2) && /432 pounds/.test(say2) && /Press 1/.test(say2), 'Logan hears it is a quote call with the total, press 1');
+  ok(/Final price call/.test(say2) && /They know you are calling/.test(say2) && /432 pounds/.test(say2) && /Press 1/.test(say2), 'Logan hears it is a quote call with the total, press 1');
 }
 {
   const w = world({ props: { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', TWILIO_VOICE_FROM: '+447700900998' } });
@@ -1406,6 +1413,44 @@ console.log('Item 15. Quote sent → customer texted → rings Logan only → pr
   w.put('J202', job({ id: 'J202', phone: '07700 900779', estimateSentMs: NOW - 60e3, custType: 'Insurance' }));
   w.run();
   ok(!(w.get('J202').callFlow), 'insurance / B2B quote: no quote call (they get it by email)');
+}
+
+console.log('Item 21. Yes on the website → final estimate → 15-minute message → Logan rung with the final price (29 Dec)');
+{
+  const props = { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999', TWILIO_VOICE_FROM: '+447700900998', RELAY_URL: 'https://relay.test/exec' };
+  const cfg = { on: true, numbers: { Logkith: '07700900500' }, days: [1,2,3,4,5,6,7], from: '00:00', to: '24:00' };
+  const mk = (extra, c) => { const w = world({ props: Object.assign({}, props, extra || {}) }); w.ctx.AP_FINAL_CALL_FROM = 0; w.put('__callcfg__', Object.assign({}, cfg, c || {})); w.put('__outbox__', { msgs: [] }); return w; };
+  const web = o => job(Object.assign({ id: 'web-1', fromWebsite: true, happy: 'yes', formDoneAt: new Date(NOW - 6 * 60e3).toISOString(), createdAt: new Date(NOW - 12 * 60e3).toISOString(), webEstimate: { lo: 200, hi: 250 }, work: 'Front brake pads', phone: '07700 900777' }, o || {}));
+  const run = (w, n) => { const o = { notes: [] }; w.ctx.apStepRange(o, n || NOW); return o; }, calls = (w, n) => { const o = { notes: [] }; w.ctx.apStepLeadCalls(o, n || NOW); return o; };
+  let w = mk(); w.put('web-1', web()); run(w);
+  ok(w.get('web-1').stage === 'labour' && /FINAL price/.test(JSON.stringify(w.get('web-1').log)), 'yes → moved to Labour Estimate for the final price');
+  w = mk(); w.put('web-1', web({ formDoneAt: new Date(NOW - 60e3).toISOString() })); run(w); ok(w.get('web-1').stage === 'intake', 'still answering the last questions → waits');
+  w = mk(); w.put('web-1', web({ happy: 'no' })); run(w); ok(w.get('web-1').stage === 'intake', 'no → not estimated');
+  w = mk(); w.put('web-1', web({ serviceType: 'bodywork', work: 'Bodywork: Front bumper' })); run(w); run(w);
+  ok(w.get('web-1').stage === 'intake' && (JSON.stringify(w.get('web-1').log).match(/sent no photos/g) || []).length === 1, 'bodywork with no photos → photos first, said once');
+  w.rows['web-1'].data.photoLinks = ['x']; run(w); ok(w.get('web-1').stage === 'labour', 'photos in → moves on');
+  w = mk(); w.put('web-1', web({ stage: 'intake' })); calls(w); ok(!w.get('web-1').callFlow, 'said yes → not rung about the range');
+  w = mk(); w.put('web-1', web({ callFlow: { state: 'texted', textedAt: NOW - 9 * 60e3 } })); calls(w); ok(w.get('web-1').callFlow.state === 'done' && !w.calls.sms.length, 'yes while a lead call was waiting → that call is dropped');
+  const signed = o => job(Object.assign({ id: 'J210', name: 'Sam Test', phone: '07700 900777', stage: 'contacted', signedOff: true, signedOffAt: 'x', signedOffAmount: 238, quote: 238, stageAt: NOW - 60e3 }, o || {}));
+  w = mk(); w.put('J210', signed()); calls(w);
+  ok(w.get('J210').callFlow && w.get('J210').callFlow.notice === 'whatsapp', 'signed off, quote not sent yet → the message still goes');
+  w.put('J211', signed({ id: 'J211', phone: '07700 900778' })); calls(w, NOW + 60e3); ok(!w.get('J211').callFlow, 'second customer waits: one call at a time');
+  w.put('__leads__', { leads: [{ id: 'L', phone: '07700 900777', messages: [{ dir: 'in', text: 'can you call after 5 please', t: NOW + 2 * 60e3 }] }] });
+  calls(w, NOW + 16 * 60e3); ok(w.get('J210').callFlow.state === 'putoff' && !w.calls.sms.some(x => /900500/.test(x)), '"after 5 please" → Logan not rung');
+  ok(w.get('J211').callFlow && w.get('J211').callFlow.state === 'texted', 'the next customer then gets their message');
+  const P = (t) => { const v = mk(); v.put('__leads__', { leads: [{ id: 'L', phone: '07700 900777', messages: [{ dir: 'in', text: t, t: NOW }] }] }); return v.ctx.apCallPutOff({ phone: '07700900777' }, NOW - 1); };
+  ok(!P('yes that is fine') && !P('No problem') && !P('ok') && !P('What does it include?') && P('No sorry') && P('im at work') && P('ok but tomorrow'), 'yes / no answers read right');
+  w = mk({ WA_PAUSE: 'paused' }); w.put('J210', signed({ email: 'sam@test.com' })); calls(w);
+  ok(w.get('J210').callFlow.notice === 'email' && !w.calls.sms.length, 'WhatsApp paused → emailed, never texted by itself');
+  w = mk({ WA_PAUSE: 'paused' }); w.put('J210', signed()); calls(w); calls(w, NOW + 60e3);
+  ok(w.get('J210').callFlow.state === 'calling' && /have not had a message/.test(String(w.ctx.leadCall({ lc: 'say', job: 'J210', who: 'Logkith', AccountSid: 'AC1' }))), 'no way to message → Logan rung and told so');
+  w.ctx.leadCall({ lc: 'status', job: 'J210', who: 'Logkith', AccountSid: 'AC1', CallStatus: 'no-answer' });
+  ok(w.get('J210').callFlow.state === 'texted' && w.get('J210').callFlow.ringAt > Date.now() + 4 * 60e3, 'Logan missed it → rung again in 5 minutes');
+  const n0 = w.calls.sms.length; calls(w, NOW + 2 * 60e3); ok(w.calls.sms.length === n0, 'not before the 5 minutes'); calls(w, NOW + 8 * 60e3); ok(w.calls.sms.length === n0 + 1, 'second ring');
+  w.ctx.leadCall({ lc: 'status', job: 'J210', who: 'Logkith', AccountSid: 'AC1', CallStatus: 'no-answer' }); ok(w.get('J210').callFlow.state === 'nobody', 'missed twice → stops');
+  w = mk(); w.put('J210', signed({ isB2B: true })); w.put('J212', signed({ id: 'J212', bookedFor: '2027-01-02' })); w.put('J213', signed({ id: 'J213', quote: 0, signedOffAmount: 0 })); calls(w);
+  ok(!w.get('J210').callFlow && !w.get('J212').callFlow && !w.get('J213').callFlow, 'trade, already booked, no price → not rung');
+  w = mk({}, { from: '00:00', to: '00:01' }); w.put('J210', signed()); calls(w); ok(!w.get('J210').callFlow, 'closed → waits for opening');
 }
 
 console.log('Item 17. Sales CRM "Ring me" → rings that person straight away, they press 1 to reach the customer (13 Dec)');

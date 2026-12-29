@@ -2502,6 +2502,10 @@ function apStepRange(out, now) {
         return;
       }
     }
+    if (j.fromWebsite && j.happy === 'yes' && noteWrites < 20 && !apWebYesWhyNot(j, now).replace('needs photos', '')) {   // 29 Dec: yes → final estimate
+      if (j.webYesWait !== 'needs photos' || (j.photoLinks || []).length) { noteWrites++; if (apWebYesStep(j, now)) out.webYes = (out.webYes || 0) + 1; }
+      return;
+    }
     var whyNot = apRangeWhyNot(j, leads, now), viaSms = false;
     if ((whyNot === 'trade / B2B' || whyNot === 'phone call') && noteWrites < 20) {
       var isPhone = whyNot === 'phone call';
@@ -3103,32 +3107,112 @@ function apCallHoursOpen(cfg, now) {
   var days = cfg.days || [1, 2, 3, 4, 5, 6];
   return days.indexOf(day) >= 0 && hm >= (cfg.from || '08:30') && hm < (cfg.to || '18:00');
 }
-var AP_QUOTE_CALL_DELAY_MS = 60e3;   // text first, ring Logan a minute later
 // who the quote call rings: calls.html setting (quoteOn / quoteWho), Logan by default, only if he has a number to ring
 function apQuoteCallWho(cfg) {
   if (cfg.quoteOn === false) return '';
   var who = cfg.quoteWho || 'Logkith';
   return (cfg.numbers || {})[who] ? who : '';
 }
-function apStepQuoteCalls(out, now, cfg, who) {
-  var since = now - 30 * 60e3;
-  var r = apSb('jobs?select=id,data&data->>estimateSentMs=gte.' + since + '&limit=20');
-  ((r && r.data) || []).forEach(function (x) {
-    var j = x.data || {}; j.id = x.id;
-    if (!j.phone || j.deleted || j.mergedInto || !(+j.estimateSentMs >= since)) return;
-    if (/trade|b2b|fleet|account|insur|warrant|\baa\b|accident|claim/i.test([j.custType, j.customerType, j.source].join(' '))) return;   // retail only — account work gets the quote by email
-    var c = j.callFlow || {};
-    if (c.kind === 'quote' && (c.quoteMs || 0) >= +j.estimateSentMs) return;   // already called about this quote
-    if (/^(texted|calling|connecting)$/.test(c.state || '')) return;               // another call is running on this job
-    var started = apCasJob(j.id, function (k) {
-      var kc = k.callFlow || {};
-      if ((kc.kind === 'quote' && (kc.quoteMs || 0) >= +k.estimateSentMs) || /^(texted|calling|connecting)$/.test(kc.state || '')) return null;
-      if (k.callFlow) k.callFlowPrev = k.callFlow;
-      k.callFlow = { kind: 'quote', only: who, quoteMs: +k.estimateSentMs, state: 'texted', textedAt: now, tried: [],
-        events: [{ t: now, s: 'Quote sent — customer texted that Logan will call' }] };
-      return k;
+// 29 Dec 2026 (Logan): "If they say yes to the price range, then they must be given a final estimate. So when I ring them up,
+// it's a final estimate … there must be a message that goes out saying I'm going to call them in 15 minutes, is that okay for
+// you? After that … it rings me and puts me on hold and waits for the customer to pick up."
+//   yes on the website → straight to 2 · Labour Estimate (apWebYesStep) → hours, parts, sign-off
+//   signed off (or the quote sent) → the customer gets the 15-minute message → 15 min later Logan's phone rings, he hears the
+//   car, the work and the FINAL price, presses 1 and stays on the line while the customer's phone rings.
+//   They answer "no / later / at 5" → no call; the job says what they asked for. One call at a time, never two at once.
+var AP_FINAL_CALL_WAIT_MS = 15 * 60e3;
+var AP_FINAL_CALL_GAP_MS = 10 * 60e3;                              // next customer's message at least 10 min after the last one
+var AP_FINAL_CALL_FROM = Date.parse('2026-12-29T19:00:00Z');       // nothing signed off before this went live is rung
+var AP_CALL_NOTICE_SMS = false;                                    // the 15-minute message by TEXT too — off: Logan's 29 Dec "WhatsApp only" rule; he decides
+function apFinalAt(j) { return Math.max(+j.estimateSentMs || 0, j.signedOff && j.stage === 'contacted' ? +j.stageAt || 0 : 0); }
+function apFinalKey(j) { return j.signedOff ? String(j.signedOffAt || '') + '|' + (j.signedOffAmount || j.quote || '') : 'sent|' + (j.estimateSentMs || ''); }
+function apFinalCallWhyNot(j, now) {
+  var at = apFinalAt(j), c = j.callFlow || {};
+  if (!j.phone || j.deleted || j.mergedInto || j.closedQuiet || j.noCustomerMsg) return 'closed';
+  if (j.quoteAccepted || j.bookedFor || j.declined || j.saidNo) return 'already answered';
+  if (/trade|b2b|fleet|account|insur|warrant|\baa\b|accident|claim/i.test([j.custType, j.customerType, j.source].join(' ')) || j.isB2B === true || j.fleetAccount === true) return 'account work — quote goes by email';
+  if (!at || at < now - 72 * 3600e3) return 'too old';
+  if (!(+j.estimateSentMs >= now - 30 * 60e3) && !(j.stage === 'contacted' && at >= AP_FINAL_CALL_FROM)) return 'not a new final price';
+  if (!lcQuoteTotal(j)) return 'no final price on the job';
+  if (/^(texted|calling|connecting)$/.test(c.state || '')) return 'a call is already running';
+  if (c.kind === 'quote' && (c.key ? c.key === apFinalKey(j) : (c.quoteMs || 0) >= at)) return 'already called about this price';
+  if (c.state === 'spoke' && (c.endAt || 0) >= at) return 'already spoken to';
+  return '';
+}
+// The 15-minute message. Returns how it goes: 'whatsapp' | 'text' | 'email' | '' (nothing can go right now)
+function apCallNotice(j) {
+  var first = lcFirst(j), text = 'Hi' + (first ? ' ' + first : '') + ', your final price for your ' + lcCar(j) + ' is ready. Logan from KITH Cars will call you in about 15 minutes to go through it. Is that okay for you? If not, just reply with a better time. – KITH Cars';
+  var waOk = apWhatsAppReady() && !(typeof waPaused === 'function' && waPaused()) && j.wa !== false;
+  if (waOk) { apQueue([apMsg({ kind: 'final_call_notice', jobId: j.id, phone: j.phone, route: ['whatsapp'], idSuffix: '-fc' + String(j.id).slice(-6), text: text })]); return 'whatsapp'; }
+  if (AP_CALL_NOTICE_SMS && apSmsReady()) { var r = apSafe(function () { return sendSms({ to: j.phone, text: text }); }, null); if (r && r.ok) return 'text'; }
+  if (apIsEmail(j.email)) {
+    var m = apMsg({ kind: 'final_call_notice', jobId: j.id, email: j.email, route: ['email'], idSuffix: '-fc' + String(j.id).slice(-6), text: text });
+    m.subject = 'Your final price is ready — Logan will call you shortly'; apQueue([m]); return 'email';
+  }
+  return '';
+}
+// Did they answer the message with "not now"? Returns their words, or ''
+function apCallPutOff(j, since) {
+  var ph = apIntl(j.phone), em = String(j.email || '').toLowerCase(), said = '';
+  ((apGetRow('__leads__').data || {}).leads || []).forEach(function (l) {
+    if (!l || !((ph && apIntl(l.phone) === ph) || (em && String(l.email || '').toLowerCase() === em))) return;
+    (l.messages || []).forEach(function (m) {
+      var t = String((m && m.text) || '').trim(); if (!m || m.dir !== 'in' || (m.t || 0) < since || !t) return;
+      if (/^(no (problem|worries)|yes|yeah|yep|ok|okay|sure|perfect|great|fine)\b/i.test(t) && !/\b(but|after|later|tomorrow|instead)\b/i.test(t)) { said = ''; return; }
+      if (/^(no|nope|nah)\b|\b(not (now|today|good|free|available|okay|ok|yet)|can.?t (talk|speak|answer|now|today)|busy|later|tomorrow|at work|working|driving|in a meeting|another time|don.?t (call|ring)|after \d|at \d|around \d|\d{1,2}([:.]\d\d)? ?(am|pm)|(mon|tues|wednes|thurs|fri|satur)day)\b/i.test(t)) said = t;
     });
-    if (started) { lcText(j, 'quote_soon', Object.assign({}, cfg, { quoteName: 'Logan' })); out.notes.push('quote call: ' + j.id + ' texted, ringing ' + who + ' in a minute'); }
+  });
+  return said;
+}
+function apStepQuoteCalls(out, now, cfg, who) {
+  if (!apCallHoursOpen(cfg, now + AP_FINAL_CALL_WAIT_MS)) return;                  // the call itself would be after closing → next opening
+  var since = now - 30 * 60e3, seen = {}, rows = [];
+  [apSb('jobs?select=id,data&or=(data->>estimateSentMs.gte.' + since + ',and(data->>stage.eq.contacted,data->>signedOff.eq.true))&order=updated_at.desc&limit=60')]
+    .forEach(function (r) { ((r && r.data) || []).forEach(function (x) { if (!seen[x.id]) { seen[x.id] = 1; rows.push(x); } }); });
+  var due = rows.map(function (x) { var j = x.data || {}; j.id = x.id; return j; }).filter(function (j) { return !apFinalCallWhyNot(j, now); })
+    .sort(function (a, b) { return apFinalAt(a) - apFinalAt(b); });
+  if (!due.length) return;
+  var P = PropertiesService.getScriptProperties(), lastAt = +(P.getProperty('FINAL_CALL_LAST') || 0);
+  if (now - lastAt < AP_FINAL_CALL_GAP_MS) return;                                 // one at a time
+  var j = due[0], started = apCasJob(j.id, function (k) {
+    k.id = j.id; if (apFinalCallWhyNot(k, now)) return null;
+    if (k.callFlow) k.callFlowPrev = k.callFlow;
+    k.callFlow = { kind: 'quote', only: who, key: apFinalKey(k), quoteMs: apFinalAt(k), state: 'texted', textedAt: now, tried: [], events: [] };
+    return k;
+  });
+  if (!started) return;
+  P.setProperty('FINAL_CALL_LAST', String(now));
+  var via = apSafe(function () { return apCallNotice(j); }, '');
+  var note = via ? 'Customer told by ' + via + ': final price ready, Logan will call in about 15 minutes, is that okay?' : 'No message could go to the customer (WhatsApp paused, no email on the job) — Logan is rung anyway';
+  apCasJob(j.id, function (k) { var c = k.callFlow || {}; if (c.kind !== 'quote' || c.state !== 'texted') return null; c.notice = via; c.events = (c.events || []).concat([{ t: now, s: note }]); k.callFlow = c;
+    k.log = (k.log || []).concat([{ t: apTs(), s: '📞 ' + note }]); return k; });
+  out.notes.push('final price call: ' + j.id + ' notice ' + (via || 'none') + ', ringing ' + who + ' in 15 min');
+}
+// 29 Dec 2026: yes to the price on the website → the final estimate is done before anyone rings
+function apWebYesWhyNot(j, now) {
+  if (!j || !j.fromWebsite || j.happy !== 'yes' || j.mergedInto || j.deleted || j.closedQuiet) return 'no';
+  if (j.stage !== 'intake' && j.stage !== 'range') return 'no';
+  if (/recovery|accident/i.test(String(j.serviceType || ''))) return 'own flow';
+  if (/^mot( test)?$/i.test(String(j.work || '').trim())) return 'mot fixed price';                 // fixed price already — nothing to estimate
+  if (now - (Date.parse(j.formDoneAt || '') || now) < 4 * 60e3) return 'still on the form';           // the last few questions
+  if (/^bodywork$/i.test(String(j.serviceType || '')) && !(j.photoLinks || []).length) return 'needs photos';
+  return '';
+}
+function apWebYesStep(j, now) {
+  var why = apWebYesWhyNot(j, now);
+  if (why === 'needs photos') {
+    if (j.webYesWait !== why) apCasJob(j.id, function (x) { if (x.webYesWait === why) return null; x.webYesWait = why; x.log = (x.log || []).concat([{ t: apTs(), s: '📷 They said yes to the price but sent no photos — get photos, then do the final estimate' }]); return x; });
+    return false;
+  }
+  if (why) return false;
+  return !!apCasJob(j.id, function (x) {
+    if (apWebYesWhyNot(x, now)) return null;
+    var t = Date.now(), w = x.webEstimate || {}; x.stageHistory = x.stageHistory || [];
+    var last = x.stageHistory[x.stageHistory.length - 1]; if (last && !last.left) last.left = t;
+    x.stageHistory.push({ stage: 'labour', at: t, by: 'Autopilot' });
+    x.rangeYesAt = apTs(); x.stage = 'labour'; x.stageAt = t; delete x.webYesWait;
+    x.log = (x.log || []).concat([{ t: apTs(), s: '👍 Said yes to the website price' + (w.lo ? ' (£' + Math.round(w.lo) + (w.hi && w.hi !== w.lo ? '–£' + Math.round(w.hi) : '') + ')' : '') + ' — moved to 2 · Labour Estimate for the FINAL price. Don\'t ring them with a range; Logan is rung once it\'s signed off' }]);
+    return x;
   });
 }
 // 13 Dec 2026 (Logan: "the sales CRM must be on point … and the calling me"). "📞 Ring me" on a Sales CRM card sets
@@ -3158,10 +3242,28 @@ function apStepLeadCalls(out, now) {
   if (!lcVoiceReady()) { out.notes.push('lead calls: switched on but Twilio voice isn\'t set up (TWILIO_SID / TWILIO_TOKEN / TWILIO_VOICE_FROM)'); return; }
   var delay = Math.max(1, +cfg.delayMin || 5) * 60e3;
   // 1. carry on with leads already in the flow
-  var r = apSb('jobs?select=id,data&data->callFlow->>state=in.(texted,calling)&limit=30');
+  var r = apSb('jobs?select=id,data&data->callFlow->>state=in.(texted,calling)&limit=30'), rang = false;
   ((r && r.data) || []).forEach(function (x) {
     var c = (x.data || {}).callFlow || {};
-    if (c.state === 'texted' && now - (c.textedAt || 0) >= (c.kind === 'quote' ? AP_QUOTE_CALL_DELAY_MS : delay)) { try { lcNext(x.id, now); } catch (e) { out.notes.push('lead calls: ' + String(e).slice(0, 100)); } }
+    // 29 Dec: said yes to the price while a "new lead" call was waiting → no call about the range; the final price comes first
+    if (c.state === 'texted' && !c.kind && (x.data || {}).fromWebsite && x.data.happy === 'yes' && !/^mot( test)?$/i.test(String(x.data.work || ''))) {
+      apCasJob(x.id, function (j) { var y = j.callFlow || {}; if (y.state !== 'texted' || y.kind) return null; y.state = 'done'; y.events = (y.events || []).concat([{ t: now, s: 'Said yes to the price — Logan rings with the final price instead' }]); j.callFlow = y; return j; });
+      return;
+    }
+    if (c.state === 'texted' && c.kind === 'quote') {
+      var put = c.notice ? apSafe(function () { return apCallPutOff(x.data, c.textedAt || now); }, '') : '';
+      if (put) {
+        var held = apCasJob(x.id, function (j) { var y = j.callFlow || {}; if (y.state !== 'texted') return null; y.state = 'putoff'; y.endAt = now; y.events = (y.events || []).concat([{ t: now, s: 'Customer asked for another time: "' + apOneLine(put, 80) + '" — not rung' }]); j.callFlow = y;
+          j.log = (j.log || []).concat([{ t: apTs(), s: '⏰ Asked for a different time: "' + apOneLine(put, 80) + '" — Logan not rung. Press Ring me on the Sales CRM when it\'s time' }]); return j; });
+        if (held) apSafe(function () { apQueue([apMsg({ kind: 'staff_ping', phone: AP_STAFF_BY_ROLE.director[0].wa, route: ['whatsapp'], idSuffix: '-po' + String(x.id).slice(-6), text: '⏰ ' + (x.data.name || 'Customer') + ' (' + (x.data.reg || 'no reg') + ') wants their final-price call at another time: "' + apOneLine(put, 100) + '"' })]); });
+        return;
+      }
+      // Logan is still on (or being rung for) another call → this one waits its turn
+      var busyNow = ((r && r.data) || []).some(function (o) { var oc = (o.data || {}).callFlow || {}; return o.id !== x.id && oc.state === 'calling' && now - (oc.callAt || 0) < 5 * 60e3; }) || rang ||
+        apSafe(function () { var q = apSb('jobs?select=id,data&data->callFlow->>state=in.(connecting)&limit=10'); return ((q && q.data) || []).some(function (o) { return now - (((o.data || {}).callFlow || {}).connectAt || 0) < 40 * 60e3; }); }, false);
+      if (busyNow || !apCallHoursOpen(cfg, now)) return;
+    }
+    if (c.state === 'texted' && (c.ringAt ? now >= c.ringAt : now - (c.textedAt || 0) >= (c.kind === 'quote' ? (c.notice ? AP_FINAL_CALL_WAIT_MS : 0) : delay))) { rang = true; try { lcNext(x.id, now); } catch (e) { out.notes.push('lead calls: ' + String(e).slice(0, 100)); } }
     else if (c.state === 'calling' && now - (c.callAt || 0) > 3 * 60e3) {
       apCasJob(x.id, function (j) { var y = j.callFlow || {}; if (y.state !== 'calling') return null; y.missed = (y.missed || []).concat([y.who]); y.events = (y.events || []).concat([{ t: now, s: y.who + ' — no answer (timed out)' }]); j.callFlow = y; return j; });
       try { lcNext(x.id, now); } catch (e) {}
@@ -3178,6 +3280,8 @@ function apStepLeadCalls(out, now) {
   ((w && w.data) || []).forEach(function (x) {
     var j = x.data || {}; j.id = x.id;
     if (j.callFlow || j.mergedInto || !apUntouchedWebJob(j) || now - apJobTime(j) > 30 * 60e3 || !j.phone) return;
+    // 29 Dec (Logan): said yes to the price → rung with the FINAL price, not now. Still deciding → give them 10 minutes first
+    if (j.fromWebsite && !/^mot( test)?$/i.test(String(j.work || '')) && (j.happy === 'yes' || (j.happy !== 'no' && now - apJobTime(j) < 10 * 60e3))) return;
     // the same customer already being called / just called (sent the form twice) → don't call twice
     var d = apDupeNorm(j), q = apSb('jobs?select=id,data->callFlow&or=(data->>phone.ilike.*' + d.ph.slice(-9) + '*)&limit=20');
     var busy = ((q && q.data) || []).some(function (o) { return o.id !== j.id && o.callFlow && now - (o.callFlow.textedAt || 0) < 6 * 3600e3; });
