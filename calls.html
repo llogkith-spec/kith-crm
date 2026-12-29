@@ -47,7 +47,7 @@
 <header><h1>📞 Lead calls</h1><a href="index.html">Pipeline</a><span class="who" id="me"></span></header>
 <main>
   <div class="card"><h2>How it works</h2>
-    <div class="sub">A website quote comes in (opening hours) → the customer gets a text: <i>"one of our team will call you in the next 5 minutes"</i> → after 5 minutes the adviser who's signed in to the pipeline (and has had the fewest calls today) is rung on their number, hears the lead and <b>presses 1</b> to be put through to the customer → no answer from the adviser: the next adviser is rung → nobody picks up: the customer is texted that we'll call back shortly → the customer doesn't answer: they're texted <i>"we just tried to call you"</i>. Everything shows below and on the job.</div></div>
+    <div class="sub">A website quote comes in (opening hours) → the customer gets a text: <i>"one of our team will call you in the next 5 minutes"</i> → after 5 minutes the adviser who's signed in to the pipeline (and has had the fewest calls today) is rung on their number, hears the lead and <b>presses 1</b> to be put through to the customer → no answer from the adviser: the next adviser is rung → nobody picks up: the customer is texted that we'll call back shortly → the customer doesn't answer: they're texted <i>"we just tried to call you"</i>. Everything shows below and on the job.<br><b>Final price calls (29 Dec):</b> a customer who says yes on the website goes straight to the final estimate — nobody rings them with a range. Once it's signed off they get <i>"Logan will call you in about 15 minutes, is that okay for you?"</i>, then Logan's phone rings, he hears the final price, presses 1 and holds while theirs rings. If they ask for another time, he isn't rung.</div></div>
   <div id="settings"></div>
   <div class="card"><h2>Signed in now</h2><div id="online" class="sub">…</div></div>
   <div class="card"><h2>Advisers — last 7 days</h2><div id="stats">…</div></div>
@@ -82,7 +82,7 @@ function settingsH() {
   return `<div class="card"><h2>Settings (Logan)</h2>
     <div class="grid">
       <label class="f">Lead calls<select id="c_on"><option value="1"${CFG.on ? ' selected' : ''}>ON — call website leads</option><option value=""${CFG.on ? '' : ' selected'}>OFF</option></select></label>
-      <label class="f">Quote calls<select id="c_qon"><option value="1"${CFG.quoteOn === false ? '' : ' selected'}>ON — when a quote is sent, ring Logan and put him through</option><option value=""${CFG.quoteOn === false ? ' selected' : ''}>OFF</option></select></label>
+      <label class="f">Quote calls<select id="c_qon"><option value="1"${CFG.quoteOn === false ? '' : ' selected'}>ON — final price signed off → 15-minute message → ring Logan and put him through</option><option value=""${CFG.quoteOn === false ? ' selected' : ''}>OFF</option></select></label>
       <label class="f">New leads ring<select id="c_lonly"><option value="1"${CFG.leadOnly !== '' ? ' selected' : ''}>Logan only (13 Dec — Logan converts every lead)</option><option value=""${CFG.leadOnly === '' ? ' selected' : ''}>Whoever is signed in on this page</option></select></label>
       <label class="f">Call the lead after (minutes)<input id="c_delay" type="number" min="1" max="30" value="${esc(CFG.delayMin || 5)}"></label>
       <label class="f">Opening from<input id="c_from" type="time" value="${esc(CFG.from || '08:30')}"></label>
@@ -105,7 +105,7 @@ async function saveCfg() {
     : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify(Object.assign({ id: '__callcfg__' }, JSON.parse(body))) });
   if (r.ok && (await r.json()).length) { toast('Saved'); await load(); } else toast('Not saved — someone else changed it, try again');
 }
-const ST = { texted: ['amber', 'Texted — call due'], calling: ['blue', 'Ringing adviser'], connecting: ['blue', 'Connecting'], spoke: ['green', 'Spoke to customer'], noanswer: ['red', 'Customer didn\'t answer — texted'], nobody: ['red', 'No adviser picked up — texted'], done: ['', 'Already being called'] };
+const ST = { texted: ['amber', 'Texted — call due'], calling: ['blue', 'Ringing adviser'], connecting: ['blue', 'Connecting'], spoke: ['green', 'Spoke to customer'], noanswer: ['red', 'Customer didn\'t answer — texted'], nobody: ['red', 'No adviser picked up — texted'], done: ['', 'Already being called'], putoff: ['amber', 'Asked for another time — not rung'] };
 async function load() {
   await loadCfg();
   document.getElementById('settings').innerHTML = settingsH();

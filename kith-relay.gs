@@ -210,7 +210,8 @@ function lcText(j, kind, cfg) {
 }
 // 11 Dec 2026: the quote total read out on a quote call (whichever field the job carries)
 function lcQuoteTotal(j) {
-  var v = [j.quoteTotal, j.estimateTotal, j.total, j.quote && j.quote.total, j.quote && j.quote.totalIncVat].filter(function (x) { return +x > 0; })[0];
+  // 29 Dec: the pipeline keeps it as a plain number in j.quote — it was never read out before
+  var v = [j.signedOff && j.signedOffAmount, j.quoteTotal, j.estimateTotal, j.total, j.quote, j.quote && j.quote.total, j.quote && j.quote.totalIncVat].filter(function (x) { return +x > 0; })[0];
   return v ? String(Math.round(+v)) : '';
 }
 function lcEvent(c, s) { c.events = (c.events || []).concat([{ t: Date.now(), s: s }]).slice(-40); }
@@ -249,6 +250,8 @@ function lcNext(jobId, now) {
       var tried = c.tried || [], load = lcLoad().n;
       var cands = online.filter(function (a) { return tried.indexOf(a.name) < 0; })
         .sort(function (a, b) { return ((load[a.name] || 0) - (load[b.name] || 0)) || (a.name < b.name ? -1 : 1); });
+      // 29 Dec: a final-price customer has been told Logan is calling — if he misses the ring, try him once more in 5 minutes
+      if (!cands.length && c.kind === 'quote' && tried.length && !c.retried) { c.retried = 1; c.tried = []; c.state = 'texted'; c.ringAt = now + 5 * 60e3; lcEvent(c, tried.join(', ') + ' missed it — ringing again in 5 minutes'); j.callFlow = c; job = j; return j; }
       if (!cands.length) { c.state = 'nobody'; c.endAt = now; lcEvent(c, tried.length ? 'No adviser picked up (' + tried.join(', ') + ')' : 'No adviser online to call'); j.callFlow = c; job = j; return j; }
       pick = cands[0]; c.state = 'calling'; c.who = pick.name; c.callAt = now; c.tried = tried.concat([pick.name]); lcEvent(c, 'Ringing ' + pick.name);
       j.callFlow = c; job = j; return j;
@@ -271,7 +274,7 @@ function leadCall(p) {
     if (c.state !== 'calling' || c.who !== who) return twiml(lcSay('Thanks, this lead has already been taken.') + '<Hangup/>');
     var price = job.webEstimate && job.webEstimate.lo ? (job.webEstimate.lo === job.webEstimate.hi ? Math.round(job.webEstimate.lo) + ' pounds' : Math.round(job.webEstimate.lo) + ' to ' + Math.round(job.webEstimate.hi) + ' pounds') : '';
     var info = 'New website lead. ' + (job.name || 'No name') + '. ' + lcCar(job) + '. Wants ' + lcWants(job) + '.' + (price ? ' The website quoted ' + price + '.' : '');
-    if (c.kind === 'quote') { var qt = lcQuoteTotal(job); info = 'Quote call. ' + (job.name || 'No name') + '. ' + lcCar(job) + '. ' + lcWants(job) + '.' + (qt ? ' The quote is ' + qt + ' pounds.' : '') + ' The quote has just been sent to them.'; }
+    if (c.kind === 'quote') { var qt = lcQuoteTotal(job); info = 'Final price call. ' + (job.name || 'No name') + '. ' + lcCar(job) + '. ' + lcWants(job) + '.' + (qt ? ' The final price is ' + qt + ' pounds.' : '') + (c.notice ? ' They know you are calling.' : ' They have not had a message to say you are calling.'); }
     return twiml('<Gather numDigits="1" timeout="8" action="' + xmlEsc(lcUrl('go', p.job, who)) + '" method="POST">' + lcSay(info + ' Press 1 to call them now.') + '</Gather>' +
       lcSay('No problem, passing it on.') + '<Hangup/>');
   }
@@ -280,7 +283,7 @@ function leadCall(p) {
     var ok = rowCas(p.job, function (j) { var x = j.callFlow || {}; if (x.state !== 'calling' || x.who !== who) return null; x.state = 'connecting'; x.connectAt = Date.now(); lcEvent(x, who + ' pressed 1 — calling the customer'); j.callFlow = x; return j; });
     if (!ok) return twiml(lcSay('Thanks, this lead has already been taken.') + '<Hangup/>');
     var to = '+' + toIntl(job.phone), cid = P('CALLER_ID') || lcFrom();
-    return twiml(lcSay('Calling ' + (lcFirst(job) || 'them') + ' now.') + '<Dial callerId="' + xmlEsc(cid) + '" timeout="25" action="' + xmlEsc(lcUrl('done', p.job, who)) + '" method="POST"><Number>' + xmlEsc(to) + '</Number></Dial>');
+    return twiml(lcSay('Hold on, calling ' + (lcFirst(job) || 'them') + ' now. Stay on the line until they pick up.') + '<Dial callerId="' + xmlEsc(cid) + '" timeout="25" action="' + xmlEsc(lcUrl('done', p.job, who)) + '" method="POST"><Number>' + xmlEsc(to) + '</Number></Dial>');
   }
   if (p.lc === 'done') {
     var spoke = String(p.DialCallStatus || '') === 'completed' && (+p.DialCallDuration || 0) >= 5;

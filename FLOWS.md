@@ -17,6 +17,8 @@ follows these flows. Change them only when Logan says so, and add the change her
 **In the Inbox, Sarah gets them to fill in the form (26 Dec, Logan).** Retail enquiry → she sends that service's link instead of a price in the chat; not used → once more with her next answer; still not → a person rings them. Not for trade, claims, recovery, complaints or returning jobs.
 **The form fills in the job itself (26 Dec, Logan).** It goes on the pipeline as soon as their details are in and updates at each answer. The link carries the job (`ref`), so it fills in that card and never makes a second one. After "yes" to the price it asks the rest of the intake questions (who's paying, mileage, warning signs, MOT vehicle type, insurance, day, notes, code) — all optional.
 
+**Yes to the price → final estimate → then Logan rings (29 Dec, Logan).** Nobody rings a "yes" with the range again. Yes on the website → straight to 2 · Labour Estimate (bodywork needs photos first; MOT-only is a fixed price) → parts → sign-off → customer told "your final price is ready, Logan will call in about 15 minutes, is that okay for you?" → 15 min later Logan's phone rings, he hears the final price, presses 1 and holds while theirs rings. They ask for another time → he isn't rung, the job says when. He misses it → one more try after 5 min. One call at a time, opening hours only.
+
 Phone-call and trade jobs never get a price range — straight to the final estimate.
 
 ## Website funnel links (26 Dec 2026) — send every enquiry to its service's page
