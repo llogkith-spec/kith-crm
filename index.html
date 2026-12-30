@@ -18399,10 +18399,40 @@ function funnelMsg(line,j){
   const first=String((j&&j.name)||'').split(' ')[0];
   return 'Hi'+(first?' '+first:'')+', thanks for getting in touch with KITH Cars. Here\u2019s your link \u2014 it takes a couple of minutes and shows you the price for your car straight away:\n'+funnelUrl(line,j)+'\n\nAny questions, just reply here.';
 }
+// 30 Dec 2026 (Logan: "all the CRM must have the data — clients and jobs too"): the job card shows how far the customer
+// got on the price page — not opened / opened / the step they stopped at / finished — from the website's
+// __lf_<ref>_<step>__ rows (ref = this job's id, or its chat's lead id). Same data as links.html.
+const FUNNEL_STEP_NAME={car:'Reg',flow:'Job type',build:'The work',vehicle:'Vehicle',dates:'Dates',use:'What for',options:'Parts',photos:'Photos',qualify:'Questions',estimate:'Saw the price','estimate-extras':'Extras offer','estimate-bookoffer':'\u00a350 booking offer',details:'Contact details',calendar:'Picking a day',more:'Sent \u2713','more-sent':'Extras form done',sent:'Sent \u2713',done:'Finished \u2713'};
+const FUNNEL_STEP_ORDER=Object.keys(FUNNEL_STEP_NAME);
+const _fprog={};
+function funnelProgCached(j){
+  const c=_fprog[j.id];
+  if(!c||Date.now()-c.at>60000){_fprog[j.id]={at:Date.now(),html:(c&&c.html)||'<span style="color:var(--dim)">Checking if they opened it\u2026</span>'};loadFunnelProg(j);}
+  return _fprog[j.id].html;
+}
+async function loadFunnelProg(j){
+  try{
+    const refs=[j.id,j.sarahLead,j.leadId].filter(Boolean).map(r=>String(r).replace(/[^A-Za-z0-9-]/g,''));
+    const r=await fetch(SB_URL+'/rest/v1/jobs?select=data&or=('+refs.map(x=>'id.like.__lf_'+x+'_*').join(',')+')&limit=60',{headers:SB_HDR});
+    const rows=r.ok?(await r.json()).map(x=>x.data||{}).filter(d=>d.step).sort((a,b)=>(a.at||0)-(b.at||0)):[];
+    const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago';};
+    let h;
+    if(!rows.length)h='<span style="color:var(--amber);font-weight:700">\u23f3 Not opened yet</span>';
+    else{
+      const far=rows.reduce((m,x)=>FUNNEL_STEP_ORDER.indexOf(x.step)>=FUNNEL_STEP_ORDER.indexOf(m.step)?x:m,rows[0]);
+      const done=rows.some(x=>/^(more|more-sent|sent|done|calendar)$/.test(x.step));
+      h=(done?'<span style="color:var(--green);font-weight:700">\u2705 Finished the page</span>':'<span style="color:var(--red);font-weight:700">\u26a0\ufe0f Stopped at: '+escHtml(FUNNEL_STEP_NAME[far.step]||far.step)+'</span> \u2014 worth a call')+
+        ' <span style="color:var(--dim)">\u00b7 opened '+ago(rows[0].at)+' \u00b7 last move '+ago(rows[rows.length-1].at)+'</span>';
+    }
+    _fprog[j.id]={at:Date.now(),html:h};
+    const el=document.getElementById('fprog-'+j.id);if(el)el.innerHTML=h;
+  }catch(e){}
+}
 function funnelBtnH(j){
   let line='mechanical';try{line=svcLineOf(j);}catch(e){}
   return '<div style="margin:8px 0 10px;padding:10px;border-radius:var(--r);background:var(--surface2);border-left:3px solid var(--gold)">'+
     '<div style="font-size:12px;font-weight:800">\ud83d\udd17 Website funnel'+(j.linkSentAt?' <span style="font-weight:600;color:var(--green)">\u2713 sent '+escHtml(new Date(+j.linkSentAt||Date.parse(j.linkSentAt)).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}))+'</span>':'')+(j.formDoneAt?' <span style="font-weight:600;color:var(--green)">\u00b7 filled in</span>':'')+'</div>'+
+    (j.linkSentAt?'<div id="fprog-'+j.id+'" style="font-size:12px;margin:4px 0">'+funnelProgCached(j)+'</div>':'')+
     '<div style="font-size:11px;color:var(--dim);margin:3px 0 6px;word-break:break-all">'+escHtml(funnelUrl(line,j))+'</div>'+
     '<div style="display:flex;gap:6px"><button class="btn btn-gold btn-sm" style="flex:1" onclick="sendFunnel(\''+j.id+'\')">\ud83d\udcac Send the link</button>'+
     '<button class="btn btn-ghost btn-sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(funnelUrl(svcLineOf(jobs.find(x=>x.id===\''+j.id+'\')),jobs.find(x=>x.id===\''+j.id+'\'))).then(()=>toast(\'Link copied\'))">Copy</button></div></div>';
