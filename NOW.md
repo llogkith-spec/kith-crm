@@ -416,6 +416,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+30 Dec: Sarah sends alloy refurb / scuffed / kerbed enquiries to price-bodywork; new alloys stay on price-cosmetic (Logan 29 Dec).
 30 Dec 12:45: WhatsApp ON (Logan). Relay WA_HOLD = ''; 40 an hour to start; anything queued during the pause is dropped, not sent.
 30 Dec: new jobs from the intake link that aren't on the board you're looking at (other pipeline, or CRM view hides Intake) now show in an amber 'Just added' strip above the board for 24 h — tap to open (Elvis).
 30 Dec: links.html — every website link sent, opened or not, the step they stopped at, Call button, drop-off per page (Logan).
