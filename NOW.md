@@ -417,6 +417,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+30 Dec: new jobs from the intake link that aren't on the board you're looking at (other pipeline, or CRM view hides Intake) now show in an amber 'Just added' strip above the board for 24 h — tap to open (Elvis).
 30 Dec: links.html — every website link sent, opened or not, the step they stopped at, Call button, drop-off per page (Logan).
 29 Dec: fleet & trade first caller = Logan; pipeline guide for Elvis written (Docs).
 29 Dec: WhatsApp review cleared (Logan); WA_HOLD kept until he says on.
