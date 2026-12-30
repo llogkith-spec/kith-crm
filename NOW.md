@@ -422,6 +422,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+30 Dec: job card link progress also finds links Sarah sent before the job existed (by the chat's lead id).
 30 Dec: job card 🔗 Website funnel box shows not opened / stopped at <step> / finished, live from the website (Logan).
 30 Dec: Sarah nudges once, 2 h after a price link, if they haven't finished or replied (inside the 24-h WhatsApp window) — 'did it come through?' or 'pick up where you left off' (Logan).
 30 Dec: Sarah sends alloy refurb / scuffed / kerbed enquiries to price-bodywork; new alloys stay on price-cosmetic (Logan 29 Dec).

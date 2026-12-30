@@ -18412,7 +18412,7 @@ function funnelProgCached(j){
 }
 async function loadFunnelProg(j){
   try{
-    const refs=[j.id,j.sarahLead,j.leadId].filter(Boolean).map(r=>String(r).replace(/[^A-Za-z0-9-]/g,''));
+    const refs=[j.id].concat((typeof UNI_LEADS!=='undefined'?UNI_LEADS:[]).filter(l=>l&&l.jobId===j.id).map(l=>l.id)).filter(Boolean).map(r=>String(r).replace(/[^A-Za-z0-9-]/g,''));
     const r=await fetch(SB_URL+'/rest/v1/jobs?select=data&or=('+refs.map(x=>'id.like.__lf_'+x+'_*').join(',')+')&limit=60',{headers:SB_HDR});
     const rows=r.ok?(await r.json()).map(x=>x.data||{}).filter(d=>d.step).sort((a,b)=>(a.at||0)-(b.at||0)):[];
     const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago';};
