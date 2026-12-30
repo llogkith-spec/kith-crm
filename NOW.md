@@ -143,6 +143,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 30 Dec (Logan: "all the CRM must have the data — clients and jobs"): the job card's 🔗 Website funnel box now shows how far the customer got (not opened / stopped at <step> — worth a call / finished), from the website `__lf_` rows for the job id or its `sarahLead`. Same data as links.html.
 - 30 Dec (Logan: "can Sarah guide customers to go through the links?"): `apStepLinkNudge` — ONE WhatsApp nudge per price link, 2 h after it went, if they haven't finished, haven't replied, and are still in WhatsApp's 24-h window (Mon–Sat 9–19). Not opened → "did the link come through?"; started (website `__lf_` rows) → "pick up where you left off, or reply and I'll help". Marks `agent.linkNudgeAt`. Script Property `AP_LINK_NUDGE = off` stops it.
 - 30 Dec (Logan: "notified when the link is sent… tracked so I know they opened it… where they drop off… so I can call them"): every price-page visit writes one row per step (`__lf_<ref>_<step>__`, kithcars-v2 quote.js `stepTrack`; ref = the job / lead id on the link, or a random `o…` id for walk-ins). **links.html** (Logan PIN) lists every link sent (Sarah = lead `agent.linkSentAt`, team = job `linkSentAt`): not opened / stopped at <step> (ring first) / finished, with a Call button, plus drop-off per page. Buzzes the phone while the page is open.
 - 29 Dec (Logan): every Friday, suppliers and subcontractors are asked by email for the PDF invoices we're missing; each one is checked against its PO / SO and goes into Bills & Expenses.
@@ -421,6 +422,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+30 Dec: job card 🔗 Website funnel box shows not opened / stopped at <step> / finished, live from the website (Logan).
 30 Dec: Sarah nudges once, 2 h after a price link, if they haven't finished or replied (inside the 24-h WhatsApp window) — 'did it come through?' or 'pick up where you left off' (Logan).
 30 Dec: Sarah sends alloy refurb / scuffed / kerbed enquiries to price-bodywork; new alloys stay on price-cosmetic (Logan 29 Dec).
 30 Dec 12:45: WhatsApp ON (Logan). Relay WA_HOLD = ''; 40 an hour to start; anything queued during the pause is dropped, not sent.
