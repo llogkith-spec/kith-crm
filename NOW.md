@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- **30 Dec — BIGGEST: the WhatsApp on Logan's phone isn't linked to the system.** Only 1–2 WhatsApps a day reach __leads__ (last 2 weeks), and no phone-app echoes at all, while his phone has 25+ unread chats — so Sarah never sees most WhatsApp customers (e.g. a bumper-scratch enquiry 29 Dec 21:23 never arrived). Logan: WhatsApp Manager → Phone numbers — make sure the number there is the one on his phone's WhatsApp Business app, and connect the app (coexistence) so app + system stay in sync.
 - 30 Dec: open **links.html** on your phone, sign in, tap "🔔 Buzz me" and add it to your home screen — it buzzes while it's open.
 - **Weekly supplier invoice reminder (29 Dec):** add an email for every supplier and subcontractor on the supplier list (Aisha names the missing ones each Friday), and finish the kithcarsacc → kithcarsinfo forwarding below, or she won't see the replies.
 - **Final price calls (29 Dec):** calls.html → check your mobile is in your row and Quote calls is ON, then try one. Decide if the 15-minute message may also go by text (`AP_CALL_NOTICE_SMS = true`) — with WhatsApp paused, a customer with no email gets no message.
