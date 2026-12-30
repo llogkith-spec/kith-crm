@@ -192,7 +192,9 @@ console.log('\n9 Dec 2026 — separate team number (STAFF_PHONE_ID)');
  H.ctx.sendMessage({to:'07700900001',text:'team',staff:true});
  R('no team number set → the usual number',urls.some(u=>/\/1\/messages$/.test(u)),urls.join(','));}
 {const H=make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:''}});const g0=H.db.graph||0;const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
- R('paused in code: nothing sent to Meta',r.ok===false&&r.paused===true&&(H.db.graph||0)===g0,JSON.stringify(r));}
+ R('30 Dec: WhatsApp on in code — not paused when WA_PAUSE is empty',r.paused!==true,JSON.stringify(r));}
+{const H=make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'Account in review'}});const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
+ R('WA_PAUSE property still pauses everything',r.ok===false&&r.paused===true,JSON.stringify(r));}
 {const H=okMeta(make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'off'}}));const r=H.ctx.sendMessage({to:'07700900001',text:'hi'});
  R('WA_PAUSE=off: sends again',r.ok===true,JSON.stringify(r));}
 {const H=okMeta(make({props:{META_TOKEN:'t',PHONE_ID:'1',WA_PAUSE:'off',WA_HOUR_CAP:'2'}}));H.ctx.sendMessage({to:'07700900001',text:'a'});H.ctx.sendMessage({to:'07700900001',text:'b'});const r=H.ctx.sendMessage({to:'07700900001',text:'c'});
