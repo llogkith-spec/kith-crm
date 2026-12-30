@@ -82,7 +82,7 @@ var SB = KithCore.URL;
 // Build stamp: bumped on every release. An open tab checks every few minutes
 // whether a newer one is live and asks to reload, so nobody keeps working on
 // an old copy (e.g. a statement reader that has since been fixed).
-var BUILD = '2026-11-11-1615';
+var BUILD = '2026-12-29-1830';
 setInterval(async function(){
   try {
     var t = await fetch(location.pathname + '?nc=' + Date.now(), {cache:'no-store'}).then(function(r){ return r.text(); });
@@ -586,7 +586,7 @@ function saveSales() {
 function _curTab() { var el = document.querySelector('.tab.on'); return el ? el.id.replace(/^tab-/,'') : ''; }
 function showTab(tab) {
   var _onEl = document.querySelector('.tab.on'); var _tabWas = _onEl ? _onEl.id.replace(/^tab-/,'') : '';
-  ['dash','pos','ro','sos','ap','suppliers','ar','expenses','recurring','bank','payroll','reports','search','cash','cashbook','sales'].forEach(function(t){
+  ['dash','pos','ro','sos','ap','suppliers','ar','expenses','recurring','bank','payroll','reports','search','cash','cashbook','sales','everything','cars'].forEach(function(t){
     var el = document.getElementById('v-'+t);
     if (el) el.style.display = t===tab?'block':'none';
   });
@@ -1188,11 +1188,11 @@ function _expRow(inv) {
         td('<strong>£'+n.toFixed(2)+'</strong>')+
         td('<span style="color:#888">£'+v.toFixed(2)+'</span>')+
         td('<strong style="color:#1565c0">£'+t.toFixed(2)+'</strong>')+
-        td(inv.matchedPO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">'+escapeHtml(inv.matchedPO)+'</span>'+billPoCheckH(inv, n):'<span style="color:#c62828;font-size:11px;font-weight:700" title="No PO — check it was ordered before paying">no PO</span>')+
+        td(inv.matchedPO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">'+escapeHtml(inv.matchedPO)+'</span>'+billPoCheckH(inv, n):'<span style="color:#c62828;font-size:11px;font-weight:700" title="No PO — check it was ordered before paying">'+(inv.matchedSO?'':'no PO')+'</span>'+(inv.matchedSO?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:700">SO '+escapeHtml(inv.matchedSO)+'</span>':''))+
         td(inv.status==='paid'
            ?'<span style="background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700">PAID</span>'
            :'<span style="color:#c62828;font-size:11px;font-weight:700">Unpaid</span>')+
-        td((inv.docPath?'<button onclick="openBillCheck(\''+inv.id+'\')" style="'+btnStyle('#fff','#1565c0',true)+'padding:3px 8px;font-size:11px" title="See the scan beside the figures">🔍</button> '
+        td((inv.emailLink?'<a href="'+escapeHtml(inv.emailLink)+'" target="_blank" rel="noopener" style="text-decoration:none" title="Open the supplier\'s email with the PDF">📧</a> ':'')+(inv.docPath?'<button onclick="openBillCheck(\''+inv.id+'\')" style="'+btnStyle('#fff','#1565c0',true)+'padding:3px 8px;font-size:11px" title="See the scan beside the figures">🔍</button> '
                        :'<button onclick="attachBillScan(\''+inv.id+'\')" style="'+btnStyle('#fff','#e65100',true)+'padding:3px 8px;font-size:11px" title="Attach the scan or photo of this bill">📎</button> ')+
            (inv.status!=='paid'?'<button onclick="mInvPaid('+i+')" style="'+btnStyle('#2e7d32','#fff')+'padding:3px 8px;font-size:11px">✓</button> ':'')+
            '<button onclick="delInv('+i+')" style="'+btnStyle('#fff','#888',true)+'padding:3px 8px;font-size:11px">✕</button>')+
@@ -1409,7 +1409,8 @@ function crmPayables() {
     if (!needsPay) return false;
     return !invs.some(function(i){ return i.matchedPO && (i.matchedPO === p.num || i.matchedPO === p.id); });
   });
-  var sos = SOs.filter(function(x){ return !x.paid && x.status !== 'Cancelled'; });
+  // an SO whose invoice is already in Bills & Expenses is counted there, not twice
+  var sos = SOs.filter(function(x){ return !x.paid && x.status !== 'Cancelled' && !invs.some(function(i){ return i.matchedSO && (i.matchedSO === x.num || i.matchedSO === x.id); }); });
   return {pos:pos, sos:sos,
           total: pos.reduce(function(t,p){return t+(parseFloat(p.gross)||parseFloat(p.price)||0);},0) + sos.reduce(function(t,x){return t+x.gross;},0)};
 }
@@ -2712,11 +2713,22 @@ function slLineOf(j) {
   for (var i = 0; i < SL_LINES.length; i++) if (SL_LINES[i][2](j, t)) return SL_LINES[i];
   return SL_LINES[SL_LINES.length - 1];
 }
+// What the month costs to run before any job is done: overheads (bills this month + ones not arrived yet) and wages.
+// Buying cars, loan repayments, VAT and corporation tax are left out, the same as the 12-month forecast.
+function _monthRunning(ym) {
+  var over = 0; invs.forEach(function(i){ if (DIRECT_CATS.indexOf(i.cat) >= 0 || FC_SKIP_CATS.indexOf(i.cat) >= 0 || i.cat === 'Wages') return; over += billCostInMonth(i, ym) || 0; });
+  _plExpectedOverheads(ym).forEach(function(x){ if (DIRECT_CATS.indexOf(x.cat) < 0 && FC_SKIP_CATS.indexOf(x.cat) < 0 && x.cat !== 'Wages') over += x.amt; });
+  var W = _plWages[ym] || {cost:0, hours:0};
+  return {over:over, wages:W.cost, hours:W.hours, total:over + W.cost};
+}
 async function _renderLines() {
   var el = document.getElementById('report-view');
   el.innerHTML = '<div style="padding:40px;text-align:center;color:#888">Working out the margins…</div>';
   var set = await _fcLoadSet(), costHr = parseFloat(set.labourCostHr) || 20;   // Logan 15 Dec: £20/hr
   var allJobs = await fetchCRMJobsFull(), allPOs = await fetchCRMPos(), range = monthRange(reportMonth + '-15');
+  if (!_plWages[reportMonth]) await _plLoadWages(reportMonth);
+  if (reportView !== 'lines') return;
+  var RC = _monthRunning(reportMonth), nAct = 0;
   var poByJob = {}; allPOs.forEach(function (p) { if (p.jobId) (poByJob[p.jobId] = poByJob[p.jobId] || []).push(p); });
   var jobs = allJobs.filter(function (j) {
     if (j.stage === 'lost' || /^own|kith cars/i.test(j.name || '')) return false;
@@ -2729,6 +2741,7 @@ async function _renderLines() {
     var pos = poByJob[j.id] || [], parts = pos.reduce(function (t, p) { return t + (p.items || []).reduce(function (s2, i) { return s2 + (parseFloat(i.price) || 0) * (parseInt(i.qty) || 1); }, 0); }, 0);
     if (!parts) parts = (j.parts || []).filter(function (p) { return p && p.name && !p.maybe; }).reduce(function (t, p) { return t + (parseFloat(p.price) || parseFloat(p.cost) || 0) * (parseFloat(p.qty) || 1); }, 0);
     var hrs = (j.srtLines || []).filter(function (l) { return l && !l.fixed; }).reduce(function (t, l) { return t + (parseFloat(l.book) || parseFloat(l.charged) || 0); }, 0);
+    if (parseFloat(j.actualHours) > 0) { hrs = parseFloat(j.actualHours); nAct++; }   // the hours the mechanic typed on Finish beat the book
     var sub = (typeof SOs !== 'undefined' ? SOs : []).filter(function (x) { return x.jobId === j.id && x.status !== 'Cancelled'; }).reduce(function (t, x) { return t + (x.net || 0); }, 0);
     var lab = hrs * costHr, gp = ex - parts - lab - sub, paidSoFar = (j.payments || []).reduce(function (t, p) { return t + (parseFloat(p.amount || p.amt) || 0); }, 0);
     b.n++; b.rev += ex; b.parts += parts; b.labour += lab; b.sub += sub; b.hrs += hrs; if (!j.paid) b.owed += Math.max(0, inc - paidSoFar);
@@ -2748,6 +2761,13 @@ async function _renderLines() {
       sc('Sales ex VAT', g(T.rev), '#2e7d32') + sc('Gross profit', g(gp(T)) + ' (' + pc(gp(T), T.rev) + '%)', _marginColor(pc(gp(T), T.rev))) +
       sc('Jobs', String(T.n), '#1565c0') + sc('Average job', g(T.n ? T.rev / T.n : 0), '#1565c0') +
       sc('Parts % of sales', pc(T.parts, T.rev) + '%', '#6a1b9a') + sc('Still to collect', g(T.owed), T.owed ? '#c62828' : '#2e7d32') + '</div>' +
+    (function () { var left = gp(T) + T.labour - RC.total;   // jobs' labour is taken back out: the wages below already pay for it
+      var r = function (a, b, c) { return '<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid #f0f0f0;font-size:13px"><span>' + a + '</span><strong style="color:' + (c || '#1a1a2e') + '">' + b + '</strong></div>'; };
+      return '<div style="' + cardStyle() + 'margin-bottom:14px"><div style="' + stitle() + 'margin:0 0 8px">🏠 What ' + monthLabel(reportMonth) + ' costs to run</div>' +
+        r('Overheads (rent, rates, insurance, software…)', g(RC.over)) + r('Wages (' + Math.round(RC.hours) + ' hours)', g(RC.wages)) + r('<b>Total before any job</b>', g(RC.total), '#c62828') +
+        r('Jobs made, after parts and subcontractors', g(gp(T) + T.labour), '#2e7d32') + r('<b>' + (left >= 0 ? 'Left over' : 'Short by') + '</b>', g(Math.abs(left)), left >= 0 ? '#2e7d32' : '#c62828') +
+        (RC.wages ? '' : '<div style="font-size:12px;color:#e65100;margin-top:6px">No wages in for this month yet: scan the sign-in sheets in Payroll, or this looks better than it is.</div>') +
+        '<div style="font-size:11px;color:#888;margin-top:6px">Ex VAT. Bought cars, loan repayments, VAT and corporation tax are not counted.</div></div>'; })() +
     '<div style="' + cardStyle() + 'overflow-x:auto;margin-bottom:14px"><table style="width:100%;border-collapse:collapse;font-size:13px">' +
       '<tr style="text-align:right;color:#888;font-size:11px;text-transform:uppercase"><th style="text-align:left;padding:6px">Line</th><th>Jobs</th><th>Sales ex VAT</th><th>Share</th><th>Avg job</th><th>Parts</th><th>Labour</th><th>Subcon</th><th>Gross profit</th><th>Margin</th><th>Parts markup</th><th>To collect</th></tr>' +
       lines.map(function (b) { var m = pc(gp(b), b.rev);
@@ -2756,7 +2776,7 @@ async function _renderLines() {
     '<div style="' + cardStyle() + 'margin-bottom:14px"><div style="' + stitle() + '">⚠️ Lowest-margin jobs this month</div>' +
       (all.slice(0, 8).map(function (x) { return '<div style="display:flex;justify-content:space-between;border-top:1px solid #f0f0f0;padding:6px 0;font-size:13px"><span>' + (x.j.reg || '') + ' · ' + String(x.j.work || '').slice(0, 50) + (x.noParts ? ' <span style="color:#e65100">(no parts cost recorded)</span>' : '') + '</span><span style="font-weight:800;color:' + _marginColor(x.m) + '">' + Math.round(x.m) + '% · ' + g(x.gp) + '</span></div>'; }).join('') || '<div style="color:#888">No finished jobs this month.</div>') + '</div>' +
     '<div style="' + cardStyle() + 'font-size:12px;color:#666">Labour cost per hour (what an hour of a mechanic costs you — wages ÷ hours): £<input type="number" step="0.5" value="' + costHr + '" style="width:70px" onchange="fcSave(\'labourCostHr\', this.value); _renderLines()"> · ' +
-      'Each job goes in one line (the first that fits its work). Parts cost comes from the supplier POs on the job, otherwise the parts\' cost prices. Labour cost uses book hours. ' +
+      'Each job goes in one line (the first that fits its work). Parts cost comes from the supplier POs on the job, otherwise the parts\' cost prices. Labour cost uses the hours the mechanic typed on Finish (' + nAct + ' of ' + T.n + ' jobs), otherwise book hours. ' + (RC.hours && RC.wages ? 'This month, wages ÷ hours works out at £' + (RC.wages / RC.hours).toFixed(2) + ' an hour. ' : '') +
       'Margins are only as good as the data: jobs with no parts cost recorded look better than they are.</div>';
 }
 function _reportChip(v, label) {
@@ -5248,7 +5268,7 @@ function findRecurringInBank() {
   res.add.sort(byMonth); res.done.sort(byMonth); res.once.sort(function(a,b){ return b.usual - a.usual; }); res.hidden.sort(byMonth);
   // which statements the window is built from
   var cov = {};
-  bankStmts.forEach(function(s){ if (s.to >= start && s.from <= end) { var a = s.acct || s.bank || '?'; cov[a] = cov[a] || []; cov[a].push(s); } });
+  bankStmts.concat(_feedAccts()).forEach(function(s){ if (s.to >= start && s.from <= end) { var a = s.acct || s.bank || '?'; cov[a] = cov[a] || []; cov[a].push(s); } });
   res.cov = cov;
   res.hasRevolut = Object.keys(cov).some(function(a){ return /revolut/i.test(a); });
   res.hasMetro = Object.keys(cov).some(function(a){ return /metro/i.test(a); });
@@ -5448,6 +5468,7 @@ var bankTx = [];            // transactions ({kind:'tx'})
 var bankStmts = [];         // statements uploaded ({kind:'stmt'})
 var bankRules = {};         // payee → category, learned when you set one
 var bankLoaded = false;
+var bankFeed = null;        // live bank feed state (row __bankfeed__, written by bfStep in kith-manager.gs)
 var bankMonth = '';         // YYYY-MM filter
 var bankFilter = 'attention';
 var bankSearch = '';
@@ -5742,10 +5763,11 @@ async function loadBank() {
       if (!page || page.length < 1000) break;
     }
   } catch(e) { console.warn('loadBank', e); }
-  bankTx = []; bankStmts = []; bankRules = {};
+  bankTx = []; bankStmts = []; bankRules = {}; bankFeed = null;
   rows.forEach(function(r){
     var d = r.data || {};
     if (r.id === '__rules__') bankRules = d.rules || {};
+    else if (r.id === '__bankfeed__') bankFeed = d;
     else if (d.kind === 'stmt') bankStmts.push(d);
     else if (d.kind === 'tx') bankTx.push(d);
   });
@@ -5766,7 +5788,7 @@ async function _sbUpMany(rows) {
 
 // ---- Working out what each transaction is ----
 function _splitDesc(t) {
-  if (t.bank === 'Metro' && t.payee != null) return {payee: t.payee, ref: t.ref || ''};
+  if ((t.bank === 'Metro' || t.src === 'feed') && t.payee != null) return {payee: t.payee, ref: t.ref || ''};
   var parts = String(t.desc||'').split(' • ');
   var payee = parts[0].replace(/^To /,'').replace(/^Money added from /,'').trim();
   return {payee: payee, ref: parts.slice(1).join(' • ').trim()};
@@ -5828,8 +5850,8 @@ function classifyBankTx(t) {
   // 1. your own rule for this payee
   if (bankRules[key]) { t.cat = bankRules[key]; t.status = 'auto'; t.how = 'your rule'; }
   // 2. Metro -> Revolut, then other own-account transfers
-  else if (t.bank === 'Metro' && t.dir === 'out' && /^kith cars( ltd)?\.?$/i.test(sp.payee)) { t.cat = CAT_TO_REVOLUT; t.status = 'auto'; t.how = 'Metro → Revolut'; }
-  else if (/^money added from kith cars/i.test(t.desc) || /^to kith cars\b/i.test(t.desc) || /^kith cars( ltd)?\.?$/i.test(sp.payee) || /account to account transfer\s+kith cars/i.test(sp.payee + ' ' + t.desc)) { t.cat = 'Transfer (own account)'; t.status = 'auto'; t.how = 'own account'; }
+  else if (t.bank === 'Metro' && t.dir === 'out' && (t.src === 'feed' ? /^kith cars\b/i : /^kith cars( ltd)?\.?$/i).test(sp.payee)) { t.cat = CAT_TO_REVOLUT; t.status = 'auto'; t.how = 'Metro → Revolut'; }
+  else if ((t.src === 'feed' && /^kith cars\b/i.test(sp.payee)) || /^money added from kith cars/i.test(t.desc) || /^to kith cars\b/i.test(t.desc) || /^kith cars( ltd)?\.?$/i.test(sp.payee) || /account to account transfer\s+kith cars/i.test(sp.payee + ' ' + t.desc)) { t.cat = 'Transfer (own account)'; t.status = 'auto'; t.how = 'own account'; }
   // 3. wages: a staff name, or the reference says so
   else if (t.dir === 'out' && (/\bwages?\b|salary|payroll/i.test(sp.ref) || _staffMatch(sp.payee))) {
     t.cat = 'Wages'; t.status = 'auto'; var st = _staffMatch(sp.payee); t.how = st ? 'staff: ' + st.name : 'reference says wages';
@@ -5928,7 +5950,14 @@ function rejectJobMatch(id) {
 }
 function noJobOk(id) { var t = _bankTxById(id); if (!t) return; t.noJobOk = true; t.confirmed = true; persistBankTx(t); rBank(); }
 
-function _revolutCovers(d) { return bankStmts.some(function(s){ return s.bank === 'Revolut' && s.from <= d && d <= s.to; }); }
+// Accounts on the live feed that we know the name of: [{id, bank, acct, from, to, at, err…}]
+function _feedAccts() {
+  var a = (bankFeed && bankFeed.accounts) || {};
+  return Object.keys(a).map(function(k){ return Object.assign({id:k}, a[k]); }).filter(function(x){ return x.acct && !x.ignore && x.from && x.to; });
+}
+function _revolutCovers(d) {
+  return bankStmts.concat(_feedAccts()).some(function(s){ return s.bank === 'Revolut' && s.from <= d && d <= s.to; });
+}
 function _isTransfer(t) { return t.cat === 'Transfer (own account)' || t.cat === CAT_CASH_BANKED || t.cat === CAT_CASH_DRAWN || (t.cat === CAT_TO_REVOLUT && _revolutCovers(t.date)); }
 // How KITH banks: customers pay into the two Metro accounts, and everything
 // is paid out of the one Revolut account. Money moving Metro -> Revolut is a
@@ -5943,6 +5972,9 @@ function _stmtAcctNo(s) { if (s.acctNo) return s.acctNo; var m = String(s.file||
 function _bankAcctLabel(R) {
   var base = (R.bank + ' ' + (R.account||'')).trim();
   if (!R.acctNo) return base;
+  // already on the live feed: keep one name for it, or the same payments would count twice
+  var live = _feedAccts().filter(function(a){ return a.bank === R.bank && a.no4 && a.no4 === R.acctNo.slice(-4); });
+  if (live.length === 1) return live[0].acct;
   var same = bankStmts.filter(function(s){ return s.acct === base; });
   if (!same.length || same.some(function(s){ return _stmtAcctNo(s) === R.acctNo; })) return base;
   if (same.every(function(s){ return !_stmtAcctNo(s); })) return base;
@@ -5956,6 +5988,7 @@ function _bankAccounts() {
     a.no = a.no || _stmtAcctNo(s);
     if (!a.last || String(s.to) > String(a.last.to)) a.last = s;
   });
+  _feedAccts().forEach(function(f){ if (!by[f.acct]) by[f.acct] = {acct:f.acct, bank:f.bank, no:'', last:null, live:f}; });
   var out = [];
   Object.keys(BANK_ROLE).forEach(function(bank){
     var got = Object.keys(by).map(function(k){ return by[k]; }).filter(function(a){ return a.bank === bank; });
@@ -5973,12 +6006,17 @@ function _bankAccountsCard() {
       '<div style="font-weight:800;font-size:14px;margin-top:4px">'+a.bank+(R.slots>1?' account '+a.n:'')+'</div>'+
       '<div style="font-size:12px;color:#e65100;margin-top:4px">No statement uploaded yet</div>'+
       '<div style="font-size:11px;color:#888;margin-top:2px">'+R.note+'</div></div>';
+    if (!a.last) return '<div style="border:1.5px solid #e0e0e0;background:#fff;border-radius:10px;padding:12px">'+head+
+      '<div style="font-weight:800;font-size:14px;margin-top:4px">'+escapeHtml(a.acct)+'</div>'+
+      '<div style="font-size:12px;margin-top:4px;color:#555">⚡ Live, up to '+escapeHtml(prettyYmd(a.live.to))+'</div>'+
+      '<div style="font-size:11px;color:#888;margin-top:2px">'+R.note+'</div></div>';
     var days = daysBetween(String(a.last.to), today);
-    var stale = days > 35;
+    var live = _feedAccts().filter(function(x){ return x.acct === a.acct; })[0];
+    var stale = days > 35 && !live;
     return '<div style="border:1.5px solid #e0e0e0;background:#fff;border-radius:10px;padding:12px">'+head+
       '<div style="font-weight:800;font-size:14px;margin-top:4px">'+escapeHtml(a.acct)+(a.no?' <span style="font-size:11px;color:#888;font-weight:600">'+escapeHtml(a.no)+'</span>':'')+'</div>'+
-      '<div style="font-size:12px;margin-top:4px;color:'+(stale?'#e65100':'#555')+'">Statements up to '+escapeHtml(prettyYmd(a.last.to))+(stale?' — upload the latest':'')+'</div>'+
-      '<div style="font-size:12px;color:#555">Balance then '+_gbp(a.last.closing)+'</div>'+
+      '<div style="font-size:12px;margin-top:4px;color:'+(stale?'#e65100':'#555')+'">'+(live ? '⚡ Live, up to '+escapeHtml(prettyYmd(live.to)) : 'Statements up to '+escapeHtml(prettyYmd(a.last.to))+(stale?' — upload the latest':''))+'</div>'+
+      '<div style="font-size:12px;color:#555">'+(live?'Balance on the last statement ':'Balance then ')+_gbp(a.last.closing)+'</div>'+
       '<div style="font-size:11px;color:#888;margin-top:2px">'+R.note+'</div></div>';
   }).join('');
   return '<div style="'+cardStyle()+'margin-bottom:14px">'+
@@ -6006,6 +6044,49 @@ function bankNeed(t) {
   return 'receipt';
 }
 
+// A PDF line that already came through on the live feed (same account, direction and
+// amount, up to 3 days apart) is linked to it, not added again. Nearest dates pair
+// first, and each feed payment pairs with one PDF line only.
+function _dropFeedTwins(fresh, links, linked) {
+  var pool = bankTx.filter(function(t){ return t.src === 'feed' && !linked[t.id]; });
+  for (var gap = 0; gap <= 3; gap++) fresh = fresh.filter(function(r){
+    for (var i = 0; i < pool.length; i++) { var f = pool[i];
+      if (f.acct === r.acct && f.dir === r.dir && Math.abs(f.amount - r.amount) < 0.005 && Math.round(Math.abs(new Date(f.date) - new Date(r.date)) / 864e5) === gap) { links[r.id] = f.id; pool.splice(i, 1); return false; } }
+    return true;
+  });
+  return fresh;
+}
+// ---- Live feed card ----
+function _bankFeedCard() {
+  var box = function(inner, col){ return '<div style="'+cardStyle()+'margin-bottom:14px;border-left:4px solid '+col+'"><div style="'+stitle()+'margin:0 0 8px">⚡ Live bank feed</div>'+inner+'</div>'; };
+  if (!bankFeed) return box('<div style="font-size:13px;color:#666;line-height:1.5">Not switched on yet. Once it is, Metro and Revolut payments arrive here by themselves through the day. Until then, upload the PDFs above.</div>', '#bbb');
+  var A = bankFeed.accounts || {}, names = {};
+  bankStmts.forEach(function(s){ names[s.acct] = s.bank; });
+  var rows = Object.keys(A).map(function(k){
+    var a = A[k], own = a.bank + (a.no4 ? ' ··' + a.no4 : ' ' + (a.name || 'account'));
+    var state = a.ignore ? '<span style="color:#888">Not used</span>' : !a.acct ? '<strong style="color:#e65100">Which account is this?</strong>'
+      : a.err ? '<strong style="color:#c62828">'+escapeHtml(a.err)+'</strong>' : a.to ? '<span style="color:#2e7d32;font-weight:700">✓ up to '+escapeHtml(prettyYmd(a.to))+'</span>' : '<span style="color:#888">Starts on the next check</span>';
+    var opts = Object.keys(names).filter(function(n){ return names[n] === a.bank; }); if (opts.indexOf(own) < 0) opts.push(own); if (a.acct && opts.indexOf(a.acct) < 0) opts.push(a.acct);
+    // once payments are in under a name it can't be swapped, or they'd come in twice
+    var pick = a.to ? '<strong>'+escapeHtml(a.acct||own)+'</strong>' : '<select data-feed="'+escapeHtml(k)+'" onchange="setFeedAcct(this.dataset.feed,this.value)" style="padding:6px 8px;border:1.5px solid #ddd;border-radius:8px;font-size:13px;background:#fff">'+
+      '<option value="">— choose —</option>'+opts.map(function(n){ return '<option value="'+escapeHtml(n)+'"'+(n===a.acct&&!a.ignore?' selected':'')+'>'+escapeHtml(n)+(names[n]?'':' (new)')+'</option>'; }).join('')+
+      '<option value="__no__"'+(a.ignore?' selected':'')+'>Not a business account, don\'t use</option></select>';
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid #f0f0f0;padding:8px 0;font-size:13px"><span>'+escapeHtml(own)+(a.name?' <span style="color:#888;font-size:11px">'+escapeHtml(a.name)+'</span>':'')+'</span>'+pick+state+'</div>';
+  }).join('');
+  return box((bankFeed.err ? '<div style="color:#c62828;font-size:13px;font-weight:700;margin-bottom:6px">'+escapeHtml(bankFeed.err)+'</div>' : '')+
+    (rows || '<div style="font-size:13px;color:#666">No bank linked yet.</div>')+
+    '<div style="font-size:11px;color:#888;margin-top:6px">'+(bankFeed.at ? 'Last checked '+escapeHtml(new Date(bankFeed.at).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))+'. ' : '')+'Checks every 4 hours, 7am to 9pm. Read-only: it can\'t move money.</div>', bankFeed.err ? '#c62828' : '#2e7d32');
+}
+async function setFeedAcct(id, v) {
+  try {
+    var r = await sbAll('kith_bank_tx?select=id,data&id=eq.__bankfeed__'), d = r && r[0] && r[0].data; if (!d || !d.accounts || !d.accounts[id]) throw new Error('not found');
+    d.accounts[id].ignore = v === '__no__'; d.accounts[id].acct = v === '__no__' ? '' : v;
+    var w = await fetch(SB+'/rest/v1/kith_bank_tx', {method:'POST', headers:SH, body:JSON.stringify({id:'__bankfeed__', data:d, updated_at:new Date().toISOString()})});
+    if (!w.ok) throw new Error('HTTP ' + w.status);
+    bankFeed = d; rBank(true); _bankToast(v ? 'Saved. Payments come in on the next check.' : 'Saved.');
+  } catch(e) { alert('Could not save that: ' + (e && e.message ? e.message : e)); }
+}
+
 // ---- Upload ----
 async function uploadBankStatement(file) {
   var out = document.getElementById('bank-up-out');
@@ -6027,6 +6108,9 @@ async function uploadBankStatement(file) {
     if (!R.acctNo) { var fnNo = String(file.name).match(/^(\d{8})\b/); if (fnNo) R.acctNo = fnNo[1]; }
     var acct = _bankAcctLabel(R);
     var have = {}; bankTx.forEach(function(t){ have[t.id] = true; });
+    // rows an earlier upload found were already here from the live feed
+    var links = {}, linked = {};
+    bankStmts.forEach(function(s){ Object.keys(s.links||{}).forEach(function(k){ have[k] = true; linked[s.links[k]] = true; }); });
     var seen = {}, fresh = [];
     R.tx.forEach(function(t, idx){
       var base = 'BTX-' + _bkHash([acct, t.date, t.dir, t.amount.toFixed(2), isNaN(t.balance)?'':t.balance.toFixed(2), t.desc].join('|'));
@@ -6037,12 +6121,14 @@ async function uploadBankStatement(file) {
                  amount:+t.amount.toFixed(2), fee:t.fee||0, balance:t.balance, stmt: R.from + '_' + R.to,
                  payee: t.payee != null ? t.payee : undefined, ref: t.ref != null ? t.ref : undefined,
                  importedAt: ts(), importedBy: user};
-      classifyBankTx(row);
       fresh.push(row);
     });
-    var stmt = {kind:'stmt', id:'STMT-' + _bkHash(acct + R.from + R.to), bank:R.bank, acct:acct, acctNo:R.acctNo||'', from:R.from, to:R.to,
+    fresh = _dropFeedTwins(fresh, links, linked);
+    fresh.forEach(classifyBankTx);
+    var stmt = {kind:'stmt', links:links, id:'STMT-' + _bkHash(acct + R.from + R.to), bank:R.bank, acct:acct, acctNo:R.acctNo||'', from:R.from, to:R.to,
                 opening:R.opening, closing:R.closing, moneyIn:R.moneyIn, moneyOut:R.moneyOut, count:R.tx.length,
                 file:file.name, uploadedAt: ts(), uploadedBy: user};
+    bankStmts.forEach(function(s){ if (s.id === stmt.id) stmt.links = Object.assign({}, s.links||{}, links); });   // same period again keeps its links
     // keep the PDF itself with the documents
     sbUploadDoc(file, 'statements').then(function(path){ if (path) { stmt.docPath = path; sbUp('kith_bank_tx', {id: stmt.id, data: stmt, updated_at: new Date().toISOString()}); rBank(); } });
     await _sbUpMany(fresh.map(function(t){ return {id:t.id, data:t, updated_at:new Date().toISOString()}; })
@@ -6281,6 +6367,7 @@ async function rBank(skipLoad, keepFocus) {
       '</div>'+
       '<div id="bank-up-out">'+bankLastMsg+'</div>'+
     '</div>'+
+    _bankFeedCard()+
     _bankAccountsCard()+
     '<div id="bank-toast" style="display:none;position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#a9842a;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;z-index:500;max-width:90vw"></div>'+
 
@@ -7380,6 +7467,7 @@ function _stmtCoverage() {
   (typeof bankTx !== 'undefined' ? bankTx : []).forEach(function(t){
     if (!acc[t.acct] || t.date > acc[t.acct]) acc[t.acct] = t.date;
   });
+  _feedAccts().forEach(function(a){ if (!acc[a.acct] || a.to > acc[a.acct]) acc[a.acct] = a.to; });
   return acc;
 }
 
@@ -7403,7 +7491,7 @@ async function rCashFlow(skipLoad) {
   var behind = accts.filter(function(a){ return cov[a] < upTo; });
   var covHtml = !accts.length
     ? '<div style="background:#ffebee;border:1px solid #ef9a9a;color:#c62828;border-radius:10px;padding:12px 14px;font-size:13px;margin-bottom:14px;line-height:1.5"><strong>No bank statements uploaded.</strong> Money comes in on the two Metro accounts and goes out from Revolut — upload them in the 🏦 Bank tab, or this page can only show cash.</div>'
-    : (!bankStmts.some(function(s){ return s.bank === 'Revolut'; }))
+    : (!bankStmts.concat(_feedAccts()).some(function(s){ return s.bank === 'Revolut'; }))
       ? '<div style="background:#ffebee;border:1px solid #ef9a9a;color:#c62828;border-radius:10px;padding:12px 14px;font-size:13px;margin-bottom:14px;line-height:1.5"><strong>No Revolut statement uploaded.</strong> Everything is paid out of Revolut, so most spending is missing here. Upload it in the 🏦 Bank tab.</div>'
     : behind.length
       ? '<div style="background:#fff3e0;border:1px solid #ffcc80;color:#e65100;border-radius:10px;padding:12px 14px;font-size:13px;margin-bottom:14px;line-height:1.5"><strong>Not the full picture yet.</strong> '+

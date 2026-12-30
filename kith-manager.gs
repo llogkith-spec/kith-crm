@@ -387,6 +387,7 @@ function mgrStep(out, now, fast) {
   mgCollection(R);                                      // 2h. Sarah: collect your car / parking
   apSafe(function () { aiPayList(R); });               // 14 Dec: one numbered 'have these been paid?' list (10:00 + 15:00)
   aiPayReminders(R);                                    // 2i. Sarah (for Aisha): payment reminders, after Sudha's check (12:00)
+  apSafe(function () { bfStep(R); });                   // 2j00. 27 Dec: live bank feed (Metro + Revolut) — off until BANKSYNC_KEY is set
   apSafe(function () { aiBankWhy(R); });                // 2j0. Aisha: money out on the bank statement with no reason → asks Sudha why (5 Dec)
   apSafe(function () { aiCashForecast(R); });
   apSafe(function () { aiTillCount(R); });
@@ -403,6 +404,7 @@ function mgrStep(out, now, fast) {
   apSafe(function () { mgBadReviews(R); });             // 11 Dec: 1–3 star Google review → Logan at once
   apSafe(function () { mgReviewPush(R); });
   apSafe(function () { mgB2B(R); });
+  apSafe(function () { aiInvoiceAsk(R); });             // 29 Dec: Friday 14:00 — suppliers + subcontractors asked for the invoices we're missing
   apSafe(function () { aiInvoiceMail(R); });
   apSafe(function () { mgStuckRoll(R, jobs, limits); });   // 13 Dec: 09:15 + 14:15 — each person's list of jobs not moving in their section
   apSafe(function () { mgBoards(R); });                // 13 Dec: Joseph chases every other board too (claims, recovery, rentals, viewings, cars for sale)
@@ -3336,7 +3338,7 @@ var AI_INV_BATCH_RE = /statement|weekly|monthly|invoices\b|documents|copy invoic
 function aiReadInvoicePdfs(pdfs) {
   var key = apProp('ANTHROPIC_API_KEY'); if (!key || !pdfs.length) return null;
   var content = pdfs.map(function (b) { return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: Utilities.base64Encode(b.getBytes()) } }; });
-  content.push({ type: 'text', text: 'These are supplier documents sent to KITH Cars (a garage). List EVERY separate invoice and credit note in them. Return ONLY JSON: {"supplier":"","invoices":[{"no":"","date":"YYYY-MM-DD","ref":"our order / PO / reference if shown","reg":"vehicle reg if shown","total":0.00,"credit":false}]}. total = the invoice total INCLUDING VAT, in pounds. A statement line with no separate invoice still counts. Never invent anything.' });
+  content.push({ type: 'text', text: 'These are supplier documents sent to KITH Cars (a garage). List EVERY separate invoice and credit note in them. Return ONLY JSON: {"supplier":"","invoices":[{"no":"","date":"YYYY-MM-DD","ref":"our order / PO / reference if shown","reg":"vehicle reg if shown","net":0.00,"vat":0.00,"total":0.00,"credit":false}]}. total = the invoice total INCLUDING VAT, in pounds; net and vat only if they are printed, otherwise null. A statement line with no separate invoice still counts. Never invent anything.' });
   var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify({ model: apProp('JOSEPH_MODEL', 'claude-sonnet-4-6'), max_tokens: 4000, temperature: 0, messages: [{ role: 'user', content: content }] }) });
   if (res.getResponseCode() >= 300) throw new Error('Anthropic ' + res.getResponseCode());
@@ -3368,6 +3370,78 @@ function aiInvAmount(t) {
   var m = String(t || '').match(/(?:total(?:\s+due)?|amount\s+(?:due|payable)|balance\s+due|invoice\s+total|grand\s+total)[^£\d]{0,20}£?\s?(\d{1,3}(?:,\d{3})*(?:\.\d\d))/i);
   return m ? parseFloat(m[1].replace(/,/g, '')) : null;
 }
+// 29 Dec 2026 (Logan: "a reminder to all our suppliers — it's the end of the week, please can you send us all the PDFs of
+// the invoices, so it can quickly come onto here and cross-check all the POs and SOs"). Friday 14:00–17:00, one email to each
+// supplier / subcontractor we've ordered from in the last 30 days where an order still has NO invoice: it lists those orders
+// and asks for the PDFs to the accounts inbox, which aiInvoiceMail reads. Nobody is emailed if everything is in, never twice
+// in a week. No email on the supplier list → Logan gets the names. Setting invoiceAsk: false turns it off.
+function aiDirAll(R) {
+  return R._dirAll || (R._dirAll = (apSafe(function () { return (apGetRow('__directory__').data || {}).DIRECTORY || []; }, []) || []).filter(function (x) { return x && x.name && x.active !== false; }));
+}
+function aiNorm(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function aiSameName(a, b) { a = aiNorm(a); b = aiNorm(b); return a.length >= 3 && b.length >= 3 && (a === b || a.indexOf(b) === 0 || b.indexOf(a) === 0); }
+function aiMissingInvoices(R) {
+  var by = {}, cut = R.now - 30 * 864e5, add = function (name, line) { var k = aiNorm(name); if (!k) return; (by[k] = by[k] || { name: String(name).trim(), lines: [] }).lines.push(line); };
+  var regOf = function (id, reg) { var j = id ? R.jobsById[id] : null; return reg || (j ? mgReg(j) : ''); };
+  (R.pos || []).forEach(function (p) { if (!p || !p.id || /cancel|return/i.test(p.status || '') || (p.invoices || []).length || mgParseTs(p.createdAt) < cut) return;
+    var r = regOf(p.jobId, ''); add(p.supplier, 'PO ' + (p.num || p.id) + (r ? ' · ' + r : '')); });
+  (R.subs || []).forEach(function (s) { if (!s || !s.id || /cancel/i.test(s.status || '') || (s.invoices || []).length || Math.max(mgParseTs(s.createdAt), mgParseTs(s.date)) < cut) return;
+    var r = regOf(s.jobId, s.reg); add(s.contractor, 'Order ' + (s.num || s.id) + (r ? ' · ' + r : '') + (s.work ? ' · ' + apOneLine(s.work, 50) : '')); });
+  return Object.keys(by).map(function (k) { return by[k]; });
+}
+function aiInvoiceAsk(R) {
+  if (R.S.invoiceAsk === false) return;
+  var mins = mgLondonMins(R.now), day = apLondon(new Date(R.now), 'yyyy-MM-dd'), key = 'invask:' + day;
+  if (apLondon(new Date(R.now), 'u') !== '5' || mins < 14 * 60 || mins >= 17 * 60 || R.items[key]) return;
+  R.items[key] = R.now;
+  var dir = aiDirAll(R), sent = [], none = [], failed = [], used = {};
+  aiMissingInvoices(R).forEach(function (x) {
+    var d = dir.filter(function (e) { return /@/.test(e.email || '') && aiSameName(e.name, x.name); })[0];
+    if (!d) { none.push(x.name + ' (' + x.lines.length + ')'); return; }
+    var to = String(d.email).trim(); if (used[to.toLowerCase()]) return; used[to.toLowerCase()] = 1;
+    var ok = !R.live || !!apSafe(function () {
+      MailApp.sendEmail(to, 'Invoices for this week please' + (d.account ? ' · account ' + d.account : '') + ' · KITH Cars',
+        'Hi,\n\nWe\'re closing our books for the week. Please could you send us the PDF invoices for these orders, so we can check them and get them paid?\n\n' +
+        x.lines.slice(0, 40).map(function (l) { return '• ' + l; }).join('\n') + '\n\nIf there are any other invoices or credit notes for us, please send those too. Reply to this email or send them to ' + AI_ACCOUNTS_EMAIL + '.\n\nIf you\'ve already sent them, thank you, and please ignore this.\n\nThanks,\nAisha, Accounts\nKITH Cars, Unit 1, Soho Mills, London Road, Hackbridge, SM6 7HN',
+        { name: 'KITH Cars Accounts', replyTo: AI_ACCOUNTS_EMAIL }); return true; }, false);
+    (ok ? sent : failed).push(x.name + ' (' + x.lines.length + ')');
+  });
+  if (!sent.length && !none.length && !failed.length) return;
+  var text = '📨 Weekly invoice reminder:' + (sent.length ? '\n✓ Asked: ' + sent.join(', ') : '') + (failed.length ? '\n⚠ Email didn\'t go: ' + failed.join(', ') : '') +
+    (none.length ? '\n❗ No email saved, so not asked: ' + none.join(', ') + '. Add their email on the supplier list.' : '') + '\n(The number is how many orders have no invoice yet.)';
+  if (R.logan) R.sayNow(R.logan, text, null, 'Aisha');
+  mgAct(R, 'note', null, 'accounts', mgT(R) + 'Asked ' + sent.length + ' suppliers for missing invoices', null, text, 'Aisha');
+}
+// Subcontractor invoices: the SO it belongs to, by order number, the car's reg, or the only open one at that price.
+function aiSoGross(s) { var c = parseFloat(s.cost) || 0; return s.vatBasis === 'inc' || s.vatBasis === 'none' ? c : c * 1.2; }
+function aiMatchSo(R, sup, inv) {
+  var mine = (R.subs || []).filter(function (s) { return s && s.id && !/cancel/i.test(s.status || '') && aiSameName(s.contractor, sup); });
+  if (!mine.length) return null;
+  var ref = aiNorm(inv.ref), reg = aiNorm(inv.reg), open = mine.filter(function (s) { return !(s.invoices || []).length; });
+  var hit = ref ? mine.filter(function (s) { var n = aiNorm(s.num); return n.length >= 3 && ref.indexOf(n) >= 0; }) : [];
+  if (hit.length === 1) return hit[0];
+  if (reg.length >= 5) { hit = open.filter(function (s) { var j = s.jobId ? R.jobsById[s.jobId] : null; return aiNorm(s.reg || (j ? mgReg(j) : '')) === reg; }); if (hit.length === 1) return hit[0]; }
+  hit = inv.total ? open.filter(function (s) { var g = aiSoGross(s); return g && Math.abs(g - inv.total) < 0.5; }) : [];
+  return hit.length === 1 ? hit[0] : null;
+}
+function aiSoCheck(s, amt) {
+  var g = aiSoGross(s); if (!amt || !g) return ''; var d = amt - g;
+  return Math.abs(d) <= 1 ? '✓ £' + amt.toFixed(2) + ' matches the SO.' : '⚠ £' + amt.toFixed(2) + ' vs the SO\'s £' + g.toFixed(2) + ' — £' + Math.abs(d).toFixed(2) + (d > 0 ? ' MORE' : ' less') + ' than agreed. Check before paying.';
+}
+// FILE also puts the invoice in Bills & Expenses (so the VAT and the reports have it), once per supplier + invoice number.
+// Only when the net and VAT were printed and add up; otherwise Sudha is told to scan it. Returns 'added' | 'there' | 'scan'.
+function aiBillFrom(rec, supplier, link, now) {
+  var r2 = function (n) { return Math.round(n * 100) / 100; };
+  if (!rec.no || !rec.amt || rec.net == null || rec.vat == null || Math.abs(r2(+rec.net + +rec.vat) - rec.amt) > 0.02) return 'scan';
+  var id = 'INV-EM-' + aiNorm(supplier).slice(0, 24) + '-' + aiNorm(rec.no), have = apSb('kith_invs?select=id,data&data->>num=eq.' + encodeURIComponent(rec.no));
+  if (!have || have.code >= 300 || !Array.isArray(have.data)) return 'scan';
+  if (have.data.some(function (x) { return x.id === id || aiSameName((x.data || {}).supplier, supplier); })) return 'there';
+  var bill = { id: id, num: rec.no, supplier: supplier, type: 'Supplier Invoice', cat: link.so ? 'Subcontractor' : /paint|colou?r/i.test(supplier) ? 'Paint & materials' : /tyre/i.test(supplier) ? 'Tyres' : 'Parts', date: rec.date || apLondon(new Date(rec.t), 'yyyy-MM-dd'), due: '',
+    net: r2(+rec.net).toFixed(2), vat: r2(+rec.vat).toFixed(2), matchedPO: link.po || null, matchedSO: link.so || null, matchConf: 'high', source: 'email', emailLink: 'https://mail.google.com/mail/u/0/#all/' + rec.threadId, status: 'unpaid', createdAt: apTs(new Date(now)), createdBy: 'Aisha (email)' };
+  var w = apSb('kith_invs', { method: 'post', prefer: 'resolution=ignore-duplicates,return=minimal', body: [{ id: id, data: bill, updated_at: new Date().toISOString() }] });
+  return w && w.code < 300 ? 'added' : 'scan';
+}
+var AI_BILL_SAY = { added: ' In Bills & Expenses too.', there: ' It was already in Bills & Expenses.', scan: ' ⚠ Not added to Bills & Expenses (I couldn\'t read the VAT for certain) — please scan it there.' };
 function aiInvoiceMail(R) {
   if (typeof GmailApp === 'undefined') return;
   var dow = apLondon(new Date(R.now), 'u'), mins = mgLondonMins(R.now), hr = apLondon(new Date(R.now), 'yyyy-MM-dd H');
@@ -3375,7 +3449,7 @@ function aiInvoiceMail(R) {
   R.items['invmail:' + hr] = R.now;
   var seen = R.items.invSeen = R.items.invSeen || {}, q = R.items.invQ = R.items.invQ || [];
   Object.keys(seen).forEach(function (k) { if (R.now - seen[k] > 10 * 864e5) delete seen[k]; });
-  var dir = mgSupplierDir(R), norm = function (x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+  var dir = aiDirAll(R), norm = aiNorm;                                                // 29 Dec: subcontractors too
   var openPos = R.pos.filter(function (po) { return po && po.id && !(po.pay && /to-pay|paid/.test(po.pay.state || '')) && !po.paid && po.status !== 'Cancelled'; });
   var label = apSafe(function () { return GmailApp.getUserLabelByName('kith-inv-seen') || GmailApp.createLabel('kith-inv-seen'); }, null);
   var threads = apSafe(function () { return GmailApp.search(aiInvQuery(dir), 0, 20); }, []) || [], found = [], batches = [];
@@ -3393,7 +3467,8 @@ function aiInvoiceMail(R) {
           var supName = sup ? sup.name : (read.supplier || from.replace(/<.*>/, '').trim()).slice(0, 40), g = (R.items.invG = (R.items.invG || 0) + 1), recs = [];
           invs.forEach(function (iv) {
             var po2 = aiMatchPo(R, openPos, supName, iv), n2 = (R.items.invN = (R.items.invN || 0) + 1);
-            var r2 = { n: n2, g: g, msgId: id, threadId: th.getId(), from: supName, subj: 'Invoice ' + apOneLine(iv.no || '?', 30) + (iv.date ? ' (' + iv.date + ')' : ''), amt: Number(iv.total) || null, sup: supName, poId: po2 ? po2.id : '', t: R.now, credit: !!iv.credit || Number(iv.total) < 0, reg: iv.reg || '', ref: iv.ref || '' };
+            var r2 = { n: n2, g: g, msgId: id, threadId: th.getId(), from: supName, subj: 'Invoice ' + apOneLine(iv.no || '?', 30) + (iv.date ? ' (' + iv.date + ')' : ''), amt: Number(iv.total) || null, sup: supName, poId: po2 ? po2.id : '', t: R.now, credit: !!iv.credit || Number(iv.total) < 0, reg: iv.reg || '', ref: iv.ref || '', no: iv.no || '', date: iv.date || '', net: iv.net, vat: iv.vat };
+            if (!po2) { var so2 = aiMatchSo(R, supName, iv); if (so2) { r2.soId = so2.id; r2.check = aiSoCheck(so2, Math.abs(r2.amt || 0)); } }
             if (r2.amt && r2.amt < 0) r2.amt = -r2.amt;
             q.push(r2); recs.push(r2);
           });
@@ -3416,7 +3491,8 @@ function aiInvoiceMail(R) {
         else if (cands.length === 1) po = cands[0]; }
       if (refX || regX) { var pm = aiMatchPo(R, R.pos.filter(function (x) { return x && x.id && x.status !== 'Cancelled'; }), sup ? sup.name : '', { ref: refX, reg: regX, total: amt }); if (pm && (!po || pm.id !== po.id)) po = pm; }
       var n = (R.items.invN = (R.items.invN || 0) + 1);
-      var rec = { n: n, msgId: id, threadId: th.getId(), from: from.replace(/<.*>/, '').trim().slice(0, 60), subj: apOneLine(subj, 80), amt: amt, sup: sup ? sup.name : '', poId: po ? po.id : '', t: R.now, credit: /credit note/i.test(subj) || !!(one && one.credit), no: invNo, check: po ? aiInvCheck(po, invNo, amt) : '' };
+      var rec = { n: n, msgId: id, threadId: th.getId(), from: from.replace(/<.*>/, '').trim().slice(0, 60), subj: apOneLine(subj, 80), amt: amt, sup: sup ? sup.name : '', poId: po ? po.id : '', t: R.now, credit: /credit note/i.test(subj) || !!(one && one.credit), no: invNo, check: po ? aiInvCheck(po, invNo, amt) : '', date: (one && one.date) || '', net: one ? one.net : null, vat: one ? one.vat : null };
+      if (!po && sup) { var so = aiMatchSo(R, sup.name, { ref: text + ' ' + refX, reg: regX, total: amt }); if (so) { rec.soId = so.id; rec.check = aiSoCheck(so, amt); } }
       q.push(rec); found.push(rec);
     });
     if (label) apSafe(function () { th.addLabel(label); });
@@ -3424,10 +3500,10 @@ function aiInvoiceMail(R) {
   R.items.invQ = q.filter(function (x) { return R.now - x.t < 21 * 864e5 && !x.done; }).slice(-300);
   var toWho = function () { var seenP = {}; return [aiBankPerson(R), R.logan].concat(R.staff.filter(function (p) { return mgHas(p, 'accounts'); })).filter(function (p) { return p && p.wa && !seenP[p.wa] && (seenP[p.wa] = 1); }).slice(0, 2); };
   batches.forEach(function (b) {
-    var tot = b.recs.reduce(function (a, x) { return a + (x.credit ? -1 : 1) * (x.amt || 0); }, 0), hit = b.recs.filter(function (x) { return x.poId; }), miss = b.recs.filter(function (x) { return !x.poId; });
-    var line = function (x) { var po = R.pos.filter(function (p) { return p.id === x.poId; })[0]; return '#' + x.n + ' ' + (x.credit ? 'CREDIT ' : '') + x.subj.replace(/^Invoice /, '') + (x.amt ? ' £' + x.amt.toFixed(2) : '') + (x.reg ? ' ' + x.reg : '') + (po ? ' → PO ' + (po.num || po.id) : x.ref ? ' (ref ' + x.ref + ')' : ''); };
+    var tot = b.recs.reduce(function (a, x) { return a + (x.credit ? -1 : 1) * (x.amt || 0); }, 0), hit = b.recs.filter(function (x) { return x.poId || x.soId; }), miss = b.recs.filter(function (x) { return !x.poId && !x.soId; });
+    var line = function (x) { var po = R.pos.filter(function (p) { return p.id === x.poId; })[0], so = x.soId ? R.subs.filter(function (q2) { return q2.id === x.soId; })[0] : null; if (so) return '#' + x.n + ' ' + x.subj.replace(/^Invoice /, '') + (x.amt ? ' £' + x.amt.toFixed(2) : '') + ' → SO ' + (so.num || so.id) + (/^⚠/.test(x.check || '') ? ' ' + x.check : ''); return '#' + x.n + ' ' + (x.credit ? 'CREDIT ' : '') + x.subj.replace(/^Invoice /, '') + (x.amt ? ' £' + x.amt.toFixed(2) : '') + (x.reg ? ' ' + x.reg : '') + (po ? ' → PO ' + (po.num || po.id) : x.ref ? ' (ref ' + x.ref + ')' : ''); };
     var text = '📄 ' + b.sup + ' — "' + b.subj + '": ' + b.recs.length + ' invoices, £' + tot.toFixed(2) + ' in total.\n' +
-      (hit.length ? '\n✓ ' + hit.length + ' matched to POs:\n' + hit.slice(0, 25).map(line).join('\n') + (hit.length > 25 ? '\n…and ' + (hit.length - 25) + ' more' : '') + '\nReply FILE ALL ' + b.g + ' to put them all on their POs (Accounts to pay).' : '') +
+      (hit.length ? '\n✓ ' + hit.length + ' matched to ' + (hit.some(function (x) { return x.soId; }) ? 'POs / SOs' : 'POs') + ':\n' + hit.slice(0, 25).map(line).join('\n') + (hit.length > 25 ? '\n…and ' + (hit.length - 25) + ' more' : '') + '\nReply FILE ALL ' + b.g + ' to put them all on their POs (Accounts to pay).' : '') +
       (miss.length ? '\n\n? ' + miss.length + ' with no PO:\n' + miss.slice(0, 25).map(line).join('\n') + '\nFILE <n> <PO number> for each, or SKIP <n>.' : '');
     toWho().forEach(function (p) { R.sayNow(p, text, null, 'Aisha'); });
     mgAct(R, 'note', null, 'accounts', mgT(R) + 'Aisha read a ' + b.sup + ' batch: ' + b.recs.length + ' invoices', null, text, 'Aisha');
@@ -3435,7 +3511,7 @@ function aiInvoiceMail(R) {
   if (!found.length) return;
   var lines = found.map(function (x) { var po = x.poId ? R.pos.filter(function (p) { return p.id === x.poId; })[0] : null, j = po && po.jobId ? R.jobsById[po.jobId] : null;
     return '#' + x.n + ' ' + (x.credit ? 'CREDIT NOTE ' : '') + (x.sup || x.from) + (x.amt ? ' £' + x.amt.toFixed(2) : ' (no total found)') + ' — "' + x.subj + '"' +
-      (po ? '\n   → PO ' + (po.num || po.id) + (j ? ' for ' + mgVehLine(j) : '') + (x.check ? '\n   ' + x.check : '') + (/already on this PO/.test(x.check) ? '' : '\n   FILE ' + x.n + ' to put it on that PO.') : '\n   → no PO matched. FILE ' + x.n + ' <PO number>, or SKIP ' + x.n + '.'); });
+      (x.soId ? '\n   → SO ' + ((R.subs.filter(function (q2) { return q2.id === x.soId; })[0] || {}).num || x.soId) + (x.check ? '\n   ' + x.check : '') + '\n   FILE ' + x.n + ' to put it on that SO.' : po ? '\n   → PO ' + (po.num || po.id) + (j ? ' for ' + mgVehLine(j) : '') + (x.check ? '\n   ' + x.check : '') + (/already on this PO/.test(x.check) ? '' : '\n   FILE ' + x.n + ' to put it on that PO.') : '\n   → no PO matched. FILE ' + x.n + ' <PO number>, or SKIP ' + x.n + '.'); });
   var text = '📄 Supplier ' + (found.length > 1 ? 'invoices' : 'invoice') + ' in the inbox:\n' + lines.join('\n') + '\nFiling marks the PO "Accounts to pay" with the invoice total.';
   toWho().forEach(function (p) { R.sayNow(p, text, null, 'Aisha'); });
   mgAct(R, 'note', null, 'accounts', mgT(R) + 'Aisha found ' + found.length + ' supplier invoice email' + (found.length > 1 ? 's' : ''), null, text, 'Aisha');
@@ -3444,25 +3520,38 @@ function aiFileCommand(R, p, text) {
   if (!p || !(mgHas(p, 'director') || mgHas(p, 'accounts') || mgHas(p, 'parts'))) return false;
   var all = String(text || '').trim().match(/^file\s+all\s+#?(\d{1,4})\s*$/i);
   if (all) {
-    var grp = (R.items.invQ || []).filter(function (x) { return x.g === +all[1] && !x.done && x.poId; });
+    var grp = (R.items.invQ || []).filter(function (x) { return x.g === +all[1] && !x.done && (x.poId || x.soId); });
     if (!grp.length) { R.sayNow(p, '📄 Nothing matched left to file in batch ' + all[1] + '.', null, 'Aisha'); return true; }
     grp.forEach(function (x) { aiFileCommand(R, Object.assign({}, p, { _quiet: true }), 'FILE ' + x.n); });
     var left = (R.items.invQ || []).filter(function (x) { return x.g === +all[1] && !x.done; }).length;
-    R.sayNow(p, '✅ ' + grp.length + ' invoices filed on their POs — now "Accounts to pay".' + (left ? ' ' + left + ' still need a PO (FILE <n> <PO>).' : ''), null, 'Aisha');
+    var scan = grp.filter(function (x) { return x.bill === 'scan' && !x.credit; }).length;
+    R.sayNow(p, '✅ ' + grp.length + ' invoices filed on their ' + (grp.some(function (x) { return x.soId; }) ? 'POs / SOs' : 'POs') + ' — now "Accounts to pay".' + (scan ? ' ⚠ ' + scan + ' not added to Bills & Expenses (VAT not certain) — please scan them there.' : '') + (left ? ' ' + left + ' still need a PO (FILE <n> <PO>).' : ''), null, 'Aisha');
     return true;
   }
   var m = String(text || '').trim().match(/^(file|skip)\s+#?(\d{1,4})(?:\s+(?:po\s*)?([A-Za-z0-9-]{2,20}))?\s*$/i); if (!m) return false;
   var rec = (R.items.invQ || []).filter(function (x) { return x.n === +m[2]; })[0];
   if (!rec) { R.sayNow(p, '📄 I don\'t have invoice #' + m[2] + ' waiting.', null, 'Aisha'); return true; }
   if (/skip/i.test(m[1])) { rec.done = 'skipped by ' + p.name; R.sayNow(p, '📄 #' + rec.n + ' skipped.', null, 'Aisha'); return true; }
+  // 29 Dec: a subcontractor's invoice goes on the SO
+  var so = m[3] ? R.subs.filter(function (x) { return x && (String(x.num || '').toUpperCase() === m[3].toUpperCase() || String(x.id).toUpperCase() === m[3].toUpperCase()); })[0] : rec.soId ? R.subs.filter(function (x) { return x && x.id === rec.soId; })[0] : null;
+  if (so) {
+    var si = { no: rec.no || '', gross: rec.credit ? -(rec.amt || 0) : (rec.amt || 0), from: rec.from, subj: rec.subj, at: apTs(new Date(R.now)), by: p.name + ' (via Aisha)', link: 'https://mail.google.com/mail/u/0/#all/' + rec.threadId, email: true };
+    if (R.live) { apCasRow('__subs__', function (d) { d = d || {}; d.subs = (d.subs || []).map(function (x) { if (x && x.id === so.id) x.invoices = (x.invoices || []).concat([si]); return x; }); return d; });
+      if (!rec.credit) rec.bill = apSafe(function () { return aiBillFrom(rec, so.contractor || rec.sup || rec.from, { so: so.num || so.id }, R.now); }, 'scan'); }
+    so.invoices = (so.invoices || []).concat([si]); rec.done = 'filed on SO ' + (so.num || so.id) + ' by ' + p.name;
+    if (!p._quiet) R.sayNow(p, '✅ #' + rec.n + (rec.amt ? ' £' + rec.amt.toFixed(2) : '') + ' filed on SO ' + (so.num || so.id) + '.' + (AI_BILL_SAY[rec.bill] || ''), null, 'Aisha');
+    mgAct(R, 'note', null, p.name, mgT(R) + 'Subcontractor invoice #' + rec.n + ' filed on SO ' + (so.num || so.id), null, null, 'Aisha');
+    return true;
+  }
   var po = m[3] ? R.pos.filter(function (x) { return x && (String(x.num || '').toUpperCase() === m[3].toUpperCase() || String(x.id).toUpperCase() === m[3].toUpperCase()); })[0] : R.pos.filter(function (x) { return x && x.id === rec.poId; })[0];
   if (!po) { R.sayNow(p, '📄 #' + rec.n + ': ' + (m[3] ? 'no PO ' + m[3] + '.' : 'which PO? Reply FILE ' + rec.n + ' <PO number>.'), null, 'Aisha'); return true; }
   var inv = { no: rec.no || '', gross: rec.credit ? -(rec.amt || 0) : (rec.amt || 0), from: rec.from, subj: rec.subj, at: apTs(new Date(R.now)), by: p.name + ' (via Aisha)', link: 'https://mail.google.com/mail/u/0/#all/' + rec.threadId, email: true };
   if (R.live) apCasRow('__pos__', function (d) { d = d || {}; d.pos = (d.pos || []).map(function (x) { if (!x || x.id !== po.id) return x;
     x.invoices = (x.invoices || []).concat([inv]); if (!rec.credit) x.pay = Object.assign({}, x.pay || {}, { state: x.pay && x.pay.state === 'paid' ? 'paid' : 'to-pay', at: apTs(), by: p.name });
     if (rec.credit) x.creditReceived = x.creditReceived || apTs(); return x; }); return d; });
+  if (R.live && !rec.credit) rec.bill = apSafe(function () { return aiBillFrom(rec, po.supplier || rec.sup || rec.from, { po: po.num || po.id }, R.now); }, 'scan');
   rec.done = 'filed on ' + (po.num || po.id) + ' by ' + p.name; po.invoices = (po.invoices || []).concat([inv]);
-  if (!p._quiet) R.sayNow(p, '✅ #' + rec.n + (rec.amt ? ' £' + rec.amt.toFixed(2) : '') + ' filed on PO ' + (po.num || po.id) + (rec.credit ? ' as a credit.' : ' — now "Accounts to pay".'), null, 'Aisha');
+  if (!p._quiet) R.sayNow(p, '✅ #' + rec.n + (rec.amt ? ' £' + rec.amt.toFixed(2) : '') + ' filed on PO ' + (po.num || po.id) + (rec.credit ? ' as a credit.' : ' — now "Accounts to pay".' + (AI_BILL_SAY[rec.bill] || '')), null, 'Aisha');
   mgAct(R, 'note', null, p.name, mgT(R) + 'Supplier invoice #' + rec.n + ' filed on PO ' + (po.num || po.id), null, null, 'Aisha');
   return true;
 }
@@ -3953,11 +4042,117 @@ function mgPaidCommand(R, p, text) {
 // receipt and has no reason gets asked about — one at a time — to accounts (Sudha): "£250 went out on 3 Dec to EURO
 // CAR PARTS — what was it for?". Her reply (swipe or plain) is saved on the line (why, whyBy, whyAt, kc) and shows in
 // the Bank tab. No answer after 3 asks (4 h apart) → Logan told, next one. "Don't know" → Logan told.
+// 27 Dec 2026 (Logan: "let's get this all done" — live bank feeds). Every 4 hours 07:00–21:00 the payments on the linked
+// Metro / Revolut accounts are read from BankSync (read-only open banking; it can't move money) and added to the same
+// kith_bank_tx lines the statement PDFs make, so the Bank tab, Aisha's matching, bills and forecast all just work.
+//   • OFF until Script Property BANKSYNC_KEY is set (scope banks:read). The key never goes in this public repo.
+//   • An account is only read once we know which one it is: its last 4 digits match an uploaded statement, or somebody
+//     picks it in Accounts → Bank. So a personal account linked by mistake is never pulled in.
+//   • Never counted twice: a payment already there from a PDF (same account, direction and amount, within 3 days) is
+//     linked, not added. Existing lines are never overwritten. Pending payments wait until they clear.
+//   • Any failed read stops that account before anything is saved, and the next run picks the same days up again.
+// State: row __bankfeed__ { kind:'feed', at, accounts:{ id:{bank,name,no4,acct,ignore,from,to,at,added,err} }, claims:{ feedId:[rowId,date] } }
+var BF = { url: 'https://api.banksync.io/v1', every: 4 * 3600e3, from: 7 * 60, to: 21 * 60, first: 60, overlap: 10, near: 3, pages: 20 };
+function bfRows() {
+  var out = [];
+  for (var off = 0; off < 60000; off += 1000) {
+    var r = apSb('kith_bank_tx?select=id,data&order=id.desc&limit=1000&offset=' + off);
+    if (!r || r.code >= 300 || !Array.isArray(r.data)) throw new Error('could not read the bank lines');
+    out = out.concat(r.data); if (r.data.length < 1000) return out;
+  }
+  throw new Error('too many bank lines');
+}
+function bfGet(path) {
+  var res = UrlFetchApp.fetch(BF.url + path, { method: 'get', headers: { 'X-API-Key': apProp('BANKSYNC_KEY') }, muteHttpExceptions: true }), c = res.getResponseCode(), d = null;
+  try { d = JSON.parse(res.getContentText()); } catch (e) {}
+  if (c >= 300 || !d || d.success === false || !Array.isArray(d.data)) throw new Error(c === 401 || c === 403 ? 'BankSync refused the key' : 'bank feed error ' + c);
+  return d;
+}
+function bfDays(a, b) { return Math.round(Math.abs(Date.parse(a + 'T12:00:00Z') - Date.parse(b + 'T12:00:00Z')) / 864e5); }
+function bfShift(d, n) { return new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function bfPayee(s) { return String(s || '').replace(/^\s*(outward faster payment|faster payment (?:out|in)|inward payment|standing order|direct debit|card payment(?: refund)?|bill payment|transfer (?:to|from)|to)\s+/i, '').trim(); }
+// One BankSync payment → our line, or null if it isn't ready (pending, no amount, not sterling)
+function bfLine(t, bank, acct, now) {
+  var amt = parseFloat(t.amount) || 0, deb = Math.abs(parseFloat(t.debitAmount) || 0), cre = Math.abs(parseFloat(t.creditAmount) || 0);
+  var dir = deb && !cre ? 'out' : cre && !deb ? 'in' : amt < 0 ? 'out' : 'in', val = Math.round(Math.abs(amt || deb || cre) * 100) / 100, date = String(t.date || '').slice(0, 10);
+  if (t.pending || !t.id || !val || !/^\d{4}-\d{2}-\d{2}$/.test(date) || (t.currency && t.currency !== 'GBP')) return null;
+  var desc = apOneLine(t.originalDescription || t.description || '', 200), ref = apOneLine(t.reference || '', 120);
+  return { kind: 'tx', id: 'BTX-F-' + String(t.id).replace(/[^A-Za-z0-9_-]/g, ''), src: 'feed', fid: String(t.id), bank: bank, acct: acct, date: date, seq: 0, type: '', desc: desc, dir: dir, amount: val, fee: 0,
+    payee: bfPayee(t.merchantName || t.description || desc) || desc, ref: ref, importedAt: apTs(new Date(now)), importedBy: 'Bank feed' };
+}
+// Which of these lines are new? Exact dates are paired first, then 1, 2 and 3 days apart; one stored line pairs once.
+function bfNew(lines, rows, claims, acct, from) {
+  var ids = {}, taken = {}, inFeed = {}, fresh = lines.filter(function (l) { inFeed[l.fid] = 1; return true; });
+  rows.forEach(function (r) { ids[r.id] = 1; });
+  Object.keys(claims).forEach(function (f) { taken[claims[f][0]] = 1; });
+  fresh = fresh.filter(function (l) { if (ids[l.id] || claims[l.fid]) return false; ids[l.id] = 1; return true; });
+  var pool = rows.map(function (r) { return r.data; }).filter(function (d) { return d && d.kind === 'tx' && d.acct === acct && !taken[d.id] &&
+    (d.src === 'feed' ? !inFeed[d.fid] && d.date >= from : d.date >= bfShift(from, -BF.near)); });
+  for (var gap = 0; gap <= BF.near; gap++) fresh = fresh.filter(function (l) {
+    for (var i = 0; i < pool.length; i++) { var d = pool[i];
+      if (d.dir === l.dir && Math.abs((parseFloat(d.amount) || 0) - l.amount) < 0.005 && bfDays(d.date, l.date) === gap) { claims[l.fid] = [d.id, l.date]; pool.splice(i, 1); return false; } }
+    return true; });
+  return fresh;
+}
+function bfPull(R, st, rows) {
+  var today = apLondon(new Date(R.now), 'yyyy-MM-dd'), stm = {}, total = 0, bad = [], pick = [];
+  rows.forEach(function (r) { var d = r.data; if (d && d.kind === 'stmt' && d.acct) stm[d.acct] = { bank: d.bank, no4: String(d.acctNo || '').slice(-4) || (stm[d.acct] || {}).no4 || '' }; });
+  bfGet('/banks').data.forEach(function (b) {
+    var bank = /metro/i.test(b.name) ? 'Metro' : /revolut/i.test(b.name) ? 'Revolut' : String(b.name || 'Bank'), down = b.connectionStatus && b.connectionStatus.connected === false;
+    if (down) bad.push(bank + ' needs reconnecting in BankSync');
+    var list = down ? [] : apSafe(function () { return bfGet('/banks/' + encodeURIComponent(b.id) + '/accounts').data; }, null);
+    if (!list) { bad.push(bank + ' could not be read'); return; }
+    list.forEach(function (a) {
+      if (a.currency && a.currency !== 'GBP') return;
+      var c = st.accounts[a.id] = st.accounts[a.id] || {}; c.bank = bank; c.name = apOneLine(a.accountName || a.accountType || '', 40); c.no4 = String(a.accountNumber || '').replace(/\D/g, '').slice(-4);
+      if (c.ignore) return;
+      if (!c.acct && c.no4.length === 4) { var hit = Object.keys(stm).filter(function (k) { return stm[k].bank === bank && stm[k].no4 === c.no4; }); if (hit.length === 1) c.acct = hit[0]; }
+      if (!c.acct) { pick.push(bank + (c.no4 ? ' ··' + c.no4 : '')); return; }
+      try {
+        var from = bfShift(c.to || today, c.to ? -BF.overlap : -BF.first), base = '/banks/' + encodeURIComponent(b.id) + '/accounts/' + encodeURIComponent(a.id) + '/transactions?from=' + from + '&to=' + today;
+        var got = [], cur = '', more = true, part = false;
+        for (var n = 0; more; n++) {
+          if (n >= BF.pages) throw new Error('too many pages');
+          var d = bfGet(base + (cur ? '&cursor=' + encodeURIComponent(cur) : '')), m = d.meta || {}; got = got.concat(d.data); part = part || !!m.partial;
+          more = !!m.hasMore; if (more && (!m.cursor || m.cursor === cur)) throw new Error('the feed stopped part-way'); cur = m.cursor || '';
+        }
+        var lines = got.map(function (t) { return bfLine(t, bank, c.acct, R.now); }).filter(Boolean), claims = JSON.parse(JSON.stringify(st.claims)), fresh = bfNew(lines, rows, claims, c.acct, from);
+        for (var i = 0; i < fresh.length; i += 200) {
+          var w = apSb('kith_bank_tx', { method: 'post', prefer: 'resolution=ignore-duplicates,return=minimal', body: fresh.slice(i, i + 200).map(function (l) { return { id: l.id, data: l, updated_at: new Date().toISOString() }; }) });
+          if (!w || w.code >= 300) throw new Error('could not save the bank lines');
+        }
+        fresh.forEach(function (l) { rows.push({ id: l.id, data: l }); });
+        st.claims = claims; c.from = c.from || from; if (!part) c.to = today; c.at = R.now; c.added = fresh.length; c.err = part ? 'only part of the payments came through' : ''; total += fresh.length;
+      } catch (e) { c.err = String(e.message || e).slice(0, 120); bad.push(c.acct + ': ' + c.err); }
+    });
+  });
+  return { total: total, bad: bad, pick: pick };
+}
+function bfStep(R) {
+  if (!R.live || !apProp('BANKSYNC_KEY')) return;
+  var Pp = PropertiesService.getScriptProperties(), mins = mgLondonMins(R.now);
+  if (mins < BF.from || mins > BF.to || R.now < +(Pp.getProperty('BF_NEXT') || 0)) return;
+  Pp.setProperty('BF_NEXT', String(R.now + 3600e3));                                  // if this run dies, try again in an hour
+  var st = { kind: 'feed', accounts: {}, claims: {} }, out;
+  try {
+    var rows = bfRows(), old = rows.filter(function (r) { return r.id === '__bankfeed__'; })[0];
+    if (old && old.data) { st = JSON.parse(JSON.stringify(old.data)); st.accounts = st.accounts || {}; st.claims = st.claims || {}; }
+    out = bfPull(R, st, rows); st.err = ''; Pp.setProperty('BF_NEXT', String(R.now + (out.bad.length ? 3600e3 : BF.every)));
+  } catch (e) { st.err = String(e.message || e).slice(0, 120); out = { total: 0, bad: [st.err], pick: [] }; }
+  var cut = bfShift(apLondon(new Date(R.now), 'yyyy-MM-dd'), -90); Object.keys(st.claims).forEach(function (f) { if (st.claims[f][1] < cut) delete st.claims[f]; });
+  var nowRow = apSb('kith_bank_tx?select=id,data&id=eq.__bankfeed__'), now = nowRow && Array.isArray(nowRow.data) && nowRow.data[0] && nowRow.data[0].data;
+  if (now && now.accounts) Object.keys(now.accounts).forEach(function (k) { var a = st.accounts[k], b = now.accounts[k]; if (!a) return; if (b.acct) a.acct = b.acct; a.ignore = !!b.ignore; });   // picked in the app meanwhile
+  st.at = R.now;
+  apSb('kith_bank_tx', { method: 'post', prefer: 'resolution=merge-duplicates,return=minimal', body: [{ id: '__bankfeed__', data: st, updated_at: new Date().toISOString() }] });
+  if (out.total) R._bankTx = null;
+  var say = out.bad.concat(out.pick.length ? ['choose which account this is in Accounts → Bank: ' + out.pick.join(', ')] : []);
+  if (say.length && R.logan && R.now - +(Pp.getProperty('BF_SAID') || 0) > 864e5) { Pp.setProperty('BF_SAID', String(R.now)); R.sayNow(R.logan, '🏦 Bank feed: ' + say.join('; ') + '.', null, 'Aisha'); }
+}
 var AI_BANK = { from: '09:30', to: '18:30', days: 45, reAskMs: 4 * 3600e3, tries: 3 };
 function aiBankTx(R) {
   if (R._bankTx) return R._bankTx;
-  var res = apSb('kith_bank_tx?select=id,data&order=id.desc&limit=1000');
-  R._bankTx = (res && res.code < 300 && Array.isArray(res.data)) ? res.data.filter(function (r) { return r && r.data && /^[^_]/.test(r.id) && !/^(SUPACCT|SNOOZE)-/.test(r.id); })
+  var rows = apSafe(function () { return bfRows(); }, null);   // 27 Dec: every page — the first 1,000 rows alone missed lines
+  R._bankTx = rows ? rows.filter(function (r) { return r && r.data && /^[^_]/.test(r.id) && !/^(SUPACCT|SNOOZE)-/.test(r.id); })
     .map(function (r) { var t = r.data; t.id = t.id || r.id; return t; }) : [];
   return R._bankTx;
 }

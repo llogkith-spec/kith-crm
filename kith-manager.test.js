@@ -17,11 +17,17 @@ function world(opts) {
   const UrlFetchApp = { fetch(url, o) {
     o = o || {}; const method = (o.method || 'get').toLowerCase(); const body = o.payload ? JSON.parse(o.payload) : null;
     const u = new URL(url); const q = u.searchParams;
+    if (u.hostname === 'api.banksync.io') { (opts.bfCalls = opts.bfCalls || []).push(url); return resp.apply(null, opts.banksync(u)); }
     if (u.pathname.endsWith('/rest/v1/kith_bank_tx')) {                      // the accounts app's bank statement lines
       const id = (q.get('id') || '').replace(/^eq\./, '');
-      if (method === 'get') return resp(200, Object.keys(bank).filter(k => !id || k === id).map(k => ({ id: k, data: bank[k] })));
+      if (method === 'get') { const of = +q.get('offset') || 0, all = Object.keys(bank).filter(k => !id || k === id).map(k => ({ id: k, data: bank[k] })); return resp(200, all.slice(of, of + Math.min(+q.get('limit') || 1000, 1000))); }
       if (method === 'patch') { bank[id] = body.data; return resp(200, [{ id, data: body.data }]); }
+      if (method === 'post') { if (opts.bankSaveFails && body[0].id !== '__bankfeed__') return resp(500, null); body.forEach(r => { if (/merge/.test((o.headers || {}).Prefer || '') || !bank[r.id]) bank[r.id] = JSON.parse(JSON.stringify(r.data)); }); return resp(201, null); }
       return resp(405, null);
+    }
+    if (opts.invs && u.pathname.endsWith('/rest/v1/kith_invs')) {
+      if (method === 'get') { const n = (q.get('data->>num') || '').replace(/^eq\./, ''); return resp(200, opts.invs.filter(r => !n || r.data.num === n)); }
+      if (method === 'post') { body.forEach(r => { if (!opts.invs.some(x => x.id === r.id)) opts.invs.push(r); }); return resp(201, null); }
     }
     if (!u.pathname.endsWith('/rest/v1/jobs')) return resp(404, null);
     if (method === 'get') {
@@ -2984,6 +2990,82 @@ console.log('143. A job card for a reg that already has a live job does not make
   w2.staffSays(L, '2026-12-15T14:00:20Z', 'YR20KVE\nNeil 07700900333\nOil and filter change');
   w2.ctx.mgrStep({ notes: [] }, T('2026-12-15T14:00:25Z'), true);
   ok(!Object.keys(w2.rows).map(id => w2.rows[id].data).some(d => d && d.reg === 'YR20KVE' && d.stage === 'intake'), 'live job for that reg → no duplicate made');
+}
+
+console.log('145. Friday: suppliers + subcontractors asked for missing invoices; emailed ones matched to POs and SOs and put in Bills (Logan 29 Dec)');
+{
+  globalThis.__mails = [];
+  const o = { props: { ANTHROPIC_API_KEY: 'k' }, invs: [{ id: 'OLD', data: { id: 'OLD', num: 'P9', supplier: 'Test Parts Ltd', net: '10.00', vat: '2.00' } }],
+    jobs: [{ id: 'IA1', reg: 'IA19AAA', name: 'I', stage: 'inprog', stageAt: T('2026-12-30T09:00:00Z') }],
+    pos: [{ id: 'P1', num: 'KP-501', jobId: 'IA1', supplier: 'Test Parts', status: 'Received', createdAt: '28 Dec 2026, 10:00', items: [{ name: 'Pads', price: 40, qty: 1 }] },
+          { id: 'P2', num: 'KP-502', supplier: 'Test Parts', status: 'Received', createdAt: '29 Dec 2026, 10:00', items: [{ name: 'X', price: 5, qty: 1 }], invoices: [{ no: 'A', gross: 6 }] },
+          { id: 'P3', num: 'KP-503', supplier: 'No Email Co', status: 'Received', createdAt: '29 Dec 2026, 10:00', items: [{ name: 'Y', price: 5, qty: 1 }] },
+          { id: 'P4', num: 'KP-504', supplier: 'Test Parts', status: 'Cancelled', createdAt: '29 Dec 2026, 10:00', items: [] },
+          { id: 'P5', num: 'KP-505', supplier: 'Test Parts', status: 'Received', createdAt: '01 Oct 2026, 10:00', items: [] }],
+    subs: [{ id: 'S1', num: 'SO-77', contractor: 'Demo Tuning', jobId: 'IA1', work: 'Remap', cost: 100, vatBasis: 'ex', status: 'Done', date: '2026-12-30', createdAt: '29 Dec 2026, 11:00' }] };
+  const w = world(o);
+  w.put('__directory__', { DIRECTORY: [{ id: 'a', name: 'Test Parts', type: 'supplier', email: 'acc@parts.test' }, { id: 'b', name: 'Demo Tuning', type: 'subcontractor', email: 'hi@tuning.test' }, { id: 'c', name: 'All In Order Ltd', type: 'supplier', email: 'x@ok.test' }] });
+  const asks = () => globalThis.__mails.filter(m => JSON.stringify(m.to || '').includes('.test') && /Invoices for this week/.test(String(m.subj)));
+  w.run('2026-12-31T14:30:00Z'); ok(asks().length === 0, 'not on a Thursday');
+  w.run('2027-01-01T14:30:00Z'); w.run('2027-01-01T15:30:00Z');
+  ok(asks().length === 2, 'two emails, once each (' + asks().length + ')');
+  const pm = asks().find(m => m.to === 'acc@parts.test');
+  ok(pm && /KP-501 · IA19AAA/.test(pm.body) && !/KP-502|KP-504|KP-505/.test(pm.body) && /kithcarsacc@gmail\.com/.test(pm.body), 'only orders with no invoice, not cancelled or old');
+  ok(asks().some(m => m.to === 'hi@tuning.test' && /SO-77/.test(m.body)), 'subcontractor asked too');
+  ok(to(w, L).some(m => /Asked: .*Test Parts \(1\)/.test(m.text) && /No email saved, so not asked: No Email Co/.test(m.text)), 'Logan told who was asked and who has no email');
+  const pdf = { getContentType: () => 'application/pdf', getSize: () => 1000, getBytes: () => [1] };
+  const msg = { getId: () => 'z1', getFrom: () => 'Test Parts <acc@parts.test>', getSubject: () => 'Weekly invoices', getPlainBody: () => '', getDate: () => new Date(T('2027-01-02T08:30:00Z')), getAttachments: () => [pdf] };
+  const msg2 = { getId: () => 'z2', getFrom: () => 'Demo Tuning <hi@tuning.test>', getSubject: () => 'Your invoice', getPlainBody: () => '', getDate: () => new Date(T('2027-01-02T08:31:00Z')), getAttachments: () => [pdf] };
+  w.ctx.GmailApp = { search: () => [{ getId: () => 'tz', getMessages: () => [msg, msg2], addLabel: () => {} }], getUserLabelByName: () => ({}), createLabel: () => ({}) };
+  w.ctx.Utilities.base64Encode = () => 'AAA';
+  const f0 = w.ctx.UrlFetchApp.fetch.bind(w.ctx.UrlFetchApp); let c = 0;
+  const ans = [{ supplier: 'Test Parts', invoices: [{ no: 'P8', date: '2026-12-28', ref: 'KP-501', net: 40, vat: 8, total: 48 }, { no: 'P9', date: '2026-12-29', ref: 'KP-502', net: 10, vat: 2, total: 12 }] },
+               { supplier: 'Demo Tuning', invoices: [{ no: 'T5', date: '2026-12-30', reg: 'IA19AAA', net: 110, vat: 22, total: 132 }] }];
+  w.ctx.UrlFetchApp.fetch = (u, x) => /anthropic/.test(u) && !/supplier documents sent/.test(x.payload) ? { getResponseCode: () => 500, getContentText: () => '{}' } : /anthropic/.test(u) ? { getResponseCode: () => 200, getContentText: () => JSON.stringify({ content: [{ text: JSON.stringify(ans[c++]) }] }) } : f0(u, x);
+  w.run('2027-01-02T09:00:00Z');
+  const single = w.outbox().find(x => /→ SO SO-77/.test(x.text));
+  ok(single && /£12\.00 MORE than agreed/.test(single.text), 'subcontractor invoice found the SO by reg; £132 vs £120 flagged');
+  const n = +(single.text.match(/FILE (\d+) to put it on that SO/) || [])[1];
+  w.staffSays(L, '2027-01-02T09:05:00Z', 'FILE ALL 1'); w.run('2027-01-02T09:06:00Z');
+  w.staffSays(L, '2027-01-02T09:07:00Z', 'FILE ' + n); w.run('2027-01-02T09:08:00Z');
+  const b8 = o.invs.find(x => x.data.num === 'P8'), t5 = o.invs.find(x => x.data.num === 'T5');
+  ok(b8 && b8.data.net === '40.00' && b8.data.vat === '8.00' && b8.data.matchedPO === 'KP-501' && b8.data.status === 'unpaid', 'bill added with VAT and PO');
+  ok(o.invs.filter(x => x.data.num === 'P9').length === 1, 'a bill already scanned is not added twice');
+  ok(t5 && t5.data.matchedSO === 'SO-77' && w.rows.__subs__.data.subs[0].invoices[0].gross === 132, 'SO gets the invoice, bill linked to it');
+  ok(w.ctx.aiBillFrom({ no: 'Q1', amt: 50, net: null, vat: null, t: 1 }, 'Test Parts', {}, 1) === 'scan' && w.ctx.aiBillFrom({ no: 'Q1', amt: 50, net: 40, vat: 5, t: 1 }, 'Test Parts', {}, 1) === 'scan', 'no certain VAT → not added');
+}
+
+console.log('144. Live bank feed: off without a key, right account only, never twice, nothing lost (27 Dec)');
+{
+  const tx = (id, date, amount, d, x) => Object.assign({ id, date, amount, description: d, originalDescription: d, currency: 'GBP', pending: false, debitAmount: amount < 0 ? -amount : 0, creditAmount: amount > 0 ? amount : 0 }, x || {});
+  let feed = [tx('f1', '2026-12-10', -50, 'Card Payment TEST PARTS'), tx('f2', '2026-12-11', -50, 'TEST PARTS'), tx('f3', '2026-12-12', 200, 'Inward Payment J TESTER', { reference: 'AB12CDE' }), tx('f4', '2026-12-14', -9, 'PENDING SHOP', { pending: true }), tx('f5', '2026-12-13', -5, 'EURO SHOP', { currency: 'EUR' })];
+  let mode = 'ok';
+  const bs = u => { const p = u.pathname;
+    if (mode === 'down') return [500, null];
+    if (p === '/v1/banks') return [200, { success: true, data: [{ id: 'b1', name: 'Metro Bank Business', connectionStatus: { connected: mode !== 'expired' } }] }];
+    if (p.endsWith('/accounts')) return [200, { success: true, data: [{ id: 'a1', accountNumber: '****1111', accountName: 'Business', currency: 'GBP' }, { id: 'a2', accountNumber: '****9999', accountName: 'Personal', currency: 'GBP' }] }];
+    const c = u.searchParams.get('cursor'); if (mode === 'half') return c ? [500, null] : [200, { success: true, data: feed.slice(0, 2), meta: { count: 2, hasMore: true, cursor: 'x' } }];
+    return c ? [200, { success: true, data: feed.slice(2), meta: { hasMore: false, cursor: null } }] : [200, { success: true, data: feed.slice(0, 2), meta: { hasMore: true, cursor: 'x' } }]; };
+  const seedBank = () => { const b = { 'STMT-1': { kind: 'stmt', id: 'STMT-1', bank: 'Metro', acct: 'Metro Current', acctNo: '00001111', from: '2026-11-01', to: '2026-12-10' },
+    'BTX-pdf': { kind: 'tx', id: 'BTX-pdf', bank: 'Metro', acct: 'Metro Current', date: '2026-12-10', dir: 'out', amount: 50, payee: 'Test Parts', cat: 'Parts', confirmed: true } };
+    for (let i = 0; i < 1100; i++) b['RATE-' + i] = { kind: 'rate' }; return b; };
+  const o = { bank: seedBank(), props: {}, banksync: bs }, w = world(o); w.run('2026-12-15T10:00:00Z'); ok(!o.bfCalls, 'no key → BankSync never called');
+  const o2 = { bank: seedBank(), props: { BANKSYNC_KEY: 'k' }, banksync: bs }, w2 = world(o2), F = () => Object.values(w2.bank).filter(d => d.src === 'feed');
+  w2.run('2026-12-15T10:00:00Z');
+  ok(F().length === 2 && F().every(d => d.acct === 'Metro Current'), 'two new lines, both pages read; the PDF one, pending and euro left out (' + F().length + ')');
+  ok(F().some(d => d.fid === 'f3' && d.dir === 'in' && d.amount === 200 && d.ref === 'AB12CDE' && d.payee === 'J TESTER'), 'money in, reference and payee right');
+  ok(w2.bank['BTX-pdf'].cat === 'Parts' && w2.bank['BTX-pdf'].confirmed, 'the PDF line is untouched');
+  const st = () => w2.bank.__bankfeed__; ok(st().claims.f1 && st().claims.f1[0] === 'BTX-pdf' && !st().accounts.a2.acct && !st().accounts.a2.to, 'same payment linked; the unknown account is not read');
+  ok(!o2.bfCalls.some(x => /accounts\/a2\/transactions/.test(x)), 'personal account payments never asked for');
+  const n = o2.bfCalls.length; w2.run('2026-12-15T11:00:00Z'); ok(o2.bfCalls.length === n, 'not again within 4 hours');
+  feed = feed.map(t => t.id === 'f4' ? Object.assign({}, t, { pending: false }) : t); w2.run('2026-12-15T14:30:00Z');
+  ok(F().length === 3 && F().some(d => d.fid === 'f4'), 'a cleared payment arrives, nothing doubles');
+  mode = 'half'; const to = st().accounts.a1.to; feed.push(tx('f6', '2026-12-16', -70, 'NEXT')); w2.run('2026-12-17T10:00:00Z');
+  ok(F().length === 3 && st().accounts.a1.to === to && /bank feed error/.test(st().accounts.a1.err), 'a half-read feed saves nothing and keeps its place');
+  mode = 'ok'; w2.run('2026-12-17T11:30:00Z'); ok(F().length === 4 && st().accounts.a1.to === '2026-12-17' && !st().accounts.a1.err, 'next run catches up');
+  mode = 'expired'; w2.run('2026-12-18T10:30:00Z'); ok(w2.outbox().some(m => /needs reconnecting/.test(m.text)) || /needs reconnecting/.test(JSON.stringify(w2.rows)), 'Logan told when the bank needs reconnecting');
+  const o3 = { bank: seedBank(), props: { BANKSYNC_KEY: 'k' }, banksync: bs, bankSaveFails: true }, w3 = world(o3); mode = 'ok'; w3.run('2026-12-15T10:00:00Z');
+  ok(!w3.bank.__bankfeed__.accounts.a1.to && !Object.keys(w3.bank.__bankfeed__.claims).length, 'a failed save is not counted as done');
 }
 
 console.log('\n' + (fail ? '✗' : '✓') + ' ' + pass + ' passed, ' + fail + ' failed');
