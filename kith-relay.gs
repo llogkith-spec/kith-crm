@@ -442,14 +442,15 @@ function toIntl(n) {
 //   • WA_HOLD below = paused in code (a Claude chat sets it to '' once WhatsApp clears the account).
 //   • Script Property WA_PAUSE = 'off' → sending allowed whatever WA_HOLD says; any other text → paused with that reason.
 //   • Meta flags the number (quality / account webhook) → WA_PAUSE is set automatically and Logan is emailed.
-var WA_HOLD = 'WhatsApp account in review (9 Dec 2026)';
+var WA_HOLD = '';   // 30 Dec 2026 12:45: Logan "WhatsApp on" (review cleared 29 Dec). Paused 9 Dec–30 Dec.
 function waPaused() {
   var p = String(P('WA_PAUSE') || '').trim();
   if (/^off$/i.test(p)) return '';
   return p || WA_HOLD || '';
 }
 // Brake: at most WA_HOUR_CAP WhatsApps an hour (default 120). Past it, the rest wait for the next hour.
-function waHourCap() { return parseInt(P('WA_HOUR_CAP'), 10) || 120; }
+// 30 Dec 2026: back on after the review — start gentle, 40 an hour (was 120). Script Property WA_HOUR_CAP overrides.
+function waHourCap() { return parseInt(P('WA_HOUR_CAP'), 10) || 40; }
 function waAutoPause(why) {
   var props = PropertiesService.getScriptProperties();
   if (props.getProperty('WA_PAUSE') === why) return;

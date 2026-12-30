@@ -2714,11 +2714,18 @@ function apIsBizAutoReply(l) {
 var AP_TEAM_KINDS = ['staff_ping', 'manager'];   // 9 Dec: internal team messages — go from the team number if there is one
 var AP_STAFF_KINDS = ['staff_ping', 'manager', 'message', 'quote', 'estimate', 'invoice', 'receipt'];   // team messages and ones a person sends — repeats can be on purpose
 var AP_CX_KINDS = ['booking_reminder', 'on_way', 'late', 'follow_up', 'range', 'triage_rapid_fire'];   // automatic messages that make no sense after a cancellation
+// 30 Dec 2026 (Logan: "WhatsApp on"): the 29 Dec rule — when WhatsApp comes back, only messages queued in the 30 min
+// before it was switched on (or after) go. Anything older that waited out the pause stays unsent, so nobody whose job is
+// already done gets a stale message. Email-first messages are not affected.
+var AP_WA_ON_AT = Date.parse('2026-12-30T12:45:00Z');
+function apHeldWhilePaused(m) {
+  return (m.route || [])[0] !== 'email' && (m.t || 0) < AP_WA_ON_AT - 30 * 60e3;
+}
 function apStepSend(out, now) {
   var box = (apGetRow('__outbox__').data || {}).msgs || [];
   var due = box.filter(function (m) {
     return m && m.status === 'queued' && ((((m.route || []).indexOf('whatsapp') >= 0 || (m.route || []).indexOf('sms') >= 0) && m.to) || ((m.route || [])[0] === 'email' && apIsEmail(m.email))) &&
-      !(m.notBefore && m.notBefore > now) && (m.t || 0) >= now - apMaxAgeMs();
+      !(m.notBefore && m.notBefore > now) && (m.t || 0) >= now - apMaxAgeMs() && !apHeldWhilePaused(m);
   }).slice(0, AP_LIMIT.send);
   if (!due.length) return;
   if (apMode() !== 'on') { out.wouldSend += due.length; return; }
