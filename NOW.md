@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- 30 Dec: open **links.html** on your phone, sign in, tap "🔔 Buzz me" and add it to your home screen — it buzzes while it's open.
 - **Final price calls (29 Dec):** calls.html → check your mobile is in your row and Quote calls is ON, then try one. Decide if the 15-minute message may also go by text (`AP_CALL_NOTICE_SMS = true`) — with WhatsApp paused, a customer with no email gets no message.
 - **Clear the old pipeline jobs (28 Dec, Logan).** Open https://llogkith-spec.github.io/kith-crm/clearup.html → sign in (Logan or Sudha) → for each old job: Finished / Didn't happen / Still live (or one tap for everything 30+ days old). Customers get NO message for anything moved here. Do this BEFORE WhatsApp / Twilio go back on, so nobody gets an old 'has your car arrived?'.
 - **Government contracts = PRODUCTS, not services (28 Dec, Logan).** Buy-to-order from anywhere (China, Malaysia, Sri Lanka) and supply public bodies, with the same stock selling on Amazon FBA. First three products: (1) disposable nitrile gloves, (2) janitorial consumables (refuse sacks, paper towels, toilet roll, cleaning chemicals), (3) first aid kits and refills. Steps: (a) register on Find a Tender (Central Digital Platform) and Contracts Finder, set alerts for those product words; (b) write a carbon reduction plan (needed for new public contracts); (c) find 2–3 suppliers per product with the right standards (gloves EN 455, first aid kits BS 8599-1) and get samples; (d) bid on council tenders marked suitable for SMEs; (e) prepare for NHS Supply Chain's next medical examination gloves framework (contracts from 26 Apr 2027).
@@ -141,6 +142,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 30 Dec (Logan: "notified when the link is sent… tracked so I know they opened it… where they drop off… so I can call them"): every price-page visit writes one row per step (`__lf_<ref>_<step>__`, kithcars-v2 quote.js `stepTrack`; ref = the job / lead id on the link, or a random `o…` id for walk-ins). **links.html** (Logan PIN) lists every link sent (Sarah = lead `agent.linkSentAt`, team = job `linkSentAt`): not opened / stopped at <step> (ring first) / finished, with a Call button, plus drop-off per page. Buzzes the phone while the page is open.
 - 29 Dec (Logan: "when I ring them up, it's a final estimate… a message that I'm going to call in 15 minutes, is that okay… then it rings me, puts me on hold and waits for the customer"): **final price calls.** `apWebYesStep` (yes → Labour), `apStepQuoteCalls` / `apCallNotice` / `apCallPutOff` (kith-autopilot.gs), retry in `lcNext` (kith-relay.gs). Starts at SIGN-OFF, not only when the quote is sent, so it works while WhatsApp is paused. The price is now read out (it was in `j.quote`, never read before). The 15-minute message goes by WhatsApp, or by email while that's paused; NOT by text (`AP_CALL_NOTICE_SMS = false`, his WhatsApp-only rule) until Logan says so. Only jobs signed off after 29 Dec 19:00.
 - 29 Dec (Logan) **Fleet & trade leads: Logan calls first** (not Elvis). Guide for Elvis on running the pipelines: https://claude.ai/artifact/3J1SJvD8Nsw1YYvp92nZPq (Docs).
 - 29 Dec 10:09 (Logan: "Don't let Sarah text customers… only through WhatsApp, so we can monitor it"): **no automatic customer texts.** `AP_CUSTOMER_SMS = false` (kith-autopilot.gs; relay lead-call texts too). Customer messages go on WhatsApp only — while WhatsApp is paused they wait in the outbox and expire. Twilio stays on for calls and for texts a person sends by hand. Sarah's job stays: every WhatsApp / email enquiry is pushed to the website page for that service (website leads with details aren't). Supersedes the 28 Dec "texts to customers" line.
@@ -415,6 +417,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+30 Dec: links.html — every website link sent, opened or not, the step they stopped at, Call button, drop-off per page (Logan).
 29 Dec: fleet & trade first caller = Logan; pipeline guide for Elvis written (Docs).
 29 Dec: WhatsApp review cleared (Logan); WA_HOLD kept until he says on.
 29 Dec: AP_CUSTOMER_SMS=false — no automatic customer SMS; WhatsApp only (waits while WhatsApp is paused). Twilio kept for calls and hand-sent texts.

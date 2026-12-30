@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Website links · who opened, where they stopped · KITH</title>
+<meta name="robots" content="noindex">
+<script src="kith-core.js?v=20261129"></script>
+<style>
+body{font-family:-apple-system,Segoe UI,sans-serif;margin:0;background:#f3f4f6;color:#111}.wrap{max-width:960px;margin:0 auto;padding:14px}
+h1{font-size:1.3rem;margin:6px 0}h2{font-size:1rem;margin:16px 0 6px}.sub{color:#6b7280;font-size:.85rem}
+.card{background:#fff;border-radius:12px;padding:12px 14px;margin:8px 0;border:1px solid #e5e7eb}
+.kpis{display:flex;gap:8px;flex-wrap:wrap}.k{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 14px;min-width:120px}.k b{font-size:1.5rem;display:block}
+.pill{display:inline-block;border-radius:20px;padding:2px 9px;font-size:.78rem;margin:2px 4px 2px 0;background:#eef2ff}.p-sent{background:#e5e7eb}.p-open{background:#dcfce7}.p-drop{background:#fee2e2;color:#991b1b;font-weight:700}.p-done{background:#bbf7d0;font-weight:700}
+.row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+button,.btn{font:inherit;border:0;border-radius:9px;padding:8px 12px;cursor:pointer;background:#e5e7eb;font-weight:600;margin:2px;text-decoration:none;color:#111;display:inline-block}
+.call{background:#16a34a;color:#fff}.seg button.on{background:#111;color:#fff}
+.steps{display:flex;gap:3px;flex-wrap:wrap;margin-top:6px}.st{font-size:.72rem;padding:2px 6px;border-radius:6px;background:#f3f4f6;color:#9ca3af}.st.on{background:#111;color:#fff}
+.bar{height:10px;background:#f3f4f6;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:#d0362b}
+table{width:100%;border-collapse:collapse;font-size:.85rem}td{padding:4px 6px;border-bottom:1px solid #f3f4f6;vertical-align:middle}td.n{text-align:right;white-space:nowrap}
+.muted{color:#9ca3af}
+</style></head><body><div class="wrap">
+<h1>🔗 Website links — sent, opened, where they stopped</h1>
+<div class="sub">Every price-page link Sarah (or the team) sends. You see when it went, if they opened it, how far they got, and a button to ring them. Updates every minute; leave it open for a buzz when something happens. Logan only.</div>
+<div id="who" class="card"></div>
+<div id="app"></div></div>
+<script>
+/* 30 Dec 2026 (Logan): "when that link is sent to the customer, I must be notified… the link must be tracked so I know the
+   customer has opened it… each section of the funnel, I must know where they drop off… so I can call them up after."
+   Reads: __leads__ (agent.linkSentAt / linkPage — Sarah) + jobs with linkSentAt ("Send the link" button) + the website's
+   step rows __lf_<ref>_<step>__ (kithcars-v2 quote.js stepTrack). ref = the job id or lead id on the link. */
+const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const ms = v => typeof v === 'number' ? v : (Date.parse(v || '') || 0);
+const when = t => t ? new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+// The order of the steps, and what to call them
+const STEPS = [
+  ['car', 'Reg'], ['flow', 'Job type'], ['build', 'The work'], ['vehicle', 'Vehicle'], ['dates', 'Dates'], ['use', 'What for'],
+  ['options', 'Parts'], ['photos', 'Photos'], ['qualify', 'Questions'], ['estimate', 'Saw price'], ['estimate-extras', 'Extras offer'],
+  ['estimate-bookoffer', '£50 booking offer'], ['details', 'Contact details'], ['calendar', 'Picking a day'], ['more', 'Sent ✓'],
+  ['more-sent', 'Extras form done'], ['sent', 'Sent ✓'], ['done', 'Finished ✓']
+];
+const ORDER = Object.fromEntries(STEPS.map((s, i) => [s[0], i])), LABEL = Object.fromEntries(STEPS);
+const FINISHED = /^(more|more-sent|sent|done|calendar)$/;
+const PAGE = p => String(p || '').replace(/^price-/, '').replace(/-/g, ' ') || 'website';
+let DAYS = 7, DATA = null, SEEN = null;
+
+async function signIn() {
+  try { await KithCore.staff(); } catch (e) {}
+  const pin = prompt('Logan — your PIN:'); if (pin === null) return;
+  let ok = false; try { ok = KithCore.pinOk(KithCore.BOSS, pin); } catch (e) {}
+  if (!ok) return alert('Wrong PIN.');
+  document.getElementById('who').innerHTML = 'Signed in as <b>Logan</b> <button onclick="load()">↻ Refresh</button> ' +
+    '<button onclick="askBuzz()">🔔 Buzz me on this phone</button> <span class="seg">' +
+    [1, 7, 30].map(d => '<button data-d="' + d + '" onclick="DAYS=' + d + ';draw()">' + (d === 1 ? 'Today' : d + ' days') + '</button>').join('') + '</span>';
+  load(); setInterval(load, 60000);
+}
+function askBuzz() { if ('Notification' in window) Notification.requestPermission().then(p => alert(p === 'granted' ? 'Done — this phone will buzz while this page is open.' : 'Not allowed — check your browser settings.')); }
+function buzz(text) { try { if ('Notification' in window && Notification.permission === 'granted') new Notification('KITH links', { body: text }); } catch (e) {} try { navigator.vibrate && navigator.vibrate(200); } catch (e) {} }
+
+async function get(path) { const r = await fetch(SB + '/rest/v1/' + path, { headers: H }); return r.ok ? r.json() : []; }
+async function load() {
+  const since = new Date(Date.now() - 31 * 864e5).toISOString();
+  const [lr, jr, fr] = await Promise.all([
+    get('jobs?id=eq.__leads__&select=data'),
+    get('jobs?select=id,data&data->>linkSentAt=not.is.null&id=not.like.__*&limit=500'),
+    get('jobs?select=id,data&id=like.__lf_*&updated_at=gte.' + encodeURIComponent(since) + '&order=updated_at.desc&limit=5000')
+  ]);
+  const leads = ((lr && lr[0] && lr[0].data) || {}).leads || [];
+  // Who was sent a link, keyed by the ref the link carries (job id first, then lead id — as Sarah builds it)
+  const sent = {};
+  leads.forEach(l => { const a = (l && l.agent) || {}; if (!a.linkSentAt) return;
+    const ref = l.jobId || l.id; sent[ref] = { ref, alt: l.id, name: l.name || '', phone: l.phone || '', page: a.linkPage || '', at: ms(a.linkSentAt), by: 'Sarah', what: l.what || '' }; });
+  (jr || []).forEach(x => { const j = x.data || {}; const t = ms(j.linkSentAt); if (!t) return;
+    const cur = sent[x.id]; if (cur && cur.at >= t) return;
+    sent[x.id] = Object.assign(cur || {}, { ref: x.id, name: j.name || (cur || {}).name || '', phone: j.phone || (cur || {}).phone || '', page: (cur || {}).page || '', at: t, by: (cur || {}).by || 'Team', what: j.work || j.job || (cur || {}).what || '' }); });
+  // Steps per ref
+  const steps = {};
+  (fr || []).forEach(x => { const d = x.data || {}; if (!d.ref || !d.step) return; (steps[d.ref] = steps[d.ref] || { ref: d.ref, own: !!d.own, page: d.page, list: [] }).list.push({ step: d.step, at: d.at || 0, page: d.page }); });
+  Object.values(steps).forEach(s => s.list.sort((a, b) => a.at - b.at));
+  // Lead id → job id, so a link made with the lead id still finds its row
+  Object.values(sent).forEach(s => { if (!steps[s.ref] && s.alt && steps[s.alt]) steps[s.ref] = steps[s.alt]; });
+  const fresh = { sent, steps };
+  // Buzz for anything new since the last look
+  if (SEEN) {
+    Object.values(sent).forEach(s => { if (!SEEN.sent[s.ref]) buzz('Link sent to ' + (s.name || s.phone || 'a customer') + ' (' + PAGE(s.page) + ')'); });
+    Object.values(sent).forEach(s => { const now = steps[s.ref], was = SEEN.steps[s.ref];
+      if (now && (!was || now.list.length > was.list.length)) { const last = now.list[now.list.length - 1]; buzz((s.name || 'A customer') + (was ? ' got to: ' : ' opened the link — ') + (LABEL[last.step] || last.step)); } });
+  }
+  SEEN = fresh; DATA = fresh; draw();
+}
+function furthest(s) { if (!s || !s.list.length) return null; return s.list.reduce((m, x) => (ORDER[x.step] ?? -1) >= (ORDER[m.step] ?? -1) ? x : m, s.list[0]); }
+function draw() {
+  if (!DATA) return; document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', +b.dataset.d === DAYS));
+  const cut = Date.now() - DAYS * 864e5, { sent, steps } = DATA;
+  const rows = Object.values(sent).filter(s => s.at >= cut).map(s => {
+    const st = steps[s.ref], far = furthest(st), done = st && st.list.some(x => FINISHED.test(x.step));
+    const status = !st ? 'sent' : done ? 'done' : 'drop';
+    return { s, st, far, status, last: st ? st.list[st.list.length - 1].at : s.at };
+  }).sort((a, b) => ({ drop: 0, sent: 1, done: 2 }[a.status] - { drop: 0, sent: 1, done: 2 }[b.status]) || b.last - a.last);
+  const n = k => rows.filter(r => r.status === k).length, opened = rows.filter(r => r.st).length;
+  let h = '<div class="kpis"><div class="k"><b>' + rows.length + '</b>links sent</div><div class="k"><b>' + opened + '</b>opened</div>' +
+    '<div class="k"><b style="color:#b91c1c">' + n('drop') + '</b>stopped part-way — ring</div><div class="k"><b>' + n('sent') + '</b>not opened yet</div><div class="k"><b style="color:#15803d">' + n('done') + '</b>finished</div></div>';
+  h += '<h2>Ring these first — opened and stopped</h2>' + (rows.filter(r => r.status === 'drop').map(card).join('') || '<div class="card muted">Nobody stopped part-way.</div>');
+  h += '<h2>Sent, not opened yet</h2>' + (rows.filter(r => r.status === 'sent').map(card).join('') || '<div class="card muted">None.</div>');
+  h += '<h2>Finished</h2>' + (rows.filter(r => r.status === 'done').map(card).join('') || '<div class="card muted">None yet.</div>');
+  h += '<h2>Where everyone drops off (all visitors, ' + (DAYS === 1 ? 'today' : 'last ' + DAYS + ' days') + ')</h2>' + dropoff(cut);
+  document.getElementById('app').innerHTML = h;
+}
+function card(r) {
+  const s = r.s, tel = String(s.phone || '').replace(/[^\d+]/g, ''), reached = new Set(r.st ? r.st.list.map(x => x.step) : []);
+  const path = r.st ? r.st.list.map(x => x.step).filter((v, i, a) => a.indexOf(v) === i) : [];
+  const pill = r.status === 'drop' ? '<span class="pill p-drop">Stopped at: ' + esc(LABEL[r.far.step] || r.far.step) + '</span>' :
+    r.status === 'done' ? '<span class="pill p-done">Finished</span>' : '<span class="pill p-sent">Not opened</span>';
+  return '<div class="card"><div class="row"><div><b>' + esc(s.name || 'No name') + '</b> ' + pill +
+    '<span class="pill">' + esc(PAGE(s.page || (r.st && r.st.page))) + '</span>' +
+    '<div class="sub">Sent ' + esc(when(s.at)) + ' by ' + esc(s.by) + (r.st ? ' · opened ' + esc(ago(r.st.list[0].at)) + ' · last move ' + esc(ago(r.last)) : '') + (s.what ? ' · ' + esc(String(s.what).slice(0, 80)) : '') + '</div></div>' +
+    (tel ? '<a class="btn call" href="tel:' + esc(tel) + '">📞 Call</a>' : '') + '</div>' +
+    (path.length ? '<div class="steps">' + path.map(p => '<span class="st on">' + esc(LABEL[p] || p) + '</span>').join('') + '</div>' : '') + '</div>';
+}
+function dropoff(cut) {
+  const byPage = {};
+  Object.values(DATA.steps).forEach(s => { const first = s.list[0]; if (!first || first.at < cut) return;
+    const p = first.page || 'website'; const pg = byPage[p] = byPage[p] || { visits: 0, reach: {} }; pg.visits++;
+    new Set(s.list.map(x => x.step)).forEach(st => pg.reach[st] = (pg.reach[st] || 0) + 1); });
+  const pages = Object.keys(byPage).sort((a, b) => byPage[b].visits - byPage[a].visits);
+  if (!pages.length) return '<div class="card muted">No visits tracked yet — tracking started 30 Dec 2026.</div>';
+  return pages.map(p => { const pg = byPage[p], sts = Object.keys(pg.reach).sort((a, b) => (ORDER[a] ?? 99) - (ORDER[b] ?? 99));
+    return '<div class="card"><b>' + esc(PAGE(p)) + '</b> <span class="sub">' + pg.visits + ' visit' + (pg.visits === 1 ? '' : 's') + '</span><table>' +
+      sts.map(st => { const c = pg.reach[st], pc = Math.round(c / pg.visits * 100);
+        return '<tr><td style="width:38%">' + esc(LABEL[st] || st) + '</td><td><div class="bar"><i style="width:' + pc + '%"></i></div></td><td class="n">' + c + ' · ' + pc + '%</td></tr>'; }).join('') + '</table></div>'; }).join('');
+}
+signIn();
+</script></body></html>
