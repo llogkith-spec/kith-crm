@@ -2100,6 +2100,8 @@ var AP_FUNNEL_RULES = [
   ['price-recovery', /\b(recovery|tow(ed|ing)?|broken? ?down|stranded|jump ?start)\b/i],   // 28 Dec (Logan): recovery is priced on the spot online too (urgent ones still go to a person)
   ['we-buy-your-car', /\b(sell(ing)?|buy) (you |u )?(my|our|this) (car|van|vehicle)\b/i],
   ['price-hire', /\b(hire|rent|rental)\b.{0,25}\b(van|car|vehicle)\b|\b(van|car) (hire|rental)\b/i],
+  // 30 Dec 2026 (Logan): alloy REFURBS are bodywork; only NEW alloys are the cosmetic page
+  ['price-bodywork', /\b(refurb\w*|scuff\w*|kerb\w*|curb\w*)\b.{0,25}\b(alloys?|wheels?|rims?)\b|\b(alloys?|wheels?|rims?)\b.{0,25}\b(refurb\w*|scuff\w*|kerb\w*|curb\w*)\b/i],
   ['price-cosmetic', /star ?light|headliner|coilover|lowering spring|lowered|body ?kit|\balloys?\b/i],   // 27 Dec 2026 (Logan): cosmetic page
   ['price-bodywork', /body ?work|\bpanel\b|bumper|\bwing\b|respray|\bpaint|\bdents?\b|\bdented\b|scratch|scuff|bonnet|tailgate/i],
   ['price-tuning', /re-?map|\bstage ?[12]\b|tuning/i],
@@ -2115,7 +2117,7 @@ var AP_FUNNEL_NO = [
   ['window tinting', /\btint(s|ing|ed)?\b/i, ''],
   ['electrical work', /\b(electrical (fault|problem|issue|work)|wiring|auto ?electric(al|ian)?)\b/i, ''],
   ['DPF, AdBlue or coding work', /\bdpf\b|ad ?blue|\bcoding\b|\begr (delete|removal)\b/i, 'We do Stage 1 and Stage 2 remaps if that helps: https://www.kithcars.com/price-tuning'],
-  ['repairs to bent, buckled or cracked alloys', /\b(bent|buckled|cracked|warped)\b.{0,20}\b(alloys?|wheels?|rims?)\b/i, 'We can refurbish scuffed or kerbed alloys: https://www.kithcars.com/price-cosmetic'],
+  ['repairs to bent, buckled or cracked alloys', /\b(bent|buckled|cracked|warped)\b.{0,20}\b(alloys?|wheels?|rims?)\b/i, 'We can refurbish scuffed or kerbed alloys: https://www.kithcars.com/price-bodywork'],
   ['roadside repairs', /\broad ?side (assistance|repair|fix|call ?out)\b|\bmobile mechanic\b|\bcome (out )?to (me|fix)\b/i, 'We can recover the car to us or anywhere you like, priced on the spot: https://www.kithcars.com/price-recovery'],
   ['paintless dent removal', /\bpaintless\b|\bpdr\b/i, 'We straighten the dent and paint the panel instead: https://www.kithcars.com/price-bodywork']
 ];
