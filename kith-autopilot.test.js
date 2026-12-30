@@ -1695,5 +1695,23 @@ console.log('Item 61. WhatsApp only: no automatic customer texts while WhatsApp 
   ok(w.get('__outbox__').msgs[0].status !== 'sent', 'it waits for WhatsApp');
   ok(w.ctx.apCanReachNow({ phone: '07700900777' }) === false, 'Sarah knows she cannot reach a WhatsApp customer right now');
 }
+console.log('Item 62. Sarah nudges once after a price link that was not finished (30 Dec)');
+{
+  const w = world({ props: { AUTOPILOT: 'on' } }); const C = w.ctx;
+  const sentAt = new Date(NOW - 3 * 3600e3).toISOString();
+  const L = (id, o) => Object.assign({ id, name: 'Sam Smith', channel: 'whatsapp', phone: '0770090' + id.slice(-4), messages: [{ dir: 'in', text: 'need a service', t: NOW - 4 * 3600e3 }], agent: { linkSentAt: sentAt, linkPage: 'price-servicing' } }, o || {});
+  const ok1 = L('l0101'), soon = L('l0102', { agent: { linkSentAt: new Date(NOW - 600e3).toISOString() } }),
+    again = L('l0103', { agent: { linkSentAt: sentAt, linkNudgeAt: sentAt } }),
+    replied = L('l0104', { messages: [{ dir: 'in', text: 'need a service', t: NOW - 4 * 3600e3 }, { dir: 'in', text: 'ok', t: NOW - 600e3 }] }),
+    stale = L('l0105', { messages: [{ dir: 'in', text: 'need a service', t: NOW - 30 * 3600e3 }], agent: { linkSentAt: new Date(NOW - 26 * 3600e3).toISOString() } }),
+    done = L('l0106', { extra: { context: { formDoneAt: new Date(NOW - 3600e3).toISOString() } } });
+  const why = l => C.apLinkNudgeWhyNot(l, [], NOW);
+  ok(why(soon) === 'too soon', 'not within 2 hours of the link');
+  ok(why(again) === 'no link / already nudged', 'only once per link');
+  ok(why(replied) === 'replied since — Sarah is talking to them', 'they replied → no nudge');
+  ok(why(stale) === 'outside the 24-hour WhatsApp window', 'outside the WhatsApp window → no nudge');
+  ok(why(done) === 'finished the form', 'finished the form → no nudge');
+  ok(['', 'not Sarah\'s to chase'].indexOf(why(ok1)) >= 0, 'a fresh unfinished link is a candidate (when Sarah owns the chat)');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

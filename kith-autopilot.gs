@@ -281,6 +281,7 @@ function autopilotRun() {
     if (apOn('AP_FOLLOWUP')) apStepFollowUp(out, now);
     apSafe(function () { apStepBodyWinback(out, now); });   // 28 Dec: old bodywork enquiries that never booked → bodywork price page (tracked link)
     apSafe(function () { apStepLinkOpens(out, now); });     // 28 Dec: who opened a tracked website link
+    apSafe(function () { apStepLinkNudge(out, now); });     // 30 Dec: Sarah guides people who were sent a price link and didn't finish
     // 30 Nov 2026: the AI manager (kith-manager.gs) — chases staff, asks Logan, sends the reports
     // 8 Dec 2026 (live: "Service invoked too many times for one day: urlfetch" — everything stopped): Joseph's full
     // pass reads ~13 rows each time. Now every 2 minutes in the day and every 10 at night (21:30–07:00). Staff replies
@@ -606,6 +607,60 @@ function apStepBodyWinback(out, now) {
   });
   apQueue(send);
   out.bodyWinback = send.length;
+}
+// 30 Dec 2026 (Logan: "can Sarah guide customers to go through the links?"): ONE friendly nudge per link, from Sarah,
+// to someone she sent a price-page link who hasn't finished it. 2 h after the link, no reply since, still inside
+// WhatsApp's 24-hour window (they messaged us in the last 23 h), Mon–Sat 9am–7pm. What she says depends on how far they
+// got on the page (the website's __lf_<ref>_<step>__ rows): not opened → "did it come through?"; started → "pick up where
+// you left off, or ask me". Script Property AP_LINK_NUDGE = off stops it.
+var AP_LINK_NUDGE_AFTER_MS = 2 * 3600e3;
+function apLinkNudgeWhyNot(l, leads, now) {
+  var a = (l && l.agent) || {};
+  if (!a.linkSentAt || a.linkNudgeAt) return 'no link / already nudged';
+  var sent = Date.parse(a.linkSentAt) || 0;
+  if (!sent || now - sent < AP_LINK_NUDGE_AFTER_MS) return 'too soon';
+  if (!apAgentOwns(l) || a.optedOut || a.declinedAt || a.handedOverAt || l.returningJobId) return 'not Sarah\'s to chase';
+  if (apFormDone(l, leads, now)) return 'finished the form';
+  var ins = (l.messages || []).filter(function (m) { return m && m.dir === 'in'; }), last = ins.length ? (ins[ins.length - 1].t || 0) : 0;
+  if (last > sent) return 'replied since — Sarah is talking to them';
+  if (!last || now - last > 23 * 3600e3) return 'outside the 24-hour WhatsApp window';
+  if (!apUkMobile(l.phone)) return 'no mobile';
+  return '';
+}
+function apStepLinkNudge(out, now) {
+  if (!apOn('AP_LINK_NUDGE')) return;
+  var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
+  if (wd === 7 || h < 9 || h >= 19) return;
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  var due = leads.filter(function (l) { return l && !apLinkNudgeWhyNot(l, leads, now); }).slice(0, 10);
+  if (!due.length) return;
+  var msgs = [], byLead = {};
+  due.forEach(function (l) {
+    var a = l.agent || {}, refs = [l.jobId, l.id].filter(Boolean).map(function (r) { return String(r).replace(/[^A-Za-z0-9-]/g, ''); });
+    var r = apSb('jobs?select=id&or=(' + refs.map(function (x) { return 'id.like.__lf_' + x + '_*'; }).join(',') + ')&limit=40');
+    var steps = (r && r.code < 300 && Array.isArray(r.data)) ? r.data.map(function (x) { return x.id; }) : [];
+    var fn = apFirst(apGreetName(l)), url = apFunnelUrl(a.linkPage || 'price-repairs', l);
+    var text = steps.length
+      ? 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. I can see you made a start on your price — you can pick up where you left off here: ' + url + ' . If anything on the page wasn\'t clear, just reply and I\'ll help.'
+      : 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. Just checking the link came through OK — it takes a couple of minutes and shows your price straight away: ' + url + ' . Any questions, just reply here.';
+    var m = apMsg({ kind: 'follow_up', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp'], idSuffix: '-ln' + String(l.id).replace(/\W/g, '').slice(-12), text: text });
+    msgs.push(m); byLead[l.id] = { m: m, started: steps.length > 0 };
+  });
+  var done = {};
+  apCasRow('__leads__', function (data) {
+    data = data || {};
+    data.leads = (data.leads || []).map(function (l) {
+      var x = l && byLead[l.id]; if (!x || apLinkNudgeWhyNot(l, data.leads, now)) return l;
+      l = JSON.parse(JSON.stringify(l)); l.agent = l.agent || {};
+      l.agent.linkNudgeAt = new Date(now).toISOString(); l.agent.linkNudge = x.started ? 'started' : 'not opened';
+      l.messages = (l.messages || []).concat([apThreadMsg(x.m)]).slice(-100);
+      done[l.id] = 1; return l;
+    });
+    return data;
+  });
+  var send = msgs.filter(function (m) { return done[m.leadId]; });
+  if (send.length) apQueue(send);
+  out.linkNudges = send.length;
 }
 // 28 Dec 2026: the website writes __lo_<tok>_<ms>__ when someone opens a tracked link (?k=…). Note it on the chat.
 function apStepLinkOpens(out, now) {
