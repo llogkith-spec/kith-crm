@@ -2724,6 +2724,22 @@ function setBoardTop(){
   }catch(e){}
 }
 window.addEventListener('resize',()=>{clearTimeout(window._btT);window._btT=setTimeout(setBoardTop,150);});
+// 30 Dec 2026 (Elvis via Logan: "when I add a job using the job intake link, it does not reflect immediately like it used
+// to on the CRM — I have to search the reg"). Since 26 Dec the board shows one pipeline, so a new job that belongs to a
+// different service (or a stage this view hides) never appeared. Now any job added in the last 24 h that this board
+// isn't showing sits in a strip above the board, saying which pipeline it went to. Tap it to open.
+function renderNewElsewhere(board){
+  let s=document.getElementById('new-elsewhere');
+  if(!s){s=document.createElement('div');s.id='new-elsewhere';board.parentElement.insertBefore(s,board);}
+  const cut=Date.now()-24*3600e3,ms=v=>typeof v==='number'?v:(Date.parse(v||'')||0);
+  const shown=j=>(!SVC_LINE||svcLineOf(j)===SVC_LINE)&&(typeof stageInView!=='function'||stageInView(j.stage));
+  const list=jobs.filter(j=>j&&!j.mergedInto&&j.stage==='intake'&&ms(j.stageAt)>cut&&!shown(j)).sort((a,b)=>ms(b.stageAt)-ms(a.stageAt)).slice(0,10);
+  if(!list.length){s.innerHTML='';s.style.display='none';return;}
+  const lineName=k=>((SVC_LINES.find(x=>x[0]===k)||[k,k])[1]||'other');
+  s.style.cssText='display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 10px;margin:4px 0;background:#fff7e6;border:1px solid #f5c26b;border-radius:10px;font:600 12px system-ui';
+  s.innerHTML='<span>\ud83c\udd95 Just added — not on this board (tap to open):</span>'+list.map(j=>'<button onclick="openJob(\''+j.id+'\')" style="padding:4px 9px;border-radius:999px;border:1px solid #f5c26b;background:#fff;cursor:pointer;font:600 12px system-ui">'+
+    escHtml((j.reg||'No reg')+(j.name?' \u00b7 '+String(j.name).split(' ')[0]:''))+' \u2192 '+escHtml(lineName(svcLineOf(j)))+'</button>').join('');
+}
 function renderBoard(){
   try{renderSvcBar();}catch(e){}
   document.getElementById('cnt-all').textContent='('+jobs.length+')';
@@ -2737,6 +2753,7 @@ function renderBoard(){
   const _wrap=board.parentElement, _sl=_wrap?_wrap.scrollLeft:0, _sy=window.scrollY, _sx=window.scrollX;
   if(_wrap&&board.scrollWidth)board.style.minWidth=board.scrollWidth+'px';
   board.innerHTML='';
+  try{renderNewElsewhere(board);}catch(e){}
   const onCheckinTab=(currentFilter==='checkin');
   try{
     const n=jobs.filter(j=>ARRIVAL_FROM.includes(j.stage)&&arrivalDue(j)).length;
