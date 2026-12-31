@@ -112,6 +112,10 @@ var AP_TEMPLATES = {
     return ['kith_enquiry_received', [apFirst(ctx.lead ? ctx.lead.name : '')]];
   },
   agent_reply: function () { return null; },   // only ever sent inside the 24-hour window
+  still_there: function (m, ctx) {             // 31 Dec: "is this job still there?" outside the 24 h window → template {{1}} name, {{2}} link
+    var l = ctx.lead || {}, u = (String(m.text || '').match(/https:\/\/www\.kithcars\.com\/\S+/) || ['https://www.kithcars.com'])[0];
+    return ['kith_job_check', [apFirst(l.name || '') || 'there', u]];
+  },
   campaign: function (m, ctx) {                // 31 Dec: bodywork win-back → template {{1}} first name, {{2}} the tracked link
     var l = ctx.lead || {}, u = (String(m.text || '').match(/https:\/\/www\.kithcars\.com\/\S+/) || [AP_BW.url])[0];
     return [AP_BW.tpl, [apFirst(l.name || '') || 'there', u]];
@@ -286,6 +290,7 @@ function autopilotRun() {
     apSafe(function () { apStepBodyWinback(out, now); });   // 28 Dec: old bodywork enquiries that never booked → bodywork price page (tracked link)
     apSafe(function () { apStepLinkOpens(out, now); });     // 28 Dec: who opened a tracked website link
     apSafe(function () { apStepLinkNudge(out, now); });     // 30 Dec: Sarah guides people who were sent a price link and didn't finish
+    apSafe(function () { apStepStillThere(out, now); });    // 31 Dec: "is this job still there?" to work enquiries that went quiet
     // 30 Nov 2026: the AI manager (kith-manager.gs) — chases staff, asks Logan, sends the reports
     // 8 Dec 2026 (live: "Service invoked too many times for one day: urlfetch" — everything stopped): Joseph's full
     // pass reads ~13 rows each time. Now every 2 minutes in the day and every 10 at night (21:30–07:00). Staff replies
@@ -614,6 +619,66 @@ function apStepBodyWinback(out, now) {
   apQueue(send);
   out.bodyWinback = send.length;
 }
+// 31 Dec 2026 (Logan: "Sarah must go through each WhatsApp… if they haven't converted, send 'hey, is this job still
+// there?'… and if they haven't gone through the link, they have to go through the link"). ONE check-in per chat: a real
+// work enquiry (triage), not booked / no finished form, our message was the last word, 2 days of silence, enquiry no older
+// than 21 days. Carries the right price-page link (the one Sarah sent, else the page for the job). Inside WhatsApp's 24 h
+// window it goes as text; outside, as the approved template kith_job_check (AP_TEMPLATES.still_there). Mon–Sat 10–18.
+// Their reply ("no, sorted it" / "yes") goes back to Sarah like any message. Script Property AP_STILL_THERE = off stops it.
+function apStillThereWhyNot(l, leads, now) {
+  var a = (l && l.agent) || {}, tr = (l && l.triage) || {};
+  if (!l || l.channel !== 'whatsapp') return 'not WhatsApp';
+  if (a.stillThereAt) return 'already asked';
+  if (tr.is_work_enquiry === false || l.junk) return 'not a work enquiry';
+  if (a.optedOut || a.declinedAt || a.handedOverAt || l.returningJobId) return 'not Sarah\'s to chase';
+  if (apFormDone(l, leads, now)) return 'finished the form';
+  if (l.state === 'job' || l.state === 'booked' || l.state === 'won' || l.state === 'lost') return 'already a job / closed';
+  var ms = (l.messages || []).filter(Boolean); if (!ms.length) return 'no messages';
+  var ins = ms.filter(function (m) { return m.dir === 'in'; });
+  if (!ins.length) return 'they never wrote';
+  if (now - (ins[0].t || 0) > 21 * 864e5) return 'older than 21 days';
+  var last = ms[ms.length - 1];
+  if (last.dir === 'in') return 'they spoke last — Sarah answers that';
+  if (now - (last.t || 0) < 2 * 864e5) return 'not quiet for 2 days yet';
+  if (!apUkMobile(l.phone)) return 'no mobile';
+  return '';
+}
+function apStepStillThere(out, now) {
+  if (!apOn('AP_STILL_THERE')) return;
+  var d = new Date(now), h = parseInt(apLondon(d, 'H'), 10), wd = parseInt(apLondon(d, 'u'), 10);
+  if (wd === 7 || h < 10 || h >= 18) return;
+  var leads = (apGetRow('__leads__').data || {}).leads || [];
+  var due = leads.filter(function (l) { return !apStillThereWhyNot(l, leads, now); }).slice(0, 15);
+  if (!due.length) return;
+  var byLead = {}, msgs = [];
+  due.forEach(function (l) {
+    var a = l.agent || {}, fn = apFirst(apGreetName(l));
+    var said = (l.messages || []).filter(function (m) { return m && m.dir === 'in'; }).map(function (m) { return m.text || ''; }).join(' ');
+    var page = a.linkPage || apFunnelPage(said) || 'price-repairs', url = apFunnelUrl(page, l);
+    var what = String((l.triage && (l.triage.summary || l.triage.job)) || '').replace(/\s+/g, ' ').slice(0, 60);
+    var text = 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. Is ' + (what ? 'the ' + what.toLowerCase().replace(/[.!]+$/, '') : 'your job') +
+      ' still something you need? You can get your price in a couple of minutes here: ' + url + ' — or just reply and I\'ll help.';
+    var m = apMsg({ kind: 'still_there', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp'], idSuffix: '-st' + String(l.id).replace(/\W/g, '').slice(-12), text: text });
+    msgs.push(m); byLead[l.id] = { m: m, page: page };
+  });
+  var done = {};
+  apCasRow('__leads__', function (data) {
+    data = data || {};
+    data.leads = (data.leads || []).map(function (l) {
+      var x = l && byLead[l.id]; if (!x || apStillThereWhyNot(l, data.leads, now)) return l;
+      l = JSON.parse(JSON.stringify(l)); l.agent = l.agent || {};
+      l.agent.stillThereAt = new Date(now).toISOString();
+      if (!l.agent.linkSentAt) { l.agent.linkSentAt = l.agent.stillThereAt; l.agent.linkPage = x.page; }
+      l.messages = (l.messages || []).concat([apThreadMsg(x.m)]).slice(-100);
+      done[l.id] = 1; return l;
+    });
+    return data;
+  });
+  var send = msgs.filter(function (m) { return done[m.leadId]; });
+  if (send.length) apQueue(send);
+  out.stillThere = send.length;
+}
+
 // 30 Dec 2026 (Logan: "can Sarah guide customers to go through the links?"): ONE friendly nudge per link, from Sarah,
 // to someone she sent a price-page link who hasn't finished it. 2 h after the link, no reply since, still inside
 // WhatsApp's 24-hour window (they messaged us in the last 23 h), Mon–Sat 9am–7pm. What she says depends on how far they

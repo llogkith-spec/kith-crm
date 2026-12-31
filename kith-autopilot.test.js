@@ -1714,5 +1714,18 @@ console.log('Item 62. Sarah nudges once after a price link that was not finished
   ok(why(done) === 'finished the form', 'finished the form → no nudge');
   ok(['', 'not Sarah\'s to chase'].indexOf(why(ok1)) >= 0, 'a fresh unfinished link is a candidate (when Sarah owns the chat)');
 }
+console.log('Item 63. "Is this job still there?" once, to quiet unconverted WhatsApp enquiries (31 Dec)');
+{
+  const w = world({ props: { AUTOPILOT: 'on' } }); const C = w.ctx;
+  const L = (id, o) => Object.assign({ id, name: 'Sam Smith', channel: 'whatsapp', phone: '0770090' + id.slice(-4), state: 'new',
+    messages: [{ dir: 'in', text: 'need my brakes done', t: NOW - 4 * 864e5 }, { dir: 'out', text: 'Here is your link', t: NOW - 3 * 864e5 }], agent: {} }, o || {});
+  const why = l => C.apStillThereWhyNot(l, [], NOW);
+  ok(['', 'not Sarah\'s to chase'].indexOf(why(L('l0201'))) >= 0, 'quiet 3 days after our reply → candidate');
+  ok(why(L('l0202', { agent: { stillThereAt: 'x' } })) === 'already asked', 'only once per chat');
+  ok(why(L('l0203', { messages: [{ dir: 'in', text: 'brakes', t: NOW - 864e5 }] })) === 'they spoke last — Sarah answers that', 'they spoke last → no check-in');
+  ok(why(L('l0204', { messages: [{ dir: 'in', text: 'brakes', t: NOW - 30 * 864e5 }, { dir: 'out', text: 'x', t: NOW - 29 * 864e5 }] })) === 'older than 21 days', 'old enquiries left alone');
+  ok(why(L('l0205', { state: 'job' })) === 'already a job / closed', 'converted → no check-in');
+  ok(why(L('l0206', { messages: [{ dir: 'in', text: 'brakes', t: NOW - 2 * 864e5 }, { dir: 'out', text: 'x', t: NOW - 864e5 }] })) === 'not quiet for 2 days yet', 'waits 2 days');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
