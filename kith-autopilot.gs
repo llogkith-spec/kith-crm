@@ -112,6 +112,10 @@ var AP_TEMPLATES = {
     return ['kith_enquiry_received', [apFirst(ctx.lead ? ctx.lead.name : '')]];
   },
   agent_reply: function () { return null; },   // only ever sent inside the 24-hour window
+  campaign: function (m, ctx) {                // 31 Dec: bodywork win-back → template {{1}} first name, {{2}} the tracked link
+    var l = ctx.lead || {}, u = (String(m.text || '').match(/https:\/\/www\.kithcars\.com\/\S+/) || [AP_BW.url])[0];
+    return [AP_BW.tpl, [apFirst(l.name || '') || 'there', u]];
+  },
   late: function (m, ctx) {
     var j = ctx.job || {};
     return ['kith_booking_late', [apFirst(j.name || ''), m.bookedTime ? apNiceTime(m.bookedTime) : 'today']];
@@ -536,7 +540,9 @@ function apFollowAsk(list, now) {
 // __lo_<tok>_…__), apStepLinkOpens notes it on the chat; opens.html lists who was sent it, who opened, who booked.
 // Mon–Sat 10:00–18:00, 20 a run, 120 a day. Never: STOP'd, quiet/junk/deleted, staff, suppliers, booked/done on that
 // number, chats active in the last 3 days, or anyone already sent it. Off: AP_BW.on = false (or Script Property AP_BW = off).
-var AP_BW = { on: true, perRun: 20, perDay: 120, quietDays: 3, row: '__bwcamp__',
+// 31 Dec 2026 (Logan): win-back goes as an APPROVED TEMPLATE (kith_bodywork_winback). Paused until Meta approves it —
+// free text to people outside the 24-hour window just fails and counts against the number. Logan says "approved" → on: true.
+var AP_BW = { on: false, tpl: 'kith_bodywork_winback', perRun: 20, perDay: 120, quietDays: 3, row: '__bwcamp__',
   url: 'https://www.kithcars.com/price-bodywork',
   re: /body ?work|\bpanels?\b|bumper|\bwing\b|respray|\bpaint|\bdents?\b|\bdented\b|scratch|scuff|bonnet|tailgate|smart repair|accident damage/i };
 function apBwWhyNot(l, now, stageOf) {

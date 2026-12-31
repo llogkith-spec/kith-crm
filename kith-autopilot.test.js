@@ -1657,6 +1657,7 @@ console.log('Item 60. Old bodywork chats → one tracked text to the bodywork pa
 {
   const w = world({ props: { AUTOPILOT: 'on', TWILIO_SID: 'AC1', TWILIO_TOKEN: 't', TWILIO_FROM: '+447700900999' } });
   const C = w.ctx; let u = 0; C.Utilities.getUuid = () => 'abcdef0123456789'.slice(0, 6) + String(1000 + (u++));
+  ok(C.AP_BW.on === false, '31 Dec: win-back is paused in code until the template is approved'); C.AP_BW.on = true;   // the rest tests it as if approved
   const old = NOW - 20 * 864e5, so = () => '';
   const L = (id, txt, o) => Object.assign({ id, name: 'Sam Smith', phone: '0770090' + id.slice(-4), messages: [{ dir: 'in', text: txt, t: old }] }, o || {});
   const body = L('l0001', 'how much to respray my bumper'), mech = L('l0002', 'need brakes'), stop = L('l0003', 'scratch on door', { agent: { optedOut: true } }),
