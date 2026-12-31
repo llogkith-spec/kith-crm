@@ -3,6 +3,7 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
+- 31 Dec: create template **kith_job_check** in WhatsApp Manager → Message templates (Utility or Marketing, English UK): "Hi {{1}}, it's Sarah from KITH Cars. Is your job still something you need? You can get your price in a couple of minutes here: {{2}} — or just reply and I'll help." Until it's approved, check-ins only reach people who messaged in the last 24 h.
 - 31 Dec: create template **kith_bodywork_winback** in WhatsApp Manager → Message templates (Marketing, English UK). Body: "Hi {{1}}, it's Sarah from KITH Cars. You asked us about bodywork a while back — you can now get an instant price for your car online: {{2}} Any questions, just reply here." + a quick-reply button "Stop". Tell Claude when it's approved.
 - **30 Dec — BIGGEST: the WhatsApp on Logan's phone isn't linked to the system.** Only 1–2 WhatsApps a day reach __leads__ (last 2 weeks), and no phone-app echoes at all, while his phone has 25+ unread chats — so Sarah never sees most WhatsApp customers (e.g. a bumper-scratch enquiry 29 Dec 21:23 never arrived). Logan: WhatsApp Manager → Phone numbers — make sure the number there is the one on his phone's WhatsApp Business app, and connect the app (coexistence) so app + system stay in sync.
 - 30 Dec: open **links.html** on your phone, sign in, tap "🔔 Buzz me" and add it to your home screen — it buzzes while it's open.
@@ -145,6 +146,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - Relay is **v8** (old header said v6 — fixed). Joseph is **v3.2** (old header said v2.0 — fixed).
 
 ## Decisions
+- 31 Dec (Logan: "if they haven't converted, send 'hey, is this job still there?'… and they have to go through the link"): `apStepStillThere` — ONE check-in per WhatsApp work enquiry that isn't a job / hasn't finished the form, where our message was last and they've been quiet 2 days (enquiry ≤ 21 days old), Mon–Sat 10–18, with the right price-page link. Outside the 24-h window it goes as template **kith_job_check** ({{1}} name, {{2}} link). Script Property `AP_STILL_THERE = off` stops it.
 - 31 Dec (Logan, voice): **ONE parts agent for every supplier**, prices feed straight into the job's range (same mid-to-top +40% rule as GSF): body kits → CT Carbon (+10%, live on the website already); mechanical → GSF public site; body panels → SVA / Part Panel / Panel Direct; main dealer when the part is dealer-only. Tyres → Croydon Pearly Tyres price list (no website found — Logan to send their list; until then van tyres = car ×1.25). Build order: GSF first (needs Logan's computer online to test), then body-panel suppliers (likely need trade logins Logan signs in to himself).
 - 31 Dec (Logan): bodywork win-back goes as an **approved WhatsApp template** `kith_bodywork_winback` ({{1}} first name, {{2}} tracked link). `AP_BW.on = false` until Meta approves it — then flip to true.
 - 31 Dec (Logan, voice): **GSF parts prices** — the agent reads GSF's PUBLIC website retail price (not trade login, not discount-code prices) and puts it **straight onto the job** (no approve step). The customer parts range = **mid to top** (Logan, 31 Dec, final): when GSF shows several parts that fit, low = the **mid-range** part's price, high = the **most expensive** part's price **+40%**. E.g. pads at £30 / £45 / £70 → £45 to £98. One part only → that price to +40%. Not built yet — needs testing against gsfcarparts.com from Logan's computer (it may block automatic lookups; fallback = a "Check GSF" button opening the search).
@@ -427,6 +429,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+31 Dec: Sarah asks once 'is this job still something you need?' with the right price link, 2 days after a WhatsApp enquiry goes quiet without converting (Logan).
 31 Dec: bodywork win-back paused; will send as template kith_bodywork_winback once Meta approves it (Logan).
 30 Dec: job card link progress also finds links Sarah sent before the job existed (by the chat's lead id).
 30 Dec: job card 🔗 Website funnel box shows not opened / stopped at <step> / finished, live from the website (Logan).
