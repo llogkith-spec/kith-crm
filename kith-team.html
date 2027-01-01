@@ -245,11 +245,14 @@ async function loadRoom(first) {
   try {
     if (!STAFF.length) { try { WA = WA || await findWa(); } catch (e) {} }
     const [r, o] = await Promise.all([get('jobs?id=eq.__room__&select=data->msgs'), get('jobs?id=eq.__outbox__&select=data->msgs')]);
-    const since = Date.now() - 2 * 864e5, nameOf = wa => { const p = STAFF.filter(x => x && intl(x.wa) === intl(wa))[0]; return p ? (p.name === KithCore.BOSS ? 'Logan' : p.name) : ''; };
+    const since = Date.now() - 864e5, nameOf = wa => { const p = STAFF.filter(x => x && intl(x.wa) === intl(wa))[0]; return p ? (p.name === KithCore.BOSS ? 'Logan' : p.name) : ''; };
     const msgs = ((r[0] && r[0].msgs) || []).filter(m => m && m.t > Date.now() - 14 * 864e5).map(m => Object.assign({ kind: 'room' }, m));
     ((o[0] && o[0].msgs) || []).forEach(m => { if (m && TEAM_KINDS.indexOf(m.kind) >= 0 && (m.t || 0) > since) {
       const by = m.by && m.by !== 'Autopilot' ? m.by : (/— Aisha/.test(m.text) || /^💷/.test(m.text) ? 'Aisha' : /^💬|Sarah/.test(m.text) && m.kind === 'staff_ping' ? 'Sarah' : 'Joseph');
-      msgs.push({ kind: 'feed', t: m.t, by: by + ' → ' + (nameOf(m.to) || 'team'), text: m.text }); } });
+      // the same ping sent to several people shows once: "Sarah → Ali, Elvis"
+      const who = nameOf(m.to) || 'team', twin = msgs.filter(x => x.kind === 'feed' && x.from === by && x.text === m.text && Math.abs(x.t - m.t) < 30 * 60e3)[0];
+      if (twin) { if (twin.to.indexOf(who) < 0) twin.to.push(who); twin.by = by + ' → ' + twin.to.join(', '); }
+      else msgs.push({ kind: 'feed', t: m.t, from: by, to: [who], by: by + ' → ' + who, text: m.text }); } });
     msgs.sort((a, b) => a.t - b.t);
     const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     if (!msgs.length) { el.innerHTML = '<div class="empty">Nothing yet. Say hello to the team 👋</div>'; return; }
@@ -324,9 +327,10 @@ async function pipelineJobs() {
   if (JOBS_CACHE && Date.now() - JOBS_AT < 120000) return JOBS_CACHE;
   const f = ['stage', 'name', 'reg', 'make', 'model', 'work', 'line', 'sub', 'notes', 'custType', 'isB2B', 'fleetAccount', 'stageAt', 'quote', 'deleted', 'mergedInto', 'jobNo', 'phone']
     .map(k => k + ':data->>' + k).join(',');
-  const rows = await get('jobs?select=id,' + f + '&id=not.like.__*&limit=3000');
+  let rows = [];   // the API gives at most 1000 rows a call
+  for (let off = 0; off < 10000; off += 1000) { const part = await get('jobs?select=id,' + f + '&order=id&limit=1000&offset=' + off); rows = rows.concat(part); if (part.length < 1000) break; }
   const wk = Date.now() - 7 * 864e5;
-  JOBS_CACHE = rows.filter(j => j && !j.deleted && !j.mergedInto && j.stage && (j.stage !== 'lost' || (+j.stageAt || 0) > wk));
+  JOBS_CACHE = rows.filter(j => j && String(j.id).indexOf('__') !== 0 && !j.deleted && !j.mergedInto && j.stage && (j.stage !== 'lost' || (+j.stageAt || 0) > wk));
   JOBS_AT = Date.now(); return JOBS_CACHE;
 }
 const noLogs = (k, v) => (k === 'log' || k === 'qdosHistory' || k === 'photos' || k === 'form' || /^(image|dataUrl|pdf)$/i.test(k)) ? undefined : v;
@@ -355,7 +359,7 @@ async function askSvc(k, history) {
   const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, redirect: 'follow',
     body: JSON.stringify({ action: 'ai', secret: cfg.secret, payload: { max_tokens: 900, system, messages: history.slice(-12) } }) });
   const d = await res.json().catch(() => ({}));
-  if (!d.ok) throw new Error(d.error || ('relay ' + res.status));
+  if (!d.ok) throw new Error(/x-api-key|authentication|401/i.test(d.error || '') ? 'the AI key on the relay is wrong or expired — Logan needs to put a new ANTHROPIC_API_KEY in the relay\'s Script Properties' : (d.error || ('relay ' + res.status)));
   const t = (d.content || []).map(c => c.text || '').join('').trim() || d.text || '';
   if (!t) throw new Error('no answer');
   return t;
