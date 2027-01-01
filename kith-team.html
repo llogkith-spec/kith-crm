@@ -4,8 +4,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="KITH Team">
 <meta name="theme-color" content="#ffffff">
-<title>KITH Team — Joseph &amp; Aisha</title>
+<title>KITH Team — room, Joseph, Aisha &amp; service AIs</title>
 <script src="kith-core.js?v=20261208"></script>
+<script src="kith-lines.js?v=20270101"></script>
 <style>
   :root{--gold:#a9842a;--bg:#f6f7f9;--card:#ffffff;--line:#dfe2e7;--ink:#16181d;--dim:#5f6672;--me:#e8f5ec;--red:#c8372d}
   *{box-sizing:border-box}
@@ -37,14 +38,21 @@
   .send textarea{flex:1;resize:none;height:44px;max-height:140px;padding:10px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:10px;font:inherit}
   .send button{background:var(--gold);color:#fff;border:0;border-radius:10px;padding:0 16px;font-weight:700;font-size:15px}
   .send button:disabled{opacity:.5}
-  #tabs button{background:#fff;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px}
+  #tabs button{background:#fff;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
+  #tabs{overflow-x:auto}
+  .svc{display:flex;gap:6px;overflow-x:auto;margin-bottom:6px;padding-bottom:2px}
+  .svc button{background:#fff;border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 10px;font-size:13px;white-space:nowrap}
+  .svc button.on{background:var(--gold);color:#fff;border-color:var(--gold);font-weight:700}
+  .m.ai{background:#f4f1ff;border-color:#d9d1f7}
+  .m.feed{background:#fbfbfb;border-style:dashed;font-size:13.5px}
+  .hint{font-size:12px;color:var(--dim);margin-bottom:6px}
 </style></head>
 <body>
 <header><h1>🧭 KITH Team</h1><span class="who" id="me"></span><button id="out" style="display:none" onclick="logout()">Switch</button></header>
 
 <div id="gate">
-  <div style="font-weight:700;margin-bottom:6px">Talk to Joseph &amp; Aisha</div>
-  <div style="color:var(--dim);font-size:13px;margin-bottom:8px">Their messages to you show here, and your replies go straight to them — same as WhatsApp.</div>
+  <div style="font-weight:700;margin-bottom:6px">KITH Team</div>
+  <div style="color:var(--dim);font-size:13px;margin-bottom:8px">The team room everyone reads, your chat with Joseph &amp; Aisha, and an AI for each service.</div>
   <select id="who"></select>
   <input id="pin" type="password" inputmode="numeric" placeholder="Your PIN">
   <div id="err"></div>
@@ -52,11 +60,13 @@
 </div>
 
 <div id="app">
-  <div id="tabs" style="display:none;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line,#dfe2e7)"><button id="tbMe" class="on" onclick="view('')">My chat</button><button id="tbAll" onclick="view('all')">👀 Everyone's chats</button></div>
+  <div id="tabs" style="display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line,#dfe2e7)"><button id="tbRoom" class="on" onclick="view('room')">📣 Team room</button><button id="tbMe" onclick="view('')">🧭 Joseph &amp; Aisha</button><button id="tbAi" onclick="view('ai')">🤖 Service AIs</button><button id="tbAll" style="display:none" onclick="view('all')">👀 Everyone's chats</button></div>
   <div id="note">Tip: Share → <b>Add to Home Screen</b> to keep this like an app. Keep it open to get alerts.</div>
   <div id="thread"><div class="empty">Loading…</div></div>
   <footer>
-    <div class="to"><button id="toJ" class="on" onclick="setTo('Joseph')">🧭 Joseph</button><button id="toA" onclick="setTo('Aisha')">💷 Aisha</button></div>
+    <div class="hint" id="roomHint" style="display:none">Everyone sees this — all staff and the AIs. Type <b>@Joseph</b> or <b>@Aisha</b> to send it to them too, or <b>@Bodywork</b>, <b>@Accident</b>, <b>@Mechanical</b>… to ask that service's AI here.</div>
+    <div class="svc" id="svcBar" style="display:none"></div>
+    <div class="to" id="toBar"><button id="toJ" class="on" onclick="setTo('Joseph')">🧭 Joseph</button><button id="toA" onclick="setTo('Aisha')">💷 Aisha</button></div>
     <div class="send"><textarea id="txt" placeholder="Message Joseph…"></textarea><button id="sendb" onclick="send()">Send</button></div>
   </footer>
 </div>
@@ -70,7 +80,7 @@
 // they don't also go out on WhatsApp later.
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY };
 const TEAM_KINDS = ['manager', 'staff_ping'];
-let ME = null, WA = '', TO = 'Joseph', LAST = 0, SEEN_MAX = 0, VIEW = '', STAFF = [];
+let ME = null, WA = '', TO = 'Joseph', LAST = 0, SEEN_MAX = 0, VIEW = 'room', STAFF = [], SVC = 'bodywork', ROOM_LAST = 0;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const link = s => esc(s).replace(/https?:\/\/[^\s<]+/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>');
 const intl = n => { n = String(n || '').replace(/\D/g, ''); return n.indexOf('0') === 0 ? '44' + n.slice(1) : n; };
@@ -109,8 +119,9 @@ async function start() {
   document.getElementById('gate').style.display = 'none'; document.getElementById('app').style.display = 'flex';
   document.getElementById('me').textContent = myName(); document.getElementById('out').style.display = '';
   try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
-  if (ME === KithCore.BOSS) document.getElementById('tabs').style.display = 'flex';
-  await load(true); setInterval(() => VIEW ? showAll(VIEW === 'all' ? '' : VIEW) : load(), 20000);
+  if (ME === KithCore.BOSS) document.getElementById('tbAll').style.display = '';
+  drawSvcBar(); view('room');
+  setInterval(() => VIEW === 'room' ? loadRoom() : VIEW === 'ai' ? null : VIEW ? showAll(VIEW === 'all' ? '' : VIEW) : load(), 20000);
 }
 async function findWa() {
   const m = await get('jobs?id=eq.__manager__&select=data->staff');
@@ -129,9 +140,17 @@ async function threadOf(wa, rows) {
 }
 // 10 Dec 2026 (Logan: "so I can see who's messaging who"): Logan sees every team member's chat with Joseph, Aisha and Sarah
 function view(v) {
-  VIEW = v; document.getElementById('tbMe').classList.toggle('on', !v); document.getElementById('tbAll').classList.toggle('on', !!v);
-  document.querySelector('#app footer').style.display = v ? 'none' : '';
-  if (!v) load(true); else showAll('');
+  VIEW = v;
+  document.getElementById('tbRoom').classList.toggle('on', v === 'room'); document.getElementById('tbMe').classList.toggle('on', !v);
+  document.getElementById('tbAi').classList.toggle('on', v === 'ai'); document.getElementById('tbAll').classList.toggle('on', v !== 'room' && v !== 'ai' && !!v);
+  const chat = v === 'room' || v === 'ai' || !v;
+  document.querySelector('#app footer').style.display = chat ? '' : 'none';
+  document.getElementById('roomHint').style.display = v === 'room' ? '' : 'none';
+  document.getElementById('svcBar').style.display = v === 'ai' ? 'flex' : 'none';
+  document.getElementById('toBar').style.display = !v ? 'flex' : 'none';
+  const t = document.getElementById('txt');
+  t.placeholder = v === 'room' ? 'Message everyone…' : v === 'ai' ? 'Ask the ' + svcLabel(SVC) + ' AI…' : 'Message ' + TO + '…';
+  if (v === 'room') loadRoom(true); else if (v === 'ai') loadAi(true); else if (!v) load(true); else showAll('');
 }
 async function showAll(wa) {
   const el = document.getElementById('thread');
@@ -178,6 +197,8 @@ function render(msgs, first) {
   if (newest) LAST = Math.max(LAST, newest.t);
 }
 async function send() {
+  if (VIEW === 'room') return sendRoom();
+  if (VIEW === 'ai') return sendAi();
   const box = document.getElementById('txt'), b = document.getElementById('sendb'); let text = box.value.trim(); if (!text || !WA) return;
   if (!/^(hi|hey|hello|morning)?[\s,]*(joseph|aisha)\b/i.test(text)) text = TO + ', ' + text;     // so it reaches the right one
   b.disabled = true;
@@ -194,6 +215,179 @@ async function send() {
   box.value = ''; await load(true);
 }
 document.getElementById('txt').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 700) { e.preventDefault(); send(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ME && !VIEW) load(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ME) { if (VIEW === 'room') loadRoom(); else if (!VIEW) load(); } });
+// ═══ 1 Jan 2027 (Logan: "one built-in communication for all staff and all agents that they must look at, so everyone is
+// on board with everything" + "an AI for each service so I can speak to it") ═══════════════════════════════════════════
+// 📣 TEAM ROOM — row __room__ { msgs: [{ t, by, text, ai }] }. Everyone logged in reads and writes it. Joseph / Aisha /
+// Sarah's team messages (outbox, last 2 days) show in it too, dashed, so everyone sees who was asked what.
+// @Joseph / @Aisha in a room message also drops it into your own chat with them (they read and answer it as usual).
+// @Bodywork, @Accident, @Mechanical … asks that service's AI, and its answer is posted in the room for everyone.
+// 🤖 SERVICE AIs — one chat per service line, private to you (row __svcchat__, key '<svc>|<name>'). Each AI reads that
+// service's live jobs when you ask, through the relay's Claude (action 'ai'). They are read-only: they say what to do and
+// where, they never change a job.
+const SVCS = [['service', '🛢 Servicing & MOT'], ['mechanical', '🔧 Mechanical'], ['bodywork', '🎨 Bodywork'], ['tyres', '🛞 Tyres'], ['exhaust', '💨 Exhaust'],
+  ['tuning', '⚡ Tuning'], ['fleet', '🏢 Fleet & trade'], ['amc', '🚗 Accident management'], ['recovery', '🚛 Recovery'], ['rentals', '🚐 Rentals'], ['cars', '🏷 Dealership']];
+const SVC_WORDS = { servicing: 'service', service: 'service', mot: 'service', mechanical: 'mechanical', mech: 'mechanical', bodywork: 'bodywork', body: 'bodywork', bodyshop: 'bodywork',
+  tyres: 'tyres', tyre: 'tyres', exhaust: 'exhaust', tuning: 'tuning', remap: 'tuning', fleet: 'fleet', trade: 'fleet', accident: 'amc', amc: 'amc', claims: 'amc',
+  recovery: 'recovery', rentals: 'rentals', rental: 'rentals', hire: 'rentals', dealership: 'cars', cars: 'cars', sales: 'cars' };
+const PIPE_SVCS = ['service', 'mechanical', 'bodywork', 'tyres', 'exhaust', 'tuning', 'fleet'];
+const svcLabel = k => ((SVCS.find(x => x[0] === k) || [])[1] || k).replace(/^\S+\s/, '');
+const svcIcon = k => ((SVCS.find(x => x[0] === k) || [])[1] || '🤖').split(' ')[0];
+const nowAt = t => new Date(t).toLocaleString('en-GB', { timeZone: 'Europe/London', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function drawSvcBar() {
+  document.getElementById('svcBar').innerHTML = SVCS.map(([k, l]) => '<button class="' + (k === SVC ? 'on' : '') + '" onclick="pickSvc(\'' + k + '\')">' + l + '</button>').join('');
+}
+function pickSvc(k) { SVC = k; drawSvcBar(); document.getElementById('txt').placeholder = 'Ask the ' + svcLabel(k) + ' AI…'; loadAi(true); }
+
+// ---- the room ---------------------------------------------------------------------------------------------------
+async function loadRoom(first) {
+  const el = document.getElementById('thread');
+  try {
+    if (!STAFF.length) { try { WA = WA || await findWa(); } catch (e) {} }
+    const [r, o] = await Promise.all([get('jobs?id=eq.__room__&select=data->msgs'), get('jobs?id=eq.__outbox__&select=data->msgs')]);
+    const since = Date.now() - 864e5, nameOf = wa => { const p = STAFF.filter(x => x && intl(x.wa) === intl(wa))[0]; return p ? (p.name === KithCore.BOSS ? 'Logan' : p.name) : ''; };
+    const msgs = ((r[0] && r[0].msgs) || []).filter(m => m && m.t > Date.now() - 14 * 864e5).map(m => Object.assign({ kind: 'room' }, m));
+    ((o[0] && o[0].msgs) || []).forEach(m => { if (m && TEAM_KINDS.indexOf(m.kind) >= 0 && (m.t || 0) > since) {
+      const by = m.by && m.by !== 'Autopilot' ? m.by : (/— Aisha/.test(m.text) || /^💷/.test(m.text) ? 'Aisha' : /^💬|Sarah/.test(m.text) && m.kind === 'staff_ping' ? 'Sarah' : 'Joseph');
+      // the same ping sent to several people shows once: "Sarah → Ali, Elvis"
+      const who = nameOf(m.to) || 'team', twin = msgs.filter(x => x.kind === 'feed' && x.from === by && x.text === m.text && Math.abs(x.t - m.t) < 30 * 60e3)[0];
+      if (twin) { if (twin.to.indexOf(who) < 0) twin.to.push(who); twin.by = by + ' → ' + twin.to.join(', '); }
+      else msgs.push({ kind: 'feed', t: m.t, from: by, to: [who], by: by + ' → ' + who, text: m.text }); } });
+    msgs.sort((a, b) => a.t - b.t);
+    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!msgs.length) { el.innerHTML = '<div class="empty">Nothing yet. Say hello to the team 👋</div>'; return; }
+    let html = '', d = '';
+    msgs.forEach(m => { const dd = dayOf(m.t); if (dd !== d) { d = dd; html += '<div class="day">' + esc(dd) + '</div>'; }
+      const mine = m.kind === 'room' && m.by === myName();
+      html += '<div class="m' + (mine ? ' me' : '') + (m.ai ? ' ai' : '') + (m.kind === 'feed' ? ' feed' : '') + '"><div class="by">' + esc(m.kind === 'feed' ? '🔔 ' + m.by : m.by) + '</div>' + link(m.text) + '<div class="t">' + hm(m.t) + '</div></div>'; });
+    el.innerHTML = html;
+    if (first || atEnd) el.scrollTop = el.scrollHeight;
+    const newest = msgs.filter(m => m.by !== myName()).slice(-1)[0];
+    if (newest && ROOM_LAST && newest.t > ROOM_LAST && document.visibilityState !== 'visible') { try { new Notification('KITH team — ' + newest.by, { body: String(newest.text).slice(0, 140) }); } catch (e) {} }
+    if (newest) ROOM_LAST = Math.max(ROOM_LAST, newest.t);
+  } catch (e) { if (first) el.innerHTML = '<div class="empty">Couldn\'t load — ' + esc(e.message) + '</div>'; }
+}
+async function postRoom(m) {
+  return casRow('__room__', d => { d.msgs = (d.msgs || []).concat([m]).slice(-600); return d; });
+}
+// a message into my own chat with Joseph or Aisha — exactly what the Joseph & Aisha tab sends
+async function toAgent(agent, text) {
+  if (!WA) WA = await findWa(); if (!WA) return false;
+  if (!new RegExp('^(hi|hey|hello|morning)?[\\s,]*' + agent + '\\b', 'i').test(text)) text = agent + ', ' + text;
+  const now = Date.now(), msg = { dir: 'in', t: now, at: nowAt(now), text, channel: 'app', msgId: 'app-' + now + '-' + Math.random().toString(36).slice(2, 6), by: myName(), viaRoom: true };
+  return casRow('__leads__', d => {
+    d.leads = d.leads || []; let l = d.leads.filter(x => x && intl(x.phone) === WA)[0];
+    if (!l) { l = { id: 'LDTEAM' + WA, phone: WA, name: myName(), channel: 'app', staff: true, t: now, messages: [] }; d.leads.push(l); }
+    l.messages = (l.messages || []).concat([msg]).slice(-250); l.lastIn = now; return d;
+  });
+}
+function mentions(text) {
+  const out = { agents: [], svcs: [] };
+  (String(text).match(/@([a-z]+)/gi) || []).forEach(w => { const k = w.slice(1).toLowerCase();
+    if (k === 'joseph' || k === 'aisha') { const a = k[0].toUpperCase() + k.slice(1); if (out.agents.indexOf(a) < 0) out.agents.push(a); }
+    else if (SVC_WORDS[k] && out.svcs.indexOf(SVC_WORDS[k]) < 0) out.svcs.push(SVC_WORDS[k]); });
+  return out;
+}
+async function sendRoom() {
+  const box = document.getElementById('txt'), b = document.getElementById('sendb'), text = box.value.trim(); if (!text) return;
+  b.disabled = true;
+  const now = Date.now(), ok = await postRoom({ t: now, by: myName(), text });
+  if (!ok) { b.disabled = false; alert('Couldn\'t send — try again'); return; }
+  box.value = ''; await loadRoom(true);
+  const mm = mentions(text);
+  for (const a of mm.agents) { const sent = await toAgent(a, text.replace(/@\w+\s*/g, '').trim() || text); if (!sent) await postRoom({ t: Date.now(), by: 'KITH', text: 'Couldn\'t pass that to ' + a + ' — no WhatsApp number on your staff record.' }); }
+  for (const k of mm.svcs.slice(0, 3)) {
+    try { const ans = await askSvc(k, [{ role: 'user', content: myName() + ' asked in the team room: ' + text }]);
+      await postRoom({ t: Date.now(), by: svcIcon(k) + ' ' + svcLabel(k) + ' AI', text: ans, ai: k }); }
+    catch (e) { await postRoom({ t: Date.now(), by: svcIcon(k) + ' ' + svcLabel(k) + ' AI', text: 'I couldn\'t answer just now — ' + e.message, ai: k }); }
+    await loadRoom(true);
+  }
+  b.disabled = false;
+}
+
+// ---- service AIs --------------------------------------------------------------------------------------------------
+let RELAY = null, JOBS_CACHE = null, JOBS_AT = 0;
+async function relayCfg() {
+  if (RELAY) return RELAY;
+  const r = await get('jobs?id=eq.__channels__&select=data'); const ch = r[0] && r[0].data && r[0].data.channels;
+  let secret = ch && ch.secret ? String(ch.secret) : ''; try { secret = secret || localStorage.getItem('kith_relay_secret') || ''; } catch (e) {}
+  if (!ch || !ch.relay || !secret) throw new Error('the AI relay isn\'t set up');
+  return (RELAY = { url: ch.relay, secret });
+}
+const STAGE_NAME = { intake: 'Intake', range: 'Price range', labour: 'Labour estimate', parts: 'Parts estimate', financial: 'Final estimate', signoff: 'Sign-off', disapproved: 'Disapproved',
+  contact: 'Service adviser', contacted: 'Contacted', waiting: 'Awaiting day 1', waiting2: 'Awaiting day 2', ready: 'Deposit & T&Cs', booked: 'Booked', po: 'POs to raise', raised: 'POs raised',
+  so: 'SOs to raise', soraised: 'SOs raised', checkin: 'Check-in', authwait: 'Awaiting authority', inprog: 'In progress', done: 'Work complete', accounts: 'Accounts', receivable: 'Money owed',
+  review: 'Review', followup: 'Follow-up call', later: 'Contact in a month', lost: 'Lost' };
+function lineOf(j) {
+  const ct = String(j.custType || '');
+  if (j.fleetAccount === 'true' || j.isB2B === 'true' || /b2b|trade|fleet|account|garage|dealer/i.test(ct)) return 'fleet';
+  try { const c = KITHLines.classify(j); return c.line === 'mechanical' ? ((c.sub === 'servicing' || c.sub === 'mot') ? 'service' : 'mechanical') : (c.line || 'mechanical'); } catch (e) { return 'mechanical'; }
+}
+async function pipelineJobs() {
+  if (JOBS_CACHE && Date.now() - JOBS_AT < 120000) return JOBS_CACHE;
+  const f = ['stage', 'name', 'reg', 'make', 'model', 'work', 'line', 'sub', 'notes', 'custType', 'isB2B', 'fleetAccount', 'stageAt', 'quote', 'deleted', 'mergedInto', 'jobNo', 'phone']
+    .map(k => k + ':data->>' + k).join(',');
+  let rows = [];   // the API gives at most 1000 rows a call
+  for (let off = 0; off < 10000; off += 1000) { const part = await get('jobs?select=id,' + f + '&order=id&limit=1000&offset=' + off); rows = rows.concat(part); if (part.length < 1000) break; }
+  const wk = Date.now() - 7 * 864e5;
+  JOBS_CACHE = rows.filter(j => j && String(j.id).indexOf('__') !== 0 && !j.deleted && !j.mergedInto && j.stage && (j.stage !== 'lost' || (+j.stageAt || 0) > wk));
+  JOBS_AT = Date.now(); return JOBS_CACHE;
+}
+const noLogs = (k, v) => (k === 'log' || k === 'qdosHistory' || k === 'photos' || k === 'form' || /^(image|dataUrl|pdf)$/i.test(k)) ? undefined : v;
+async function svcContext(k) {
+  if (PIPE_SVCS.indexOf(k) >= 0) {
+    const js = (await pipelineJobs()).filter(j => lineOf(j) === k);
+    const counts = {}; js.forEach(j => { counts[j.stage] = (counts[j.stage] || 0) + 1; });
+    const days = j => j.stageAt ? Math.floor((Date.now() - (+j.stageAt || Date.parse(j.stageAt) || Date.now())) / 864e5) : '?';
+    const list = js.slice().sort((a, b) => (+a.stageAt || 0) - (+b.stageAt || 0)).slice(0, 90).map(j =>
+      [j.jobNo || j.id, j.name || '?', j.reg || 'no reg', [j.make, j.model].filter(Boolean).join(' '), STAGE_NAME[j.stage] || j.stage, days(j) + 'd in stage', String(j.work || '').replace(/\s+/g, ' ').slice(0, 110), j.quote ? '£' + j.quote : ''].filter(Boolean).join(' | '));
+    return 'Open jobs: ' + js.length + '\nBy stage: ' + Object.keys(counts).map(s => (STAGE_NAME[s] || s) + ' ' + counts[s]).join(', ') +
+      '\nJobs (oldest in their stage first): job no | customer | reg | car | stage | days in stage | work | quote\n' + list.join('\n');
+  }
+  const row = { amc: '__amc__', recovery: '__recovery__', rentals: '__rentals__', cars: '__cars__' }[k];
+  const r = await get('jobs?id=eq.' + row + '&select=data'); const d = (r[0] && r[0].data) || {};
+  return JSON.stringify(d, noLogs).slice(0, 14000);
+}
+async function askSvc(k, history) {
+  const cfg = await relayCfg(), ctx = await svcContext(k);
+  const system = 'You are the ' + svcLabel(k) + ' AI at KITH Cars — garage, bodyshop, accident management, recovery, rentals and car sales in Hackbridge, South London. ' +
+    'You talk to Logan (the owner) and his staff in the KITH Team app. Use ONLY the live data below; if it doesn\'t show something, say you don\'t know. ' +
+    'Write plain, short English — he reads on his phone. Lead with what needs doing first and why (stuck longest, money waiting, customer waiting). ' +
+    'You cannot change anything yourself: say exactly what to do and on which page (Pipeline, Accident Management, Recovery, Rentals, Cars, Inbox). ' +
+    'Never invent prices or promises. Today is ' + new Date().toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.\n\n' +
+    'LIVE ' + svcLabel(k).toUpperCase() + ' DATA:\n' + ctx;
+  const res = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, redirect: 'follow',
+    body: JSON.stringify({ action: 'ai', secret: cfg.secret, payload: { max_tokens: 900, system, messages: history.slice(-12) } }) });
+  const d = await res.json().catch(() => ({}));
+  if (!d.ok) throw new Error(/x-api-key|authentication|401/i.test(d.error || '') ? 'the AI key on the relay is wrong or expired — Logan needs to put a new ANTHROPIC_API_KEY in the relay\'s Script Properties' : (d.error || ('relay ' + res.status)));
+  const t = (d.content || []).map(c => c.text || '').join('').trim() || d.text || '';
+  if (!t) throw new Error('no answer');
+  return t;
+}
+const chatKey = () => SVC + '|' + myName();
+async function loadAi(first) {
+  const el = document.getElementById('thread');
+  try {
+    const r = await get('jobs?id=eq.__svcchat__&select=data->chats'); const msgs = ((r[0] && r[0].chats) || {})[chatKey()] || [];
+    if (!msgs.length) { el.innerHTML = '<div class="empty">' + svcIcon(SVC) + ' Ask the ' + esc(svcLabel(SVC)) + ' AI anything about its jobs —<br>e.g. <i>“what\'s stuck?”</i>, <i>“who do I call first?”</i>, <i>“what\'s owed?”</i></div>'; return; }
+    el.innerHTML = msgs.map(m => '<div class="m' + (m.role === 'user' ? ' me' : ' ai') + '">' + (m.role === 'user' ? '' : '<div class="by">' + svcIcon(SVC) + ' ' + esc(svcLabel(SVC)) + ' AI</div>') + link(m.text) + '<div class="t">' + esc(dayOf(m.t)) + ' ' + hm(m.t) + '</div></div>').join('');
+    el.scrollTop = el.scrollHeight;
+  } catch (e) { if (first) el.innerHTML = '<div class="empty">Couldn\'t load — ' + esc(e.message) + '</div>'; }
+}
+async function sendAi() {
+  const box = document.getElementById('txt'), b = document.getElementById('sendb'), text = box.value.trim(); if (!text) return;
+  const k = SVC, key = chatKey(); b.disabled = true; box.value = '';
+  const el = document.getElementById('thread');
+  el.insertAdjacentHTML('beforeend', '<div class="m me">' + link(text) + '</div><div class="m ai" id="aiwait"><div class="by">' + svcIcon(k) + ' ' + esc(svcLabel(k)) + ' AI</div>Looking at the jobs…</div>');
+  el.scrollTop = el.scrollHeight;
+  try {
+    const r = await get('jobs?id=eq.__svcchat__&select=data->chats'); const past = ((r[0] && r[0].chats) || {})[key] || [];
+    const hist = past.slice(-10).map(m => ({ role: m.role, content: m.text })).concat([{ role: 'user', content: text }]);
+    let ans; try { ans = await askSvc(k, hist); } catch (e) { ans = 'I couldn\'t answer just now — ' + e.message; }
+    const now = Date.now();
+    await casRow('__svcchat__', d => { d.chats = d.chats || {}; d.chats[key] = (d.chats[key] || []).concat([{ t: now - 1, role: 'user', text }, { t: now, role: 'assistant', text: ans }]).slice(-40); return d; });
+  } finally { b.disabled = false; if (VIEW === 'ai' && SVC === k) loadAi(true); }
+}
+
 </script>
 </body></html>
