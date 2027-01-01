@@ -439,6 +439,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+1 Jan 2027: tested every service page end to end (bodywork, servicing, MOT, repairs, tyres, exhaust, tuning, cosmetic, recovery, hire, accident, sell your car, fleet, claim form): all reach the details step. Fixed: answers from one page reopening on another, car size lost between pages, 'collect my car' on recovery/accident, hire page (help button, dates, wrong trust lines).
 1 Jan 2027: price pages + fleet form have a WhatsApp help button; Sarah's link texts mention it (Logan).
 1 Jan 2027: Sarah's link messages now say price range + book or ask through the same link (Logan).
 1 Jan 2027: wa.html shows the WhatsApp number's state and re-registers it with the PIN Logan types (relay wa_status / wa_register).
