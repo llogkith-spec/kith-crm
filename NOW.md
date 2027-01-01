@@ -3,7 +3,6 @@
 Read this first. Update it when you finish. Newest first. No customer details (public repo).
 
 ## Waiting on Logan (manual steps Claude can't do)
-- 1 Jan 2027 **URGENT: the relay's Claude key is dead.** The "Joseph Apps Script" key expired 31 Dec 2026. Apps Script's settings page is read-only (over 50 properties), so the new key goes in GitHub instead: github.com/llogkith-spec/kith-crm, Settings, Secrets and variables, Actions, New repository secret, name `ANTHROPIC_API_KEY` (Logan saved it as `NEW`, 1 Jan; the workflow reads either), paste the new key, Add secret. Then tell Claude; it re-runs the Apps Script deploy, which writes the key into the Apps Script copy of kith-relay.gs (never the repo).
 - 31 Dec: create template **kith_job_check** in WhatsApp Manager → Message templates (Utility or Marketing, English UK): "Hi {{1}}, it's Sarah from KITH Cars. Is your job still something you need? You can get your price in a couple of minutes here: {{2}} — or just reply and I'll help." Until it's approved, check-ins only reach people who messaged in the last 24 h.
 - 31 Dec: create template **kith_bodywork_winback** in WhatsApp Manager → Message templates (Marketing, English UK). Body: "Hi {{1}}, it's Sarah from KITH Cars. You asked us about bodywork a while back — you can now get an instant price for your car online: {{2}} Any questions, just reply here." + a quick-reply button "Stop". Tell Claude when it's approved.
 - **30 Dec — BIGGEST: the WhatsApp on Logan's phone isn't linked to the system.** Only 1–2 WhatsApps a day reach __leads__ (last 2 weeks), and no phone-app echoes at all, while his phone has 25+ unread chats — so Sarah never sees most WhatsApp customers (e.g. a bumper-scratch enquiry 29 Dec 21:23 never arrived). Logan: WhatsApp Manager → Phone numbers — make sure the number there is the one on his phone's WhatsApp Business app, and connect the app (coexistence) so app + system stay in sync.
@@ -436,6 +435,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+1 Jan 2027 20:56: Claude key fixed. Logan added it as GitHub secret NEW; deploy wrote it into the relay; relay AI and the service AIs answer again (checked live).
 1 Jan 2027: Claude key deploy step finds the Apps Script file by its placeholder (the file is 'KITH WhatsApp relay').
 1 Jan 2027: fixed the Claude key deploy step (the Apps Script file is called relay, not kith-relay).
 1 Jan 2027: deploy workflow also reads the Claude key from GitHub secret NEW (what Logan named it).
