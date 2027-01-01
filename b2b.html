@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KITH Cars — Fleet &amp; dealer outreach</title>
+<title>KITH Cars — Business &amp; fleet accounts</title>
 <script src="kith-core.js"></script>
 <style>
   :root{--gold:#c9a84c;--bg:#0f0f0f;--card:#181818;--line:#2a2a2a;--ink:#f1ead6;--dim:#9a937f;--red:#e0645a;--green:#5fb878;--amber:#e0a84c}
@@ -53,7 +53,7 @@
 </div>
 <div id="app" style="display:none">
 <header>
-  <h1>Fleet &amp; dealers</h1>
+  <h1>Business &amp; fleet</h1>
   <div class="tabs" id="tabs"></div>
   <a href="index.html" style="font-size:12.5px">Pipeline</a> · <a href="crm.html" style="font-size:12.5px">Sales CRM</a>
   <span class="who" id="me"></span>
@@ -68,7 +68,7 @@
 // KITH Gmail: email 1, a follow-up 4 days later, a last one 6 days after that. Before each send he checks the inbox — a
 // reply stops the sequence, marks them Replied and WhatsApps Logan; "stop" / "unsubscribe" marks them Stop for good.
 const SB = KithCore.URL, KEY = KithCore.KEY, H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
-let ME = null, ROW = null, D = null, TAB = 'list', FILTER = 'all';
+let ME = null, ROW = null, D = null, TAB = 'apps', FILTER = 'all', APPS = [], APP_FILTER = 'pending';
 const STATUSES = { new: 'New', emailed: 'Emailed', replied: 'Replied', meeting: 'Meeting', won: 'Won ✓', no: 'Not interested', stop: 'Stop — never email', done: 'No reply (sequence done)' };
 const DEF_T = {
   fleet: [
@@ -103,6 +103,7 @@ async function load() {
   const rows = r.ok ? await r.json() : [];
   ROW = rows[0] || null; D = Object.assign({ prospects: [], on: false, perDay: 15, templates: DEF_T }, (ROW && ROW.data) || {});
   if (!D.templates || !D.templates.fleet) D.templates = DEF_T;
+  await loadApps();
   render();
 }
 // save with a compare-and-swap on updated_at; on a clash, reload and redo the change
@@ -122,14 +123,14 @@ async function save(change, msg) {
 function first(n) { return String(n || '').trim().split(/\s+/)[0] || 'there'; }
 function render() {
   const P = D.prospects || [], cnt = k => P.filter(p => p.status === k).length;
-  document.getElementById('tabs').innerHTML = [['list', 'Prospects'], ['add', '+ Add'], ['emails', 'Emails'], ['set', 'Settings']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
+  document.getElementById('tabs').innerHTML = [['apps', '📝 Applications' + (APPS.filter(a => a.status === 'pending').length ? ' (' + APPS.filter(a => a.status === 'pending').length + ')' : '')], ['list', 'Prospects'], ['add', '+ Add'], ['emails', 'Emails'], ['set', 'Settings']].map(([k, t]) => `<button class="tab${k === TAB ? ' on' : ''}" onclick="TAB='${k}';render()">${t}</button>`).join('');
   let h = `<div class="kpis">
     <div class="kpi"><b>${P.length}</b><span>prospects</span></div>
     <div class="kpi"><b>${cnt('emailed')}</b><span>being emailed</span></div>
     <div class="kpi"><b>${cnt('replied') + cnt('meeting')}</b><span>replied / meeting</span></div>
     <div class="kpi"><b>${cnt('won')}</b><span>won</span></div>
     <div class="kpi"><b style="color:${D.on ? 'var(--green)' : 'var(--red)'}">${D.on ? 'ON' : 'OFF'}</b><span>outreach (${D.perDay}/day)</span></div></div>`;
-  if (TAB === 'list') {
+  if (TAB === 'apps') { h = appsView(); } else if (TAB === 'list') {
     const shown = P.filter(p => FILTER === 'all' || p.status === FILTER || p.type === FILTER);
     h += `<div class="tabs" style="margin:8px 0">${['all', 'fleet', 'dealer'].concat(Object.keys(STATUSES)).map(k => `<button class="tab${k === FILTER ? ' on' : ''}" onclick="FILTER='${k}';render()">${k === 'all' ? 'All' : k === 'fleet' ? 'Fleets' : k === 'dealer' ? 'Dealers' : STATUSES[k]}</button>`).join('')}</div>`;
     h += shown.length ? `<div class="wrapt"><table><tr><th>Company</th><th>Contact</th><th>Type</th><th>Emails</th><th>Status</th><th>Notes</th></tr>` + shown.map(p => `<tr>
@@ -184,5 +185,76 @@ function setStatus(id, s) { save(d => { const p = d.prospects.find(x => x.id ===
 function note(id) { const p = D.prospects.find(x => x.id === id); const n = prompt('Notes for ' + (p && p.company), (p && p.notes) || ''); if (n == null) return; save(d => { const q = d.prospects.find(x => x.id === id); if (q) q.notes = n; }, 'Saved'); }
 function saveT() { const T = { fleet: [], dealer: [] }; ['fleet', 'dealer'].forEach(t => { for (let i = 0; i < 3; i++) T[t].push({ s: v(`t-${t}-${i}-s`), b: document.getElementById(`t-${t}-${i}-b`).value }); }); save(d => { d.templates = T; }, 'Emails saved'); }
 function saveS() { const on = v('s-on') === '1', per = Math.max(1, Math.min(40, parseInt(v('s-per'), 10) || 15)); save(d => { d.on = on; d.perDay = per; d.onBy = myName(); d.onAt = Date.now(); }, on ? 'Outreach ON' : 'Outreach OFF'); }
+
+// ═══ 1 Jan 2027 (Logan: fleet customers "must go through an application form … send it to the account management /
+// business fleet portal"): trade account applications from kithcars.com/fleet-quote. Each is its own row __b2bapp_<id>__
+// (written by the website). Approve → the company goes into __b2b_accounts__ (the intake form's business-account list) with
+// its contacts, terms and regs, marked approved for fleet rates. Decline → it stays retail. ═══
+async function loadApps() {
+  try {
+    const r = await fetch(SB + '/rest/v1/jobs?id=like.*b2bapp*&select=id,data,updated_at&order=updated_at.desc&limit=300', { headers: H });
+    APPS = (r.ok ? await r.json() : []).filter(x => x && String(x.id).indexOf('__b2bapp_') === 0).map(x => Object.assign({ rowId: x.id, rowAt: x.updated_at }, x.data || {}));
+  } catch (e) { APPS = []; }
+}
+const APP_ST = { pending: 'Waiting for you', approved: 'Approved ✓', declined: 'Declined' };
+const TERMS = { collection: 'Pay on collection', '14': '14-day invoice', monthly: 'One monthly invoice' };
+function appsView() {
+  const list = APPS.filter(a => APP_FILTER === 'all' || a.status === APP_FILTER), cnt = k => APPS.filter(a => a.status === k).length;
+  let h = `<div class="kpis"><div class="kpi"><b>${cnt('pending')}</b><span>waiting for you</span></div><div class="kpi"><b>${cnt('approved')}</b><span>approved</span></div><div class="kpi"><b>${cnt('declined')}</b><span>declined</span></div></div>`;
+  h += `<div class="tabs" style="margin:8px 0">${['pending', 'approved', 'declined', 'all'].map(k => `<button class="tab${k === APP_FILTER ? ' on' : ''}" onclick="APP_FILTER='${k}';render()">${k === 'all' ? 'All' : APP_ST[k]}</button>`).join('')}</div>`;
+  h += '<p class="sub">Trade / fleet account applications from kithcars.com/fleet-quote. Approve to give them fleet rates and save them as a business account.</p>';
+  if (!list.length) return h + '<div class="empty">Nothing here.</div>';
+  return h + list.map(a => {
+    const tel = String(a.phone || '').replace(/\s/g, '');
+    const row = (l, v) => v ? `<div><span style="color:var(--dim)">${l}:</span> ${esc(v)}</div>` : '';
+    return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="font-size:16px">🏢 ${esc(a.company)}</b>
+      <span class="pill ${a.status === 'approved' ? 'green' : a.status === 'declined' ? 'red' : 'amber'}">${APP_ST[a.status] || esc(a.status)}</span></div>
+      <div class="sub" style="margin-top:2px">Applied ${dshort(a.at)}${a.decidedBy ? ' · ' + esc(APP_ST[a.status]) + ' by ' + esc(a.decidedBy) + ' ' + dshort(a.decidedAt) : ''}</div>
+      <div class="grid2" style="font-size:13px">
+        <div>${row('Contact', a.name)}${row('Mobile', a.phone)}${row('Email', a.email)}${row('Invoices to', a.billing)}${row('Address', a.address)}</div>
+        <div>${row('Vehicles', (a.count || '') + ' ' + (a.kind || ''))}${row('Needs', (a.needs || []).join(', '))}${row('When', a.when)}${row('Trading', a.years ? a.years + ' years' : '')}${row('Monthly spend', a.spend)}</div>
+        <div>${row('Payment', TERMS[a.terms] || a.terms)}${row('PO numbers', a.po)}${row('Signs off', a.approver)}${row('Go-ahead limit', a.limit)}${row('Company no', a.coNo)}${row('VAT no', a.vatNo)}${row('Agreed terms', a.agreedTerms ? 'Yes' : 'No')}</div>
+      </div>
+      ${(a.vehicles || []).length ? `<div style="font-size:12.5px;margin-top:6px"><span style="color:var(--dim)">Regs:</span> ${a.vehicles.map(v => esc(v.reg + (v.make ? ' ' + v.make : '') + (v.model ? ' ' + v.model : ''))).join(' · ')}</div>` : ''}
+      ${a.notes ? `<div style="font-size:12.5px;margin-top:4px"><span style="color:var(--dim)">Notes:</span> ${esc(a.notes)}</div>` : ''}
+      ${a.coNo ? `<div style="font-size:12.5px;margin-top:4px"><a href="https://find-and-update.company-information.service.gov.uk/company/${encodeURIComponent(a.coNo)}" target="_blank" rel="noopener">Check on Companies House</a></div>` : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+        ${tel ? `<a class="btn" href="tel:${esc(tel)}">📞 Call</a>` : ''}
+        ${a.status !== 'approved' ? `<button class="btn green" onclick="decideApp('${a.rowId}','approved')">✓ Approve — fleet rates</button>` : ''}
+        ${a.status !== 'declined' ? `<button class="btn" style="border-color:var(--red);color:var(--red)" onclick="decideApp('${a.rowId}','declined')">✕ Decline</button>` : ''}
+      </div></div>`;
+  }).join('');
+}
+async function casPut(id, fn) {
+  for (let i = 0; i < 5; i++) {
+    const r = await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&select=data,updated_at', { headers: H }), rows = r.ok ? await r.json() : [], row = rows[0];
+    const next = fn(row ? JSON.parse(JSON.stringify(row.data || {})) : {}); if (!next) return true;
+    const body = JSON.stringify({ id, data: next, updated_at: new Date().toISOString() });
+    const w = row ? await fetch(SB + '/rest/v1/jobs?id=eq.' + id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body })
+                  : await fetch(SB + '/rest/v1/jobs', { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body });
+    if (w.ok && (await w.json()).length) return true;
+  }
+  return false;
+}
+const coKey = c => String(c || '').toLowerCase().replace(/\b(ltd|limited|plc|llp)\b/g, '').replace(/[^a-z0-9]/g, '');
+async function decideApp(rowId, status) {
+  const a = APPS.find(x => x.rowId === rowId); if (!a) return;
+  if (!confirm((status === 'approved' ? 'Approve ' : 'Decline ') + a.company + '?' + (status === 'approved' ? '\n\nThey get fleet rates and are saved as a business account.' : ''))) return;
+  if (status === 'approved') {
+    const ok = await casPut('__b2b_accounts__', d => {
+      d.accounts = d.accounts || []; const k = coKey(a.company); let acc = d.accounts.find(x => x && coKey(x.company) === k);
+      if (!acc) { acc = { company: a.company, contacts: [] }; d.accounts.push(acc); }
+      acc.contacts = acc.contacts || [];
+      if (a.name && !acc.contacts.some(c => String(c.name || '').toLowerCase() === String(a.name).toLowerCase())) acc.contacts.push({ name: a.name, phone: a.phone || '', wa: a.phone || '', email: a.email || '' });
+      Object.assign(acc, { approved: true, fleetRates: true, approvedBy: myName(), approvedAt: Date.now(), terms: a.terms || '', po: a.po || '', billing: a.billing || a.email || '',
+        approver: a.approver || '', limit: a.limit || '', address: a.address || '', coNo: a.coNo || '', vatNo: a.vatNo || '', regs: (a.vehicles || []).map(v => v.reg), fromApp: a.id });
+      return d;
+    });
+    if (!ok) { toast('Couldn\'t save the account — try again'); return; }
+  }
+  const ok2 = await casPut(rowId, d => Object.assign(d, { status, decidedBy: myName(), decidedAt: Date.now() }));
+  toast(ok2 ? (status === 'approved' ? 'Approved — saved as a business account' : 'Declined') : 'Couldn\'t save — try again');
+  await loadApps(); render();
+}
 </script>
 </body></html>
