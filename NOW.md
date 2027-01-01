@@ -436,6 +436,7 @@ courtesy car £40 + VAT fixed (#313), bulb re-pricing finished (#303), trade con
 - 1 Dec: "No answer" on a call → Sarah WhatsApps "we tried to call you" straight away.
 
 ## Done today (1 Dec 2026)
+1 Jan 2027: fixed the Claude key deploy step (the Apps Script file is called relay, not kith-relay).
 1 Jan 2027: deploy workflow also reads the Claude key from GitHub secret NEW (what Logan named it).
 1 Jan 2027: new Claude key can go in as GitHub secret ANTHROPIC_API_KEY (deploy writes it into the Apps Script copy); PB_<number> properties folded into PB_SEEN.
 1 Jan 2027: fleet funnel is now a trade account application; applications land on the CRM Business & fleet page (📝 Applications) for Logan to approve or decline (Logan).

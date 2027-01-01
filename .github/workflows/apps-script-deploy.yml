@@ -38,7 +38,7 @@ jobs:
         env: { CLAUDE_KEY: '${{ secrets.ANTHROPIC_API_KEY || secrets.NEW }}' }
         run: |
           if [ -z "$CLAUDE_KEY" ]; then echo "No ANTHROPIC_API_KEY secret - the relay keeps using its Script Property"; exit 0; fi
-          node -e "const fs=require('fs');const f=fs.readdirSync('as').find(x=>/^kith-relay\.(gs|js)$/.test(x));const p='as/'+f;let s=fs.readFileSync(p,'utf8');const a=\"var KITH_CLAUDE_KEY_DEPLOYED = '';\";if(!s.includes(a)){console.log('placeholder missing');process.exit(1)}s=s.replace(a,'var KITH_CLAUDE_KEY_DEPLOYED = '+JSON.stringify(process.env.CLAUDE_KEY)+';');fs.writeFileSync(p,s);console.log('Claude key set in '+f)"
+          node -e "const fs=require('fs');const f=fs.readdirSync('as').find(x=>/^(kith-)?relay\.(gs|js)$/.test(x));const p='as/'+f;let s=fs.readFileSync(p,'utf8');const a=\"var KITH_CLAUDE_KEY_DEPLOYED = '';\";if(!s.includes(a)){console.log('placeholder missing');process.exit(1)}s=s.replace(a,'var KITH_CLAUDE_KEY_DEPLOYED = '+JSON.stringify(process.env.CLAUDE_KEY)+';');fs.writeFileSync(p,s);console.log('Claude key set in '+f)"
       - name: Push
         run: cd as && clasp push --force
       - name: New version of the relay web app
