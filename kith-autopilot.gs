@@ -67,7 +67,21 @@
 var AP_VERSION = '1.1';
 
 /* --------------------------------------------------------------- config --- */
+// PB_SEEN: { '<intl number>': '<last-in t>:<len>' }, trimmed to the last 30 days. Old PB_<number> properties move in and are deleted.
+function apPbSeen(P) {
+  var seen = {}; try { seen = JSON.parse(P.getProperty('PB_SEEN') || '{}') || {}; } catch (e) { seen = {}; }
+  var all = P.getProperties(), moved = false;
+  Object.keys(all).forEach(function (k) { if (k.indexOf('PB_') === 0 && k !== 'PB_SEEN') { seen[k.slice(3)] = seen[k.slice(3)] || all[k]; P.deleteProperty(k); moved = true; } });
+  if (moved) apPbSave(P, seen);
+  return seen;
+}
+function apPbSave(P, seen) {
+  var cut = Date.now() - 30 * 864e5;
+  Object.keys(seen).forEach(function (n) { var t = parseInt(String(seen[n]).split(':')[0], 10) || 0; if (t && t < cut) delete seen[n]; });
+  P.setProperty('PB_SEEN', JSON.stringify(seen));
+}
 function apProp(k, d) {
+  if (k === 'ANTHROPIC_API_KEY' && typeof KITH_CLAUDE_KEY_DEPLOYED === 'string' && KITH_CLAUDE_KEY_DEPLOYED) return KITH_CLAUDE_KEY_DEPLOYED;   // 1 Jan 2027 — see kith-relay.gs
   var v = PropertiesService.getScriptProperties().getProperty(k);
   return v == null || v === '' ? (d == null ? '' : d) : v;
 }
@@ -1092,12 +1106,14 @@ function apStepPhoneBookings(out, now) {
   }).slice(0, 3);
   // 4 Dec 11:14 (live): the confirmation went out every minute — the "done" mark didn't stick. Now the key is the number +
   // the customer's last message, kept in Script Properties, and the job itself remembers the booking it confirmed.
-  var P = PropertiesService.getScriptProperties(), seenNum = {};
+  // 1 Jan 2027: these marks were one Script Property per number (PB_<number>) — they piled up past 50 and Apps Script's
+  // settings page went read-only, so Logan couldn't put the new Claude key in. Now they live in ONE property (PB_SEEN, JSON).
+  var P = PropertiesService.getScriptProperties(), seenNum = {}, pbSeen = apPbSeen(P);
   todo.forEach(function (l) {
     var num = apIntl(l.phone), lastIn = apThread(l).filter(function (m) { return m.dir === 'in'; }).slice(-1)[0] || {};
-    var pk = 'PB_' + num, pv = String(lastIn.t || '') + ':' + String(lastIn.text || '').length;
-    if (seenNum[num] || P.getProperty(pk) === pv) return;
-    seenNum[num] = 1; P.setProperty(pk, pv);
+    var pv = String(lastIn.t || '') + ':' + String(lastIn.text || '').length;
+    if (seenNum[num] || pbSeen[num] === pv) return;
+    seenNum[num] = 1; pbSeen[num] = pv; apPbSave(P, pbSeen);
     var hash = apTriageHash(l), th = apThread(l).slice(-12);
     var sys = 'You read a WhatsApp chat between a UK garage (KITH Cars) and a customer, and decide if a booking (a day AND a time to bring the car in) has been agreed. ' +
       'Lines "KITH" are the garage staff; "CUSTOMER" is the customer. Agreed = the customer accepted a day/time KITH offered, OR KITH offered a day and the customer said they will bring it at a ' +
