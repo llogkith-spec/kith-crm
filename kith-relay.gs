@@ -127,6 +127,10 @@ function doPost(e) {
   // 10 Dec (Logan: intake "Work out where this goes" → "Gemini: Request has empty input"): pages ask Claude through here
   // instead of the old Gemini proxy. Same key Sarah/Joseph use; capped at 300 calls an hour.
   if (body.action === 'ai') return json(relayAi(body));
+  // 1 Jan 2027 (WhatsApp number "Offline", every send "(#133010) Account not registered"): read the number's state, and
+  // register it again with its 6-digit two-step PIN. Logan types the PIN himself on wa.html; it is never stored.
+  if (body.action === 'wa_status') return json(waNumberStatus());
+  if (body.action === 'wa_register') return json(waRegister(body.pin));
   return json({ ok: false, error: 'unknown action' });
 }
 
@@ -961,4 +965,26 @@ function relayAi(body) {
   try { var t = mgLLM(String(body.system || 'You are the KITH Cars garage assistant. Answer exactly in the format asked.').slice(0, 8000), prompt);
     return t ? { ok: true, text: t } : { ok: false, error: 'the AI key is not set on the relay' }; }
   catch (e) { return { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+}
+
+
+/* 1 Jan 2027: WhatsApp number state + re-register (see doPost). */
+function waNumberStatus() {
+  if (!P('META_TOKEN') || !P('PHONE_ID')) return { ok: false, error: 'META_TOKEN / PHONE_ID not set' };
+  var r = UrlFetchApp.fetch(GRAPH + P('PHONE_ID') + '?fields=display_phone_number,verified_name,status,name_status,code_verification_status,quality_rating,platform_type,throughput,messaging_limit_tier,is_official_business_account',
+    { headers: { Authorization: 'Bearer ' + P('META_TOKEN') }, muteHttpExceptions: true });
+  var d = {}; try { d = JSON.parse(r.getContentText()); } catch (e) {}
+  return { ok: r.getResponseCode() === 200, code: r.getResponseCode(), number: d, error: d.error ? (d.error.message || '') + ' (' + d.error.code + ')' : '' };
+}
+function waRegister(pin) {
+  pin = String(pin || '').replace(/\D/g, '');
+  if (pin.length !== 6) return { ok: false, error: 'the PIN must be 6 digits' };
+  if (!P('META_TOKEN') || !P('PHONE_ID')) return { ok: false, error: 'META_TOKEN / PHONE_ID not set' };
+  var r = UrlFetchApp.fetch(GRAPH + P('PHONE_ID') + '/register', { method: 'post', contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + P('META_TOKEN') }, muteHttpExceptions: true,
+    payload: JSON.stringify({ messaging_product: 'whatsapp', pin: pin }) });
+  var d = {}; try { d = JSON.parse(r.getContentText()); } catch (e) {}
+  var ok = r.getResponseCode() === 200 && d.success !== false;
+  try { console.log('wa_register ' + r.getResponseCode() + ' ' + (ok ? 'ok' : JSON.stringify(d.error || d).slice(0, 300))); } catch (e) {}
+  return { ok: ok, code: r.getResponseCode(), error: d.error ? (d.error.error_user_msg || d.error.message || '') + ' (' + d.error.code + (d.error.error_subcode ? '/' + d.error.error_subcode : '') + ')' : '' };
 }
