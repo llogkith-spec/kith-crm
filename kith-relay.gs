@@ -723,6 +723,13 @@ function saveEcho(m) {
 // v6: nothing is ever dropped. Every save route failed (database down?) → keep the
 // raw WhatsApp in Script Properties; replayParked() (run by the autopilot every
 // minute) tries again until it lands, then deletes it.
+// 1 Jan 2027: the Claude key can come from the GitHub secret ANTHROPIC_API_KEY — the deploy workflow writes it into the
+// line below in the Apps Script copy only (never in the repo). It wins over the Script Property, because Apps Script's
+// settings page goes read-only past 50 properties. Empty here = use the Script Property as before.
+var KITH_CLAUDE_KEY_DEPLOYED = '';
+function kithClaudeKey() {
+  return KITH_CLAUDE_KEY_DEPLOYED || PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY') || '';
+}
 function parkIncoming(m, name, channel, why) {
   try {
     PropertiesService.getScriptProperties().setProperty('PARKED_' + String(m.id || Date.now()).replace(/[^A-Za-z0-9]/g, '').slice(-60),
@@ -931,7 +938,7 @@ function relayAi(body) {
   // 14 Dec: the accounts app sends a whole Claude request (model / messages / max_tokens) — pass it straight through
   if (body.payload && body.payload.messages) {
     try {
-      var k2 = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'); if (!k2) return { ok: false, error: 'the AI key is not set on the relay' };
+      var k2 = kithClaudeKey(); if (!k2) return { ok: false, error: 'the AI key is not set on the relay' };
       var pl = body.payload; pl.max_tokens = Math.min(+pl.max_tokens || 2000, 8000); if (!pl.model) pl.model = PropertiesService.getScriptProperties().getProperty('JOSEPH_MODEL') || 'claude-sonnet-4-6';
       var rp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-api-key': k2, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify(pl) });
       var out = JSON.parse(rp.getContentText()); out.ok = rp.getResponseCode() < 300; if (!out.ok) out.error = (out.error && out.error.message) || ('AI ' + rp.getResponseCode());
@@ -941,7 +948,7 @@ function relayAi(body) {
   // 14 Dec: scanners (PO invoices, receipts, returns notes) send a photo too — read it with Claude directly
   if (body.image) {
     try {
-      var key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY'); if (!key) return { ok: false, error: 'the AI key is not set on the relay' };
+      var key = kithClaudeKey(); if (!key) return { ok: false, error: 'the AI key is not set on the relay' };
       var mime = /pdf/i.test(body.mimeType || '') ? 'application/pdf' : (/png|webp|gif/i.test(body.mimeType || '') ? String(body.mimeType) : 'image/jpeg');
       var block = mime === 'application/pdf' ? { type: 'document', source: { type: 'base64', media_type: mime, data: String(body.image) } } : { type: 'image', source: { type: 'base64', media_type: mime, data: String(body.image) } };
       var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,

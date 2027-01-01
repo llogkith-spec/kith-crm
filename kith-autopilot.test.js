@@ -83,7 +83,7 @@ function world(opts) {
   const store = {}; const cache = { get: k => (k in store ? store[k] : null), put: (k, v) => { store[k] = v; }, remove: k => { delete store[k]; } };
   const ctx = {
     console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, String, Number, Array, Object, RegExp, parseFloat, parseInt, encodeURIComponent, isNaN,
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); }, getProperties: () => Object.assign({}, props), deleteProperty: k => { delete props[k]; } }) },
     UrlFetchApp,
     LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock() {}, releaseLock() {} }) },
     Utilities: { sleep() {}, base64Encode: x => Buffer.from(String(x)).toString('base64'), formatDate: (d, tz, f) => {
@@ -1735,6 +1735,16 @@ console.log('Item 64. Business / fleet enquiries get the fleet funnel link (1 Ja
   ok(P('fleet servicing for our company cars') === 'fleet-quote', 'fleet → fleet funnel');
   ok(P('my van needs a service') === 'price-servicing', 'one van service stays on the servicing page');
   ok(P('bumper scratch') === 'price-bodywork', 'bodywork unchanged');
+}
+console.log('Item 65. The booking-check marks live in ONE Script Property (PB_SEEN), old PB_<number> ones are folded in (1 Jan 2027)');
+{
+  const w = world({}); const P = w.ctx.PropertiesService.getScriptProperties();
+  const recent = (Date.now() - 864e5) + ':12', old = (Date.now() - 40 * 864e5) + ':5';
+  P.setProperty('PB_447700900001', recent); P.setProperty('PB_447700900002', old);
+  const seen = w.ctx.apPbSeen(P), all = P.getProperties();
+  ok(!Object.keys(all).some(k => k.indexOf('PB_') === 0 && k !== 'PB_SEEN'), 'no PB_<number> properties left');
+  ok(seen['447700900001'] === recent, 'recent mark kept');
+  ok(!JSON.parse(all.PB_SEEN)['447700900002'], 'marks older than 30 days dropped');
 }
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
