@@ -1727,5 +1727,14 @@ console.log('Item 63. "Is this job still there?" once, to quiet unconverted What
   ok(why(L('l0205', { state: 'job' })) === 'already a job / closed', 'converted → no check-in');
   ok(why(L('l0206', { messages: [{ dir: 'in', text: 'brakes', t: NOW - 2 * 864e5 }, { dir: 'out', text: 'x', t: NOW - 864e5 }] })) === 'not quiet for 2 days yet', 'waits 2 days');
 }
+console.log('Item 64. Business / fleet enquiries get the fleet funnel link (1 Jan 2027)');
+{
+  const P = world({}).ctx.apFunnelPage;
+  ok(P('we have 6 vans that need servicing') === 'fleet-quote', '6 vans → fleet funnel');
+  ok(P('can I open a trade account') === 'fleet-quote', 'trade account → fleet funnel');
+  ok(P('fleet servicing for our company cars') === 'fleet-quote', 'fleet → fleet funnel');
+  ok(P('my van needs a service') === 'price-servicing', 'one van service stays on the servicing page');
+  ok(P('bumper scratch') === 'price-bodywork', 'bodywork unchanged');
+}
 console.log('\n' + (fail ? '✗ ' : '✓ ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

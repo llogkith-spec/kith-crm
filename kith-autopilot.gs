@@ -2223,7 +2223,8 @@ function apSetCustType(j, agent) {
 var AP_FUNNEL_MAX = 2;
 var AP_FUNNEL_RULES = [
   ['', /\b(accident|claim|non.?fault|hit (me|my)|crashed into)\b/i],
-  ['price-recovery', /\b(recovery|tow(ed|ing)?|broken? ?down|stranded|jump ?start)\b/i],   // 28 Dec (Logan): recovery is priced on the spot online too (urgent ones still go to a person)
+  ['price-recovery', /\b(recovery|tow(ed|ing)?|broken? ?down|stranded|jump ?start)\b/i],
+  ['fleet-quote', /\bfleet\b|trade account|company (cars|vans|vehicles)|\bour (vans|cars|vehicles)\b|\b\d+ (vans|vehicles)\b/i],   // 1 Jan 2027 (Logan): business / fleet enquiries go to the fleet funnel   // 28 Dec (Logan): recovery is priced on the spot online too (urgent ones still go to a person)
   ['we-buy-your-car', /\b(sell(ing)?|buy) (you |u )?(my|our|this) (car|van|vehicle)\b/i],
   ['price-hire', /\b(hire|rent|rental)\b.{0,25}\b(van|car|vehicle)\b|\b(van|car) (hire|rental)\b/i],
   // 30 Dec 2026 (Logan): alloy REFURBS are bodywork; only NEW alloys are the cosmetic page
