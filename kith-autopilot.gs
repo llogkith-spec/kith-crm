@@ -603,7 +603,7 @@ function apStepBodyWinback(out, now) {
   var msgs = [], byLead = {};
   pre.filter(function (l) { return !apBwWhyNot(l, now, stageOf); }).forEach(function (l) {
     var tok = Utilities.getUuid().replace(/-/g, '').slice(0, 10), fn = apFirst(l.name);
-    var text = 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. You asked us about bodywork a while back — you can now get an instant price for your car online: ' +
+    var text = 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. You asked us about bodywork a while back — you can now see your price range for your car online, and book or ask us anything through the same link: ' +
       AP_BW.url + '?k=' + tok + ' . Any questions, just reply here. Reply STOP to opt out.';
     var m = apMsg({ kind: 'campaign', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp', 'sms'], idSuffix: '-bw' + String(l.id).replace(/\W/g, '').slice(-12), text: text });
     msgs.push(m); byLead[l.id] = { m: m, tok: tok };
@@ -671,7 +671,7 @@ function apStepStillThere(out, now) {
     var page = a.linkPage || apFunnelPage(said) || 'price-repairs', url = apFunnelUrl(page, l);
     var what = String((l.triage && (l.triage.summary || l.triage.job)) || '').replace(/\s+/g, ' ').slice(0, 60);
     var text = 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. Is ' + (what ? 'the ' + what.toLowerCase().replace(/[.!]+$/, '') : 'your job') +
-      ' still something you need? You can get your price in a couple of minutes here: ' + url + ' — or just reply and I\'ll help.';
+      ' still something you need? You can see your price range and book your slot in a couple of minutes here: ' + url + ' — or just reply and I\'ll help.';
     var m = apMsg({ kind: 'still_there', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp'], idSuffix: '-st' + String(l.id).replace(/\W/g, '').slice(-12), text: text });
     msgs.push(m); byLead[l.id] = { m: m, page: page };
   });
@@ -726,8 +726,8 @@ function apStepLinkNudge(out, now) {
     var steps = (r && r.code < 300 && Array.isArray(r.data)) ? r.data.map(function (x) { return x.id; }) : [];
     var fn = apFirst(apGreetName(l)), url = apFunnelUrl(a.linkPage || 'price-repairs', l);
     var text = steps.length
-      ? 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. I can see you made a start on your price — you can pick up where you left off here: ' + url + ' . If anything on the page wasn\'t clear, just reply and I\'ll help.'
-      : 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. Just checking the link came through OK — it takes a couple of minutes and shows your price straight away: ' + url + ' . Any questions, just reply here.';
+      ? 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. I can see you made a start on your price range — you can pick up where you left off here: ' + url + ' . You can book your slot through the same link. If anything on the page wasn\'t clear, just reply and I\'ll help.'
+      : 'Hi' + (fn ? ' ' + fn : '') + ', it\'s Sarah from KITH Cars. Just checking the link came through OK — it takes a couple of minutes, shows your price range straight away, and you can book or ask us anything through it: ' + url + ' . Any questions, just reply here.';
     var m = apMsg({ kind: 'follow_up', leadId: l.id, jobId: l.jobId || '', phone: l.phone, route: ['whatsapp'], idSuffix: '-ln' + String(l.id).replace(/\W/g, '').slice(-12), text: text });
     msgs.push(m); byLead[l.id] = { m: m, started: steps.length > 0 };
   });
@@ -2318,9 +2318,9 @@ function apFunnelReply(l, d, a, leads, now) {
     handover: { to: 'adviser', reason: cant ? 'wants a call instead of the website form' : 'sent the website form twice, not filled in', summary: 'Ring them: ' + apOneLine(d.job_for_range || f.what || l.what || '', 140), priority: 'normal' } };
   var en = !d.language || /^english$/i.test(d.language), own = String(d.reply || ''), text;
   if (!en) text = (/\{\{RANGE\}\}/.test(own) || d.booking ? '' : own + '\n\n') + url;
-  else if (!sent) text = hi + ', thanks for getting in touch with KITH Cars. Pop your details in here and you\'ll see your price — it takes a couple of minutes and comes straight to our team:\n' + url + '\n\nAny questions, just reply here.';
-  else if (intent === 'question' && own && !/\{\{RANGE\}\}/.test(own)) text = own + '\n\nYour price is on this form when you\'re ready: ' + url;
-  else text = hi + ', your price comes up as soon as you fill this in — it takes a couple of minutes:\n' + url;
+  else if (!sent) text = hi + ', thanks for getting in touch with KITH Cars. Pop your details in here and you\'ll see your price range straight away — you can book your slot or ask us anything through the same link. It takes a couple of minutes:\n' + url + '\n\nAny questions, just reply here.';
+  else if (intent === 'question' && own && !/\{\{RANGE\}\}/.test(own)) text = own + '\n\nYour price range is on this form when you\'re ready, and you can book through it too: ' + url;
+  else text = hi + ', your price range comes up as soon as you fill this in, and you can book your slot through the same link — it takes a couple of minutes:\n' + url;
   return { page: page, url: url, count: sent + 1, text: text, handover: null };
 }
 // Will a message to this chat really go now? (WhatsApp is paused and Twilio stopped → no, so the link isn't marked as sent)
@@ -2576,7 +2576,7 @@ function apAck(l, t, newMsgs, added) {
   var text = t.suggested_reply, ct = [l.custType, t.customer_type].join(' ');
   if (apOn('AP_FUNNEL') && t.is_work_enquiry && !l.returningJobId && !/b2b|trade|fleet|insurance|warranty|aa\b/i.test(ct) && !apFormDone(l, [], Date.now())) {
     var pg = apFunnelPage(l.what);   // 26 Dec: the website form first
-    if (pg) text = String(text).trim() + '\n\nTo see your price, pop your details in here — it takes a couple of minutes:\n' + apFunnelUrl(pg, l);
+    if (pg) text = String(text).trim() + '\n\nTo see your price range and book, pop your details in here — it takes a couple of minutes:\n' + apFunnelUrl(pg, l);
   }
   var m = apMsg({ kind: 'triage_ack', leadId: l.id, phone: l.phone, email: l.email, text: text, idSuffix: '-ack' });
   newMsgs.push(m); added.push(apThreadMsg(m));
