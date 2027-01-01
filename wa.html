@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KITH — WhatsApp number</title>
+<script src="kith-core.js"></script>
+<style>
+body{font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;background:#f6f6f4;color:#111}
+main{max-width:520px;margin:0 auto;padding:18px 14px}
+h1{font-size:20px;margin:0 0 6px}
+.card{background:#fff;border:1px solid #e3e3de;border-radius:14px;padding:16px;margin:12px 0}
+.row{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid #f0f0ea}.row:first-child{border-top:0}
+.row span:first-child{color:#666}
+input{width:100%;box-sizing:border-box;padding:14px;font-size:22px;letter-spacing:6px;text-align:center;border:1px solid #ccc;border-radius:10px}
+button{width:100%;margin-top:10px;padding:14px;border:0;border-radius:12px;background:#a9842a;color:#fff;font:inherit;font-weight:800;font-size:16px}
+button.ghost{background:#fff;color:#333;border:1px solid #ccc;font-weight:600}
+.ok{color:#1a7f37;font-weight:700}.bad{color:#c8372d;font-weight:700}
+.dim{color:#666;font-size:13px}
+</style></head>
+<body><main>
+<h1>WhatsApp number</h1>
+<p class="dim">1 Jan 2027: the number shows <b>Offline</b> in WhatsApp Manager and every send fails with “Account not registered”. This puts it back on. Nothing here is saved — the PIN goes straight to Meta.</p>
+<div class="card" id="st"><div class="dim">Checking…</div></div>
+<div class="card">
+  <b>Reconnect the number</b>
+  <p class="dim">Type the number's 6-digit two-step PIN (the one set when WhatsApp was first connected). Forgotten it? In WhatsApp Manager → Phone numbers → ⚙️ on the number → <b>Two-step verification</b> → change PIN, then use the new one here.</p>
+  <input id="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">
+  <button onclick="reg()">Reconnect WhatsApp</button>
+  <div id="out" style="margin-top:10px"></div>
+</div>
+<button class="ghost" onclick="status()">Check again</button>
+</main>
+<script>
+let CFG = null;
+async function cfg() {
+  if (CFG) return CFG;
+  const r = await fetch(KithCore.URL + '/rest/v1/jobs?id=eq.__channels__&select=data', { headers: { apikey: KithCore.KEY, Authorization: 'Bearer ' + KithCore.KEY } }).then(r => r.json());
+  const ch = r[0] && r[0].data && r[0].data.channels;
+  if (!ch || !ch.relay || !ch.secret) throw new Error('relay not set up');
+  return (CFG = { url: ch.relay, secret: String(ch.secret) });
+}
+async function relay(action, extra) {
+  const c = await cfg();
+  return fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, redirect: 'follow', body: JSON.stringify(Object.assign({ action, secret: c.secret }, extra || {})) }).then(r => r.json());
+}
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function status() {
+  const el = document.getElementById('st'); el.innerHTML = '<div class="dim">Checking…</div>';
+  try {
+    const d = await relay('wa_status'); const n = d.number || {};
+    if (!d.ok) { el.innerHTML = '<div class="bad">Couldn’t read it: ' + esc(d.error || d.code) + '</div>'; return; }
+    const good = String(n.status || '').toUpperCase() === 'CONNECTED';
+    el.innerHTML = '<div class="' + (good ? 'ok' : 'bad') + '" style="font-size:17px">' + (good ? '✅ Connected' : '⚠️ ' + esc(n.status || 'unknown')) + '</div>' +
+      [['Number', n.display_phone_number], ['Name', n.verified_name], ['Name check', n.name_status], ['Code check', n.code_verification_status], ['Quality', n.quality_rating],
+       ['Platform', n.platform_type], ['Limit', n.messaging_limit_tier]].filter(x => x[1]).map(x => '<div class="row"><span>' + x[0] + '</span><span>' + esc(x[1]) + '</span></div>').join('');
+  } catch (e) { el.innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
+}
+async function reg() {
+  const pin = document.getElementById('pin').value.replace(/\D/g, ''), out = document.getElementById('out');
+  if (pin.length !== 6) { out.innerHTML = '<span class="bad">The PIN is 6 digits.</span>'; return; }
+  out.innerHTML = '<span class="dim">Reconnecting…</span>';
+  try {
+    const d = await relay('wa_register', { pin });
+    document.getElementById('pin').value = '';
+    out.innerHTML = d.ok ? '<span class="ok">✅ Done — WhatsApp is reconnected. Sarah can send and receive again.</span>'
+      : '<span class="bad">Meta said: ' + esc(d.error || d.code) + '</span><div class="dim">Wrong PIN? Reset it in WhatsApp Manager (see above) and try again. Send Claude a screenshot of this message if it still fails.</div>';
+    setTimeout(status, 1500);
+  } catch (e) { out.innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+}
+status();
+</script>
+</body></html>
