@@ -290,6 +290,16 @@ input:checked+.tsl:before{transform:translateX(20px)}
       </div>
       <div id="brain-out" style="margin-top:12px"></div>
 
+      <!-- 1 Jan 2027 (Logan: "the intake form in the worst-case scenario must help out — when they can't use the website"):
+           the same price pages the customer would use, filled in by us on the call. Name, phone and reg go across, and
+           the lead lands exactly like a website one (Sarah then knows the form is done and won't send the link again). -->
+      <div class="card" id="web-help" style="margin-top:12px;border:1.5px solid #d8c78f;background:#fbf8ef">
+        <div class="sec" style="margin-top:0">📞 Customer can't use the website? Do it for them on the call</div>
+        <div class="hint" style="margin:0 0 8px">Fill in name, phone and reg above, tap their service, then go through the page with them on the phone. Or send them the link.</div>
+        <div id="web-help-btns" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+        <div id="web-help-out" style="font-size:12.5px;color:#6b5418;margin-top:8px"></div>
+      </div>
+
       <div style="margin-top:14px">
         <label class="fl">Photos <span style="font-weight:400;color:#888">(damage, dash lights, the reg — optional)</span></label>
         <label class="btn" style="display:block;text-align:center;padding:12px;cursor:pointer;background:#ffffff;border:1px dashed #c9a84c;color:#c9a84c;font-weight:700">
@@ -2762,6 +2772,44 @@ window.addEventListener('resize',updateNeeds);
 paintAIPill();
 
 syncQueue();
+
+// ── 1 Jan 2027: price pages for customers who can't use the website (see #web-help) ──
+var WEB_PAGES=[['price-bodywork','🎨 Bodywork'],['price-servicing','🛢 Servicing'],['price-mot','✅ MOT'],['price-repairs','🔧 Repairs'],['price-tyres','🛞 Tyres'],
+  ['price-exhaust','💨 Exhaust'],['price-tuning','⚡ Tuning'],['price-cosmetic','✨ Cosmetic'],['price-recovery','🚛 Recovery'],['price-hire','🚐 Hire'],
+  ['fleet-quote','🏢 Fleet / business'],['accident-claim','🚗 Accident — not their fault'],['at-fault','⚠️ Accident — their fault'],['we-buy-your-car','🏷 Selling their car']];
+var WEB_RULES=[['accident-claim',/\b(accident|claim|non.?fault|hit (me|my)|crashed into)\b/i],['price-recovery',/\b(recovery|tow(ed|ing)?|broken? ?down|stranded)\b/i],
+  ['we-buy-your-car',/\b(sell(ing)?|buy) (you |u )?(my|our|this) (car|van|vehicle)\b/i],['price-hire',/\b(hire|rent|rental)\b/i],
+  ['price-bodywork',/\b(refurb\w*|scuff\w*|kerb\w*)\b.{0,25}\b(alloys?|wheels?)\b/i],['price-cosmetic',/star ?light|headliner|coilover|lowered|body ?kit|\balloys?\b/i],
+  ['price-bodywork',/body ?work|\bpanel\b|bumper|\bwing\b|respray|\bpaint|\bdents?\b|scratch|scuff|bonnet|tailgate/i],['price-tuning',/re-?map|\bstage ?[12]\b|tuning/i],
+  ['price-exhaust',/exhaust|back ?box|silencer|catalytic/i],['price-tyres',/\btyres?\b|puncture/i],['price-servicing',/\bservic(e|ing)\b|oil change/i],['price-mot',/\bmot\b/i],
+  ['fleet-quote',/\bfleet\b|\bvans\b|company (cars|vehicles)/i]];
+function webHelpUrl(page){
+  var g=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():'';};
+  var name=g('f-name'),phone=g('f-phone').replace(/\s/g,''),reg=g('f-reg').toUpperCase().replace(/[^A-Z0-9]/g,''),q=[];
+  if(reg)q.push('reg='+encodeURIComponent(reg));
+  if(name)q.push('name='+encodeURIComponent(name));
+  if(phone){q.push('phone='+encodeURIComponent(phone));q.push('tel='+encodeURIComponent(phone));}
+  var base=page==='at-fault'?'https://llogkith-spec.github.io/kith-crm/at-fault-claim.html':'https://www.kithcars.com/'+page;
+  return base+(q.length?'?'+q.join('&'):'');
+}
+function webHelpDraw(){
+  var box=document.getElementById('web-help-btns');if(!box)return;
+  var w=(document.getElementById('f-words')||{}).value||'',hit='';
+  for(var i=0;i<WEB_RULES.length;i++)if(WEB_RULES[i][1].test(w)){hit=WEB_RULES[i][0];break;}
+  box.innerHTML=WEB_PAGES.map(function(p){var on=p[0]===hit;
+    return '<button type="button" onclick="webHelpOpen(\''+p[0]+'\')" style="padding:8px 11px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;border:1.5px solid '+(on?'#a9842a':'#ddd')+';background:'+(on?'#a9842a':'#fff')+';color:'+(on?'#fff':'#333')+'">'+p[1]+(on?' ← suggested':'')+'</button>';}).join('');
+}
+function webHelpOpen(page){
+  var g=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():'';};
+  var out=document.getElementById('web-help-out'),url=webHelpUrl(page),phone=g('f-phone').replace(/\D/g,'');
+  var wa=phone?'https://wa.me/'+(phone.indexOf('0')===0?'44'+phone.slice(1):phone)+'?text='+encodeURIComponent('Hi'+(g('f-name')?' '+g('f-name').split(' ')[0]:'')+', here is the link for your price from KITH Cars: '+url):'';
+  out.innerHTML=(!g('f-name')||!phone?'<b style="color:#c8372d">Put their name and phone in first so the price comes back to them.</b><br>':'')+
+    '<a href="'+url+'" target="_blank" rel="noopener" style="font-weight:800;color:#a9842a">Open the page and do it with them →</a>'+
+    (wa?' &nbsp;·&nbsp; <a href="'+wa+'" target="_blank" rel="noopener" style="color:#1a7f37;font-weight:700">Send them the link on WhatsApp</a>':'')+
+    ' &nbsp;·&nbsp; <a href="#" onclick="navigator.clipboard&&navigator.clipboard.writeText(\''+url.replace(/'/g,"%27")+'\');this.textContent=\'Copied ✓\';return false" style="color:#555">Copy link</a>';
+  if(g('f-name')&&phone)window.open(url,'_blank','noopener');
+}
+document.addEventListener('DOMContentLoaded',function(){webHelpDraw();var w=document.getElementById('f-words');if(w)w.addEventListener('input',function(){clearTimeout(w._wh);w._wh=setTimeout(webHelpDraw,300);});});
 </script>
 </body>
 </html>
